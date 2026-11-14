@@ -11,6 +11,12 @@ Version numbers are `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+### Added
+- **Android app** (`SquigMatch.apk`): search and pick a source and target (or every reviewer's median), fit up to
+  100 bands with a device profile and preferences, see the graph and the error, and save, share or copy the EQ
+  for Wavelet, Poweramp or a device app. IEMs and headphones, with the same Quick pick lists as the PC app.
+  Built with BeeWare Briefcase and Toga; each release now includes the APK.
+
 ### Fixed
 
 The rest of the 7.1.0 code review (the interface and number-crunching reviews finished after 7.1.1 was released).

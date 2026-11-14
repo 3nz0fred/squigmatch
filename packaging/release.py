@@ -22,10 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = "https://github.com/3nz0fred/squigmatch"
 VERSION_FILE = Path("squigmatch") / "__init__.py"
+PYPROJECT_FILE = Path("pyproject.toml")  # the Android build's copy of the version (Briefcase needs it there)
 CHANGELOG_FILE = Path("CHANGELOG.md")
 UNRELEASED = "Unreleased"
 
 _VERSION_RE = re.compile(r'^__version__ = "([^"]*)"[ \t]*$', re.M)
+_PYPROJECT_VERSION_RE = re.compile(r'^version = "([^"]*)"[ \t]*$', re.M)  # first one: [tool.briefcase]
 _HEADING_RE = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?[ \t]*$", re.M)
 _LINK_RE = re.compile(r"^\[[^\]]+\]: \S+[ \t]*$", re.M)
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -58,6 +60,18 @@ def set_version(init_text: str, version: str) -> str:
     if n != 1:
         raise ReleaseError(f"expected exactly one __version__ line in {VERSION_FILE.as_posix()}, found {n}")
     return new
+
+
+def read_pyproject_version(text: str) -> str:
+    m = _PYPROJECT_VERSION_RE.search(text)
+    if not m:
+        raise ReleaseError(f'no line of the form version = "x.y.z" in {PYPROJECT_FILE.as_posix()}')
+    return m.group(1)
+
+
+def set_pyproject_version(text: str, version: str) -> str:
+    read_pyproject_version(text)
+    return _PYPROJECT_VERSION_RE.sub(f'version = "{version}"', text, count=1)
 
 
 def sections(changelog: str) -> list:
@@ -139,6 +153,11 @@ def check(root: Path = ROOT, tag: str | None = None) -> str:
     if newest != version:
         raise ReleaseError(f"version mismatch: {VERSION_FILE.as_posix()} says {version} but the newest release in "
                            f"CHANGELOG.md is {newest}. Use `python packaging/release.py cut <version>` to release.")
+    if (root / PYPROJECT_FILE).exists():
+        android = read_pyproject_version(_read(root, PYPROJECT_FILE))
+        if android != version:
+            raise ReleaseError(f"version mismatch: {PYPROJECT_FILE.as_posix()} (the Android app) says {android} but "
+                               f"{VERSION_FILE.as_posix()} says {version}")
     if tag is not None and tag != f"v{version}":
         raise ReleaseError(f"tag {tag} does not match the app version {version} (expected v{version})")
     return version
@@ -179,7 +198,11 @@ def cut_release(version: str, root: Path = ROOT, push: bool = False, skip_tests:
 
     _write(root, CHANGELOG_FILE, new_changelog)
     _write(root, VERSION_FILE, new_init)
-    _git(root, "add", VERSION_FILE.as_posix(), CHANGELOG_FILE.as_posix())
+    changed = [VERSION_FILE.as_posix(), CHANGELOG_FILE.as_posix()]
+    if (root / PYPROJECT_FILE).exists():
+        _write(root, PYPROJECT_FILE, set_pyproject_version(_read(root, PYPROJECT_FILE), version))
+        changed.append(PYPROJECT_FILE.as_posix())
+    _git(root, "add", *changed)
     _git(root, "commit", "-m", f"Release {version}")
     _git(root, "tag", "-a", tag, "-m", f"SquigMatch {version}")
     say(f"Committed 'Release {version}' and created the tag {tag}.")

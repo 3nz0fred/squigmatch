@@ -21,12 +21,13 @@ response into the target's. It exports to Equalizer APO, Wavelet, or a table for
 * **1–100 bands.** The 5 / 8 / 10 / 15 / 20 presets stay. Above 30 bands, **🧪 placebo mode** kicks in: it works as
   well as you believe it does. A 100-band fit takes about 20 s.
 
-## Three ways to run it
+## Ways to run it
 
 | | What you need | How |
 |---|---|---|
 | **`dist\SquigMatch.exe`** | Nothing, just Windows | Double-click. No Python required. |
 | **`dist\squigmatch-cli.exe`** | Nothing, just Windows | `squigmatch-cli.exe match "Blessing 2" "Monarch MkIV"` (same commands as below) |
+| **`dist\SquigMatch.apk`** | An Android phone (Android 7 or later) | Copy it to the phone and open it to install (allow "install unknown apps" for your file manager when asked). See *Android app* below. |
 | **`dist\SquigMatch.py`** | Python 3.10+ and the packages in `requirements.txt` | `python SquigMatch.py` opens the app; `python SquigMatch.py match ...` runs the CLI. It's one self-contained file you can copy anywhere; rename it to `.pyw` to start without a console. |
 | The package (for development) | Same as the script | Run `python -m squigmatch` from this folder |
 
@@ -47,6 +48,47 @@ This regenerates `dist/SquigMatch.py` from the package, then builds both exes wi
 (`pip install -r requirements-build.txt`). `python packaging/smoke_test.py` then checks all three files start and work.
 Use `--script` to only rebuild the script, or `--onedir` to build exe folders, which start faster but aren't a single
 file. The script is generated, so never edit it by hand: change the package and rebuild.
+
+## Android app
+
+`SquigMatch.apk` is the same matching engine with a touch interface, on one scrolling page:
+
+1. **What you have** and 2. **What you want:** search squig.link (or use ⚡ Quick pick for your saved IEMs),
+   pick a variant, and optionally switch on *Every reviewer (median)*. ☆ and + Mine save to the same kind of lists
+   as the PC app.
+3. **Fit:** 1–100 bands (placebo mode included), a device profile, shelves, and tilt / bass / treble / ear-gain
+   preferences.
+4. **Result:** the graph, the error before and after, and the filter list.
+5. **Save the EQ:** *Save…* opens Android's own save screen (Downloads, Drive, …); *Share* sends the text to
+   any app; *Copy* puts it on the clipboard. Formats: Wavelet GraphicEQ (or the smoothed clone), ParametricEQ
+   (Poweramp, Equalizer APO, Peace) and a device PEQ table.
+
+There is an IEMs / Headphones switch at the top. The first start downloads the squig.link index (about a minute);
+after that it is cached for 3 days. Equalizer APO push, audio preview and local measurement files are PC-only.
+
+### Building the APK
+
+```bash
+pip install -r requirements-android.txt
+```
+
+```bash
+python packaging/build_android.py
+```
+
+This needs **Python 3.10**, because Chaquopy (what runs Python on Android) only publishes scipy for 3.10, so the
+APK ships numpy 1.23.3 and scipy 1.8.1. The engine's tests pass on those versions too, and CI checks that on every
+push. The first build downloads Java 17, the Android SDK and Gradle (cached afterwards) and asks you to accept
+Google's Android SDK licence.
+
+Every APK is signed with `packaging/android/debug.keystore`, a standard Android debug key, so each new version
+installs over the last one and keeps your saved lists. That's fine for installing it yourself; publishing on
+Google Play would need a proper release key.
+
+The interface lives in `squigmatch_mobile/`: `session.py` holds all the logic (no interface code, tested
+directly), `app.py` lays out the Toga widgets, `plot.py` draws the graph and `share.py` handles saving, sharing
+and copying. `tests/test_mobile.py` taps through the whole interface on Toga's dummy backend, so no phone or
+emulator is needed to test it.
 
 ## Command line
 
@@ -92,8 +134,9 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
 * **Day to day:** commit changes as usual and describe each one under `## [Unreleased]` in the changelog. Every
   push to `main` runs the tests on GitHub (the *Tests* workflow).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
-  the new version, commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe` and
-  `SquigMatch.py`, smoke-tests them and publishes them as a release (the *Release* workflow).
+  the new version, sets the version in `squigmatch/__init__.py` and `pyproject.toml` (the Android build's copy),
+  commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe`, `SquigMatch.py` and
+  `SquigMatch.apk`, smoke-tests the Windows files and publishes all four as a release (the *Release* workflow).
 
 ```bash
 python packaging/release.py cut 7.2.0 --push
@@ -139,7 +182,9 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `cli.py` | Headless commands |
 | `ui/icon.py` | The app icon, drawn in code (used by the window and the exe) |
 | `packaging/` | `build.py` (one command builds everything), `make_single_file.py`, the exe entry points, `smoke_test.py`, `release.py` (versions, changelog, tags) |
-| `.github/workflows/` | `tests.yml` (every push) and `release.yml` (every version tag) |
+| `squigmatch_mobile/` | The Android app's interface (Toga), on the same engine |
+| `pyproject.toml` | Android build settings (Briefcase) |
+| `.github/workflows/` | `tests.yml` (every push, including the engine on the Android app's numpy and scipy) and `release.yml` (every version tag) |
 
 Caches, the error log, your library and your device list live in `~/.squigmatch` (override with `SQUIGMATCH_HOME`).
 

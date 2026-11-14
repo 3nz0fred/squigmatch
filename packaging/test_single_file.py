@@ -26,6 +26,8 @@ def main() -> int:
         tmp = Path(tmp_name)
         make_single_file.build(tmp / "smsingle.py")
         shutil.copytree(ROOT / "tests", tmp / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+        # the Android app's interface is a separate package; here it runs on the engine embedded in the script
+        shutil.copytree(ROOT / "squigmatch_mobile", tmp / "squigmatch_mobile", ignore=shutil.ignore_patterns("__pycache__"))
         # Python imports `sitecustomize` at start-up; importing the script installs its embedded-module importer,
         # in this process and in every subprocess the tests start.
         (tmp / "sitecustomize.py").write_text("import smsingle  # serves the embedded squigmatch package\n", encoding="utf-8")

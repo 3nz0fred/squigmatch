@@ -17,3 +17,5 @@ dist/
 Thumbs.db
 desktop.ini
 .DS_Store
+# Briefcase (Android build) logs
+logs/

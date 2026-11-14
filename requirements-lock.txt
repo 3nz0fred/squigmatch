@@ -11,3 +11,9 @@ sounddevice==0.5.6
 soundfile==0.14.0
 # Not pinned on purpose: requests brings the HTTPS certificate bundle, which should stay current.
 requests>=2.31,<3
+
+# Tests of the Android app's interface (run on Toga's dummy backend)
+toga-core==0.5.6
+toga-dummy==0.5.6
+pytest==8.4.2
+pillow==9.4.0

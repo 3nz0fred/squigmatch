@@ -79,6 +79,13 @@ class ReleaseToolTests(unittest.TestCase):
             with self.assertRaises(rel.ReleaseError):
                 rel.cut(text, version, "2026-12-01")
 
+    def test_pyproject_version_helpers(self):
+        rel = self.rel
+        text = '[tool.briefcase]\nversion = "7.1.0"\n\n[tool.other]\nversion = "1.0"\n'
+        self.assertEqual(rel.read_pyproject_version(text), "7.1.0")
+        self.assertEqual(rel.set_pyproject_version(text, "7.2.0"),
+                         '[tool.briefcase]\nversion = "7.2.0"\n\n[tool.other]\nversion = "1.0"\n')
+
     def test_version_file_helpers(self):
         rel = self.rel
         text = '"""Doc."""\n__version__ = "7.1.0"\n'
@@ -97,6 +104,7 @@ class CutReleaseInTemporaryRepoTests(unittest.TestCase):
         (self.tmp / "squigmatch").mkdir()
         (self.tmp / "squigmatch" / "__init__.py").write_text('__version__ = "7.1.0"\n', encoding="utf-8")
         (self.tmp / "CHANGELOG.md").write_text(SAMPLE, encoding="utf-8", newline="\n")
+        (self.tmp / "pyproject.toml").write_text('[tool.briefcase]\nversion = "7.1.0"\n', encoding="utf-8", newline="\n")
         for args in (["init", "-q", "-b", "main"], ["config", "user.name", "Test"], ["config", "user.email", "test@example.test"],
                      ["config", "commit.gpgsign", "false"], ["config", "tag.gpgsign", "false"],
                      ["add", "."], ["commit", "-q", "-m", "start"]):
@@ -119,9 +127,13 @@ class CutReleaseInTemporaryRepoTests(unittest.TestCase):
         self.assertEqual(self.git("log", "-1", "--format=%s"), "Release 7.2.0")
         self.assertEqual(self.git("describe", "--tags", "--exact-match"), "v7.2.0")
         self.assertEqual(self.rel.check(self.tmp, tag="v7.2.0"), "7.2.0")
+        self.assertIn('version = "7.2.0"', (self.tmp / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertNotIn(b"\r\n", (self.tmp / "CHANGELOG.md").read_bytes())
         with self.assertRaises(self.rel.ReleaseError):
             self.rel.check(self.tmp, tag="v7.3.0")
+        (self.tmp / "pyproject.toml").write_text('[tool.briefcase]\nversion = "7.0.0"\n', encoding="utf-8")
+        with self.assertRaisesRegex(self.rel.ReleaseError, "Android app"):
+            self.rel.check(self.tmp)
 
     def test_dry_run_changes_nothing(self):
         head = self.git("rev-parse", "HEAD")
