@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Build outputs: the exes and the single-file script are attached to GitHub Releases, not committed
+build/
+dist/
+*.spec
+
+# Editors, tools and OS clutter
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini
+.DS_Store

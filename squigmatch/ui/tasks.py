@@ -1,0 +1,119 @@
+"""Background tasks for the GUI.
+
+* Every task belongs to a *channel* ("source", "target", "optimizer", ...). Only the newest task in a
+  channel may deliver results, so a slow old download can never overwrite a newer selection.
+* Tasks stay referenced until their thread has finished (no "QThread destroyed while running").
+* Exceptions inside a task become a `failed` callback instead of killing the app.
+"""
+from __future__ import annotations
+
+import itertools
+import threading
+import traceback
+
+from PyQt6.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
+
+from .errors import log_exception
+
+
+class Task(QThread):
+    done = pyqtSignal(int, object)
+    failed = pyqtSignal(int, str)
+    progress = pyqtSignal(int, object)
+
+    def __init__(self, req_id: int, fn):
+        super().__init__()
+        self.req_id = req_id
+        self.fn = fn
+        self._stop = threading.Event()
+
+    def request_stop(self):
+        self._stop.set()
+
+    def run(self):
+        try:
+            result = self.fn(lambda info: self.progress.emit(self.req_id, info), self._stop.is_set)
+        except Exception as e:  # noqa: BLE001 - reported to the user, never fatal
+            log_exception(type(e), e, e.__traceback__)
+            self.failed.emit(self.req_id, f"{type(e).__name__}: {e}")
+        else:
+            self.done.emit(self.req_id, result)
+
+
+class TaskRunner(QObject):
+    """Lives in the GUI thread, so task signals are delivered there (queued)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._ids = itertools.count(1)
+        self._tasks: dict[int, tuple] = {}   # req_id -> (task, channel, on_done, on_failed, on_progress)
+        self._latest: dict[str, int] = {}
+
+    def start(self, channel: str, fn, on_done, on_failed=None, on_progress=None) -> Task:
+        """fn(report, should_stop) runs in a worker thread; callbacks run in the GUI thread."""
+        rid = next(self._ids)
+        task = Task(rid, fn)
+        self._tasks[rid] = (task, channel, on_done, on_failed, on_progress)
+        self._latest[channel] = rid
+        task.done.connect(self._on_done)
+        task.failed.connect(self._on_failed)
+        task.progress.connect(self._on_progress)
+        task.finished.connect(self._on_finished)
+        task.start()
+        return task
+
+    def _current(self, rid):
+        entry = self._tasks.get(rid)
+        if entry is not None and self._latest.get(entry[1]) == rid:
+            return entry
+        return None
+
+    @pyqtSlot(int, object)
+    def _on_done(self, rid, result):
+        entry = self._current(rid)
+        if entry is not None:
+            _safe_call(entry[2], result)
+
+    @pyqtSlot(int, str)
+    def _on_failed(self, rid, message):
+        entry = self._current(rid)
+        if entry is not None and entry[3] is not None:
+            _safe_call(entry[3], message)
+
+    @pyqtSlot(int, object)
+    def _on_progress(self, rid, info):
+        entry = self._current(rid)
+        if entry is not None and entry[4] is not None:
+            _safe_call(entry[4], info)
+
+    @pyqtSlot()
+    def _on_finished(self):
+        task = self.sender()
+        if isinstance(task, Task):
+            self._tasks.pop(task.req_id, None)
+
+    def is_running(self, channel: str) -> bool:
+        rid = self._latest.get(channel)
+        entry = self._tasks.get(rid) if rid is not None else None
+        return entry is not None and entry[0].isRunning()
+
+    def stop(self, channel: str):
+        rid = self._latest.get(channel)
+        entry = self._tasks.get(rid) if rid is not None else None
+        if entry is not None:
+            entry[0].request_stop()
+
+    def shutdown(self, timeout_ms=2000):
+        for task, *_ in list(self._tasks.values()):
+            task.request_stop()
+        for task, *_ in list(self._tasks.values()):
+            task.wait(timeout_ms)
+
+
+def _safe_call(fn, arg):
+    try:
+        fn(arg)
+    except Exception as e:  # noqa: BLE001
+        log_exception(type(e), e, e.__traceback__)
+        from .errors import show_error
+        show_error("Unexpected error", "".join(traceback.format_exception_only(type(e), e)).strip())

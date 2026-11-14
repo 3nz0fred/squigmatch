@@ -1,0 +1,119 @@
+"""Build all distributables into dist/.
+
+    python packaging/build.py              script + both exes
+    python packaging/build.py --script     only dist/SquigMatch.py
+    python packaging/build.py --onedir     exes as folders (faster start-up, not a single file)
+    python packaging/build.py --dist DIR   build somewhere else (e.g. while the old exe is still running)
+
+Outputs:
+    dist/SquigMatch.py        single-file script (needs Python + the packages in requirements.txt)
+    dist/SquigMatch.exe       Windows app, no console, nothing to install
+    dist/squigmatch-cli.exe   Windows command line (same commands as `python -m squigmatch ...`)
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+BUILD = ROOT / "build"
+sys.path.insert(0, str(ROOT))
+
+# Optional imports of pyqtgraph/scipy that would otherwise bloat the exe by hundreds of MB.
+EXCLUDES = [
+    "torch", "torchvision", "tensorflow", "cupy", "cupyx", "cupy_backends", "numba", "llvmlite", "OpenGL",
+    "pyqtgraph.opengl", "pyqtgraph.examples", "pyqtgraph.jupyter", "jupyter_rfb",
+    "matplotlib", "pandas", "IPython", "jupyter", "notebook", "tkinter", "_tkinter",
+    "PyQt5", "PySide2", "PySide6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
+    "pytest", "psutil", "pynvml", "serial", "hid",
+]
+
+VERSION_TEMPLATE = """VSVersionInfo(
+  ffi=FixedFileInfo(filevers={vt}, prodvers={vt}, mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('FileDescription', {desc!r}),
+      StringStruct('FileVersion', {ver!r}),
+      StringStruct('InternalName', {name!r}),
+      StringStruct('OriginalFilename', {name!r} + '.exe'),
+      StringStruct('ProductName', 'SquigMatch'),
+      StringStruct('ProductVersion', {ver!r})])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+
+
+def app_version() -> str:
+    from squigmatch import __version__
+    return __version__
+
+
+def make_icon(path: Path) -> Path:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtGui import QGuiApplication
+    _app = QGuiApplication.instance() or QGuiApplication(["build"])  # noqa: F841 - keeps Qt alive
+    from squigmatch.ui.icon import write_ico
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_ico(path)
+    return path
+
+
+def version_file(name: str, desc: str) -> Path:
+    ver = app_version()
+    nums = tuple(int(x) for x in (ver.split(".") + ["0", "0", "0", "0"])[:4])
+    p = BUILD / f"version_{name}.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(VERSION_TEMPLATE.format(vt=nums, ver=ver, name=name, desc=desc), encoding="utf-8")
+    return p
+
+
+def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, onedir: bool, dist: Path = DIST):
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
+           "--onedir" if onedir else "--onefile", "--windowed" if windowed else "--console",
+           "--name", name, "--icon", str(icon), "--version-file", str(version_file(name, desc)),
+           "--paths", str(ROOT), "--distpath", str(dist), "--workpath", str(BUILD / "pyinstaller"),
+           "--specpath", str(BUILD / "pyinstaller")]
+    for m in EXCLUDES:
+        cmd += ["--exclude-module", m]
+    cmd.append(str(ROOT / "packaging" / entry))
+    t = time.perf_counter()
+    print(f"\n=== PyInstaller: {name} ({'windowed' if windowed else 'console'}, {'onedir' if onedir else 'onefile'})", flush=True)
+    subprocess.run(cmd, check=True, cwd=ROOT)
+    out = dist / (f"{name}/{name}.exe" if onedir else f"{name}.exe")
+    print(f"    -> {out} ({out.stat().st_size / 1e6:.0f} MB, {time.perf_counter() - t:.0f}s)", flush=True)
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--script", action="store_true", help="only build the single-file script")
+    ap.add_argument("--onedir", action="store_true", help="build exe folders instead of single-file exes")
+    ap.add_argument("--dist", default=str(DIST), help="output folder (default: dist)")
+    a = ap.parse_args(argv)
+    dist = Path(a.dist).resolve()
+
+    sys.path.insert(0, str(ROOT / "packaging"))
+    import make_single_file
+    out = make_single_file.build(dist / "SquigMatch.py")
+    print(f"Wrote {out} ({out.stat().st_size / 1024:.0f} KB)")
+    if a.script:
+        return 0
+    if sys.platform != "win32":
+        print("The exes must be built on Windows.")
+        return 1
+    icon = make_icon(BUILD / "squigmatch.ico")
+    pyinstaller("entry_gui.py", "SquigMatch", True, icon, "SquigMatch - IEM & headphone frequency-response matcher",
+                a.onedir, dist)
+    pyinstaller("entry_cli.py", "squigmatch-cli", False, icon, "SquigMatch command line", a.onedir, dist)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

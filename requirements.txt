@@ -1,0 +1,8 @@
+numpy>=1.24
+scipy>=1.10
+requests>=2.28
+PyQt6>=6.4
+pyqtgraph>=0.13
+# optional: in-app A/B listening
+sounddevice>=0.4
+soundfile>=0.12

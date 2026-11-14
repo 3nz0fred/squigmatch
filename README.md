@@ -1,0 +1,136 @@
+# SquigMatch 7.1
+
+Make one IEM (or headphone) sound like another: pick a **source** and a **target** from any squig.link
+database (or your own measurement files), and SquigMatch fits a parametric EQ that turns the source's frequency
+response into the target's. It exports to Equalizer APO, Wavelet, or a table for your device's PEQ app.
+
+## What's in the app
+
+* **Two tabs, IEMs and Headphones,** each with the full set of tools. The Headphones tab indexes squig.link's
+  headphone databases (about 3,000 headphones). Headphone sites store several seatings per channel (`L1`, `L2`, …),
+  and SquigMatch averages all of them.
+* **My IEMs / My headphones and Favourites.** Click **+ Mine** or **☆** next to a loaded source or target. The
+  **⚡ Quick pick** menu on each row then loads it in one click: sources list your own first, targets list favourites
+  first. Each saved item remembers the exact variant (tips / nozzle / mode).
+* **Library window** (📚 button). Browse every IEM/headphone, or just your lists, and filter by brand, model/reviewer
+  text, tips, nozzle/filter/mode and rig. Send any row to the source or target.
+* **Push to Equalizer APO** saves the profile as `<source> to <target>.txt`, for example
+  `Performer8 to Monarch MkIV.txt`, and lets you edit the name first. It then points config.txt at it, using one
+  marked `Include:` line that SquigMatch replaces on each push. Nothing else in config.txt is touched, and it asks
+  before the first change. Exports default to the same name.
+* **1–100 bands.** The 5 / 8 / 10 / 15 / 20 presets stay. Above 30 bands, **🧪 placebo mode** kicks in: it works as
+  well as you believe it does. A 100-band fit takes about 20 s.
+
+## Three ways to run it
+
+| | What you need | How |
+|---|---|---|
+| **`dist\SquigMatch.exe`** | Nothing, just Windows | Double-click. No Python required. |
+| **`dist\squigmatch-cli.exe`** | Nothing, just Windows | `squigmatch-cli.exe match "Blessing 2" "Monarch MkIV"` (same commands as below) |
+| **`dist\SquigMatch.py`** | Python 3.10+ and the packages in `requirements.txt` | `python SquigMatch.py` opens the app; `python SquigMatch.py match ...` runs the CLI. It's one self-contained file you can copy anywhere; rename it to `.pyw` to start without a console. |
+| The package (for development) | Same as the script | Run `python -m squigmatch` from this folder |
+
+```bash
+pip install -r requirements.txt
+```
+
+### Building the script and exes
+
+```bash
+python packaging/build.py
+```
+
+This regenerates `dist/SquigMatch.py` from the package, then builds both exes with PyInstaller (`pip install pyinstaller`).
+Use `--script` to only rebuild the script, or `--onedir` to build exe folders, which start faster but aren't a single
+file. The script is generated, so never edit it by hand: change the package and rebuild.
+
+## Command line
+
+```bash
+python -m squigmatch search "blessing 2"
+```
+
+```bash
+python -m squigmatch match "Blessing 2 super" "Monarch MkIV super" --tgt-variant standard --bands 10 --out eq.txt
+```
+
+```bash
+python -m squigmatch match "Blessing 2" "Truthear Hexa" --stack-all --tilt -0.3 --bass 2 --device qudelix --format device
+```
+
+```bash
+python -m squigmatch match --headphones "HD 600" "HD 650" --bands 10
+```
+
+* Queries match every word against `model — [reviewer | rig]`, so add the reviewer's name to choose whose measurement.
+* `--stack-all` takes the median of every reviewer's measurement on the same rig.
+* `--format`: `apo` (default; also AutoEq ParametricEQ.txt / Peace / Poweramp), `wavelet`, `wavelet-clone`, `device`.
+* `--headphones` searches and matches headphones instead of IEMs (also works with `search`).
+* `python -m squigmatch devices` lists device profiles.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+There are 60 tests and none of them use the network. They include an end-to-end GUI test that runs off-screen.
+
+## How the fit works
+
+1. **The level difference is free.** The overall level offset is solved in closed form on every evaluation, so no band
+   is spent on a broadband level difference. A small penalty keeps the EQ centred at 0 dB in the mids, so you don't
+   need a bigger preamp than necessary.
+2. **Bands are added one at a time.** Each new band is tried in the six residual regions with the largest weighted area,
+   the best one is kept, and then all bands are re-polished together with L-BFGS-B. The error-vs-bands plot shows where
+   extra bands stop paying off.
+3. **Gradients are exact.** They use complex-step derivatives of the RBJ biquad coefficients. Tests check them against
+   finite differences.
+4. **The treble is trusted less.** Couplers aren't reliable up there, so weights roll off above 8 kHz, the difference
+   is smoothed to 1/3 octave above 5 kHz, and what the target asks for above 10 kHz is capped (default +6 dB relative
+   to the mids).
+5. **Inaudible bands are dropped.** Filters under 0.1 dB are removed from the result.
+6. **Big band counts stay fast.** Up to 24 bands, every band is re-polished after each addition. Beyond that, only the
+   new band's neighbours (within an octave) are, with a full re-polish every 10 bands and at the end.
+
+The reported error is level-matched RMS in dB. The "≤8 kHz" figure is the one worth reading. Two earpieces of the same
+IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
+
+## Layout
+
+| Module | What it does |
+|---|---|
+| `dsp.py` | Frequency grid, RBJ biquads, cascade response, smoothing, alias-free resampling of FR files, K-weighted loudness |
+| `squig.py` | squig.link directory → IEM and headphone database URLs, phonebook parsing (brand / short names), index cache (3 days), measurement cache (30 days) |
+| `library.py` | My IEMs / headphones, Favourites (`~/.squigmatch/library.json`), brand / text / tips / nozzle filters |
+| `measurements.py` | `Measurement`, median stacking across reviewers, agreement weights |
+| `optimizer.py` | The fit (see above) |
+| `prefs.py` | Tilt, bass, treble and ear-gain preferences built from real exportable filters |
+| `rigs.py` | 711 vs 5128 handling and compensation curves |
+| `devices.py` | Device PEQ limits, quantization, `~/.squigmatch/devices.json` |
+| `export.py` | APO / ParametricEQ, Wavelet GraphicEQ, device tables, profile names, Equalizer APO config.txt management |
+| `audio.py` | Real-time A/B with lock-free state swap and loudness-matched bypass |
+| `ui/` | Main window with IEM and Headphones tabs (`workspace.py`), library window, background task runner (newest result wins), crash-proof exception hooks |
+| `cli.py` | Headless commands |
+| `ui/icon.py` | The app icon, drawn in code (used by the window and the exe) |
+| `packaging/` | `build.py` (one command builds everything), `make_single_file.py`, the exe entry points |
+
+Caches, the error log, your library and your device list live in `~/.squigmatch` (override with `SQUIGMATCH_HOME`).
+
+## Known limits
+
+* **Device limits.** Only Equalizer APO's limits are verified. "Qudelix-5K" has the right band count (10), but its
+  gain and Q ranges are conservative guesses. Add or correct devices in `~/.squigmatch/devices.json`; an example entry
+  is created on first run.
+* **Cross-rig matching (711 vs 5128)** is blocked unless you install a compensation curve. No curve ships with the app,
+  because the two public sources of paired measurements didn't work (as of 2026-11-07): Hangout.Audio returns HTTP 403
+  for its measurement files, and listener's files aren't at the path their own config declares. If you find a reviewer
+  who publishes both rigs, run:
+  `python -m squigmatch derive-rig-comp --db711 <url> --db5128 <url>`
+* **Headphone rigs.** squig.link doesn't label headphone rigs, only whether a database is a 5128. SquigMatch treats
+  the rest as one "hp" group. When source and target come from different reviewers it shows a note, because GRAS,
+  EARS and other rigs differ. For best results use the same reviewer for both, or stack several reviewers.
+* **Names come from the reviewers.** The short names in profile file names keep each reviewer's spelling (e.g.
+  "hd 650"). You can edit the name in the push dialog.
+* **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
+  5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.

@@ -1,0 +1,5 @@
+# Store text with LF in the repository and check it out with LF everywhere, so diffs stay clean on any machine.
+* text=auto eol=lf
+*.exe binary
+*.ico binary
+*.png binary
