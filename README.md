@@ -16,8 +16,8 @@ response into the target's. It exports to Equalizer APO, Wavelet, or a table for
   text, tips, nozzle/filter/mode and rig. Send any row to the source or target.
 * **Push to Equalizer APO** saves the profile as `<source> to <target>.txt`, for example
   `Performer8 to Monarch MkIV.txt`, and lets you edit the name first. It then points config.txt at it, using one
-  marked `Include:` line that SquigMatch replaces on each push. Nothing else in config.txt is touched, and it asks
-  before the first change. Exports default to the same name.
+  marked block at the end that SquigMatch replaces on each push. The rest of config.txt is kept byte for byte, and
+  it asks before the first change and before replacing any file it didn't write. Exports default to the same name.
 * **1–100 bands.** The 5 / 8 / 10 / 15 / 20 presets stay. Above 30 bands, **🧪 placebo mode** kicks in: it works as
   well as you believe it does. A 100-band fit takes about 20 s.
 
@@ -34,13 +34,17 @@ response into the target's. It exports to Equalizer APO, Wavelet, or a table for
 pip install -r requirements.txt
 ```
 
+`requirements.txt` gives the oldest versions that work. `requirements-lock.txt` pins the exact versions the tests
+and the released exes are built with.
+
 ### Building the script and exes
 
 ```bash
 python packaging/build.py
 ```
 
-This regenerates `dist/SquigMatch.py` from the package, then builds both exes with PyInstaller (`pip install pyinstaller`).
+This regenerates `dist/SquigMatch.py` from the package, then builds both exes with PyInstaller
+(`pip install -r requirements-build.txt`). `python packaging/smoke_test.py` then checks all three files start and work.
 Use `--script` to only rebuild the script, or `--onedir` to build exe folders, which start faster but aren't a single
 file. The script is generated, so never edit it by hand: change the package and rebuild.
 
@@ -62,8 +66,10 @@ python -m squigmatch match "Blessing 2" "Truthear Hexa" --stack-all --tilt -0.3 
 python -m squigmatch match --headphones "HD 600" "HD 650" --bands 10
 ```
 
-* Queries match every word against `model — [reviewer | rig]`, so add the reviewer's name to choose whose measurement.
-* `--stack-all` takes the median of every reviewer's measurement on the same rig.
+* Every word of a query must appear in the model, brand, reviewer, rig or a variant name, so add the reviewer's
+  name to choose whose measurement.
+* `--stack-all` takes the median of every reviewer's measurement of that model on the same rig, and reports how
+  many it used.
 * `--format`: `apo` (default; also AutoEq ParametricEQ.txt / Peace / Poweramp), `wavelet`, `wavelet-clone`, `device`.
 * `--headphones` searches and matches headphones instead of IEMs (also works with `search`).
 * `python -m squigmatch devices` lists device profiles.
@@ -74,7 +80,26 @@ python -m squigmatch match --headphones "HD 600" "HD 650" --bands 10
 python -m unittest discover -s tests -t .
 ```
 
-There are 60 tests and none of them use the network. They include an end-to-end GUI test that runs off-screen.
+None of the tests use the network. They include an end-to-end GUI test that runs off-screen.
+`python packaging/test_single_file.py` runs the same tests against the generated single-file script.
+
+## Versions and releases
+
+The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
+
+* **Version numbers** are `MAJOR.MINOR.PATCH` and live in one place, `squigmatch/__init__.py`. Every release has a
+  git tag (`v7.1.0`) and a section in [CHANGELOG.md](CHANGELOG.md).
+* **Day to day:** commit changes as usual and describe each one under `## [Unreleased]` in the changelog. Every
+  push to `main` runs the tests on GitHub (the *Tests* workflow).
+* **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
+  the new version, commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe` and
+  `SquigMatch.py`, smoke-tests them and publishes them as a release (the *Release* workflow).
+
+```bash
+python packaging/release.py cut 7.2.0 --push
+```
+
+Add `--dry-run` to see what it would do without changing anything.
 
 ## How the fit works
 
@@ -86,9 +111,9 @@ There are 60 tests and none of them use the network. They include an end-to-end 
    extra bands stop paying off.
 3. **Gradients are exact.** They use complex-step derivatives of the RBJ biquad coefficients. Tests check them against
    finite differences.
-4. **The treble is trusted less.** Couplers aren't reliable up there, so weights roll off above 8 kHz, the difference
-   is smoothed to 1/3 octave above 5 kHz, and what the target asks for above 10 kHz is capped (default +6 dB relative
-   to the mids).
+4. **The treble is trusted less.** Couplers aren't reliable up there, so weights roll off above 8 kHz, smoothing
+   widens from 1/12 octave at 5 kHz to 1/3 octave at 10 kHz, and what the target asks for above 10 kHz is capped
+   (default +6 dB relative to the mids).
 5. **Inaudible bands are dropped.** Filters under 0.1 dB are removed from the result.
 6. **Big band counts stay fast.** Up to 24 bands, every band is re-polished after each addition. Beyond that, only the
    new band's neighbours (within an octave) are, with a full re-polish every 10 bands and at the end.
@@ -113,7 +138,8 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `ui/` | Main window with IEM and Headphones tabs (`workspace.py`), library window, background task runner (newest result wins), crash-proof exception hooks |
 | `cli.py` | Headless commands |
 | `ui/icon.py` | The app icon, drawn in code (used by the window and the exe) |
-| `packaging/` | `build.py` (one command builds everything), `make_single_file.py`, the exe entry points |
+| `packaging/` | `build.py` (one command builds everything), `make_single_file.py`, the exe entry points, `smoke_test.py`, `release.py` (versions, changelog, tags) |
+| `.github/workflows/` | `tests.yml` (every push) and `release.yml` (every version tag) |
 
 Caches, the error log, your library and your device list live in `~/.squigmatch` (override with `SQUIGMATCH_HOME`).
 

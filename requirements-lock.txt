@@ -1,0 +1,13 @@
+# Exact versions the app is tested and released with. CI and release builds install from this file,
+# so an exe built on GitHub matches one built on the development PC.
+# requirements.txt keeps the looser minimums for people running the script themselves.
+numpy==2.2.6
+scipy==1.15.3
+PyQt6==6.11.0
+PyQt6-Qt6==6.11.2
+PyQt6-sip==13.13.0
+pyqtgraph==0.14.0
+sounddevice==0.5.6
+soundfile==0.14.0
+# Not pinned on purpose: requests brings the HTTPS certificate bundle, which should stay current.
+requests>=2.31,<3

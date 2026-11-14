@@ -1,0 +1,147 @@
+import importlib.util
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE_PY = ROOT / "packaging" / "release.py"
+
+SAMPLE = """# Changelog
+
+Intro text.
+
+## [Unreleased]
+
+### Added
+- A new thing — with a dash.
+
+## [7.1.0] - 2026-11-08
+
+### Fixed
+- An old bug.
+
+## [7.0.0] - 2026-11-07
+
+First.
+
+[Unreleased]: https://example.test/repo/compare/v7.1.0...HEAD
+[7.1.0]: https://example.test/repo/releases/tag/v7.1.0
+"""
+
+
+def load_release():
+    spec = importlib.util.spec_from_file_location("squigmatch_release_tool", RELEASE_PY)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@unittest.skipUnless(RELEASE_PY.exists(), "release tooling is only present in a repository checkout")
+class ReleaseToolTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rel = load_release()
+
+    def test_repository_version_matches_changelog(self):
+        """The hygiene check CI runs: __version__ must equal the newest release in CHANGELOG.md."""
+        version = self.rel.check(ROOT)
+        from squigmatch import __version__
+        self.assertEqual(version, __version__)
+
+    def test_sections_and_notes(self):
+        rel = self.rel
+        self.assertEqual([(n, d) for n, d, _ in rel.sections(SAMPLE)],
+                         [("Unreleased", None), ("7.1.0", "2026-11-08"), ("7.0.0", "2026-11-07")])
+        self.assertEqual(rel.latest_release(SAMPLE), "7.1.0")
+        self.assertEqual(rel.notes_for(SAMPLE, "7.1.0"), "### Fixed\n- An old bug.")
+        self.assertEqual(rel.notes_for(SAMPLE, "7.0.0"), "First.")  # link definitions are not part of the notes
+        with self.assertRaises(rel.ReleaseError):
+            rel.notes_for(SAMPLE, "9.9.9")
+
+    def test_cut_moves_unreleased_and_updates_links(self):
+        rel = self.rel
+        out = rel.cut(SAMPLE, "7.2.0", "2026-12-01", repo_url="https://example.test/repo")
+        self.assertEqual([(n, d) for n, d, _ in rel.sections(out)][:3],
+                         [("Unreleased", None), ("7.2.0", "2026-12-01"), ("7.1.0", "2026-11-08")])
+        self.assertEqual(rel.notes_for(out, "7.2.0"), "### Added\n- A new thing — with a dash.")
+        self.assertEqual(rel.sections(out)[0][2], "")  # fresh, empty Unreleased
+        self.assertIn("[Unreleased]: https://example.test/repo/compare/v7.2.0...HEAD\n"
+                      "[7.2.0]: https://example.test/repo/releases/tag/v7.2.0\n"
+                      "[7.1.0]: https://example.test/repo/releases/tag/v7.1.0", out)
+        self.assertEqual(rel.latest_release(out), "7.2.0")
+
+    def test_cut_refuses_bad_input(self):
+        rel = self.rel
+        empty = SAMPLE.replace("### Added\n- A new thing — with a dash.\n\n", "")
+        for text, version in ((empty, "7.2.0"), (SAMPLE, "7.1.0"), (SAMPLE, "7.2"), (SAMPLE.replace("[Unreleased]", "[Next]"), "7.2.0")):
+            with self.assertRaises(rel.ReleaseError):
+                rel.cut(text, version, "2026-12-01")
+
+    def test_version_file_helpers(self):
+        rel = self.rel
+        text = '"""Doc."""\n__version__ = "7.1.0"\n'
+        self.assertEqual(rel.read_version(text), "7.1.0")
+        self.assertEqual(rel.set_version(text, "7.2.0"), '"""Doc."""\n__version__ = "7.2.0"\n')
+        self.assertLess(rel.parse_version("7.9.0"), rel.parse_version("7.10.0"))  # numeric, not alphabetical
+        with self.assertRaises(rel.ReleaseError):
+            rel.read_version("version = 1")
+
+
+@unittest.skipUnless(RELEASE_PY.exists() and shutil.which("git"), "needs the release tooling and git")
+class CutReleaseInTemporaryRepoTests(unittest.TestCase):
+    def setUp(self):
+        self.rel = load_release()
+        self.tmp = Path(tempfile.mkdtemp(prefix="squigmatch-release-"))
+        (self.tmp / "squigmatch").mkdir()
+        (self.tmp / "squigmatch" / "__init__.py").write_text('__version__ = "7.1.0"\n', encoding="utf-8")
+        (self.tmp / "CHANGELOG.md").write_text(SAMPLE, encoding="utf-8", newline="\n")
+        for args in (["init", "-q", "-b", "main"], ["config", "user.name", "Test"], ["config", "user.email", "test@example.test"],
+                     ["config", "commit.gpgsign", "false"], ["config", "tag.gpgsign", "false"],
+                     ["add", "."], ["commit", "-q", "-m", "start"]):
+            self.git(*args)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def git(self, *args):
+        r = subprocess.run(["git", *args], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def cut(self, version, **kw):
+        return self.rel.cut_release(version, root=self.tmp, skip_tests=True, today="2026-12-01", say=lambda _m: None, **kw)
+
+    def test_cut_commits_and_tags(self):
+        self.assertEqual(self.cut("7.2.0"), "v7.2.0")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Release 7.2.0")
+        self.assertEqual(self.git("describe", "--tags", "--exact-match"), "v7.2.0")
+        self.assertEqual(self.rel.check(self.tmp, tag="v7.2.0"), "7.2.0")
+        self.assertNotIn(b"\r\n", (self.tmp / "CHANGELOG.md").read_bytes())
+        with self.assertRaises(self.rel.ReleaseError):
+            self.rel.check(self.tmp, tag="v7.3.0")
+
+    def test_dry_run_changes_nothing(self):
+        head = self.git("rev-parse", "HEAD")
+        self.cut("7.2.0", dry_run=True)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("tag", "--list"), "")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_refuses_dirty_tree_old_version_and_wrong_branch(self):
+        with self.assertRaises(self.rel.ReleaseError):
+            self.cut("7.1.0")  # not newer
+        (self.tmp / "notes.txt").write_text("uncommitted", encoding="utf-8")
+        with self.assertRaises(self.rel.ReleaseError):
+            self.cut("7.2.0")
+        (self.tmp / "notes.txt").unlink()
+        self.git("checkout", "-q", "-b", "feature")
+        with self.assertRaises(self.rel.ReleaseError):
+            self.cut("7.2.0")
+        self.assertEqual(self.git("tag", "--list"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

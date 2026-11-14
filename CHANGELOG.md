@@ -1,0 +1,128 @@
+# Changelog
+
+Every release of SquigMatch is listed here, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+Version numbers are `MAJOR.MINOR.PATCH`:
+
+- **PATCH** (7.1.0 → 7.1.1): bug fixes only.
+- **MINOR** (7.1.x → 7.2.0): new features; your saved lists and settings keep working.
+- **MAJOR** (7.x → 8.0.0): changes that break saved settings, file formats or command-line options.
+
+## [Unreleased]
+
+Fixes from a full code review of 7.1.0. The squig.link index is rebuilt once after updating.
+
+### Fixed
+
+**Push to Equalizer APO**
+- A profile named `config` replaced Equalizer APO's own `config.txt`, losing your settings. That name is now refused.
+- A push could leave `config.txt` empty when it was saved as ANSI and the profile name had characters ANSI can't
+  hold (for example `Ω`). The name is now checked before anything is written.
+- `config.txt` is kept byte for byte outside SquigMatch's own block: no byte-order mark is added, line endings and
+  blank lines stay as they were, and UTF-16 files are no longer scrambled.
+- A file in the config folder that SquigMatch didn't write is no longer replaced without asking.
+- The pushed profile applies to every device and channel. Before, if `config.txt` ended in a `Device:` or
+  `Channel:` section, the profile only applied to that one.
+
+**Finding and loading**
+- IEMs whose name ends in a word like "Reference", "Silver" or "Red" were indexed without it ("CrinEar Reference"
+  became "CrinEar") and could not be found by name. Such a word is now only treated as a variant when the same
+  reviewer also lists the plain model or another version of it. "Zero:RED" is no longer merged into "Zero".
+- Search matched the "(3 variants)" tag in the list text, so "aria" returned thousands of unrelated IEMs and
+  "blessing 3" returned the Blessing 2. Search now looks at the model, brand, reviewer, rig and variant names.
+- **Stack all** and `--stack-all` silently stopped at 12 reviewers and could leave out the one you picked. They now
+  use every reviewer, count different spellings of a model ("Blessing 2", "Blessing2") as the same one, and say how
+  many were used.
+- After **Stack all**, **+ Mine** and **☆** saved the wrong reviewer's measurement.
+- Two variants with the same name could not both be saved, and loading the second gave you the first.
+- Variant names lost a bracket ("Pre-2019) (Tips: Stock").
+- A sign-in or error page received instead of a measurement made that measurement count as missing for a day.
+- A damaged `library.json` could stop the app from starting.
+
+**EQ and export**
+- The preamp ignored boost below 20 Hz and above 20 kHz, so a low shelf could clip by up to about 4 dB.
+- For a device without shelf filters, the device table listed shelves as peaking filters, with no warning, which
+  sounds several dB different. Shelves are now shown as shelves, with a warning in the file.
+- Device values could be rounded to just outside the device's limits.
+- Measurement files with decimal commas and spaces or tabs between columns ("20,000 85,376") were misread
+  without any error.
+- **Loudness-match bypass** was only accurate for pink noise. With a bass boost, the kick-drum test signal played
+  about 5 dB louder than its bypass. The match is now worked out for whichever signal or file is playing.
+
+**Command line**
+- `--bands 0` or a negative number quietly fitted one band; it is now an error.
+- The "give a source or target" message named options that don't exist, and only appeared after the whole index
+  had been built.
+- Device limit warnings are shown for the default output format too, not only `--format device`.
+- `match --src-file mine.txt "Hexa"` now treats the one name as the target.
+
+### Changed
+- The app starts without the listening panel if the audio system fails to start, instead of not starting at all.
+
+### Added
+- `SquigMatch.exe --self-test report.json` starts the app without showing a window, writes what it found and
+  exits. The release build uses it to check each exe before it is published.
+
+## [7.1.0] - 2026-11-08
+
+### Added
+- **Headphones tab** with every feature of the IEM tab and its own index of squig.link's headphone databases.
+  On the command line, use `--headphones`.
+- **My IEMs / My headphones and Favourites.** Save the loaded source or target (including its exact tip, nozzle
+  or mode variant) and load it again from the Quick pick menus.
+- **Library window** to browse every IEM or headphone, or just your lists, filtered by brand, model, reviewer,
+  tips, nozzle/filter/mode and rig.
+- **Up to 100 bands**, with placebo mode above 30. Fits above 24 bands polish only the new band's neighbours,
+  which keeps a 100-band fit to seconds rather than minutes.
+- Measurements stored as several seatings per channel (`L1`, `L2`, …) are found and averaged.
+
+### Changed
+- **Push to Equalizer APO** saves the profile as `<source> to <target>.txt` (editable before saving) and makes it
+  the active profile through one marked `Include:` line in `config.txt`.
+- Exports default to the same `<source> to <target>` name.
+- The frequency axis shows 20 / 50 / 100 … 10k / 20k labels.
+
+### Fixed
+- Two headphone databases were listed among the IEMs.
+- The frequency-range shading on the graph was solid red and green instead of faint tints.
+
+## [7.0.0] - 2026-11-07
+
+A complete rewrite of the original single-file script as a tested package.
+
+### Added
+- Command line (`python -m squigmatch match / search / devices`).
+- Unit tests for the maths, squig.link parsing, exports, audio and the interface.
+- Device profiles that limit the fit to what a device's PEQ can do, with a table export.
+- Median averaging across reviewers, with a spread band on the graph and more weight where reviewers agree.
+- Error-versus-bands chart showing where extra bands stop helping.
+- Loudness-matched A/B listening (K-weighted).
+- Index cache (3 days) and measurement cache (30 days).
+- Single-file script (`SquigMatch.py`) and Windows exes (`SquigMatch.exe`, `squigmatch-cli.exe`).
+
+### Changed
+- **New fitting method:** the level difference is solved directly, bands are added one at a time where they help
+  most, gradients are exact, and the treble is trusted less. Same accuracy as the old 72-start search in about a
+  tenth of the time.
+- Preferences (tilt, bass, treble, ear gain) are built from real filters, so the target on screen is what gets exported.
+- Start-up dropped from 8.6 s to 2.4 s.
+
+### Fixed
+- The squig.link directory was parsed wrongly: 10 bogus URLs instead of 124 databases.
+- Measurements that didn't cover 20 Hz–20 kHz were extrapolated to absurd values (−150 dB).
+- Preference shelves were counted twice after a fit.
+- A slow download could overwrite a newer selection.
+- Any error inside a button handler closed the app without a message.
+- Filter markers were drawn off-screen.
+- Changing the band count during playback could crash the audio stream.
+- Swap didn't swap the variant lists.
+- Measurements from different rigs (711 and 5128) could be averaged or matched without warning.
+- Push to Equalizer APO wrote a file that Equalizer APO never loaded.
+
+### Removed
+- Unused GPU, SIMD and telemetry code, and the torch, cupy and numba imports it needed.
+
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.1.0...HEAD
+[7.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.0
+[7.0.0]: https://github.com/3nz0fred/squigmatch/blob/v7.1.0/CHANGELOG.md
