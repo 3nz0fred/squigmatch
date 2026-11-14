@@ -16,11 +16,13 @@ COLUMNS = ("★", "Mine", "Brand", "Model", "Variant", "Reviewer", "Rig")
 
 
 class _Rows(QAbstractTableModel):
-    """Rows are (LibraryItem, variant_label). Built in Python, displayed virtually: 20k+ rows stay snappy."""
+    """Rows are (LibraryItem, variant_label, whole_model). Built in Python, displayed virtually: 20k+ rows stay
+    snappy. A whole-model row ("3 variants") stands for every variant of that entry; any other row is one
+    exact variant."""
 
     def __init__(self):
         super().__init__()
-        self.rows: list[tuple[library.LibraryItem, str]] = []
+        self.rows: list[tuple[library.LibraryItem, str, bool]] = []
         self.fav_keys: set = set()
         self.mine_keys: set = set()
 
@@ -44,12 +46,22 @@ class _Rows(QAbstractTableModel):
     def entry_key(item):
         return f"{item.base_url}|{item.model.lower()}" if not item.path else item.key
 
+    @classmethod
+    def row_key(cls, row):
+        """The key a row is marked by: the whole entry for a whole-model row, the exact variant otherwise."""
+        item, _label, whole = row
+        return cls.entry_key(item) if whole else item.key
+
+    def marked(self, row, keys) -> bool:
+        return self.row_key(row) in keys
+
     def _cell(self, r, c):
-        item, variant_label = self.rows[r]
+        row = self.rows[r]
+        item, variant_label, _whole = row
         if c == 0:
-            return "★" if (item.key in self.fav_keys or self.entry_key(item) in self.fav_keys) else ""
+            return "★" if self.marked(row, self.fav_keys) else ""
         if c == 1:
-            return "✓" if (item.key in self.mine_keys or self.entry_key(item) in self.mine_keys) else ""
+            return "✓" if self.marked(row, self.mine_keys) else ""
         return (item.brand, item.model, variant_label, item.reviewer, item.rig)[c - 2]
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
@@ -68,14 +80,20 @@ class _Rows(QAbstractTableModel):
             return
 
         def key(row):
-            item, label = row
+            item, label, _whole = row
             if column in (0, 1):
                 keys = self.fav_keys if column == 0 else self.mine_keys
-                return (0 if (item.key in keys or self.entry_key(item) in keys) else 1, item.model.casefold())
+                return (0 if self.marked(row, keys) else 1, item.model.casefold())
             return str((item.brand, item.model, label, item.reviewer, item.rig)[column - 2]).casefold()
 
         self.layoutAboutToBeChanged.emit()
+        # Keep the selection on the same item, not the same row number, while the rows move.
+        old = self.persistentIndexList()
+        held = [self.rows[i.row()] if i.isValid() and i.row() < len(self.rows) else None for i in old]
         self.rows.sort(key=key, reverse=order == Qt.SortOrder.DescendingOrder)
+        where = {id(r): n for n, r in enumerate(self.rows)}
+        self.changePersistentIndexList(old, [self.index(where[id(r)], i.column()) if r is not None else QModelIndex()
+                                             for r, i in zip(held, old)])
         self.layoutChanged.emit()
 
 
@@ -214,25 +232,31 @@ class LibraryWindow(QDialog):
                 if keep is None:
                     continue
                 variants = e.get("variants") or [{"name": squig.DEFAULT_VARIANT, "file": ""}]
-                if per_variant:
-                    for i in keep:
-                        rows.append((library.item_from_entry(e, variants[i]), variants[i]["name"]))
+                if per_variant or len(variants) == 1:
+                    for i in (keep if per_variant else [0]):
+                        rows.append((library.item_from_entry(e, variants[i]), variants[i]["name"], False))
                 else:
-                    label = variants[0]["name"] if len(variants) == 1 else f"{len(variants)} variants"
-                    rows.append((library.item_from_entry(e, variants[0]), label))
+                    rows.append((library.item_from_entry(e, variants[0]), f"{len(variants)} variants", True))
             total = len(self.ws.index)
         else:
             items = self.ws.library.get(self.kind, scope)
-            rows = [(it, it.variant or squig.DEFAULT_VARIANT) for it in items if library.match_item(it, f)]
+            rows = [(it, it.variant or squig.DEFAULT_VARIANT, False) for it in items if library.match_item(it, f)]
             total = len(items)
 
         fav = self.ws.library.get(self.kind, library.FAVOURITES)
         mine = self.ws.library.get(self.kind, library.OWNED)
         fav_keys = {i.key for i in fav} | {_Rows.entry_key(i) for i in fav}
         mine_keys = {i.key for i in mine} | {_Rows.entry_key(i) for i in mine}
+        selected = self._selected_row()
         self.model.set_rows(rows, fav_keys, mine_keys)
         hh = self.table.horizontalHeader()
         self.model.sort(hh.sortIndicatorSection(), hh.sortIndicatorOrder())
+        if selected is not None:  # keep the same item selected after a filter change or a list toggle
+            want = (_Rows.row_key(selected), selected[1])
+            for n, r in enumerate(self.model.rows):
+                if (_Rows.row_key(r), r[1]) == want:
+                    self.table.selectRow(n)
+                    break
         loading = " (index still loading…)" if scope == SCOPE_ALL and not self.ws.index else ""
         self.count_lbl.setText(f"Showing {len(rows):,} of {total:,}{loading}")
 
@@ -258,11 +282,15 @@ class LibraryWindow(QDialog):
         self.apply()
 
     # ------------------------------------------------------------------ actions
-    def selected_item(self) -> library.LibraryItem | None:
-        sel = self.table.selectionModel().selectedRows()
-        if not sel:
+    def _selected_row(self):
+        sel = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        if not sel or sel[0].row() >= len(self.model.rows):
             return None
-        return self.model.rows[sel[0].row()][0]
+        return self.model.rows[sel[0].row()]
+
+    def selected_item(self) -> library.LibraryItem | None:
+        row = self._selected_row()
+        return row[0] if row is not None else None
 
     def send(self, side):
         item = self.selected_item()
@@ -273,11 +301,21 @@ class LibraryWindow(QDialog):
         self.count_lbl.setText(f"Loading {item.display()} as {side}…")
 
     def toggle(self, name):
-        item = self.selected_item()
-        if item is None:
+        row = self._selected_row()
+        if row is None:
             self.count_lbl.setText("Select a row first.")
             return
-        now_in = self.ws.library.toggle(self.kind, name, item)
-        self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
-                                   f"{'to' if now_in else 'from'} {self.ws.list_title(name)}.")
+        item, _label, whole = row
+        title = self.ws.list_title(name)
+        saved = [i for i in self.ws.library.get(self.kind, name) if _Rows.entry_key(i) == _Rows.entry_key(item)]
+        if whole and saved:
+            # The row is marked because some variant of it is saved: switching it off removes them all.
+            for i in saved:
+                self.ws.library.remove(self.kind, name, i)
+            what = saved[0].display() if len(saved) == 1 else f"{len(saved)} variants of {item.model}"
+            self.ws.status_lbl.setText(f"Removed {what} from {title}.")
+        else:
+            now_in = self.ws.library.toggle(self.kind, name, item)
+            self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
+                                       f"{'to' if now_in else 'from'} {title}.")
         self.ws.refresh_library_views()

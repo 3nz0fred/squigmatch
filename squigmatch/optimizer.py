@@ -23,7 +23,8 @@ from scipy.optimize import minimize
 from . import dsp
 from .dsp import FREQ_GRID, GRID_OCT_STEP, PEQFilter
 
-LOG10_SHELF_Q = (math.log10(0.4), math.log10(1.5))
+SHELF_Q = (0.4, 1.5)         # outside this an RBJ shelf over/undershoots audibly
+SHELF_Q_START = 0.707
 PLACEBO_BANDS = 30           # beyond this you are fitting measurement noise (the UI says so, cheerfully)
 FULL_POLISH_MAX_BANDS = 24   # above this, new bands are polished locally (see fit())
 REFRESH_EVERY = 10           # ...with a full re-polish every this many added bands
@@ -62,7 +63,8 @@ class OptimizerConfig:
     q_soft_max: float = 4.0               # Q above this costs a little extra
     q_penalty: float = 0.05
     cap_penalty: float = 0.5
-    level_penalty: float = 0.02           # keeps the EQ centred at 0 dB in the mids (300 Hz - 3 kHz)
+    level_penalty: float = 0.005          # nudges the EQ towards 0 dB in the mids (300 Hz - 3 kHz); kept small
+                                          # because it biases fits whose real difference sits in the mids
     fs: float = dsp.FS_DEFAULT
     polish_iters: int = 60
     final_iters: int = 400
@@ -99,18 +101,36 @@ def default_weights(cfg: OptimizerConfig, valid=None) -> np.ndarray:
     return w
 
 
+def _q_range(cfg: OptimizerConfig):
+    """The Q limits of the config (a device's or the user's), as a valid (lo, hi) pair."""
+    lo, hi = float(cfg.min_q), float(cfg.max_q)
+    return (lo, max(lo, hi))
+
+
+def shelf_q_range(cfg: OptimizerConfig):
+    """Shelf Q: the usable shelf range, inside the config's own Q limits (a device's always win)."""
+    q_lo, q_hi = _q_range(cfg)
+    lo, hi = max(SHELF_Q[0], q_lo), min(SHELF_Q[1], q_hi)
+    if lo > hi:  # the device can't do a well-behaved shelf: use its limit nearest to one
+        lo = hi = min(max(SHELF_Q_START, q_lo), q_hi)
+    return lo, hi
+
+
 def _bounds_for(code: int, cfg: OptimizerConfig):
     gain = (cfg.max_cut_db, cfg.max_boost_db)
-    if code == 1:
-        lo = max(20.0, cfg.min_freq)
-        hi = max(lo * 1.5, min(400.0, cfg.max_freq / 2))
-        return [(math.log10(lo), math.log10(hi)), gain, LOG10_SHELF_Q]
-    if code == 2:
-        hi = min(16000.0, cfg.max_freq)
-        lo = min(max(2000.0, cfg.min_freq * 2), hi / 1.5)
-        return [(math.log10(lo), math.log10(hi)), gain, LOG10_SHELF_Q]
-    return [(math.log10(cfg.min_freq), math.log10(cfg.max_freq)), gain,
-            (math.log10(cfg.min_q), math.log10(cfg.max_q))]
+    if code in (1, 2):
+        q_lo, q_hi = shelf_q_range(cfg)
+        q = (math.log10(q_lo), math.log10(q_hi))
+        if code == 1:
+            lo = max(20.0, cfg.min_freq)
+            hi = max(lo * 1.5, min(400.0, cfg.max_freq / 2))
+        else:
+            hi = min(16000.0, cfg.max_freq)
+            lo = min(max(2000.0, cfg.min_freq * 2), hi / 1.5)
+        return [(math.log10(lo), math.log10(hi)), gain, q]
+    q_lo, q_hi = _q_range(cfg)
+    return [(math.log10(cfg.min_freq), math.log10(max(cfg.max_freq, cfg.min_freq))), gain,
+            (math.log10(q_lo), math.log10(q_hi))]
 
 
 class _Problem:
@@ -223,7 +243,7 @@ def _candidate_regions(need, w, mask, cfg: OptimizerConfig, top=6):
         fc = float(np.clip(FREQ_GRID[i], cfg.min_freq, cfg.max_freq))
         gain = float(np.clip(s[i], cfg.max_cut_db, cfg.max_boost_db))
         bw = float(np.clip(0.5 * (b - a) * GRID_OCT_STEP, 0.15, 3.0))
-        q = float(np.clip(math.sqrt(2 ** bw) / (2 ** bw - 1), cfg.min_q, cfg.max_q))
+        q = float(np.clip(math.sqrt(2 ** bw) / (2 ** bw - 1), *_q_range(cfg)))
         out.append(np.array([math.log10(fc), gain, math.log10(q)]))
     return out
 
@@ -272,7 +292,14 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
     cfg = cfg or OptimizerConfig()
     t0 = time.perf_counter()
     delta_raw = np.asarray(target_spl, dtype=np.float64) - np.asarray(source_spl, dtype=np.float64)
-    delta = dsp.smooth_variable(delta_raw) if cfg.smoothing else delta_raw.copy()
+    delta = delta_raw.copy()
+    if valid is not None and np.any(valid) and not np.all(valid):
+        # Outside a file's coverage the curves only hold their edge value. Hold the *difference* there
+        # instead, so smoothing can't pull meaningless values into the measured range.
+        idx = np.flatnonzero(valid)
+        delta = np.interp(np.arange(delta.size), idx, delta[idx])
+    if cfg.smoothing:
+        delta = dsp.smooth_variable(delta)
     # Cap what the target *asks for* above the treble-cap frequency. Penalising the EQ alone left the fit
     # pressing against the limit and burning bands on a plateau there (measured: 5 of 10 bands above 9 kHz).
     asked_mid = float(np.mean(delta[dsp.band_mask(300.0, 3000.0)]))
@@ -349,7 +376,7 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
             for code, region, fc in ((1, low, 105.0), (2, high, 4000.0)):
                 b = _bounds_for(code, cfg)
                 g0 = float(np.clip(np.mean(need[region]) if region.any() else 0.0, *b[1]))
-                x = np.r_[x, float(np.clip(math.log10(fc), *b[0])), g0, math.log10(0.707)]
+                x = np.r_[x, float(np.clip(math.log10(fc), *b[0])), g0, float(np.clip(math.log10(SHELF_Q_START), *b[2]))]
                 codes.append(code)
                 bounds += b
             x = polish(x, codes, bounds, cfg.polish_iters)

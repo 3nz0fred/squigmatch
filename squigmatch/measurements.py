@@ -50,21 +50,68 @@ def _hold_edges(y, valid):
     return np.interp(np.arange(y.size), idx, y[idx])
 
 
+def _nan_stats(a):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns outside coverage
+        return np.nanmedian(a, axis=0), np.nanmin(a, axis=0), np.nanmax(a, axis=0), np.nanstd(a, axis=0)
+
+
+def common_rig(rigs) -> str:
+    """The stack's rig. A local file ("unknown") takes on the rig of the measurements it is averaged with."""
+    known = set(rigs) - {"unknown"}
+    if len(known) > 1:
+        return "mixed"
+    return known.pop() if known else "unknown"
+
+
 def summarize(stack: list[Measurement]) -> StackSummary | None:
     if not stack:
         return None
     a = np.vstack([np.where(m.valid, m.aligned(), np.nan) for m in stack])
-    valid = np.any(np.isfinite(a), axis=0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns outside coverage
-        med = np.nanmedian(a, axis=0)
-        lo, hi = np.nanmin(a, axis=0), np.nanmax(a, axis=0)
-        std = np.nanstd(a, axis=0) if len(stack) > 1 else np.zeros(a.shape[1])
+    covered = np.isfinite(a)
+    valid = covered.any(axis=0)
+    if len(stack) > 1 and not covered.all():
+        # Curves that cover less than the others would make the median jump where they end, and a curve
+        # missing part of 300 Hz - 3 kHz is levelled on fewer points than the rest. So: level each partial
+        # curve to the median of the others where they overlap, and continue it past its own edges
+        # following the shape of the others, anchored to its last measured value.
+        mid = dsp.band_mask(*ALIGN_BAND)
+        for i in np.flatnonzero(~covered.all(axis=1)):
+            others = np.delete(a, i, axis=0)
+            ref = _nan_stats(others)[0] if np.isfinite(others).any() else None
+            if ref is None:
+                continue
+            row = a[i]
+            both = np.isfinite(row) & np.isfinite(ref)
+            band = both & mid
+            if band.any() or both.any():
+                row = row - float(np.mean((row - ref)[band if band.any() else both]))
+            have = np.flatnonzero(np.isfinite(row))
+            ref_ok = np.isfinite(ref)
+            if have.size:
+                first, last = have[0], have[-1]
+                lo_fill = (np.arange(row.size) < first) & ref_ok
+                hi_fill = (np.arange(row.size) > last) & ref_ok
+                if np.isfinite(ref[first]):
+                    row[lo_fill] = row[first] + ref[lo_fill] - ref[first]
+                if np.isfinite(ref[last]):
+                    row[hi_fill] = row[last] + ref[hi_fill] - ref[last]
+                gaps = ~np.isfinite(row) & ref_ok  # holes inside the coverage
+                good = np.flatnonzero(np.isfinite(row) & ref_ok)
+                if gaps.any() and good.size:
+                    row[gaps] = np.interp(np.flatnonzero(gaps), good, (row - ref)[good]) + ref[gaps]
+            a[i] = row
+    med, lo, hi, std = _nan_stats(a)
     med, lo, hi = (_hold_edges(np.nan_to_num(v), valid) for v in (med, lo, hi))
-    std = np.nan_to_num(std)
-    rigs = {m.rig for m in stack}
+    if len(stack) > 1:
+        # Agreement only means something where at least two curves were really measured.
+        measured_twice = covered.sum(axis=0) >= 2
+        std_real = np.where(measured_twice, std, np.nan)
+        std = _hold_edges(np.nan_to_num(std_real), measured_twice) if measured_twice.any() else np.nan_to_num(std)
+    else:
+        std = np.zeros(a.shape[1])
     return StackSummary(spl=med, valid=valid, lo=lo, hi=hi, std=std, n=len(stack),
-                        rig=rigs.pop() if len(rigs) == 1 else "mixed", labels=[m.label for m in stack])
+                        rig=common_rig(m.rig for m in stack), labels=[m.label for m in stack])
 
 
 def agreement_weights(src: StackSummary | None, tgt: StackSummary | None, sigma0_db=1.5) -> np.ndarray:

@@ -29,12 +29,22 @@ def _user_file():
 
 
 def _load_curve():
+    """The user's compensation curve, or (None, None, "unavailable") if there is none or it doesn't make sense."""
     try:
         p = _user_file()
         if p.exists():
             d = json.loads(p.read_text(encoding="utf-8"))
-            return np.asarray(d["freqs"], float), np.asarray(d["db"], float), d.get("source", str(p))
-    except (OSError, ValueError, KeyError):
+            if isinstance(d, dict) and isinstance(d.get("freqs"), list) and isinstance(d.get("db"), list):
+                f = np.asarray(d["freqs"], float)
+                db = np.asarray(d["db"], float)
+                ok = (f.ndim == 1 and f.shape == db.shape and f.size >= 2 and np.all(np.isfinite(f))
+                      and np.all(np.isfinite(db)) and np.all(f > 0))
+                if ok:
+                    order = np.argsort(f)
+                    f, db = f[order], db[order]
+                    if np.all(np.diff(f) > 0):
+                        return f, db, str(d.get("source", p))
+    except (OSError, ValueError, TypeError):
         pass
     return None, None, "unavailable"
 

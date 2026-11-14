@@ -156,7 +156,7 @@ class AudioEngine:
         if self.mode == "eq":
             out = y * eq_gain
         elif self.mode == "delta":
-            out = y * eq_gain - x * bypass   # what the EQ adds/removes, level-matched
+            out = (y - x) * eq_gain   # only what the EQ adds or removes: silent wherever the EQ is flat
         else:
             out = x * bypass
         return np.clip(out, -0.99, 0.99).astype(np.float32)

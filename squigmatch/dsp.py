@@ -110,10 +110,24 @@ FINE_GRID = _peak_grid(FS_DEFAULT)
 
 
 def peak_gain_db(filters, fs=FS_DEFAULT) -> float:
-    """Max boost of the cascade anywhere from DC to Nyquist, on a grid fine enough for narrow peaks."""
+    """Max boost of the cascade anywhere from DC to Nyquist.
+
+    A dense grid finds every broad maximum; each filter's centre frequency is added because a high-Q peak
+    near Nyquist can be narrower than the grid spacing; the best few candidates are then refined locally.
+    """
     if not filters:
         return 0.0
-    return float(np.max(cascade_db(filters, FINE_GRID if fs == FS_DEFAULT else _peak_grid(fs), fs)))
+    grid = FINE_GRID if fs == FS_DEFAULT else _peak_grid(fs)
+    nyq = fs / 2.0
+    fcs = np.clip([f.fc for f in filters], 1.0, nyq)
+    freqs = np.unique(np.concatenate([grid, fcs]))
+    resp = cascade_db(filters, freqs, fs)
+    best = float(np.max(resp))
+    for i in np.argsort(resp)[-8:]:  # refine around the highest candidates
+        lo, hi = freqs[max(i - 1, 0)], freqs[min(i + 1, freqs.size - 1)]
+        if hi > lo:
+            best = max(best, float(np.max(cascade_db(filters, np.linspace(lo, hi, 129), fs))))
+    return best
 
 
 def preamp_for(filters, headroom_db=0.1, fs=FS_DEFAULT) -> float:
@@ -253,7 +267,13 @@ def resample_to_grid(freqs, spl, grid_log2=LOG2_GRID):
     dense = counts >= 2
     out[dense] = sums[dense] / counts[dense]
     valid = (grid_log2 >= x[0] - step / 2) & (grid_log2 <= x[-1] + step / 2)
+    # A hole in the file (no points for over half an octave) is guessed by the interpolation, not measured.
+    for gap in np.flatnonzero(np.diff(x) > MAX_GAP_OCT):
+        valid &= ~((grid_log2 > x[gap] + step) & (grid_log2 < x[gap + 1] - step))
     return out, valid
+
+
+MAX_GAP_OCT = 0.5
 
 
 def parse_fr_text(raw_text: str):

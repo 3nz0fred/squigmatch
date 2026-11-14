@@ -78,6 +78,9 @@ class Workspace(QWidget):
         self.label_to_entry: dict[str, dict] = {}
         self._index_started = False
         self.stacks: dict[str, list] = {s: [] for s in SIDES}
+        # Bumped whenever a side's measurements change. Downloads and fits remember the numbers they started
+        # with, so a result that arrives after the user moved on is dropped instead of applied to the wrong pair.
+        self.generation: dict[str, int] = {s: 0 for s in SIDES}
         self.entries: dict[str, dict | None] = {s: None for s in SIDES}
         self.summaries: dict[str, measurements.StackSummary | None] = {s: None for s in SIDES}
         self.prefs = prefs.Preferences()
@@ -585,8 +588,16 @@ class Workspace(QWidget):
     def _fetch(self, side, entry, variant, replace):
         self.status_lbl.setText(f"Downloading {side}: {entry['model']} [{variant['name']}] — {entry['reviewer']}...")
         channel = side if replace else f"{side}-stack-{id(variant)}-{len(self.stacks[side])}"
-        self.runner.start(channel, lambda _r, _s: squig.download_measurement(entry, variant),
-                          lambda m: self._add_measurements(side, [m], replace), self._fail("Download failed"))
+        started = self.generation[side]
+
+        def done(m):
+            if not replace and self.generation[side] != started:
+                self.status_lbl.setText(f"Not added: {m.label} arrived after the {side} had changed.")
+                return
+            self._add_measurements(side, [m], replace)
+
+        self.runner.start(channel, lambda _r, _s: squig.download_measurement(entry, variant), done,
+                          self._fail("Download failed"))
 
     def _stack_one(self, side):
         entry = self._resolve(self.search[side].text())
@@ -647,23 +658,52 @@ class Workspace(QWidget):
             self._fill_variants(side, None, 0)
         self._add_measurements(side, [m], replace_stack)
 
+    @staticmethod
+    def _identity(m):
+        """What makes two measurements the same curve (None: can't tell, so never treated as a duplicate)."""
+        if m.source_path:
+            return ("file", m.source_path)
+        return ("squig", m.base_url, m.file) if m.base_url and m.file else None
+
     def _add_measurements(self, side, ms, replace_stack):
         stack = [] if replace_stack else list(self.stacks[side])
+        notes = []
         for m in ms:
             rigs_in = {x.rig for x in stack} - {"unknown"}
             if rigs_in and m.rig != "unknown" and m.rig not in rigs_in:
                 QMessageBox.warning(self, "Different rig", f"{m.label} was measured on a {m.rig} rig, but the {side} "
                                     f"average uses {rigs_in.pop()}. Averaging across rigs would smear the treble, so it was not added.")
                 continue
+            ident = self._identity(m)
+            if ident is not None and any(self._identity(x) == ident for x in stack):
+                notes.append(f"{m.label} is already in the {side} average")
+                continue
             stack.append(m)
+        if not replace_stack and len(stack) == len(self.stacks[side]):
+            self.status_lbl.setText("; ".join(notes) + "." if notes else f"Nothing was added to the {side}.")
+            return
         self.stacks[side] = stack
-        self.status_lbl.setText(f"{side.title()}: {ms[0].label}" + (f" (+{len(ms) - 1} more)" if len(ms) > 1 else ""))
+        status = f"{side.title()}: {ms[0].label}" + (f" (+{len(ms) - 1} more)" if len(ms) > 1 else "")
+        self.status_lbl.setText(status + self._measurements_changed(side))
         self._refresh()
+
+    def _measurements_changed(self, *sides) -> str:
+        """Call after a side's measurements change. Returns a note for the status bar if an EQ was dropped."""
+        for s in sides:
+            self.generation[s] += 1
+        if self.runner.is_running("optimizer"):
+            self.runner.stop("optimizer")  # its result is for the old pair; _on_fit_done drops it
+            return " — the running fit was for the previous pair and was stopped; fit again."
+        if self.base_filters:
+            self.base_filters, self.fit_result = [], None
+            return " — the previous EQ was fitted for a different pair and was cleared; fit again."
+        return ""
 
     def _remove_selected(self, side):
         row = self.stack_list[side].currentRow()
         if 0 <= row < len(self.stacks[side]):
-            self.stacks[side].pop(row)
+            removed = self.stacks[side].pop(row)
+            self.status_lbl.setText(f"Removed {removed.label}." + self._measurements_changed(side))
             self._refresh()
 
     def _swap(self):
@@ -676,9 +716,7 @@ class Workspace(QWidget):
         self.search[b].setText(ta)
         self._fill_variants(a, self.entries[a], max(idx[b], 0))
         self._fill_variants(b, self.entries[b], max(idx[a], 0))
-        if self.base_filters:
-            self.base_filters, self.fit_result = [], None
-            self.status_lbl.setText("Swapped source and target — the previous EQ was for the other direction, re-fit.")
+        self.status_lbl.setText("Swapped source and target" + self._measurements_changed(a, b))
         self._refresh()
 
     # ------------------------------------------------------------------ My IEMs / Favourites
@@ -1009,6 +1047,7 @@ class Workspace(QWidget):
         weights = measurements.agreement_weights(self.summaries["source"], self.summaries["target"]) \
             if self.agree_chk.isChecked() else None
         self._pending_fit = (self.prefs, self._layering())
+        self._fit_generation = dict(self.generation)
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.progress.setValue(0)
@@ -1028,6 +1067,11 @@ class Workspace(QWidget):
     def _on_fit_done(self, res: optimizer.OptimizeResult):
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
+        if getattr(self, "_fit_generation", None) != self.generation:
+            self.progress.setValue(0)
+            self.status_lbl.setText("Fit discarded: the source or target changed while it was running — fit again.")
+            self._refresh()
+            return
         self.progress.setValue(100)
         self.fit_result = res
         self.base_filters = list(res.filters)

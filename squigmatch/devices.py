@@ -32,18 +32,21 @@ class DeviceProfile:
     note: str = ""
 
     def apply(self, cfg: OptimizerConfig) -> OptimizerConfig:
-        """Clamp an optimizer config to what this device can do."""
-        return replace(
-            cfg,
-            n_bands=min(cfg.n_bands, self.max_bands),
-            max_boost_db=min(cfg.max_boost_db, self.gain_max),
-            max_cut_db=max(cfg.max_cut_db, self.gain_min),
-            min_q=max(cfg.min_q, self.q_min),
-            max_q=min(cfg.max_q, self.q_max),
-            min_freq=max(cfg.min_freq, self.fc_min),
-            max_freq=min(cfg.max_freq, self.fc_max),
-            use_shelves=cfg.use_shelves and self.shelves,
-        )
+        """Clamp an optimizer config to what this device can do.
+
+        Where the user's setting and the device's range don't overlap (Max Q 1.0 on a device whose lowest Q
+        is 1.4), the device wins: its limit is the nearest value it can actually store.
+        """
+        def inside(lo, hi, dev_lo, dev_hi):
+            lo, hi = max(lo, dev_lo), min(hi, dev_hi)
+            return (lo, hi) if lo <= hi else ((dev_lo, dev_lo) if lo > dev_hi or hi < dev_lo else (hi, lo))
+
+        min_q, max_q = inside(cfg.min_q, cfg.max_q, self.q_min, self.q_max)
+        min_f, max_f = inside(cfg.min_freq, cfg.max_freq, self.fc_min, self.fc_max)
+        cut, boost = inside(cfg.max_cut_db, cfg.max_boost_db, self.gain_min, self.gain_max)
+        return replace(cfg, n_bands=min(cfg.n_bands, self.max_bands), max_boost_db=boost, max_cut_db=cut,
+                       min_q=min_q, max_q=max_q, min_freq=min_f, max_freq=max_f,
+                       use_shelves=cfg.use_shelves and self.shelves)
 
     def quantize(self, filters) -> list:
         """Round every value to the device's steps, inside its limits.
@@ -75,6 +78,17 @@ class DeviceProfile:
         if shelves and not self.shelves:
             msgs.append(f"{self.name} has no shelf filters, but {shelves} of these filters are shelves "
                         "(LSC/HSC) - entering them as peaking filters would sound different")
+        # Values outside the device's range get clamped by quantize(), and then the table no longer
+        # matches the EQ that was fitted and shown.
+        for what, values, lo, hi, unit in (
+                ("gain", [f.gain for f in filters], self.gain_min, self.gain_max, " dB"),
+                ("Q", [f.q for f in filters], self.q_min, self.q_max, ""),
+                ("frequency", [f.fc for f in filters], self.fc_min, self.fc_max, " Hz")):
+            out = sum(not (lo - 1e-9 <= v <= hi + 1e-9) for v in values)
+            if out:
+                msgs.append(f"{out} filter{'s' if out > 1 else ''} with a {what} outside {self.name}'s "
+                            f"{lo:g}..{hi:g}{unit} range - the table shows the nearest value it allows, "
+                            "which doesn't match the fitted EQ")
         return msgs
 
 
@@ -106,7 +120,46 @@ def user_devices_path():
     return CONFIG_DIR / "devices.json"
 
 
+def device_from_dict(d) -> DeviceProfile | None:
+    """A device from one devices.json entry, with every field checked; None if the entry is unusable."""
+    if not isinstance(d, dict) or not d.get("enabled", True):
+        return None
+    defaults = DeviceProfile(name="", max_bands=1)
+    values = {}
+    try:
+        for f in fields(DeviceProfile):
+            if f.name not in d:
+                continue
+            v = d[f.name]
+            if f.name in ("name", "note"):
+                if not isinstance(v, str):
+                    return None
+            elif f.name in ("shelves", "verified"):
+                if not isinstance(v, bool):
+                    return None
+            elif f.name == "max_bands":
+                if isinstance(v, bool) or float(v) != int(float(v)):
+                    return None
+                v = int(float(v))
+            else:
+                if isinstance(v, bool) or v is None:
+                    return None
+                v = float(v)
+                if not math.isfinite(v):
+                    return None
+            values[f.name] = v
+        dev = replace(defaults, **values)
+    except (TypeError, ValueError):
+        return None
+    ok = (dev.name.strip() and "max_bands" in values and 1 <= dev.max_bands <= 1000
+          and dev.gain_min <= dev.gain_max and 0 < dev.q_min <= dev.q_max and 0 < dev.fc_min < dev.fc_max
+          and min(dev.fc_step, dev.gain_step, dev.q_step) >= 0)
+    return dev if ok else None
+
+
 def load_devices(create_example=True) -> list[DeviceProfile]:
+    """The built-in devices plus the user's own. A broken or hand-mangled devices.json must never stop the
+    app: entries that don't make sense are skipped, and the rest still load."""
     devices = list(BUILTIN_DEVICES)
     p = user_devices_path()
     try:
@@ -116,11 +169,12 @@ def load_devices(create_example=True) -> list[DeviceProfile]:
                 p.write_text(json.dumps(EXAMPLE_USER_FILE, indent=2), encoding="utf-8")
             return devices
         data = json.loads(p.read_text(encoding="utf-8"))
-        allowed = {f.name for f in fields(DeviceProfile)}
-        for d in data.get("devices", []):
-            if isinstance(d, dict) and d.get("enabled", True) and d.get("name") and d.get("max_bands"):
-                devices.append(DeviceProfile(**{k: v for k, v in d.items() if k in allowed}))
-    except (OSError, ValueError, TypeError):
-        pass  # a broken user file must never stop the app
+    except (OSError, ValueError):
+        return devices
+    entries = data.get("devices") if isinstance(data, dict) else data  # also accept a bare list of devices
+    for d in entries if isinstance(entries, list) else ():
+        dev = device_from_dict(d)
+        if dev is not None:
+            devices.append(dev)
     return devices
 

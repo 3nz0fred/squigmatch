@@ -11,6 +11,40 @@ Version numbers are `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+### Fixed
+
+The rest of the 7.1.0 code review (the interface and number-crunching reviews finished after 7.1.1 was released).
+
+**Interface**
+- A fit still running when you loaded another source or target, or pressed Swap, was applied to the new pair and
+  reported as done. It is now stopped and discarded.
+- After a fit, loading a different IEM kept the old pair's EQ under the new pair's name, so Export and Push wrote
+  the wrong EQ. The EQ is now cleared with a note to fit again.
+- A slow **+ Stack** download that arrived after you had loaded something else was added to the new IEM's average.
+- **+ Stack** with nothing new to add counted the same measurement twice and called it a 2-reviewer median.
+- Adding an imported file to a squig.link average made the average "mixed rig" and blocked fitting.
+- Library window: a star shown on a model with several variants couldn't be switched off (it added a second
+  favourite instead), stars appeared on variants that weren't saved, and sorting moved the selection to a
+  different IEM.
+- **C: Difference** played the preamp's level drop instead of what the EQ changes. It is now silent wherever the
+  EQ is flat.
+
+**Fit and export**
+- Shelf filters ignored the Max Q setting and the device's Q range.
+- A Max Q below the device's lowest Q stopped the fit with an error.
+- The fit pulled a large mid-range difference towards 0 dB (an exact +8 dB came out as +7.6 dB).
+- Where a measurement file ends, the missing part of the curve could bend the fit inside the measured range.
+- The preamp could miss a narrow peak near 20 kHz by up to 2.6 dB, so the EQ could clip.
+- Device tables now warn about any gain, Q or frequency the device can't store, instead of quietly rounding it.
+- Stacking a measurement that covers less of the range made the average jump where it ended, and counted the
+  part only one reviewer measured as full agreement.
+- A file with a hole in it (no points for over half an octave) had the guessed part treated as measured.
+
+**Settings files**
+- A `devices.json` of the wrong shape stopped the app from starting, and badly typed entries crashed it later.
+  Unusable entries are now skipped and the rest still load.
+- A broken rig-compensation file raised errors instead of being ignored.
+
 ## [7.1.1] - 2026-11-14
 
 Fixes from a full code review of 7.1.0. The squig.link index is rebuilt once after updating.
