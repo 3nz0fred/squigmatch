@@ -11,6 +11,8 @@ Version numbers are `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+## [7.1.1] - 2026-11-14
+
 Fixes from a full code review of 7.1.0. The squig.link index is rebuilt once after updating.
 
 ### Fixed
@@ -123,6 +125,7 @@ A complete rewrite of the original single-file script as a tested package.
 ### Removed
 - Unused GPU, SIMD and telemetry code, and the torch, cupy and numba imports it needed.
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.1.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.1.1...HEAD
+[7.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.1
 [7.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.0
 [7.0.0]: https://github.com/3nz0fred/squigmatch/blob/v7.1.0/CHANGELOG.md
