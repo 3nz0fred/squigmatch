@@ -296,7 +296,7 @@ class Session:
             return f"Load a source and a target {self.noun} to begin."
         txt = f"Error up to 8 kHz: {c['error_before']:.2f} dB"
         if c["filters"]:
-            txt += (f" → {c['error_after']:.2f} dB with {len(c['filters'])} filters, "
+            txt += (f" → {c['error_after']:.2f} dB\n{len(c['filters'])} filters, "
                     f"preamp {dsp.preamp_for(c['filters']):.1f} dB")
         return txt
 

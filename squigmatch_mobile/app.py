@@ -72,7 +72,8 @@ class SquigMatchMobile(toga.App):
         presets = [toga.Button(str(n), on_press=functools.partial(self.on_preset, n), style=Pack(flex=1))
                    for n in sm.BAND_PRESETS]
         self.placebo = toga.Label("", style=Pack(color="#a21caf"))
-        self.device = toga.Selection(items=[d.name for d in self.device_list], on_change=self.on_settings)
+        self.device = toga.Selection(items=[d.name for d in self.device_list], on_change=self.on_settings,
+                                     style=Pack(flex=1))
         self.shelves = toga.Switch("Use shelf filters", value=True, on_change=self.on_settings)
         self.pref = {}
         pref_rows = []
@@ -92,7 +93,7 @@ class SquigMatchMobile(toga.App):
 
         # ---- graph and results
         self.canvas = toga.Canvas(style=Pack(height=260, flex=1), on_resize=self.on_canvas_resize)
-        legend = toga.Label("Target — amber · Source — blue · Source + EQ — green · EQ — pink",
+        legend = toga.Label("Target: amber · Source: blue\nSource + EQ: green · EQ: pink",
                             style=Pack(font_size=9, color="#64748b"))
         self.summary = toga.Label("", style=Pack(margin_top=2))
         self.filters_lbl = toga.Label("", style=Pack(font_family="monospace", font_size=10))
@@ -104,7 +105,7 @@ class SquigMatchMobile(toga.App):
                       row(toga.Button("💾 Save…", on_press=self.on_save, style=Pack(flex=1)),
                           toga.Button("Share", on_press=self.on_share, style=Pack(flex=1)),
                           toga.Button("Copy", on_press=self.on_copy, style=Pack(flex=1))),
-                      toga.Label("Wavelet: Settings → AutoEq → Import. Poweramp: Equalizer → Presets → Import.",
+                      toga.Label("Then import the saved file in Wavelet,\nPoweramp or your device's EQ app.",
                                  style=Pack(font_size=9, color="#64748b")))
 
         content = toga.Box(children=[top, self.status, self.w["source"]["card"], self.w["target"]["card"], swap,
@@ -486,15 +487,17 @@ class SquigMatchMobile(toga.App):
         self.draw_graph()
 
     def on_canvas_resize(self, widget, width, height, **kw):
+        # The backend reports the canvas size in the same units drawing uses (it scales to screen pixels itself)
+        self._canvas_size = (width, height)
         self.draw_graph()
 
-    def draw_graph(self):
+    def draw_graph(self, size=None):
         from . import plot
         c = getattr(self, "_last_curves", None)
-        width, height = self.canvas.layout.content_width, self.canvas.layout.content_height
+        width, height = size or getattr(self, "_canvas_size", (0, 0))
         if c is None or width < 50 or height < 50:
             return
-        plot.draw(self.canvas, c, width, height)
+        return plot.draw(self.canvas, c, width, height)
 
 
 def main():

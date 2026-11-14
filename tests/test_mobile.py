@@ -203,7 +203,8 @@ loop.run_until_complete(app.on_fit(app.fit_btn))
 print("FIT", app.status.text[:5], len(app.session.filters), app.progress.value)
 print("SUMMARY", app.summary.text[:20])
 from squigmatch_mobile import plot
-fr = plot.draw(app.canvas, app._last_curves, 360, 260)  # the dummy backend has no screen size of its own
+app.on_canvas_resize(app.canvas, width=360, height=260)  # what a phone reports once the layout is done
+fr = app.draw_graph()
 print("GRAPH", len(app.canvas.root_state.drawing_actions) > 5, fr.db_lo < 0 < fr.db_hi)
 app.on_list("target", "favourites", w["target"]["fav"])
 print("FAV", w["target"]["fav"].text, len(w["source"]["quick"].items))
