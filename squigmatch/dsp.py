@@ -5,6 +5,7 @@ Everything here is side-effect free and unit tested (tests/test_dsp.py).
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, asdict
 
 import numpy as np
@@ -100,14 +101,19 @@ def cascade_db(filters, freqs=FREQ_GRID, fs=FS_DEFAULT) -> np.ndarray:
     return DB_PER_LN_POWER * band.sum(axis=0)
 
 
-FINE_GRID = np.geomspace(20.0, 20000.0, 4000)
+def _peak_grid(fs):
+    """DC to Nyquist, densely: a shelf's full boost can sit below 20 Hz or above 20 kHz, and it still clips."""
+    return np.concatenate(([0.0], np.geomspace(2.0, fs / 2.0, 5000)))
+
+
+FINE_GRID = _peak_grid(FS_DEFAULT)
 
 
 def peak_gain_db(filters, fs=FS_DEFAULT) -> float:
-    """Max boost of the cascade on a fine grid, so narrow peaks between analysis points aren't missed."""
+    """Max boost of the cascade anywhere from DC to Nyquist, on a grid fine enough for narrow peaks."""
     if not filters:
         return 0.0
-    return float(np.max(cascade_db(filters, FINE_GRID, fs)))
+    return float(np.max(cascade_db(filters, FINE_GRID if fs == FS_DEFAULT else _peak_grid(fs), fs)))
 
 
 def preamp_for(filters, headroom_db=0.1, fs=FS_DEFAULT) -> float:
@@ -180,27 +186,44 @@ _, _kh = sosfreqz(K_WEIGHT_SOS_48K, worN=FREQ_GRID, fs=48000.0)
 K_WEIGHT_POWER = abs2(_kh)
 
 
-def loudness_gain_db(eq_db) -> float:
-    """Loudness change (dB) an EQ curve causes on pink noise, K-weighted.
+def loudness_gain_db(eq_db, signal_power=None) -> float:
+    """K-weighted loudness change (dB) an EQ curve causes on a signal.
 
-    Pink noise has equal power per octave, i.e. equal power per point on the log grid.
+    `signal_power` is the signal's power in each band of the log grid (see `grid_band_power`). The default
+    is pink noise: equal power per octave, i.e. equal power per point on the log grid.
     """
-    p = 10.0 ** (np.asarray(eq_db) / 10.0)
-    return float(10.0 * np.log10(np.sum(K_WEIGHT_POWER * p) / np.sum(K_WEIGHT_POWER)))
+    w = K_WEIGHT_POWER if signal_power is None else K_WEIGHT_POWER * np.asarray(signal_power, dtype=np.float64)
+    total = float(np.sum(w))
+    if total <= 0.0:
+        return 0.0
+    return float(10.0 * np.log10(np.sum(w * 10.0 ** (np.asarray(eq_db) / 10.0)) / total))
+
+
+def grid_band_power(freqs, psd) -> np.ndarray:
+    """Power of a signal in each band of the log grid, from its power spectral density on linear `freqs`."""
+    freqs, psd = np.asarray(freqs, dtype=np.float64), np.asarray(psd, dtype=np.float64)
+    cumulative = np.concatenate(([0.0], np.cumsum((psd[1:] + psd[:-1]) / 2.0 * np.diff(freqs))))
+    half = GRID_OCT_STEP / 2.0
+    edges = 2.0 ** np.concatenate(([LOG2_GRID[0] - half], (LOG2_GRID[1:] + LOG2_GRID[:-1]) / 2.0, [LOG2_GRID[-1] + half]))
+    return np.diff(np.interp(edges, freqs, cumulative))
 
 
 # ------------------------------------------------------------------------------------------
 # Frequency-response files
 # ------------------------------------------------------------------------------------------
 
+_ONE_NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)?(?:[eE][+-]?\d+)?")
+
+
 def _split_numbers(line: str):
+    """Split one data line into number strings, working out whether its commas are decimal points."""
     s = line.strip()
-    # "20,5;94,1" or "20,5<TAB>94,1" use a decimal comma; otherwise commas are separators
-    if ";" in s or ("\t" in s and "," in s and "." not in s):
-        s = s.replace(",", ".").replace(";", " ")
-    else:
-        s = s.replace(",", " ")
-    return s.split()
+    if ";" in s:  # "20,5;94,1"
+        return s.replace(",", ".").replace(";", " ").split()
+    tokens = s.split()
+    if "," in s and len(tokens) >= 2 and all(_ONE_NUMBER.fullmatch(t) for t in tokens):
+        return [t.replace(",", ".") for t in tokens]  # "20,5<TAB>94,1" or "20,000 85,376": space-separated numbers
+    return s.replace(",", " ").split()  # "20.5,94.1" or "20.5, 94.1": commas separate the columns
 
 
 def resample_to_grid(freqs, spl, grid_log2=LOG2_GRID):

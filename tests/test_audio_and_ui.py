@@ -1,5 +1,8 @@
+import json
+import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -7,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import sosfilt
 
-from squigmatch import audio, dsp
+from squigmatch import audio, dsp, squig
 from squigmatch.dsp import PEQFilter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,12 +44,30 @@ class AudioEngineTests(unittest.TestCase):
 
         self.assertAlmostEqual(k_weighted_db("eq"), k_weighted_db("bypass"), delta=0.5)
 
+    def test_loudness_match_holds_for_every_test_signal(self):
+        """With a bass boost, the kick-drum signal used to play 5 dB louder than its 'matched' bypass."""
+        eng = audio.AudioEngine()
+        eng.set_filters([PEQFilter("LSC", 105, 8, 0.707), PEQFilter("PK", 3000, -4, 1.0)])
 
-def _run_qt_script(body: str):
+        def k_weighted_db(mode):
+            eng.mode, eng._pos, eng._zi = mode, 0, None
+            x = np.vstack([eng.render(4096) for _ in range(117)]).astype(np.float64)[4096:]  # ~10 s: the whole loop
+            y = sosfilt(dsp.K_WEIGHT_SOS_48K, x, axis=0)
+            return 10 * np.log10(np.mean(y ** 2))
+
+        for source in ("bass_transient", "harmonic_pad", "sine_sweep", "pink_noise"):
+            eng.set_source(source)
+            self.assertAlmostEqual(k_weighted_db("eq"), k_weighted_db("bypass"), delta=0.5, msg=source)
+        eng.custom_audio = (0.2 * np.sin(2 * np.pi * 60 * np.arange(48000) / 48000))[:, None].repeat(2, axis=1).astype(np.float32)
+        eng.set_source("custom_file")
+        self.assertAlmostEqual(k_weighted_db("eq"), k_weighted_db("bypass"), delta=0.5, msg="custom file")
+
+
+def _run_qt_script(body: str, **env):
     code = "import sys; sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body)
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
                           encoding="utf-8", errors="replace",
-                          env={**__import__("os").environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8"})
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", **env})
 
 
 class QtSafetyTests(unittest.TestCase):
@@ -91,28 +112,33 @@ import numpy as np
 home = tempfile.mkdtemp(prefix="sm-gui-")
 os.environ["SQUIGMATCH_HOME"] = home
 from squigmatch import squig
-def fake_entry(model, brand, variants, rig, kind):
+def fake_entry(model, brand, variants, rig, kind, rev="Rev"):
     vs = [{"name": v, "file": model + " " + v} for v in variants]
-    return {"model": model, "brand": brand, "short": model[len(brand):].strip(), "reviewer": "Rev", "rig": rig,
-            "kind": kind, "base_url": "https://fake.test/data/", "variants": vs,
-            "label": model + "  —  [Rev | " + rig + "]"}
+    return {"model": model, "brand": brand, "short": model[len(brand):].strip(), "reviewer": rev, "rig": rig,
+            "kind": kind, "base_url": "https://" + rev.lower() + ".test/data/", "variants": vs,
+            "label": model + "  —  [" + rev + " | " + rig + "]"}
 FAKE = {"iem": [fake_entry("Kiwi Ears Performer 8s", "Kiwi Ears", ["Default"], "711", "iem"),
                 fake_entry("ThieAudio Monarch MkIV", "ThieAudio", ["mode: standard", "mode: rumble"], "711", "iem"),
-                fake_entry("Moondrop Blessing 2", "Moondrop", ["no filter", "tips: Spinfit W1"], "711", "iem")],
+                fake_entry("Moondrop Blessing 2", "Moondrop", ["no filter", "tips: Spinfit W1"], "711", "iem"),
+                fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], "711", "iem", rev="Aaa"),
+                fake_entry("MOONDROP Blessing2", "MOONDROP", ["Default"], "711", "iem", rev="Bbb"),
+                fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], "5128", "iem", rev="Other rig"),
+                fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], "711", "iem", rev="Zed")],
         "headphone": [fake_entry("Sennheiser HD 600", "Sennheiser", ["Default"], "hp", "headphone")]}
 squig.build_index = lambda force_refresh=False, progress=None, max_workers=16, kind="iem": FAKE[kind]
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
 from PyQt6.QtWidgets import QApplication, QMessageBox, QInputDialog
 app = QApplication(sys.argv)
-QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+TAG, NAMES, FAIL = ["DIALOG"], ["Performer 8s to Monarch MkIV", "Second: profile?"], [None]
+ANSWERS = {"Replace this file?": QMessageBox.StandardButton.No}
+QMessageBox.question = staticmethod(lambda *a, **k: ANSWERS.get(a[1], QMessageBox.StandardButton.Yes))
 for name in ("warning", "information", "critical"):
-    setattr(QMessageBox, name, staticmethod(lambda *a, **k: print("DIALOG", a[1:3], flush=True)))
-names = iter(["Performer 8s to Monarch MkIV", "Second: profile?"])
-QInputDialog.getText = staticmethod(lambda *a, **k: (next(names), True))
+    setattr(QMessageBox, name, staticmethod(lambda *a, **k: print(TAG[0], a[1], flush=True)))
+QInputDialog.getText = staticmethod(lambda *a, **k: (NAMES.pop(0), True))
 apo = pathlib.Path(home) / "apo_config"
 apo.mkdir()
-(apo / "config.txt").write_text("Preamp: -2 dB\n", encoding="utf-8")
+(apo / "config.txt").write_bytes(b"Preamp: -2 dB\r\n")
 from squigmatch.ui import workspace as wsmod
 wsmod.APO_CONFIG_DIRS = (apo,)
 from squigmatch.ui.main_window import MainWindow
@@ -156,6 +182,20 @@ cfg = (apo / "config.txt").read_text(encoding="utf-8")
 print("CONFIG2", cfg.splitlines()[-1], "| markers", cfg.count("SquigMatch active profile"), "| kept", "Preamp: -2 dB" in cfg)
 print("APOHEADER", [l for l in (apo / "Performer 8s to Monarch MkIV.txt").read_text(encoding="utf-8").splitlines() if l.startswith("# Profile")])
 
+before = (apo / "config.txt").read_bytes()
+print("CONFIG_BYTES", before.startswith(b"Preamp: -2 dB\r\n\r\n# SquigMatch active profile"), before.count(b"\n") == before.count(b"\r\n"))
+TAG[0] = "REFUSED"
+NAMES.append(" Config. "); ws._push_apo()
+print("RESERVED", (apo / "config.txt").read_bytes() == before, len(list(apo.iterdir())))
+(apo / "peace.txt").write_bytes(b"# Peace's own file\r\n")
+NAMES.append("peace"); ws._push_apo()
+print("FOREIGN", (apo / "peace.txt").read_bytes() == b"# Peace's own file\r\n", (apo / "config.txt").read_bytes() == before)
+ansi = "# Kopfh\u00f6rer\r\nPreamp: -4 dB\r\n".encode("cp1252")
+(apo / "config.txt").write_bytes(ansi)
+NAMES.append("HD 600 to 300\u03a9"); ws._push_apo()
+print("ANSI", (apo / "config.txt").read_bytes() == ansi, len(list(apo.iterdir())), "|", ws.status_lbl.text()[:11])
+TAG[0] = "DIALOG"
+
 ws._toggle_list("source", library.OWNED)
 ws._toggle_list("target", library.FAVOURITES)
 q = ws.quick["source"]
@@ -176,6 +216,22 @@ ws.load_item("target", library.LibraryItem(kind="iem", model="my_measurement", p
 wait(lambda: ws.stacks["target"] and ws.stacks["target"][0].source_path)
 print("LOCAL", ws.stacks["target"][0].model, "|", ws.profile_name())
 
+def fake_download(entry, variant=None, use_cache=True):
+    variant = variant or entry["variants"][0]
+    if entry["reviewer"] == FAIL[0]:
+        raise FileNotFoundError("gone")
+    return measurements.Measurement(spl=iem_like_curve(7), valid=ones, label=entry["model"] + " — " + entry["reviewer"],
+                                    model=entry["model"], reviewer=entry["reviewer"], rig=entry["rig"], variant=variant["name"],
+                                    brand=entry["brand"], short=entry["short"], base_url=entry["base_url"], file=variant["file"])
+squig.download_measurement = fake_download
+FAIL[0] = "Rev"   # the reviewer that was searched for can't be downloaded: the first curve is someone else's
+ws.search["source"].setText(FAKE["iem"][2]["label"])
+ws._stack_all("source"); wait(lambda: len(ws.stacks["source"]) == 3)
+item = ws.current_item("source")
+print("STACK", [m.reviewer for m in ws.stacks["source"]], "| saves", item.reviewer, item.base_url, "|", ws.status_lbl.text())
+ws._toggle_list("source", library.OWNED)
+print("MINE", [(i.reviewer, i.model) for i in ws.library.get("iem", library.OWNED)][-1], ws.mine_btn["source"].text())
+
 w.tabs.setCurrentIndex(1); pump()
 hp = w.workspaces["headphone"]
 wait(lambda: hp.index)
@@ -183,6 +239,26 @@ print("HP", len(hp.index), hp.comp_chk.isVisibleTo(hp), hp.search["source"].plac
 w.close(); pump()
 print("DONE", flush=True)
 """
+
+
+class SelfTestTests(unittest.TestCase):
+    def test_self_test_writes_a_report_and_exits(self):
+        """The check packaging/smoke_test.py runs on the built exe, here run from source."""
+        home = Path(tempfile.mkdtemp(prefix="sm-selftest-"))
+        entries = [{"model": f"Test IEM {i}", "brand": "Test", "short": f"IEM {i}", "reviewer": "Rev", "rig": "711",
+                    "kind": "iem", "base_url": "https://example.invalid/data/", "label": f"Test IEM {i}  —  [Rev | 711]",
+                    "variants": [{"name": "Default", "file": f"Test IEM {i}"}]} for i in range(60)]
+        (home / squig.index_cache_path(squig.KIND_IEM).name).write_text(json.dumps(entries), encoding="utf-8")
+        report = home / "report.json"
+        r = _run_qt_script(f"""
+            from squigmatch.ui.app import main
+            sys.exit(main(["--self-test", r"{report}"]))
+        """, SQUIGMATCH_HOME=str(home))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        got = json.loads(report.read_text(encoding="utf-8"))
+        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones"]))
+        self.assertEqual(got["audio"], audio.AUDIO_AVAILABLE)
+        self.assertFalse((home / "error.log").exists())
 
 
 class GuiIntegrationTests(unittest.TestCase):
@@ -200,6 +276,14 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("CONFIG1 Include: Performer 8s to Monarch MkIV.txt", out)
         self.assertIn("CONFIG2 Include: Second profile.txt | markers 1 | kept True", out)
         self.assertIn("APOHEADER ['# Profile: Performer 8s to Monarch MkIV']", out)
+        self.assertIn("CONFIG_BYTES True True", out)            # no BOM added, line endings kept
+        self.assertIn("RESERVED True 3", out)                   # a profile named "config" never replaces config.txt
+        self.assertIn("FOREIGN True True", out)                 # someone else's file is not overwritten unasked
+        self.assertIn("ANSI True 4 | Not pushed:", out)         # a name config.txt can't hold: nothing written at all
+        self.assertEqual(out.count("REFUSED Choose another name"), 2)
+        self.assertIn("STACK ['Aaa', 'Bbb', 'Zed'] | saves Aaa https://aaa.test/data/ | Source: median of 3 reviewers' "
+                      "measurements of Moondrop Blessing 2 (1 more could not be downloaded).", out)
+        self.assertIn("MINE ('Aaa', 'Moondrop Blessing 2') ✓ Mine", out)
         self.assertIn("— My IEMs —", out)
         self.assertIn("BUTTONS ★ ✓ Mine", out)
         self.assertIn("LIB_TIPS 1 ['tips: Spinfit W1']", out)

@@ -9,7 +9,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 import numpy as np
-from scipy.signal import resample_poly, sosfilt
+from scipy.signal import resample_poly, sosfilt, welch
 
 from . import dsp
 
@@ -18,7 +18,7 @@ try:
     import soundfile as sf
     AUDIO_AVAILABLE = True
     AUDIO_ERROR = ""
-except (ImportError, OSError) as e:  # OSError: PortAudio library missing
+except Exception as e:  # noqa: BLE001 - missing package, missing PortAudio library, or PortAudio failing to start
     sd = sf = None
     AUDIO_AVAILABLE = False
     AUDIO_ERROR = f"{type(e).__name__}: {e}"
@@ -71,9 +71,11 @@ class AudioEngine:
         self.loudness_match = True
         self.source = "pink_noise"
         self.custom_audio = None
-        # (sos, eq_gain, bypass_gain) - replaced atomically by set_filters()
+        # (sos, eq_gain, bypass_gain) - replaced atomically by _publish()
         self._state = (_IDENTITY_SOS, 1.0, 1.0)
+        self._filters: list = []
         self._buffers: dict[str, np.ndarray] = {}
+        self._band_power: dict[str, np.ndarray] = {}
         # callback-owned
         self._zi = None
         self._pos = 0
@@ -96,14 +98,28 @@ class AudioEngine:
             raise ValueError("Load an audio file first.")
         self.buffer_for(name)
         self.source = name
+        self._publish()  # the loudness match depends on what is playing
+
+    def band_power(self, name: str) -> np.ndarray:
+        """The signal's power in each band of the analysis grid (cached per source)."""
+        if name not in self._band_power:
+            buf = self.buffer_for(name).astype(np.float64)
+            freqs, psd = welch(buf, fs=self.fs, nperseg=min(len(buf), 32768), axis=0)
+            self._band_power[name] = dsp.grid_band_power(freqs, psd.sum(axis=1))
+        return self._band_power[name]
 
     def set_filters(self, filters):
+        self._filters = list(filters)
+        self._publish()
+
+    def _publish(self):
         """Compute the new DSP state, then publish it with one assignment."""
+        filters = self._filters
         sos = dsp.filters_to_sos(filters, self.fs)
-        preamp_db = dsp.preamp_for(filters)
-        eq_db = dsp.cascade_db(filters)
-        # loudness of the EQ path relative to the raw signal (K-weighted pink noise)
-        eq_path_loudness_db = dsp.loudness_gain_db(eq_db) + preamp_db
+        preamp_db = dsp.preamp_for(filters, fs=self.fs)
+        eq_db = dsp.cascade_db(filters, fs=self.fs)
+        # K-weighted loudness of the EQ path relative to the raw signal, for the signal that is playing
+        eq_path_loudness_db = dsp.loudness_gain_db(eq_db, self.band_power(self.source)) + preamp_db
         self._state = (sos, 10 ** (preamp_db / 20), 10 ** (eq_path_loudness_db / 20))
 
     def bypass_gain(self) -> float:
@@ -120,7 +136,9 @@ class AudioEngine:
             ratio = Fraction(self.fs, int(sr)).limit_denominator(1000)
             data = resample_poly(data, ratio.numerator, ratio.denominator, axis=0).astype(np.float32)
         self.custom_audio = data
+        self._band_power.pop("custom_file", None)
         self.source = "custom_file"
+        self._publish()
 
     def render(self, frames: int) -> np.ndarray:
         """Produce the next block (the audio callback calls this; tests call it directly)."""

@@ -3,7 +3,7 @@ import sys
 
 
 def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1] != "gui":
+    if len(sys.argv) > 1 and sys.argv[1] not in ("gui", "--self-test"):  # --self-test: see ui/app.py
         from .cli import main as cli_main
         return cli_main(sys.argv[1:])
     from .ui.app import main as gui_main

@@ -23,7 +23,7 @@ from .measurements import Measurement
 
 USER_AGENT = "SquigMatch/7.1"
 CONFIG_DIR = Path(os.environ.get("SQUIGMATCH_HOME", Path.home() / ".squigmatch"))
-INDEX_VERSION = 8
+INDEX_VERSION = 9  # bump whenever parse_phonebook changes what an entry looks like
 MEASUREMENT_CACHE = CONFIG_DIR / "measurements"
 INDEX_TTL_S = 3 * 86400
 MEASUREMENT_TTL_S = 30 * 86400
@@ -88,7 +88,7 @@ def _cache_path(url: str) -> Path:
 
 
 def cached_get_text(url: str, timeout=8.0, use_cache=True):
-    """GET a text file, caching hits for 30 days and misses (404s) for 1 day. Returns None if missing."""
+    """GET a text file, caching hits for 30 days and 404s for 1 day. Returns None if there is no such file."""
     p = _cache_path(url)
     miss = p.with_suffix(".missing")
     now = time.time()
@@ -106,8 +106,7 @@ def cached_get_text(url: str, timeout=8.0, use_cache=True):
     r.raise_for_status()
     text = r.text
     if len(text) < 100 or text.lstrip().startswith("<"):
-        _atomic_write(miss, "")
-        return None
+        return None  # an error or sign-in page served as "200 OK": not a measurement, and not proof it's missing
     _atomic_write(p, text)
     return text
 
@@ -214,7 +213,44 @@ SIBLING_VARIANT_REGEX = re.compile(
 
 
 def _clean_suffix(s) -> str:
-    return str(s).strip().strip("()[]").strip() if s is not None else ""
+    """'(tips: E-type)' -> 'tips: E-type'. Only a matching outer pair is removed: '(A) [B]' stays whole."""
+    s = str(s).strip() if s is not None else ""
+    while len(s) >= 2 and s[0] + s[-1] in ("()", "[]"):
+        inner, depth = s[1:-1], 0
+        for ch in inner:
+            depth += (ch == s[0]) - (ch == s[-1])
+            if depth < 0:  # the first bracket closes before the end: not one outer pair
+                return s
+        s = inner.strip()
+    return s
+
+
+def _sibling_split(model: str, brand: str):
+    """('Acme Nova', 'Bass') for 'Acme Nova Bass'; None when the name has no variant-like ending."""
+    sib = SIBLING_VARIANT_REGEX.search(model)
+    if not sib:
+        return None
+    base = model[:sib.start()].strip(" -–—_(")
+    if len(base) < 3 or base.casefold() == brand.casefold():
+        return None  # "CrinEar Reference": the word is the product's whole name
+    if base[-1] in ":/&+×" or base.lower().endswith((" x", " and")):
+        return None  # "Truthear Zero:RED", "Truthear x Crinacle Red"
+    return base, sib.group(1).strip()
+
+
+def _add_variants(have: list, new: list):
+    """Append variants not already present (by file), keeping variant names unique within the entry."""
+    files = {v["file"] for v in have}
+    names = {v["name"].lower() for v in have}
+    for v in new:
+        if v["file"] in files:
+            continue
+        name, n = v["name"], 2
+        while name.lower() in names:
+            name, n = f"{v['name']} ({n})", n + 1
+        have.append({"name": name, "file": v["file"]})
+        files.add(v["file"])
+        names.add(name.lower())
 
 
 def extract_phone_variants(p_name: str, p_file, p_suffix) -> list[dict]:
@@ -233,9 +269,10 @@ def extract_phone_variants(p_name: str, p_file, p_suffix) -> list[dict]:
         variants = []
         for i, f in enumerate(files):
             label = _clean_suffix(suffixes[i]) if i < len(suffixes) else ""
-            if not label:
-                rem = f[len(p_name):] if f.lower().startswith(p_name.lower()) else f
-                rem = re.sub(r"\.txt$", "", rem, flags=re.IGNORECASE).strip(" -–—_()[]")
+            if not label:  # no suffix given: name the variant by what its file name adds to the phone's name
+                at = f.lower().find(p_name.lower()) if p_name else -1
+                rem = f[at + len(p_name):] if at >= 0 else f
+                rem = _clean_suffix(re.sub(r"\.txt$", "", rem, flags=re.IGNORECASE).strip(" -–—_"))
                 label = rem or (DEFAULT_VARIANT if i == 0 else f"Variant {i + 1}")
             variants.append({"name": label, "file": f})
         return variants
@@ -254,7 +291,7 @@ def short_name(model: str, brand: str) -> str:
 
 
 def parse_phonebook(data, db: DBTarget) -> list[dict]:
-    grouped: dict[str, dict] = {}
+    phones = []  # (model, brand, variants)
     for brand in data if isinstance(data, list) else []:
         if not isinstance(brand, dict):
             continue
@@ -271,21 +308,31 @@ def parse_phonebook(data, db: DBTarget) -> list[dict]:
             if not variants:
                 continue
             model = p_name if (not full_brand or p_name.lower().startswith(full_brand.lower())) else f"{full_brand} {p_name}"
-            base_model = model
-            sib = SIBLING_VARIANT_REGEX.search(model)
-            if sib and len(variants) == 1 and variants[0]["name"] == DEFAULT_VARIANT:
-                cand = model[:sib.start()].strip(" -–—_(")
-                if len(cand) >= 3:
-                    base_model = cand
-                    variants[0]["name"] = sib.group(1).strip()
-            key = base_model.lower()
-            if key not in grouped:
-                grouped[key] = {"model": base_model, "brand": full_brand, "short": short_name(base_model, full_brand),
-                                "reviewer": db.reviewer, "rig": db.rig, "kind": db.kind,
-                                "base_url": db.base_url, "variants": list(variants)}
-            else:
-                have = {v["file"] for v in grouped[key]["variants"]}
-                grouped[key]["variants"] += [v for v in variants if v["file"] not in have]
+            phones.append((model, full_brand, variants))
+
+    # Some reviewers list each nozzle / tuning of one IEM as its own phone ("Nova Bass", "Nova Treble").
+    # Such a trailing word is only folded into a variant when this database also lists the plain model or
+    # a second version of it. On its own it is part of the product's name ("CrinEar Reference").
+    splits, family = {}, {}
+    for i, (model, brand, variants) in enumerate(phones):
+        if len(variants) == 1 and variants[0]["name"] == DEFAULT_VARIANT:
+            split = _sibling_split(model, brand)
+            if split:
+                splits[i] = split
+                family.setdefault(split[0].lower(), set()).add(model.lower())
+    plain = {model.lower() for i, (model, _b, _v) in enumerate(phones) if i not in splits}
+    splits = {i: s for i, s in splits.items() if s[0].lower() in plain or len(family[s[0].lower()]) >= 2}
+
+    grouped: dict[str, dict] = {}
+    for i in [i for i in range(len(phones)) if i not in splits] + sorted(splits):  # the plain model's variants first
+        model, full_brand, variants = phones[i]
+        if i in splits:
+            model, variant_name = splits[i]
+            variants = [{"name": variant_name, "file": variants[0]["file"]}]
+        entry = grouped.setdefault(model.lower(), {
+            "model": model, "brand": full_brand, "short": short_name(model, full_brand), "reviewer": db.reviewer,
+            "rig": db.rig, "kind": db.kind, "base_url": db.base_url, "variants": []})
+        _add_variants(entry["variants"], variants)
     out = []
     for entry in grouped.values():
         n = len(entry["variants"])
@@ -347,15 +394,52 @@ def build_index(force_refresh=False, progress=None, max_workers=16, kind: str = 
     return entries
 
 
+_LABEL_NOISE = re.compile(r"\(\d+ variants\)|[\[\]|—]")  # so a label pasted from `search` works as a query
+
+
 def search_index(index, query: str, rig=None, limit=50) -> list[dict]:
-    """All query tokens must appear in the label; exact model-name matches rank first."""
-    tokens = [t for t in query.lower().split() if t]
+    """Every word of the query must appear in the model, brand, reviewer, rig or a variant name.
+
+    An exact model name ranks first, then names that start with the query, then shorter names. Entries
+    that only match through a variant name ("red", "foam tips") rank after those matching on their own.
+    """
+    tokens = _LABEL_NOISE.sub(" ", query.lower()).split()
     if not tokens:
         return []
-    hits = [e for e in index if all(t in e["label"].lower() for t in tokens) and (rig is None or e["rig"] == rig)]
-    q = query.lower().strip()
-    hits.sort(key=lambda e: (e["model"].lower() != q, not e["model"].lower().startswith(q), len(e["model"]), e["label"].lower()))
-    return hits[:limit]
+    q = " ".join(tokens)
+    hits = []
+    for e in index:
+        if rig is not None and e["rig"] != rig:
+            continue
+        model = e["model"].lower()
+        primary = f"{model} {e.get('brand', '')} {e.get('reviewer', '')} {e['rig']}".lower()
+        via_variant = False
+        if not all(t in primary for t in tokens):
+            names = " ".join(str(v.get("name", "")) for v in e.get("variants", ())).lower()
+            if not all(t in primary or t in names for t in tokens):
+                continue
+            via_variant = True
+        short = str(e.get("short") or "").lower()
+        rank = (model != q and short != q, via_variant, not (model.startswith(q) or short.startswith(q)), len(model))
+        hits.append((rank, e.get("label", model).lower(), e))
+    hits.sort(key=lambda h: h[:2])
+    return [e for _rank, _label, e in hits[:limit]]
+
+
+def model_key(model: str) -> str:
+    """'Moondrop Blessing 2', 'MOONDROP Blessing2' and 'Moondrop Blessing-2' are the same model."""
+    return re.sub(r"[\W_]+", "", model.casefold())
+
+
+def same_model_entries(index, entry: dict) -> list[dict]:
+    """Every database's entry for the same model on the same rig: the given entry first, one per database."""
+    key, rig = model_key(entry["model"]), entry["rig"]
+    out, seen = [entry], {entry.get("base_url")}
+    for e in index:
+        if e["rig"] == rig and e.get("base_url") not in seen and model_key(e["model"]) == key:
+            seen.add(e.get("base_url"))
+            out.append(e)
+    return out
 
 
 # ------------------------------------------------------------------------------------------
@@ -412,7 +496,8 @@ def download_measurement(entry: dict, variant: dict | None = None, use_cache=Tru
     label = entry["model"] + (f" [{vname}]" if vname != DEFAULT_VARIANT else "") + f" — {entry['reviewer']}"
     return Measurement(spl=spl, valid=valid, label=label, model=entry["model"], reviewer=entry["reviewer"],
                        rig=entry["rig"], variant=vname, channels=len(channels),
-                       brand=entry.get("brand", ""), short=entry.get("short") or entry["model"])
+                       brand=entry.get("brand", ""), short=entry.get("short") or entry["model"],
+                       base_url=base, file=fname)
 
 
 def load_local_measurement(path) -> Measurement:

@@ -38,14 +38,15 @@ def _pick_variant(entry, spec):
     raise SystemExit(f"No variant '{spec}' for {entry['model']}. Available: {names}")
 
 
+FILE_FLAG = {"source": "--src-file", "target": "--tgt-file"}
+
+
 def _load_side(index, query, file, variant, stack_all, rig, role, kind=squig.KIND_IEM):
     if file:
         m = squig.load_local_measurement(file)
         if rig:
             m.rig = rig
         return [m]
-    if not query:
-        raise SystemExit(f"Give a {role} search query or --{role[:3]}-file.")
     hits = squig.search_index(index, query, rig=rig)
     if not hits:
         noun = "headphone" if kind == squig.KIND_HEADPHONE else "IEM"
@@ -55,18 +56,19 @@ def _load_side(index, query, file, variant, stack_all, rig, role, kind=squig.KIN
     log(f"{role.title()}: {entry['label']}" + (f"   ({len(hits) - 1} other matches — add words to narrow)" if len(hits) > 1 else ""))
     if not stack_all:
         return [squig.download_measurement(entry, _pick_variant(entry, variant))]
-    same = [e for e in index if e["model"].lower() == entry["model"].lower() and e["rig"] == entry["rig"]][:12]
+    same = squig.same_model_entries(index, entry)  # the picked entry first, then every other reviewer
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [pool.submit(squig.download_measurement, e) for e in same]
+        futures = [pool.submit(squig.download_measurement, e, _pick_variant(e, variant) if e is entry else None)
+                   for e in same]
     got = []
-    for f in futures:
+    for e, f in zip(same, futures):
         try:
             got.append(f.result())
-        except Exception as e:  # noqa: BLE001
-            log(f"  skipped one reviewer: {e}")
+        except Exception as err:  # noqa: BLE001
+            log(f"  skipped {e['reviewer']}: {err}")
     if not got:
         raise SystemExit(f"Could not download any {role} measurement.")
-    log(f"  stacked {len(got)} reviewers: " + ", ".join(m.reviewer for m in got))
+    log(f"  stacked {len(got)} of {len(same)} reviewers: " + ", ".join(m.reviewer for m in got))
     return got
 
 
@@ -102,6 +104,11 @@ def _device_by_name(name):
 
 
 def cmd_match(a):
+    if a.src_file and a.source and not a.target and not a.tgt_file:
+        a.source, a.target = None, a.source  # `match --src-file mine.txt "Hexa"`: the one name given is the target
+    for role, query, file in (("source", a.source, a.src_file), ("target", a.target, a.tgt_file)):
+        if not (query or file):  # checked before the index is built, which can take a while
+            raise SystemExit(f"Give a {role} search query or {FILE_FLAG[role]}.")
     need_index = not (a.src_file and a.tgt_file)
     index = squig.build_index(a.refresh, progress=log, kind=_kind(a)) if need_index else []
     src_ms = _load_side(index, a.source, a.src_file, a.src_variant, a.stack_all, a.rig, "source", _kind(a))
@@ -172,9 +179,9 @@ def cmd_match(a):
     elif a.format == "wavelet-clone":
         text = export.wavelet_clone(s.spl, tgt_display, valid, max_boost_db=a.max_boost, treble_boost_cap_db=a.treble_cap)
     else:
-        q = device.quantize(filters)
-        text = export.device_table_text(filters, device, dsp.preamp_for(q), header)
-        for problem in device.problems(q):
+        text = export.device_table_text(filters, device, dsp.preamp_for(device.quantize(filters)), header)
+    if a.format in ("apo", "device"):
+        for problem in device.problems(filters):
             log(f"WARNING: {problem}")
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
@@ -201,6 +208,13 @@ def _prog() -> str:
     return "python -m squigmatch"
 
 
+def _band_count(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog=_prog(), description="Match one IEM's sound to another with PEQ.")
     ap.add_argument("--version", action="version", version=__version__)
@@ -223,9 +237,10 @@ def build_parser():
     m.add_argument("--tgt-variant")
     m.add_argument("--headphones", action="store_true", help="match headphones instead of IEMs")
     m.add_argument("--rig", choices=["711", "5128", squig.HEADPHONE_RIG], help="only consider measurements from this rig")
-    m.add_argument("--stack-all", action="store_true", help="median-average every reviewer's measurement")
+    m.add_argument("--stack-all", action="store_true",
+                   help="use the median of every reviewer's measurement of the same model on the same rig")
     m.add_argument("--allow-cross-rig", action="store_true")
-    m.add_argument("--bands", type=int, default=10)
+    m.add_argument("--bands", type=_band_count, default=10, help="number of filters to fit (1-100)")
     m.add_argument("--min-freq", type=float, default=20.0)
     m.add_argument("--max-freq", type=float, default=16000.0)
     m.add_argument("--max-boost", type=float, default=12.0)

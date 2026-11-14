@@ -13,7 +13,8 @@ from . import dsp
 from .dsp import PEQFilter
 
 # A dB/octave tilt pivoting at 1 kHz, made of 4 gentle shelves spaced 2.5 octaves apart.
-# Deviation from an ideal straight tilt: < 0.25 dB per dB/oct over 20 Hz - 20 kHz.
+# Deviation from an ideal straight tilt through 1 kHz: up to about 0.3 dB per dB/oct over 20 Hz - 20 kHz
+# (largest around 11 kHz).
 TILT_SHELF_FCS = (40.0, 226.0, 1280.0, 7241.0)
 TILT_SHELF_Q = 0.6
 TILT_OCT_PER_SHELF = 2.5

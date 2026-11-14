@@ -24,6 +24,8 @@ class Measurement:
     brand: str = ""
     short: str = ""            # model without the brand, used in file names ("Monarch MkIV")
     source_path: str = ""      # local file this came from, if any
+    base_url: str = ""         # squig database it was downloaded from, if any
+    file: str = ""             # variant file stem within that database
 
     def aligned(self) -> np.ndarray:
         return self.spl - dsp.band_mean(self.spl, *ALIGN_BAND, valid=self.valid)

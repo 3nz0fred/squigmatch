@@ -62,17 +62,6 @@ def _lx(f):
     return np.log10(np.asarray(f, dtype=np.float64))
 
 
-def read_text_keep_encoding(path: Path):
-    """config.txt may be UTF-8 (with or without BOM) or ANSI; read it without losing anything."""
-    raw = path.read_bytes() if path.exists() else b""
-    for enc in ("utf-8-sig", "cp1252"):
-        try:
-            return raw.decode(enc), enc
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("latin-1"), "latin-1"
-
-
 class Workspace(QWidget):
     def __init__(self, kind: str, audio_engine, device_list, lib: library.Library, is_current, parent=None):
         super().__init__(parent)
@@ -484,7 +473,8 @@ class Workspace(QWidget):
         g.addWidget(self.play_btn, 0, 3)
         self.loud_chk = QCheckBox("Loudness-match bypass (K-weighted)")
         self.loud_chk.setChecked(True)
-        self.loud_chk.setToolTip("Bypass is played at the same perceived loudness as the EQ'd signal, so louder doesn't win.")
+        self.loud_chk.setToolTip("Bypass is played at the same K-weighted loudness as the EQ'd signal (worked out for "
+                                 "the test signal or file that is playing), so louder doesn't win.")
         self.loud_chk.toggled.connect(lambda c: setattr(self.audio, "loudness_match", c))
         g.addWidget(self.loud_chk, 1, 0, 1, 2)
         self.mode_btns = {}
@@ -573,8 +563,7 @@ class Workspace(QWidget):
                               lambda m: self._add_measurements(side, [m], True), self._fail("Could not load file"))
             return
         entry = self._find_entry(item)
-        vi = next((i for i, v in enumerate(entry["variants"]) if v.get("name") == item.variant), 0)
-        self.load_entry(side, entry, vi)
+        self.load_entry(side, entry, item.variant_index(entry["variants"]))
 
     def _fill_variants(self, side, entry, index):
         combo = self.variant_combo[side]
@@ -610,9 +599,8 @@ class Workspace(QWidget):
         entry = self._resolve(self.search[side].text())
         if entry is None:
             return
-        model, rig = entry["model"].lower(), entry["rig"]
-        matches = [e for e in self.index if e["model"].lower() == model and e["rig"] == rig][:12]
-        self.status_lbl.setText(f"Downloading {len(matches)} measurements of {entry['model']} ({rig} rig)...")
+        matches = squig.same_model_entries(self.index, entry)
+        self.status_lbl.setText(f"Downloading {len(matches)} measurements of {entry['model']} ({entry['rig']} rig)...")
 
         def work(_report, _stop):
             with ThreadPoolExecutor(max_workers=6) as pool:
@@ -627,9 +615,15 @@ class Workspace(QWidget):
                 raise FileNotFoundError("None of the reviewers' files could be downloaded.")
             return got
 
+        def done(ms):
+            self._add_measurements(side, ms, True)
+            skipped = len(matches) - len(ms)
+            self.status_lbl.setText(f"{side.title()}: median of {len(ms)} reviewers' measurements of {entry['model']}"
+                                    + (f" ({skipped} more could not be downloaded)" if skipped else "") + ".")
+
         self.entries[side] = entry
         self._fill_variants(side, entry, 0)
-        self.runner.start(side, work, lambda ms: self._add_measurements(side, ms, True), self._fail("Download failed"))
+        self.runner.start(side, work, done, self._fail("Download failed"))
 
     def _import_file(self, side):
         path, _ = QFileDialog.getOpenFileName(self, f"Import {side} frequency response", "", "Text/CSV (*.txt *.csv)")
@@ -693,9 +687,14 @@ class Workspace(QWidget):
         if not st:
             return None
         m = st[0]
+        if m.source_path:
+            return library.item_from_measurement(m, self.kind)
         entry = self.entries[side]
-        if entry is not None and (entry["model"] != m.model or m.source_path):
+        if entry is not None and entry["model"] != m.model:
             entry = None
+        if m.base_url and (entry is None or entry.get("base_url") != m.base_url):
+            # After "Stack all" (or a swap) the first curve can come from another reviewer than the one searched for.
+            entry = next((e for e in self.index if e.get("base_url") == m.base_url and e["model"] == m.model), None)
         return library.item_from_measurement(m, self.kind, entry)
 
     def _toggle_list(self, side, name):
@@ -1181,29 +1180,53 @@ class Workspace(QWidget):
         stem = export.safe_filename(name)
         filename = f"{stem}.txt"
         target = cfg_dir / filename
-        main_cfg = cfg_dir / "config.txt"
+        main_cfg = cfg_dir / export.APO_MAIN_CONFIG
+        if export.is_reserved_apo_name(stem):
+            QMessageBox.warning(self, "Choose another name",
+                                f"{export.APO_MAIN_CONFIG} is Equalizer APO's own settings file, so a profile "
+                                "can't be saved under that name. Nothing was changed.")
+            self.status_lbl.setText("Not pushed: choose a profile name other than 'config'.")
+            return
         try:
-            target.write_text(self._apo_text(profile=stem), encoding="utf-8")
-            current, enc = read_text_keep_encoding(main_cfg)
-            if export.apo_has_managed_include(current):
-                allowed = True
-            else:
+            # Everything that can fail or needs an answer happens before the first byte is written.
+            if target.exists() and not export.is_squigmatch_profile(target.read_bytes()):
+                ans = QMessageBox.question(self, "Replace this file?",
+                                           f"{target} already exists and was not written by SquigMatch.\n\nReplace it?")
+                if ans != QMessageBox.StandardButton.Yes:
+                    self.status_lbl.setText(f"Not pushed: {filename} was left as it is.")
+                    return
+            old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
+            try:
+                new_cfg = export.apo_updated_config(old_cfg, filename)
+            except UnicodeEncodeError:
+                QMessageBox.warning(self, "Choose another name",
+                                    f"{main_cfg} is saved in an encoding that can't hold some characters of "
+                                    f"'{stem}'. Use a name with plain letters and digits, or re-save config.txt "
+                                    "as UTF-8. Nothing was changed.")
+                self.status_lbl.setText("Not pushed: the profile name doesn't fit config.txt's encoding.")
+                return
+            allowed = export.apo_has_managed_include(export.decode_config(old_cfg)[0])
+            if not allowed:
                 ans = QMessageBox.question(
                     self, "Activate in Equalizer APO?",
-                    f"Wrote {target}.\n\nEqualizer APO only loads it if config.txt includes it. Let SquigMatch manage "
-                    "one marked 'Include:' line at the end of config.txt? Each push replaces that line with the new "
-                    "profile; nothing else in config.txt is changed.")
+                    f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
+                    "it. Let SquigMatch manage one marked block at the end of config.txt? Each push replaces that "
+                    "block with the new profile, for every device and channel; nothing else in config.txt is changed.")
                 allowed = ans == QMessageBox.StandardButton.Yes
-            if allowed:
-                main_cfg.write_text(export.apo_set_active_include(current, filename), encoding=enc)
-                self.status_lbl.setText(f"Active in Equalizer APO: {filename}")
-            else:
+            target.write_text(self._apo_text(profile=stem), encoding="utf-8")
+            if not allowed:
                 self.status_lbl.setText(f"Wrote {target} — not active (config.txt unchanged).")
+                return
+            if new_cfg != old_cfg:
+                main_cfg.write_bytes(new_cfg)
+            self.status_lbl.setText(f"Active in Equalizer APO: {filename}")
         except PermissionError:
+            self.status_lbl.setText(f"Not pushed: Windows blocked writing to {cfg_dir}.")
             QMessageBox.warning(self, "Permission needed",
                                 f"Windows blocked writing to {cfg_dir}. Run SquigMatch as administrator, "
                                 "or export the file and copy it there yourself.")
         except OSError as e:
+            self.status_lbl.setText(f"Not pushed: {e}")
             QMessageBox.critical(self, "Could not write", str(e))
 
     def _export_wavelet(self, clone):

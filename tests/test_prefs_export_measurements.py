@@ -60,6 +60,23 @@ class ExportTests(unittest.TestCase):
         table = export.device_table_text(self.filters, dev, -3.0)
         self.assertIn("WARNING", table)
 
+    def test_shelves_are_never_silently_turned_into_peaking_filters(self):
+        dev = devices.DeviceProfile("NoShelf DAC", max_bands=10, shelves=False)
+        q = dev.quantize(self.filters)
+        self.assertEqual([f.type for f in q], ["LSC", "PK", "HSC"])
+        self.assertIn("no shelf filters", " ".join(dev.problems(self.filters)))
+        table = export.device_table_text(self.filters, dev, -4.5)
+        self.assertIn("# WARNING: NoShelf DAC has no shelf filters", table)
+        self.assertIn("LSC", table)
+        self.assertEqual(dev.problems([f for f in self.filters if f.type == "PK"]), [])
+
+    def test_quantized_values_stay_inside_limits_that_are_off_the_step(self):
+        dev = devices.DeviceProfile("D", max_bands=5, q_min=0.35, q_max=8.05, q_step=0.1, gain_min=-7.3, gain_max=7.3, gain_step=0.5)
+        lo, hi = dev.quantize([PEQFilter("PK", 1000, -20, 0.1), PEQFilter("PK", 1000, 20, 30)])
+        self.assertEqual((lo.q, hi.q), (0.4, 8.0))
+        self.assertEqual((lo.gain, hi.gain), (-7.0, 7.0))
+        self.assertEqual(dev.quantize([PEQFilter("PK", 105, 2.25, 1.05)])[0], PEQFilter("PK", 105.0, 2.5, 1.1))  # half rounds up
+
 
 class MeasurementTests(unittest.TestCase):
     def _m(self, spl, rig="711", label="m"):

@@ -5,8 +5,14 @@ import sys
 
 from .errors import install_exception_hooks
 
+SELF_TEST_FLAG = "--self-test"
 
-def main() -> int:
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    report_path = None
+    if SELF_TEST_FLAG in argv[:-1]:
+        report_path = argv[argv.index(SELF_TEST_FLAG) + 1]
     install_exception_hooks()  # before Qt starts, so slot exceptions never abort the process
     if sys.platform == "win32":
         try:  # own taskbar identity, so Windows shows our icon rather than python.exe's
@@ -22,5 +28,31 @@ def main() -> int:
     app.setApplicationName("SquigMatch")
     app.setWindowIcon(app_icon())
     win = MainWindow()
+    if report_path is not None:
+        return _self_test(app, win, report_path)
     win.show()
     return app.exec()
+
+
+def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
+    """`SquigMatch.exe --self-test report.json`: start up without showing a window, wait for the IEM index,
+    write what was found as JSON and exit. packaging/smoke_test.py runs this on every built exe, because a
+    windowed exe has no console to print to and a missing bundled library only shows up when it starts.
+    """
+    import json
+    import time
+
+    from .. import __version__, audio
+
+    ws = win.workspaces["iem"]
+    deadline = time.monotonic() + timeout_s
+    while not ws.index and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    report = {"ok": bool(ws.index), "version": __version__, "iems": len(ws.index),
+              "tabs": [win.tabs.tabText(i) for i in range(win.tabs.count())],
+              "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR}
+    with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(report, f)
+    win.close()
+    return 0 if report["ok"] else 1

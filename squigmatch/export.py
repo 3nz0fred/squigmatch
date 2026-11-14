@@ -2,6 +2,7 @@
 plus profile naming ("Performer 8s to Monarch MkIV") and Equalizer APO config.txt management."""
 from __future__ import annotations
 
+import codecs
 import re
 
 import numpy as np
@@ -29,36 +30,111 @@ def safe_filename(name: str, max_len: int = 120) -> str:
     return s
 
 
-# Equalizer APO only loads files that config.txt includes. SquigMatch owns exactly one include line,
-# marked by this comment, and swaps it for each push - nothing else in config.txt is touched.
-APO_MARKER = "# SquigMatch active profile (managed by SquigMatch: this line and the next are replaced on each push)"
+# Equalizer APO only loads files that config.txt includes. SquigMatch owns exactly one block at the end of
+# config.txt, starting at this marker comment, and swaps it on each push. Every other byte of config.txt
+# (its text, its encoding, its byte-order mark and its line endings) is left exactly as it was.
+APO_MARKER = ("# SquigMatch active profile (managed by SquigMatch: the lines from here to the next Include "
+              "are replaced on each push)")
+_MARKER_PREFIX = "# squigmatch active profile (managed by squigmatch"  # also matches the 7.1.0 wording
 _LEGACY_INCLUDE = "include: squigmatch.txt"  # what SquigMatch 7.0 wrote
+_RESET_LINE = re.compile(r"(device|channel)\s*:\s*all", re.IGNORECASE)
+_SELECTOR_LINE = re.compile(r"\s*(device|channel)\s*:", re.IGNORECASE)
+APO_MAIN_CONFIG = "config.txt"
+PROFILE_SIGNATURE = "# SquigMatch "  # first line of every profile SquigMatch writes
+
+
+def _is_marker(line: str) -> bool:
+    return line.strip().lower().startswith(_MARKER_PREFIX)
 
 
 def apo_has_managed_include(config_text: str) -> bool:
     lines = [ln.strip() for ln in config_text.splitlines()]
-    return APO_MARKER in lines or _LEGACY_INCLUDE in (ln.lower() for ln in lines)
+    return any(_is_marker(ln) or ln.lower() == _LEGACY_INCLUDE for ln in lines)
+
+
+def _without_managed_block(config_text: str) -> list[str]:
+    """The user's own lines (each with its original line ending), with SquigMatch's block removed."""
+    lines = config_text.splitlines(keepends=True)
+    out, i = [], 0
+    while i < len(lines):
+        s = lines[i].strip()
+        if _is_marker(s):
+            i += 1
+            while i < len(lines) and _RESET_LINE.fullmatch(lines[i].strip()):
+                i += 1
+            if i < len(lines) and lines[i].strip().lower().startswith("include:"):
+                i += 1
+            if out and not out[-1].strip():  # the blank separator line SquigMatch put before its block
+                out.pop()
+        elif s.lower() == _LEGACY_INCLUDE:
+            i += 1
+        else:
+            out.append(lines[i])
+            i += 1
+    return out
+
+
+def _newline_of(text: str) -> str:
+    crlf = text.count("\r\n")
+    lf = text.count("\n") - crlf
+    return "\n" if lf > crlf else "\r\n"  # Windows style for a new or one-line file
 
 
 def apo_set_active_include(config_text: str, filename: str) -> str:
-    """Return config.txt text with SquigMatch's include pointing at `filename` (previous one removed)."""
-    out, skip_include = [], False
-    for ln in config_text.splitlines():
-        s = ln.strip()
-        if skip_include:
-            skip_include = False
-            if s.lower().startswith("include:"):
-                continue
-        if s == APO_MARKER:
-            skip_include = True
+    """Return config.txt text with SquigMatch's block pointing at `filename` (the previous block removed).
+
+    The user's lines keep their exact text and line endings. If the user's config selects a device or
+    channel, the block first resets that selection: in Equalizer APO a `Device:` / `Channel:` line applies
+    to everything after it, so without the reset the profile would only reach the last one selected.
+    """
+    nl = _newline_of(config_text)
+    user = _without_managed_block(config_text)
+    body = "".join(user)
+    if body and not body.endswith(("\n", "\r")):
+        body += nl
+    block = [APO_MARKER]
+    for selector in ("Device", "Channel"):
+        if any((m := _SELECTOR_LINE.match(ln)) and m.group(1).lower() == selector.lower() for ln in user):
+            block.append(f"{selector}: all")
+    block.append(f"Include: {filename}")
+    return body + (nl if body else "") + nl.join(block) + nl
+
+
+def decode_config(raw: bytes) -> tuple[str, str, bytes]:
+    """config.txt as (text, encoding, byte-order mark): UTF-8 or UTF-16 with a BOM, UTF-8 without, else ANSI."""
+    for bom, enc in ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
+        if raw.startswith(bom):
+            try:
+                return raw[len(bom):].decode(enc), enc, bom
+            except UnicodeDecodeError:
+                break
+    for enc in ("utf-8", "cp1252"):
+        try:
+            return raw.decode(enc), enc, b""
+        except UnicodeDecodeError:
             continue
-        if s.lower() == _LEGACY_INCLUDE:
-            continue
-        out.append(ln)
-    while out and not out[-1].strip():
-        out.pop()
-    out += ["", APO_MARKER, f"Include: {filename}"]
-    return "\n".join(out).lstrip("\n") + "\n"
+    return raw.decode("latin-1"), "latin-1", b""
+
+
+def apo_updated_config(raw: bytes, filename: str) -> bytes:
+    """The new bytes of config.txt after making `filename` the active profile.
+
+    Raises UnicodeEncodeError when config.txt's own encoding cannot hold the file name (an ANSI config and a
+    name with, say, Chinese characters) - the caller must then leave config.txt alone.
+    """
+    text, encoding, bom = decode_config(raw)
+    return bom + apo_set_active_include(text, filename).encode(encoding)
+
+
+def is_reserved_apo_name(stem: str) -> bool:
+    """True for a profile name whose file would be Equalizer APO's own config.txt."""
+    return f"{stem.strip().casefold()}.txt" == APO_MAIN_CONFIG
+
+
+def is_squigmatch_profile(raw: bytes) -> bool:
+    """Did SquigMatch write this file? (Anything else in the config folder belongs to the user.)"""
+    return decode_config(raw)[0].lstrip().startswith(PROFILE_SIGNATURE)
+
 
 WAVELET_FREQS = np.array([
     20, 21, 22, 23, 24, 26, 27, 29, 30, 32, 34, 36, 38, 40, 43, 45, 48, 50, 53, 56, 59, 63, 66, 70, 74, 78, 83, 87, 92, 97,
@@ -135,6 +211,6 @@ def device_table_text(filters, device, preamp_db: float, header_lines=()) -> str
     lines.append(f"{'Band':>4}  {'Type':<4} {'Freq (Hz)':>10} {'Gain (dB)':>10} {'Q':>7}")
     for i, f in enumerate(q, start=1):
         lines.append(f"{i:>4}  {f.type:<4} {f.fc:>10g} {f.gain:>10.2f} {f.q:>7.3f}")
-    for p in device.problems(q):
+    for p in device.problems(filters):  # the filters as designed: quantizing must not hide what doesn't fit
         lines.append(f"# WARNING: {p}")
     return "\n".join(lines) + "\n"

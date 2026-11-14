@@ -31,7 +31,8 @@ class LibraryItem:
     def key(self) -> str:
         if self.path:
             return f"file|{os.path.normcase(os.path.abspath(self.path))}"
-        return f"{self.base_url}|{self.model.lower()}|{self.variant.lower()}"
+        # The file identifies the variant; names can repeat ("switch: 0111" twice in one phonebook).
+        return f"{self.base_url}|{self.model.lower()}|{(self.file or self.variant).lower()}"
 
     @property
     def is_local(self) -> bool:
@@ -50,10 +51,19 @@ class LibraryItem:
                 "variants": variants, "label": self.display()}
 
     def variant_dict(self) -> dict:
-        for v in self.variants:
-            if v.get("name") == self.variant:
-                return v
-        return {"name": self.variant or "Default", "file": self.file}
+        i = self._find_variant(self.variants)
+        return self.variants[i] if i is not None else {"name": self.variant or "Default", "file": self.file}
+
+    def variant_index(self, variants) -> int:
+        """Position of this item's variant in a variant list (e.g. a fresher one from the index); 0 if gone."""
+        return self._find_variant(variants) or 0
+
+    def _find_variant(self, variants):
+        for field_name, want in (("file", self.file), ("name", self.variant)):
+            for i, v in enumerate(variants):
+                if want and v.get(field_name) == want:
+                    return i
+        return None
 
     def search_text(self) -> str:
         return " ".join([self.brand, self.model, self.variant, self.reviewer, self.rig,
@@ -73,11 +83,11 @@ def item_from_measurement(m, kind: str, entry: dict | None = None) -> LibraryIte
     if m.source_path:
         return LibraryItem(kind=kind, model=m.model, short=m.short or m.model, reviewer="Local file",
                            rig=m.rig, variant="", path=m.source_path)
+    item = LibraryItem(kind=kind, model=m.model, brand=m.brand, short=m.short or m.model, reviewer=m.reviewer,
+                       rig=m.rig, base_url=m.base_url, variant=m.variant, file=m.file)
     if entry is not None:
-        variant = next((v for v in entry["variants"] if v.get("name") == m.variant), None)
-        return item_from_entry(entry, variant)
-    return LibraryItem(kind=kind, model=m.model, brand=m.brand, short=m.short or m.model,
-                       reviewer=m.reviewer, rig=m.rig, variant=m.variant)
+        return item_from_entry(entry, entry["variants"][item.variant_index(entry["variants"])])
+    return item
 
 
 class Library:
@@ -94,13 +104,21 @@ class Library:
                 data = json.load(f)
         except (OSError, ValueError):
             return
-        allowed = set(LibraryItem.__dataclass_fields__)
-        for kind, lists in (data.get("items") or {}).items():
+        # A hand-edited or damaged file must never stop the app: keep every item that is still usable.
+        allowed = set(LibraryItem.__dataclass_fields__) - {"kind"}
+        kinds = data.get("items") if isinstance(data, dict) else None
+        for kind, lists in (kinds.items() if isinstance(kinds, dict) else ()):
             for name in LISTS:
-                for raw in lists.get(name, []) or []:
-                    if isinstance(raw, dict) and raw.get("model"):
-                        item = LibraryItem(**{k: v for k, v in raw.items() if k in allowed})
-                        self._list(kind, name).append(item)
+                raws = lists.get(name) if isinstance(lists, dict) else None
+                for raw in raws if isinstance(raws, list) else ():
+                    if not (isinstance(raw, dict) and raw.get("model") and isinstance(raw["model"], str)):
+                        continue
+                    fields = {k: v for k, v in raw.items() if k in allowed}
+                    if not isinstance(fields.get("variants", []), list):
+                        fields.pop("variants")
+                    fields["variants"] = [v for v in fields.get("variants", []) if isinstance(v, dict)]
+                    if all(isinstance(v, str) for k, v in fields.items() if k != "variants"):
+                        self._list(kind, name).append(LibraryItem(kind=kind, **fields))
 
     def save(self):
         data = {"version": 1, "items": {

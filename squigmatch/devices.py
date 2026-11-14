@@ -46,25 +46,35 @@ class DeviceProfile:
         )
 
     def quantize(self, filters) -> list:
+        """Round every value to the device's steps, inside its limits.
+
+        Filter types are kept as they are: a shelf this device can't do is reported by problems(), never
+        quietly relabelled as a peaking filter (which would sound several dB different).
+        """
         def step(v, s, lo, hi):
             v = min(max(v, lo), hi)
+            if s <= 0:
+                return v
             # half-up rounding (Python's round() is half-to-even: 105 Hz on a 10 Hz step would give 100)
-            return round(math.floor(v / s + 0.5) * s, 6) if s > 0 else v
-        out = []
-        for f in filters:
-            ftype = f.type if (self.shelves or f.type == "PK") else "PK"
-            out.append(PEQFilter(ftype, step(f.fc, self.fc_step, self.fc_min, self.fc_max),
-                                 step(f.gain, self.gain_step, self.gain_min, self.gain_max),
-                                 step(f.q, self.q_step, self.q_min, self.q_max)))
-        return out
+            q = math.floor(v / s + 0.5) * s
+            if q < lo - 1e-9:  # a limit that isn't a multiple of the step: stay on the inside of it
+                q = math.ceil(lo / s - 1e-9) * s
+            elif q > hi + 1e-9:
+                q = math.floor(hi / s + 1e-9) * s
+            return round(q, 6)
+        return [PEQFilter(f.type, step(f.fc, self.fc_step, self.fc_min, self.fc_max),
+                          step(f.gain, self.gain_step, self.gain_min, self.gain_max),
+                          step(f.q, self.q_step, self.q_min, self.q_max)) for f in filters]
 
     def problems(self, filters) -> list[str]:
         """Human-readable reasons a filter list doesn't fit this device (empty if it fits)."""
         msgs = []
         if len(filters) > self.max_bands:
             msgs.append(f"{len(filters)} filters but {self.name} has {self.max_bands} bands")
-        if not self.shelves and any(f.type != "PK" for f in filters):
-            msgs.append(f"{self.name} has no shelf filters")
+        shelves = sum(f.type != "PK" for f in filters)
+        if shelves and not self.shelves:
+            msgs.append(f"{self.name} has no shelf filters, but {shelves} of these filters are shelves "
+                        "(LSC/HSC) - entering them as peaking filters would sound different")
         return msgs
 
 
