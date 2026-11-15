@@ -11,6 +11,8 @@ Version numbers are `MAJOR.MINOR.PATCH`:
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-11-15
+
 ### Added
 - **Android app** (`SquigMatch.apk`): search and pick a source and target (or every reviewer's median), fit up to
   100 bands with a device profile and preferences, see the graph and the error, and save, share or copy the EQ
@@ -165,7 +167,8 @@ A complete rewrite of the original single-file script as a tested package.
 ### Removed
 - Unused GPU, SIMD and telemetry code, and the torch, cupy and numba imports it needed.
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.1.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.2.0...HEAD
+[7.2.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.0
 [7.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.1
 [7.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.0
 [7.0.0]: https://github.com/3nz0fred/squigmatch/blob/v7.1.0/CHANGELOG.md
