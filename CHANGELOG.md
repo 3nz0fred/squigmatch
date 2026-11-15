@@ -9,6 +9,9 @@ Version numbers are `MAJOR.MINOR.PATCH`:
 - **MINOR** (7.1.x → 7.2.0): new features; your saved lists and settings keep working.
 - **MAJOR** (7.x → 8.0.0): changes that break saved settings, file formats or command-line options.
 
+Versions 1.0.0 to 6.5.0 were the original single-file prototype, all made on 24 October 2026. They are kept
+short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this repository's code begins.
+
 ## [Unreleased]
 
 ## [7.2.0] - 2026-11-15
@@ -133,7 +136,7 @@ Fixes from a full code review of 7.1.0. The squig.link index is rebuilt once aft
 
 ## [7.0.0] - 2026-11-07
 
-A complete rewrite of the original single-file script as a tested package.
+A complete rewrite of the 6.5.0 single-file script as a tested package.
 
 ### Added
 - Command line (`python -m squigmatch match / search / devices`).
@@ -166,6 +169,71 @@ A complete rewrite of the original single-file script as a tested package.
 
 ### Removed
 - Unused GPU, SIMD and telemetry code, and the torch, cupy and numba imports it needed.
+
+## [6.5.0] - 2026-10-24
+
+The version 7.0.0 was rebuilt from.
+
+### Added
+- 5 to 100 bands, with quick presets and a separate window for long filter lists.
+
+### Removed
+- The USB uploader and preset file for FiiO and Qudelix devices, the FIR impulse export, GPU fitting
+  (the inspector still checks for CuPy) and the environment repair tool.
+
+## [6.0.0] - 2026-10-24
+
+### Added
+- Variant picker for IEMs measured with several nozzles, filters or modes.
+- Lower and upper frequency limits for the match, shown on the graph.
+- Fit depth presets, from the defaults up to Max.
+
+## [5.3.0] - 2026-10-24
+
+### Changed
+- Faster fitting: the error and its gradient are worked out for a whole batch of candidate EQs at once.
+- Numba is only used when its version matches the installed NumPy.
+
+## [5.2.0] - 2026-10-24
+
+### Added
+- Fallbacks that keep the app running when SciPy or Numba are missing or broken, and a one-click repair.
+
+## [5.1.0] - 2026-10-24
+
+### Fixed
+- 5.0.0 didn't start on Python older than 3.12 (a syntax error).
+
+## [5.0.0] - 2026-10-24
+
+### Added
+- GPU fitting through CuPy, with a button to install it.
+- SIMD and GPU inspector tab showing what the CPU (AVX2 / AVX-512) and graphics card support.
+
+## [4.0.0] - 2026-10-24
+
+### Added
+- Preference controls (tilt, bass, treble) applied on top of the target.
+- **Stop & Keep Best** during a fit, and an estimate of how long a fit will take.
+
+## [3.0.0] - 2026-10-24
+
+### Added
+- Multi-reviewer averager: stack several reviewers' measurements of the same IEM, or all of them at once.
+- USB uploader that sends the EQ to FiiO and Qudelix devices, plus a preset file for their apps.
+- CPU and GPU load readout.
+
+## [1.0.0] - 2026-10-24
+
+First version.
+
+### Added
+- Search across squig.link's reviewer databases with autocomplete; left and right channels are averaged.
+- Parametric EQ fit (peaking and shelf filters) from the source IEM to the target, on the CPU or an NVIDIA GPU.
+- Graph of the source, target and EQ'd source, with a breakdown by frequency range.
+- A/B/difference listening with built-in test sounds or your own files.
+- Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
+  impulse (.wav).
 
 [Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.2.0...HEAD
 [7.2.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.0
