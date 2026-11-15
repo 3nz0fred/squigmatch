@@ -28,9 +28,9 @@ sources = [
 ]
 # The phone app uses the matching engine only: leave the desktop interface out of the APK.
 cleanup_paths = [
-    "{app_path}/squigmatch/ui",
-    "{app_path}/squigmatch/audio.py",
-    "{app_path}/squigmatch/__main__.py",
+    "**/squigmatch/ui",
+    "**/squigmatch/audio.py",
+    "**/squigmatch/__main__.py",
 ]
 requires = [
     "requests>=2.31,<3",

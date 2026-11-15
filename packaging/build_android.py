@@ -30,7 +30,7 @@ KEYSTORE = ROOT / "packaging" / "android" / "debug.keystore"
 OUT_NAME = "SquigMatch.apk"
 
 
-def briefcase(*args, env):
+def run_briefcase(*args, env):
     cmd = [sys.executable, "-m", "briefcase", *args, "--no-input"]
     print("\n$ briefcase " + " ".join(args), flush=True)
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
@@ -57,9 +57,9 @@ def main(argv=None) -> int:
     if a.clean and project.exists():
         shutil.rmtree(project)
     if not project.exists():
-        briefcase("create", "android", env=env)
-    briefcase("build", "android", "--update", "--update-requirements", "--update-resources", env=env)
-    briefcase("package", "android", "--packaging-format", "debug-apk", env=env)
+        run_briefcase("create", "android", env=env)
+    run_briefcase("build", "android", "--update", "--update-requirements", "--update-resources", env=env)
+    run_briefcase("package", "android", "--packaging-format", "debug-apk", env=env)
 
     built = sorted(glob.glob(str(ROOT / "dist" / "*.apk")), key=os.path.getmtime)
     if not built:

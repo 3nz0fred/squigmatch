@@ -58,7 +58,7 @@ class SquigMatchMobile(toga.App):
         self._hits = {s: [] for s in SIDES}
         self._quick = {s: [] for s in SIDES}
 
-        self.status = toga.Label("", style=Pack(margin=(4, 10), color="#475569"))
+        self.status = toga.Label("", style=Pack(margin=(4, 10), color="#64748b"))  # mid grey: readable light or dark
         self.kind_sel = toga.Selection(items=["IEMs", "Headphones"], on_change=self.on_kind,
                                        style=Pack(flex=1))
         top = toga.Box(children=[row(toga.Label("Matching:"), self.kind_sel)], style=Pack(margin=(8, 10, 0, 10)))
@@ -118,7 +118,6 @@ class SquigMatchMobile(toga.App):
 
     # ------------------------------------------------------------------ building
     def _side_widgets(self, side):
-        sm = self.sm
         w = {}
         w["quick"] = toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_quick, side))
         w["search"] = toga.TextInput(placeholder="Search: model, brand or reviewer",
@@ -135,7 +134,6 @@ class SquigMatchMobile(toga.App):
                          row(toga.Label("Variant"), w["variant"]), w["every"], row(w["fav"], w["mine"]), w["info"])
         for key in ("quick", "results", "variant"):
             w[key].style.flex = 1
-        del sm
         return w
 
     @property
@@ -220,6 +218,8 @@ class SquigMatchMobile(toga.App):
             return
         hit = next((h for h in self._hits[side] if h["label"] == widget.value), None)
         if hit is not None:
+            from . import share
+            share.hide_keyboard(self)  # Android brings the keyboard back for the search box otherwise
             self.loop.create_task(self.load(side, hit, 0))
 
     def on_variant(self, side, widget):
@@ -272,7 +272,7 @@ class SquigMatchMobile(toga.App):
         if seq != self._load_seq[side] or session is not self.session:
             return  # the user picked something else meanwhile
         cleared = session.set_side(side, entry, variant_index, every, ms, skipped)
-        self.say(f"{side.title()}: {session.describe(side)}" + (" — the previous EQ was cleared; fit again." if cleared else ""))
+        self.say(f"{side.title()} loaded." + ("\nThe previous EQ was for another pair: fit again." if cleared else ""))
         self.refresh_side(side)
         self.refresh_result()
 
@@ -280,7 +280,7 @@ class SquigMatchMobile(toga.App):
         cleared = self.session.swap()
         for side in SIDES:
             self._load_seq[side] += 1
-        self.say("Swapped" + (" — the previous EQ was for the other direction; fit again." if cleared else "."))
+        self.say("Swapped." + ("\nThe previous EQ was for the other direction: fit again." if cleared else ""))
         self.refresh_all()
 
     def on_list(self, side, name, widget):
@@ -365,7 +365,7 @@ class SquigMatchMobile(toga.App):
             self._stop = None
         if not s.apply_fit(job, res):
             self.progress.value = 0
-            self.say("Fit discarded: the source or target changed while it ran. Fit again.")
+            self.say("Fit discarded: the source or target\nchanged while it ran. Fit again.")
             return
         self.progress.value = 100
         state = "Stopped early (kept the best so far)" if res.stopped else "Done"

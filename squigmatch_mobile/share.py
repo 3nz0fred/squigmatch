@@ -78,3 +78,19 @@ def copy_text(app, label: str, text: str) -> bool:
     manager = cast(ClipboardManager, app._impl.native.getSystemService(Context.CLIPBOARD_SERVICE))
     manager.setPrimaryClip(ClipData.newPlainText(label, text))
     return True
+
+
+def hide_keyboard(app) -> None:
+    """Put the on-screen keyboard away (it reappears for the search box after a list closes)."""
+    if not on_android():
+        return
+    from android.content import Context
+    from android.view.inputmethod import InputMethodManager
+    from java import cast
+
+    activity = app._impl.native
+    view = activity.getCurrentFocus()
+    if view is not None:
+        manager = cast(InputMethodManager, activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+        manager.hideSoftInputFromWindow(view.getWindowToken(), 0)
+        view.clearFocus()
