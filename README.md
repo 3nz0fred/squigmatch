@@ -205,3 +205,9 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   "hd 650"). You can edit the name in the push dialog.
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
+
+## Licence
+
+SquigMatch is free software under the [GNU Affero General Public License v3.0](LICENSE) or any later version.
+You can use, change and share it, but anything you distribute or run as a network service that is based on it
+must be released under the same licence, with its source code.

@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- Licensed under the GNU Affero General Public License v3.0 or later (was all rights reserved).
+
 ## [7.2.0] - 2026-11-15
 
 ### Added
