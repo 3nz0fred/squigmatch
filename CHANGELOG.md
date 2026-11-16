@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [7.2.1] - 2026-11-16
+
 ### Changed
 - Licensed under the GNU Affero General Public License v3.0 or later (was all rights reserved).
 
@@ -238,7 +240,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.2.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.2.1...HEAD
+[7.2.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.1
 [7.2.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.0
 [7.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.1
 [7.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.0
