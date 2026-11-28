@@ -13,29 +13,21 @@ import threading
 import traceback
 
 import toga
-from toga.constants import CENTER, COLUMN, ROW
+from toga.constants import COLUMN
 from toga.style import Pack
+
+from . import m3
+from . import theme as t
 
 SIDES = ("source", "target")
 PLACEHOLDER = "—"
+KINDS = ("IEMs", "Headphones")
 
 
 def _use_app_storage(app):
     """On a phone, keep caches and lists in the app's private storage (must run before squigmatch.squig loads)."""
     if "SQUIGMATCH_HOME" not in os.environ and toga.platform.current_platform == "android":
         os.environ["SQUIGMATCH_HOME"] = str(app.paths.data / "squigmatch")
-
-
-def card(title, *children):
-    box = toga.Box(style=Pack(direction=COLUMN, margin=(6, 10), gap=4))
-    box.add(toga.Label(title, style=Pack(font_weight="bold", font_size=13, margin_bottom=2)))
-    for c in children:
-        box.add(c)
-    return box
-
-
-def row(*children, gap=6):
-    return toga.Box(children=list(children), style=Pack(direction=ROW, gap=gap, align_items=CENTER))
 
 
 class SquigMatchMobile(toga.App):
@@ -58,85 +50,119 @@ class SquigMatchMobile(toga.App):
         self._hits = {s: [] for s in SIDES}
         self._quick = {s: [] for s in SIDES}
 
-        self.status = toga.Label("", style=Pack(margin=(4, 10), color="#64748b"))  # mid grey: readable light or dark
-        self.kind_sel = toga.Selection(items=["IEMs", "Headphones"], on_change=self.on_kind,
-                                       style=Pack(flex=1))
-        top = toga.Box(children=[row(toga.Label("Matching:"), self.kind_sel)], style=Pack(margin=(8, 10, 0, 10)))
+        # ---- header: title, IEMs / Headphones, status
+        header = m3.column(m3.text("SquigMatch", t.DISPLAY, bold=True),
+                           m3.text("Make one sound like another", t.BODY, t.ON_SURFACE_VARIANT),
+                           gap=2, margin=(18, 22, 8, 22))
+        self.kind_box, self.kind_btns = m3.group(KINDS, self.on_kind_index, selected=0, height=48)
+        self.kind_box.style.margin = (4, 16, 8, 16)
+        self.status = m3.text("", t.BODY, t.ON_SECONDARY_CONTAINER)
+        status_wrap = m3.tonal(self.status, tone=t.SECONDARY_CONTAINER, pad=(12, 18, 12, 18), margin=(4, 12, 6, 12))
 
         self.w = {side: self._side_widgets(side) for side in SIDES}
-        swap = toga.Button("⇅ Swap source and target", on_press=self.on_swap, style=Pack(margin=(0, 10)))
+        swap = m3.button("⇅", self.on_swap, "tertiary", height=56, width=72, font_size=t.HEADLINE)
+        swap_row = m3.row(m3.spacer(), swap, m3.spacer(), margin=(2, 0))
 
         # ---- fit
-        self.bands = toga.NumberInput(min=1, max=sm.MAX_BANDS, step=1, value=10, on_change=self.on_bands,
-                                      style=Pack(width=80))
-        presets = [toga.Button(str(n), on_press=functools.partial(self.on_preset, n), style=Pack(flex=1))
-                   for n in sm.BAND_PRESETS]
-        self.placebo = toga.Label("", style=Pack(color="#a21caf"))
-        self.device = toga.Selection(items=[d.name for d in self.device_list], on_change=self.on_settings,
-                                     style=Pack(flex=1))
-        self.shelves = toga.Switch("Use shelf filters", value=True, on_change=self.on_settings)
-        self.max_out = toga.Switch("Max out (follow the curve as closely\nas the device allows)", value=False,
-                                   on_change=self.on_settings)
+        self.bands = m3.field(toga.NumberInput(min=1, max=sm.MAX_BANDS, step=1, value=10, on_change=self.on_bands,
+                                               style=Pack(width=96)))
+        half = len(sm.BAND_PRESETS) // 2
+        top_row, top_btns = m3.group([str(n) for n in sm.BAND_PRESETS[:half]],
+                                     lambda i: self.on_preset(sm.BAND_PRESETS[i], None), height=44)
+        low_row, low_btns = m3.group([str(n) for n in sm.BAND_PRESETS[half:]],
+                                     lambda i: self.on_preset(sm.BAND_PRESETS[half + i], None), height=44)
+        self.preset_btns = top_btns + low_btns
+        self.placebo = m3.text("", t.LABEL, t.TERTIARY)
+        self.device = m3.field(toga.Selection(items=[d.name for d in self.device_list], on_change=self.on_settings,
+                                              style=Pack(flex=1)))
+        self.shelves = m3.switch(toga.Switch("Shelf filters", value=True, on_change=self.on_settings))
+        self.max_out = m3.switch(toga.Switch("Max out", value=False, on_change=self.on_settings))
+        max_out_hint = m3.text("Follow the target as closely as the device\nallows: full range, most gain and Q.",
+                               t.LABEL, t.ON_SURFACE_VARIANT)
         self.pref = {}
-        pref_rows = []
+        prefs_grid = []
         for key, label, step, lo, hi in (("tilt", "Tilt dB/oct", 0.1, -2, 2), ("bass", "Bass dB", 0.5, -12, 12),
                                          ("treble", "Treble dB", 0.5, -12, 12), ("eargain", "Ear gain dB", 0.5, -10, 10)):
-            self.pref[key] = toga.NumberInput(step=step, min=lo, max=hi, value=0, on_change=self.on_prefs,
-                                              style=Pack(width=90))
-            pref_rows.append(row(toga.Label(label, style=Pack(width=90)), self.pref[key]))
-        self.layer = toga.Switch("Add preferences as separate filters", value=True, on_change=self.on_prefs)
-        self.fit_btn = toga.Button("▶ Fit EQ", on_press=self.on_fit, style=Pack(flex=1, font_weight="bold"))
-        self.stop_btn = toga.Button("■ Stop", on_press=self.on_stop, enabled=False)
-        self.progress = toga.ProgressBar(max=100, value=0)
-        fit = card("3. Fit", row(toga.Label("Bands"), self.bands), row(*presets[:4], gap=4),
-                   row(*presets[4:], gap=4), self.placebo,
-                   row(toga.Label("Device"), self.device), self.shelves, self.max_out,
-                   toga.Label("Preferences (added on top of the target)", style=Pack(margin_top=4)),
-                   *pref_rows, self.layer, row(self.fit_btn, self.stop_btn), self.progress)
+            self.pref[key] = m3.field(toga.NumberInput(step=step, min=lo, max=hi, value=0, on_change=self.on_prefs,
+                                                       style=Pack(flex=1)))
+            prefs_grid.append(m3.column(m3.text(label, t.LABEL, t.ON_SURFACE_VARIANT), self.pref[key], gap=4,
+                                        flex=1))
+        self.layer = m3.switch(toga.Switch("Add as separate filters", value=True, on_change=self.on_prefs))
+        self.fit_btn = m3.button("Fit EQ", self.on_fit, "filled", height=56, flex=1, font_weight="bold")
+        self.stop_btn = m3.button("Stop", self.on_stop, "danger", height=56, width=96)
+        m3.set_enabled(self.stop_btn, False)
+        self.progress = m3.progress(toga.ProgressBar(max=100, value=0))
+        fit = m3.card(
+            m3.text("Fit EQ", t.HEADLINE, bold=True),
+            m3.row(m3.text("Bands", t.BODY, t.ON_SURFACE_VARIANT, flex=1), self.bands),
+            top_row, low_row, self.placebo,
+            m3.text("Device", t.LABEL, t.ON_SURFACE_VARIANT), self.device,
+            self.shelves, m3.column(self.max_out, max_out_hint, gap=2),
+            m3.text("Your preferences", t.TITLE, bold=True, margin_top=6),
+            m3.row(prefs_grid[0], prefs_grid[1], gap=10, align="end"),
+            m3.row(prefs_grid[2], prefs_grid[3], gap=10, align="end"),
+            self.layer,
+            m3.row(self.fit_btn, self.stop_btn, gap=8, margin_top=6), self.progress)
 
         # ---- graph and results
-        self.canvas = toga.Canvas(style=Pack(height=260, flex=1), on_resize=self.on_canvas_resize)
-        legend = toga.Label("Target: amber · Source: blue\nSource + EQ: green · EQ: pink",
-                            style=Pack(font_size=9, color="#64748b"))
-        self.summary = toga.Label("", style=Pack(margin_top=2))
-        self.filters_lbl = toga.Label("", style=Pack(font_family="monospace", font_size=10))
-        graph = card("4. Result", self.canvas, legend, self.summary, self.filters_lbl)
+        self.canvas = toga.Canvas(style=Pack(height=320, flex=1), on_resize=self.on_canvas_resize)
+        graph_box = m3.tonal(self.canvas, tone=t.SURFACE_CONTAINER, pad=(6, 4, 6, 4))
+        legend = m3.row(*[m3.row(m3.text("●", t.LABEL, colour), m3.text(name, t.LABEL, t.ON_SURFACE_VARIANT), gap=4)
+                          for name, colour in (("Target", t.TARGET), ("Source", t.SOURCE), ("Source + EQ", t.POST),
+                                               ("EQ", t.EQ))], gap=12)
+        self.tiles = {}
+        tile_boxes = []
+        for key, label in (("after", "Error up to 8 kHz, before → after"),):
+            value = m3.text("–", t.HEADLINE, t.ON_SURFACE, bold=True)
+            self.tiles[key] = value
+            tile_boxes.append(m3.tonal(value, m3.text(label, t.LABEL, t.ON_SURFACE_VARIANT), tone=t.SURFACE_HIGH,
+                                       pad=(12, 14, 12, 14), gap=2, flex=1))
+        self.summary = m3.text("", t.BODY, t.ON_SURFACE_VARIANT)
+        self.filters_lbl = toga.Label("", style=Pack(font_family="monospace", font_size=10, color=t.ON_SURFACE))
+        self.filters_box = m3.tonal(self.filters_lbl, tone=t.SURFACE_HIGH, pad=(12, 14, 12, 14))
+        graph = m3.card(m3.text("Result", t.HEADLINE, bold=True), graph_box, legend,
+                        m3.row(*tile_boxes, gap=10), self.summary, self.filters_box, tone=t.SURFACE_LOW)
 
         # ---- export
-        self.fmt = toga.Selection(items=[label for label, _suffix in sm.FORMATS.values()])
-        export = card("5. Save the EQ", self.fmt,
-                      row(toga.Button("💾 Save…", on_press=self.on_save, style=Pack(flex=1)),
-                          toga.Button("Share", on_press=self.on_share, style=Pack(flex=1)),
-                          toga.Button("Copy", on_press=self.on_copy, style=Pack(flex=1))),
-                      toga.Label("Then import the saved file in Wavelet,\nPoweramp or your device's EQ app.",
-                                 style=Pack(font_size=9, color="#64748b")))
+        self.fmt = m3.field(toga.Selection(items=[label for label, _suffix in sm.FORMATS.values()]))
+        export = m3.card(
+            m3.text("Save the EQ", t.HEADLINE, bold=True), self.fmt,
+            m3.row(m3.button("Save…", self.on_save, "filled", flex=1),
+                   m3.button("Share", self.on_share, "tonal", flex=1),
+                   m3.button("Copy", self.on_copy, "tonal", flex=1)),
+            m3.text("Then import the file in Wavelet, Poweramp\nor your device's EQ app.", t.LABEL, t.ON_SURFACE_VARIANT))
 
-        content = toga.Box(children=[top, self.status, self.w["source"]["card"], self.w["target"]["card"], swap,
-                                     fit, graph, export], style=Pack(direction=COLUMN, margin_bottom=24))
+        content = toga.Box(children=[header, self.kind_box, status_wrap, self.w["source"]["card"], swap_row,
+                                     self.w["target"]["card"], fit, graph, export],
+                           style=Pack(direction=COLUMN, margin_bottom=32, background_color=t.BACKGROUND))
         self.main_window = toga.MainWindow(title="SquigMatch")
-        self.main_window.content = toga.ScrollContainer(content=content, horizontal=False)
+        self.main_window.content = toga.ScrollContainer(content=content, horizontal=False,
+                                                        style=Pack(background_color=t.BACKGROUND))
         self.main_window.show()
+        m3.window(self)
         self.refresh_all()
         self.ensure_index()
 
     # ------------------------------------------------------------------ building
     def _side_widgets(self, side):
         w = {}
-        w["quick"] = toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_quick, side))
-        w["search"] = toga.TextInput(placeholder="Search: model, brand or reviewer",
-                                     on_change=functools.partial(self.on_search_text, side))
-        w["results"] = toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_pick, side))
-        w["variant"] = toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_variant, side),
-                                      enabled=False)
-        w["every"] = toga.Switch("Every reviewer (median)", on_change=functools.partial(self.on_every, side))
-        w["fav"] = toga.Button("☆", on_press=functools.partial(self.on_list, side, "favourites"), style=Pack(width=56))
-        w["mine"] = toga.Button("+ Mine", on_press=functools.partial(self.on_list, side, "owned"))
-        w["info"] = toga.Label("", style=Pack(color="#0284c7"))
-        title = "1. What you have (source)" if side == "source" else "2. What you want (target)"
-        w["card"] = card(title, row(toga.Label("⚡"), w["quick"]), w["search"], w["results"],
-                         row(toga.Label("Variant"), w["variant"]), w["every"], row(w["fav"], w["mine"]), w["info"])
-        for key in ("quick", "results", "variant"):
-            w[key].style.flex = 1
+        colour = t.SIDE_COLOUR[side]
+        w["quick"] = m3.field(toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_quick, side)))
+        w["search"] = m3.field(toga.TextInput(placeholder="Search: model, brand or reviewer",
+                                              on_change=functools.partial(self.on_search_text, side)))
+        w["results"] = m3.field(toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_pick, side)))
+        w["variant"] = m3.field(toga.Selection(items=[PLACEHOLDER], on_change=functools.partial(self.on_variant, side),
+                                               enabled=False))
+        w["every"] = m3.switch(toga.Switch("Every reviewer (median)", on_change=functools.partial(self.on_every, side)))
+        w["fav"] = m3.button("☆ Favourite", functools.partial(self.on_list, side, "favourites"), "surface", flex=1)
+        w["mine"] = m3.button("+ Mine", functools.partial(self.on_list, side, "owned"), "surface", flex=1)
+        w["info"] = m3.text("", t.BODY, colour)
+        title = m3.row(m3.text("●", t.TITLE, colour), m3.text("What you have" if side == "source" else "What you want",
+                                                              t.HEADLINE, bold=True),
+                       m3.text(side.title(), t.LABEL, colour), gap=8)
+        w["card"] = m3.card(title, w["info"], w["quick"], w["search"], w["results"],
+                            m3.column(m3.text("Variant", t.LABEL, t.ON_SURFACE_VARIANT), w["variant"], gap=4),
+                            w["every"], m3.row(w["fav"], w["mine"]))
         return w
 
     @property
@@ -296,8 +322,13 @@ class SquigMatchMobile(toga.App):
         self.refresh_lists()
 
     # ------------------------------------------------------------------ settings
-    def on_kind(self, widget):
-        kind = self.squig.KIND_HEADPHONE if widget.value == "Headphones" else self.squig.KIND_IEM
+    def on_kind_index(self, index):
+        self.set_kind(KINDS[index])
+
+    def set_kind(self, name):
+        """Switch between the IEM and headphone databases ("IEMs" / "Headphones")."""
+        m3.select(self.kind_btns, KINDS.index(name))
+        kind = self.squig.KIND_HEADPHONE if name == "Headphones" else self.squig.KIND_IEM
         if kind == self.kind:
             return
         self.kind = kind
@@ -310,7 +341,9 @@ class SquigMatchMobile(toga.App):
         n = int(widget.value or 1)
         self.session.n_bands = n
         self.placebo.text = self.sm.placebo_line(n, self.session.noun)
-        self.fit_btn.text = "▶ Fit EQ (placebo strength)" if n > 30 else "▶ Fit EQ"
+        self.fit_btn.text = "Fit EQ · placebo strength" if n > 30 else "Fit EQ"
+        presets = self.sm.BAND_PRESETS
+        m3.select(self.preset_btns, presets.index(n) if n in presets else None)
 
     def on_preset(self, n, widget):
         self.bands.value = n
@@ -357,7 +390,8 @@ class SquigMatchMobile(toga.App):
                 self.say(f"Fitting: {info['stage']}, error {info['rmse']:.2f} dB ({info['elapsed']:.1f} s)")
             loop.call_soon_threadsafe(show)
 
-        self.fit_btn.enabled, self.stop_btn.enabled = False, True
+        m3.set_enabled(self.fit_btn, False)
+        m3.set_enabled(self.stop_btn, True)
         self.progress.value = 0
         try:
             res = await self.run(s.run_fit, job, progress, stop.is_set)
@@ -365,7 +399,8 @@ class SquigMatchMobile(toga.App):
             await self.show_error("Fit failed", e)
             return
         finally:
-            self.fit_btn.enabled, self.stop_btn.enabled = True, False
+            m3.set_enabled(self.fit_btn, True)
+            m3.set_enabled(self.stop_btn, False)
             self._stop = None
         if not s.apply_fit(job, res):
             self.progress.value = 0
@@ -434,7 +469,7 @@ class SquigMatchMobile(toga.App):
                 self.w[side]["search"].value = ""
                 self._hits[side] = []
                 self._set_items(self.w[side]["results"], [PLACEHOLDER])
-                self.w[side]["search"].placeholder = f"Search {side} {s.noun}: model, brand or reviewer"
+                self.w[side]["search"].placeholder = f"Search {side} {s.noun_plural}: model, brand or reviewer"
             self.bands.value = s.n_bands
             self.device.value = s.device.name
             self.shelves.value = s.use_shelves
@@ -462,7 +497,7 @@ class SquigMatchMobile(toga.App):
             w["every"].value = s.every_reviewer
         finally:
             self._quiet -= 1
-        w["info"].text = self.session.describe(side)
+        w["info"].text = self.session.describe(side).replace(" by ", "\nby ", 1)  # labels don't wrap on Android
         self.refresh_list_buttons()
 
     def refresh_lists(self):
@@ -479,8 +514,10 @@ class SquigMatchMobile(toga.App):
         for side in SIDES:
             fav = self.session.in_list(side, "favourites")
             mine = self.session.in_list(side, "owned")
-            self.w[side]["fav"].text = "★" if fav else "☆"
+            self.w[side]["fav"].text = "★ Favourite" if fav else "☆ Favourite"
             self.w[side]["mine"].text = "✓ Mine" if mine else "+ Mine"
+            m3.paint(self.w[side]["fav"], "tertiary" if fav else "surface")
+            m3.paint(self.w[side]["mine"], "tonal" if mine else "surface")
 
     def refresh_result(self):
         s = self.session
@@ -488,6 +525,19 @@ class SquigMatchMobile(toga.App):
         warn = c.get("warn", "")
         self.summary.text = s.summary_text() + (f"\n⚠ {warn}" if warn else "")
         self.filters_lbl.text = s.filter_lines()
+        self.filters_box.style.visibility = "visible" if c.get("filters") else "hidden"
+        self.filters_box.style.display = "pack" if c.get("filters") else "none"
+        if "err" in c and c.get("filters"):
+            after = c["error_after"]
+            self.tiles["after"].text = f"{c['error_before']:.2f} → {after:.2f} dB"
+            self.tiles["after"].style.color = t.POST if after < 1 else t.TARGET
+        elif "err" in c:
+            self.tiles["after"].text = f"{c['error_before']:.2f} dB"
+            self.tiles["after"].style.color = t.ON_SURFACE
+        else:
+            self.tiles["after"].text = "–"
+            self.tiles["after"].style.color = t.ON_SURFACE
+
         self._last_curves = c
         self.draw_graph()
 

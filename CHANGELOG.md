@@ -14,6 +14,14 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- **Android app redesigned in Material 3 Expressive** (dark): a large title, an IEMs / Headphones button group,
+  big rounded cards, filled rounded fields, pill buttons, connected band-preset groups, Material switches and
+  a dark status bar.
+- **Phone graph** now matches the PC app: the response chart (target as a soft band with source + EQ inside it)
+  with a separate EQ and error chart underneath, each scaled to fit.
+- The phone shows the error before → after as a large result tile.
+
 ## [7.3.0] - 2026-11-28
 
 ### Added

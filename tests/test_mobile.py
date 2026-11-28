@@ -168,6 +168,23 @@ class PlotTests(unittest.TestCase):
         self.assertEqual(plot.y_ticks(fr), [-10, -5, 0, 5, 10])
         self.assertNotIn("eq", plot.shown_curves({"src": 1, "eq": 2, "filters": []}))
 
+    def test_two_chart_layout(self):
+        class Flt:
+            fc = 1000.0
+        eq = np.full(FREQ_GRID.size, 4.0)
+        c = {"src": np.zeros(FREQ_GRID.size), "eq": eq, "err": np.full(FREQ_GRID.size, -2.0), "filters": [Flt()]}
+        top, bottom = plot.layout(c, 360, 300)
+        self.assertAlmostEqual(top.height, 210)
+        self.assertAlmostEqual(bottom.offset, 210)
+        self.assertEqual(bottom.db_lo, -bottom.db_hi)
+        self.assertGreaterEqual(bottom.db_hi, 4.0)
+        (x, y), = plot.eq_nodes(bottom, eq, c["filters"])
+        self.assertAlmostEqual(x, bottom.x(1000.0))
+        self.assertAlmostEqual(y, bottom.y(4.0))
+        full, none = plot.layout({"src": np.zeros(FREQ_GRID.size), "filters": []}, 360, 300)
+        self.assertIsNone(none)
+        self.assertEqual(full.height, 300)
+
 
 GUI_SCRIPT = r"""
 import os, sys, tempfile, time, asyncio
@@ -219,9 +236,9 @@ loop.run_until_complete(app.on_save(None))
 print("SAVED", saved, "|", app.status.text)
 loop.run_until_complete(app.on_copy(None))
 print("COPY", app.status.text)
-app.kind_sel.value = "Headphones"; settle()
+app.set_kind("Headphones"); settle()
 print("KIND", app.kind, w["source"]["info"].text)
-app.kind_sel.value = "IEMs"; settle()
+app.set_kind("IEMs"); settle()
 print("BACK", w["source"]["info"].text, len(app.session.filters))
 app.on_swap(None)
 print("SWAP", w["source"]["info"].text[:22], len(app.session.filters))
@@ -239,18 +256,18 @@ class MobileInterfaceTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-4000:])
         self.assertIn("DONE", out, r.stderr[-4000:])
         self.assertIn("RESULTS Kiwi Ears Performer 8s  —  [Rev | 711]", out)
-        self.assertIn("SOURCE Kiwi Ears Performer 8s by Rev (711)", out)
-        self.assertIn("TARGET ThieAudio Monarch MkIV [mode: rumble] by Rev (711)", out)
-        self.assertIn("PLACEBO ▶ Fit EQ (placebo strength) | 🧪 Placebo mod", out)
+        self.assertIn("SOURCE Kiwi Ears Performer 8s\nby Rev (711)", out)
+        self.assertIn("TARGET ThieAudio Monarch MkIV [mode: rumble]\nby Rev (711)", out)
+        self.assertIn("PLACEBO Fit EQ · placebo strength | 🧪 Placebo mod", out)
         self.assertIn("FIT Done: 6 100", out)
         self.assertIn("SUMMARY Error up to 8 kHz: ", out)
         self.assertIn("GRAPH True True", out)
-        self.assertIn("FAV ★ 2", out)
+        self.assertIn("FAV ★ Favourite 2", out)
         self.assertIn("SAVED [('Performer 8s to Monarch MkIV.txt', '# SquigMatch", out)
         self.assertIn("Saved Downloads/Performer 8s to Monarch MkIV.txt.", out)
         self.assertIn("COPY Copy works on Android; use Save here.", out)
         self.assertIn("KIND headphone No source headphone yet", out)
-        self.assertIn("BACK Kiwi Ears Performer 8s by Rev (711) 6", out)
+        self.assertIn("BACK Kiwi Ears Performer 8s\nby Rev (711) 6", out)
         self.assertIn("SWAP ThieAudio Monarch MkIV 0", out)
 
 
