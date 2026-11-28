@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.optimize import minimize
@@ -53,14 +53,17 @@ class OptimizerConfig:
     max_boost_db: float = 12.0
     max_cut_db: float = -18.0
     min_q: float = 0.35
-    max_q: float = 6.0
+    max_q: float = 10.0
     use_shelves: bool = True
     treble_rolloff_hz: float = 8000.0     # weights fall as (f0/f)^2 above this
     treble_cap_from_hz: float = 10000.0   # boosts above this frequency...
     treble_boost_cap_db: float = 6.0      # ...are softly limited to this many dB over the EQ's mid level
-    smoothing: bool = True                # fit a 1/12-oct (1/3-oct above 5 kHz) smoothed difference
+    smoothing: bool = True                # fit a smoothed difference (smooth_oct, widening to treble_smooth_oct)
+    smooth_oct: float = 1 / 24
+    treble_smooth_oct: float = 1 / 3
+    refine_rounds: int = 6                # after all bands are placed, try moving the weakest band this many times
     gain_penalty: float = 2e-4            # discourages oversized / cancelling bands
-    q_soft_max: float = 4.0               # Q above this costs a little extra
+    q_soft_max: float = 6.0               # Q above this costs a little extra
     q_penalty: float = 0.05
     cap_penalty: float = 0.5
     level_penalty: float = 0.005          # nudges the EQ towards 0 dB in the mids (300 Hz - 3 kHz); kept small
@@ -114,6 +117,20 @@ def shelf_q_range(cfg: OptimizerConfig):
     if lo > hi:  # the device can't do a well-behaved shelf: use its limit nearest to one
         lo = hi = min(max(SHELF_Q_START, q_lo), q_hi)
     return lo, hi
+
+
+MAX_OUT_GAIN_DB = 30.0
+MAX_OUT_Q = 30.0
+
+
+def max_out(cfg: OptimizerConfig) -> OptimizerConfig:
+    """The most aggressive fit: full 20 Hz - 20 kHz range, the widest gain and Q, every frequency trusted
+    equally, almost no smoothing and no soft limits. A device profile still clamps it afterwards."""
+    return replace(cfg, min_freq=20.0, max_freq=20000.0, max_boost_db=MAX_OUT_GAIN_DB, max_cut_db=-MAX_OUT_GAIN_DB,
+                   min_q=0.1, max_q=MAX_OUT_Q, treble_rolloff_hz=20000.0, treble_boost_cap_db=MAX_OUT_GAIN_DB,
+                   gain_penalty=1e-5, q_soft_max=MAX_OUT_Q, level_penalty=0.0, smooth_oct=1 / 48,
+                   treble_smooth_oct=1 / 12, refine_rounds=max(cfg.refine_rounds, 12),
+                   final_iters=max(cfg.final_iters, 800))
 
 
 def _bounds_for(code: int, cfg: OptimizerConfig):
@@ -238,6 +255,25 @@ def _candidate_regions(need, w, mask, cfg: OptimizerConfig, top=6):
         i = int(np.argmax(np.where(active, np.abs(need), -1.0)))
         runs = [(0.0, max(i - 5, 0), min(i + 5, s.size))]
     out = []
+    # Narrow features (sharp peaks, deep notches) get their own start: the 1/6-octave view above flattens them.
+    fine = dsp.smooth_octave(need, 1 / 48)
+    score = np.where(active, w * np.abs(fine), -1.0)
+    for _ in range(2):
+        i = int(np.argmax(score))
+        if score[i] <= 0:
+            break
+        half = 0.5 * abs(fine[i])
+        a = i
+        while a > 0 and abs(fine[a - 1]) > half and np.sign(fine[a - 1]) == np.sign(fine[i]):
+            a -= 1
+        b = i
+        while b < fine.size - 1 and abs(fine[b + 1]) > half and np.sign(fine[b + 1]) == np.sign(fine[i]):
+            b += 1
+        bw = float(np.clip((b - a + 1) * GRID_OCT_STEP, 0.03, 3.0))
+        q = float(np.clip(math.sqrt(2 ** bw) / (2 ** bw - 1), *_q_range(cfg)))
+        fc = float(np.clip(FREQ_GRID[i], cfg.min_freq, cfg.max_freq))
+        out.append(np.array([math.log10(fc), float(np.clip(fine[i], cfg.max_cut_db, cfg.max_boost_db)), math.log10(q)]))
+        score[max(a - 3, 0):b + 4] = -1.0
     for _, a, b in runs[:top]:
         i = a + int(np.argmax(w[a:b] * np.abs(s[a:b])))
         fc = float(np.clip(FREQ_GRID[i], cfg.min_freq, cfg.max_freq))
@@ -299,7 +335,7 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
         idx = np.flatnonzero(valid)
         delta = np.interp(np.arange(delta.size), idx, delta[idx])
     if cfg.smoothing:
-        delta = dsp.smooth_variable(delta)
+        delta = dsp.smooth_variable(delta, cfg.smooth_oct, cfg.treble_smooth_oct)
     # Cap what the target *asks for* above the treble-cap frequency. Penalising the EQ alone left the fit
     # pressing against the limit and burning bands on a plateau there (measured: 5 of 10 bands above 9 kHz).
     asked_mid = float(np.mean(delta[dsp.band_mask(300.0, 3000.0)]))
@@ -367,6 +403,40 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
         finally:
             evals += prob.evals
 
+    def loss_of(xv, cds):
+        return _Problem(delta, w, cds, cfg)(np.asarray(xv, dtype=np.float64))[0] if cds else math.inf
+
+    def refine(xv, cds, bnds):
+        """Move the band that helps least to wherever a band would help most, keeping each move that pays.
+        Greedy insertion places early bands before it knows where later ones go; this undoes that."""
+        best = loss_of(xv, cds)
+        peaking = [i for i, c in enumerate(cds) if c == 0]
+        for _ in range(cfg.refine_rounds):
+            if len(peaking) < 2:
+                break
+            p = np.asarray(xv).reshape(-1, 3)
+            # the band whose removal costs least
+            costs = []
+            for i in peaking:
+                keep = [j for j in range(len(cds)) if j != i]
+                costs.append((loss_of(p[keep].ravel(), [cds[j] for j in keep]), i))
+            _, worst = min(costs)
+            keep = [j for j in range(len(cds)) if j != worst]
+            rest = p[keep].ravel()
+            rest_codes = [cds[j] for j in keep]
+            x_new = _best_insertion(delta, eq_for(rest, rest_codes), w, mask, cfg, should_stop)
+            if x_new is None:
+                break
+            trial = p.copy()
+            trial[worst] = x_new
+            trial = polish(trial.ravel(), cds, bnds, cfg.polish_iters)
+            trial_loss = loss_of(trial, cds)
+            if trial_loss < best * (1 - 1e-3):
+                xv, best = trial, trial_loss
+            else:
+                break
+        return xv
+
     try:
         report("start", x, codes)
         if cfg.use_shelves and n_bands >= 3:
@@ -402,6 +472,8 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
             report(f"band {k}/{n_bands}", x, codes)
 
         k = len(codes)
+        if k <= FULL_POLISH_MAX_BANDS and cfg.refine_rounds > 0:
+            x = refine(x, codes, bounds)
         x = polish(x, codes, bounds, cfg.final_iters if k <= FULL_POLISH_MAX_BANDS
                    else max(100, cfg.final_iters * FULL_POLISH_MAX_BANDS // k))
     except _Stopped as s:

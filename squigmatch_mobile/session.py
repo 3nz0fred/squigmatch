@@ -17,7 +17,7 @@ from squigmatch.dsp import FREQ_GRID
 SIDES = ("source", "target")
 TRUSTED_MAX_HZ = 8000.0
 MAX_BANDS = 100
-BAND_PRESETS = (5, 8, 10, 15, 20)
+BAND_PRESETS = (5, 8, 10, 15, 20, 30, 50, 100)
 NOUNS = {squig.KIND_IEM: ("IEM", "IEMs"), squig.KIND_HEADPHONE: ("headphone", "headphones")}
 
 # id -> (menu label, file-name suffix)
@@ -69,6 +69,7 @@ class Session:
         self.layer_prefs = True
         self.n_bands = 10
         self.use_shelves = True
+        self.max_out = False      # fit as closely as the device allows (optimizer.max_out)
         self.result: optimizer.OptimizeResult | None = None
         self.filters: list = []      # fitted filters (preference filters are added on top when layering)
 
@@ -210,8 +211,10 @@ class Session:
         return out
 
     def config(self) -> optimizer.OptimizerConfig:
-        cfg = self.device.apply(optimizer.OptimizerConfig(n_bands=max(1, min(int(self.n_bands), MAX_BANDS)),
-                                                          use_shelves=self.use_shelves))
+        cfg = optimizer.OptimizerConfig(n_bands=max(1, min(int(self.n_bands), MAX_BANDS)), use_shelves=self.use_shelves)
+        if self.max_out:
+            cfg = optimizer.max_out(cfg)
+        cfg = self.device.apply(cfg)
         if self.layer_prefs:  # leave room on the device for the preference filters
             n_pref = len(prefs.preference_filters(self.prefs))
             cfg = replace(cfg, n_bands=max(1, min(cfg.n_bands, self.device.max_bands - n_pref)))

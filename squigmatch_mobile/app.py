@@ -75,6 +75,8 @@ class SquigMatchMobile(toga.App):
         self.device = toga.Selection(items=[d.name for d in self.device_list], on_change=self.on_settings,
                                      style=Pack(flex=1))
         self.shelves = toga.Switch("Use shelf filters", value=True, on_change=self.on_settings)
+        self.max_out = toga.Switch("Max out (follow the curve as closely\nas the device allows)", value=False,
+                                   on_change=self.on_settings)
         self.pref = {}
         pref_rows = []
         for key, label, step, lo, hi in (("tilt", "Tilt dB/oct", 0.1, -2, 2), ("bass", "Bass dB", 0.5, -12, 12),
@@ -86,8 +88,9 @@ class SquigMatchMobile(toga.App):
         self.fit_btn = toga.Button("▶ Fit EQ", on_press=self.on_fit, style=Pack(flex=1, font_weight="bold"))
         self.stop_btn = toga.Button("■ Stop", on_press=self.on_stop, enabled=False)
         self.progress = toga.ProgressBar(max=100, value=0)
-        fit = card("3. Fit", row(toga.Label("Bands"), self.bands), row(*presets, gap=4), self.placebo,
-                   row(toga.Label("Device"), self.device), self.shelves,
+        fit = card("3. Fit", row(toga.Label("Bands"), self.bands), row(*presets[:4], gap=4),
+                   row(*presets[4:], gap=4), self.placebo,
+                   row(toga.Label("Device"), self.device), self.shelves, self.max_out,
                    toga.Label("Preferences (added on top of the target)", style=Pack(margin_top=4)),
                    *pref_rows, self.layer, row(self.fit_btn, self.stop_btn), self.progress)
 
@@ -318,6 +321,7 @@ class SquigMatchMobile(toga.App):
         s = self.session
         s.device = next((d for d in self.device_list if d.name == self.device.value), self.device_list[0])
         s.use_shelves = bool(self.shelves.value)
+        s.max_out = bool(self.max_out.value)
         self.refresh_result()
 
     def on_prefs(self, widget):
@@ -434,6 +438,7 @@ class SquigMatchMobile(toga.App):
             self.bands.value = s.n_bands
             self.device.value = s.device.name
             self.shelves.value = s.use_shelves
+            self.max_out.value = s.max_out
             for key, val in (("tilt", s.prefs.tilt_db_oct), ("bass", s.prefs.bass_db),
                              ("treble", s.prefs.treble_db), ("eargain", s.prefs.eargain_db)):
                 self.pref[key].value = val

@@ -194,6 +194,31 @@ ansi = "# Kopfh\u00f6rer\r\nPreamp: -4 dB\r\n".encode("cp1252")
 (apo / "config.txt").write_bytes(ansi)
 NAMES.append("HD 600 to 300\u03a9"); ws._push_apo()
 print("ANSI", (apo / "config.txt").read_bytes() == ansi, len(list(apo.iterdir())), "|", ws.status_lbl.text()[:11])
+(apo / "config.txt").write_bytes(before)
+# A protected folder: direct writes are refused, so the push asks for admin rights once and writes both files that way
+from squigmatch import elevate
+real_write = pathlib.Path.write_bytes
+def refuse(self, data):
+    if self.parent == apo:
+        raise PermissionError("Access is denied")
+    return real_write(self, data)
+pathlib.Path.write_bytes = refuse
+ADMIN = []
+def fake_admin(files, timeout_s=120.0, runner=None):
+    ADMIN.append(sorted(p.name for p in files))
+    for path, data in files.items():
+        real_write(path, data)
+elevate.write_files_as_admin = fake_admin
+elevate.available = lambda: True
+NAMES.append("Admin push"); ws._push_apo()
+print("ADMIN", ADMIN, (apo / "Admin push.txt").exists(), "Admin push.txt" in (apo / "config.txt").read_text(encoding="utf-8"),
+      "|", ws.status_lbl.text())
+def declined(files, timeout_s=120.0, runner=None):
+    raise elevate.ElevationCancelled()
+elevate.write_files_as_admin = declined
+NAMES.append("Declined push"); ws._push_apo()
+print("DECLINED", (apo / "Declined push.txt").exists(), "|", ws.status_lbl.text()[:40])
+pathlib.Path.write_bytes = real_write
 TAG[0] = "DIALOG"
 
 ws._toggle_list("source", library.OWNED)
@@ -270,7 +295,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertNotIn("DIALOG", out)
         self.assertIn("TABS ['IEMs', 'Headphones']", out)
         self.assertIn("PROFILE Performer 8s to Monarch MkIV", out)
-        self.assertIn("PLACEBO True | ▶ Fit EQ (placebo strength)", out)
+        self.assertIn("PLACEBO True | Fit EQ  ·  placebo strength", out)
         self.assertIn("FIT 40 40", out)
         self.assertIn("'Performer 8s to Monarch MkIV.txt'", out)
         self.assertIn("CONFIG1 Include: Performer 8s to Monarch MkIV.txt", out)
@@ -280,6 +305,8 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("RESERVED True 3", out)                   # a profile named "config" never replaces config.txt
         self.assertIn("FOREIGN True True", out)                 # someone else's file is not overwritten unasked
         self.assertIn("ANSI True 4 | Not pushed:", out)         # a name config.txt can't hold: nothing written at all
+        self.assertIn("ADMIN [['Admin push.txt', 'config.txt']] True True | Active in Equalizer APO: Admin push.txt", out)
+        self.assertIn("DECLINED False | Not pushed: admin permission was decline", out)
         self.assertEqual(out.count("REFUSED Choose another name"), 2)
         self.assertIn("STACK ['Aaa', 'Bbb', 'Zed'] | saves Aaa https://aaa.test/data/ | Source: median of 3 reviewers' "
                       "measurements of Moondrop Blessing 2 (1 more could not be downloaded).", out)
@@ -290,7 +317,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("LIB_BRAND ['ThieAudio Monarch MkIV']", out)
         self.assertIn("LIB_FAVS [('ThieAudio Monarch MkIV', 'mode: standard')]", out)
         self.assertIn("LOCAL my_measurement | Performer 8s to my_measurement", out)
-        self.assertIn("HP 1 False Search source headphone", out)
+        self.assertIn("HP 1 False Search headphones", out)
 
 
 if __name__ == "__main__":

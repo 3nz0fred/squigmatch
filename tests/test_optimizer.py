@@ -118,3 +118,36 @@ class FitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MaxOutTests(unittest.TestCase):
+    """Max out: the widest limits, so even extreme differences are followed closely."""
+
+    def test_max_out_follows_an_extreme_v_shape_closely(self):
+        f = FREQ_GRID
+        lf = np.log2(f / 1000)
+        target = 20 * np.tanh(-lf * 1.2) * (lf < 0) + 16 * np.tanh(lf * 1.5) * (lf > 0)
+        source = np.zeros_like(f)
+        normal = opt.fit(source, target, opt.OptimizerConfig(n_bands=10))
+        maxed = opt.fit(source, target, opt.max_out(opt.OptimizerConfig(n_bands=10)))
+        m = f <= 8000
+
+        def worst(r):
+            return float(np.max(np.abs((r.eq_db + r.level_offset_db - target)[m])))
+        self.assertLess(worst(maxed), 0.5)
+        self.assertLessEqual(worst(maxed), worst(normal))
+
+    def test_max_out_reaches_a_deep_narrow_notch(self):
+        f = FREQ_GRID
+        target = -20 * np.exp(-0.5 * (np.log2(f / 3000) / 0.08) ** 2)
+        r = opt.fit(np.zeros_like(f), target, opt.max_out(opt.OptimizerConfig(n_bands=10)))
+        at = np.argmin(np.abs(f - 3000))
+        self.assertLess(abs(r.eq_db[at] + r.level_offset_db - target[at]), 2.5)
+
+    def test_a_device_still_limits_max_out(self):
+        d = devices.BUILTIN_DEVICES[1]  # a ±12 dB, 10-band PEQ
+        cfg = d.apply(opt.max_out(opt.OptimizerConfig(n_bands=30)))
+        self.assertEqual((cfg.max_boost_db, cfg.max_cut_db, cfg.n_bands), (d.gain_max, d.gain_min, d.max_bands))
+        self.assertEqual((cfg.min_freq, cfg.max_freq), (20.0, 20000.0))
+        self.assertLessEqual(cfg.max_q, d.q_max)
+

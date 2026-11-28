@@ -14,6 +14,27 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Max out** switch (PC and phone, `--max-out` on the command line): the full 20 Hz – 20 kHz range, the most
+  gain and Q the device allows, every frequency trusted equally and no soft limits, so the EQ follows even
+  extreme differences. A ±20 dB V-shape is matched to within 0.1 dB with 20 bands; a 20 dB notch to within 1 dB.
+- Band presets 5, 8, 10, 15, 20, 30, 50 and 100.
+- **Push to Equalizer APO** asks Windows for admin rights (one prompt) when the config folder is protected,
+  instead of failing. Declining the prompt changes nothing.
+
+### Changed
+- **New look** in the style of macOS / iOS: rounded cards, switches, segmented controls, Apple's system colours,
+  a dark title bar and Windows 11's Segoe UI Variable font.
+- **Easier-to-read graph.** The EQ and the remaining error now have their own chart under the response, so the
+  target, source and source + EQ no longer share space with curves around 0 dB. The target is drawn as a soft
+  band the green "source + EQ" should run inside. Both scales fit the data (nothing runs off the chart), faint
+  grid lines, dimmed area outside the match range, click a legend chip to hide a curve, and hovering shows
+  every value at that frequency.
+- Fit results are shown as tiles: error before → after, error up to 8 kHz, filter count and preamp.
+- The fit follows the curve more closely by default: lighter smoothing (1/24 octave below 5 kHz), Max Q 10
+  instead of 6, a start point for every narrow peak or notch, and a final pass that moves the least useful band
+  to where it helps most.
+
 ## [7.2.1] - 2026-11-16
 
 ### Changed

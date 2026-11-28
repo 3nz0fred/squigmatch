@@ -4,37 +4,41 @@ The main window shows two of these: one for IEMs and one for headphones.
 """
 from __future__ import annotations
 
-import math
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, QStringListModel
-from PyQt6.QtGui import QColor, QFont, QGuiApplication
+from PyQt6.QtCore import QPointF, Qt, QStringListModel
+from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QCompleter, QDoubleSpinBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QComboBox, QCompleter, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+    QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, audio, dsp, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import __version__, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from ..dsp import FREQ_GRID, PEQFilter
+from . import style
+from .graph import ResponseGraph
 from .tasks import TaskRunner
+from .widgets import Card, Segmented, StatTile, Switch, label, repolish
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
-    ("Sub-bass", 20.0, 60.0, "#3b82f622"),
-    ("Mid-bass", 60.0, 250.0, "#10b98122"),
-    ("Lower mids", 250.0, 500.0, "#eab30822"),
-    ("Upper mids", 500.0, 2000.0, "#f9731622"),
-    ("Presence / ear gain", 2000.0, 4000.0, "#ec489922"),
-    ("Treble", 4000.0, 20000.0, "#8b5cf622"),
+    ("Sub-bass", 20.0, 60.0),
+    ("Bass", 60.0, 250.0),
+    ("Low mids", 250.0, 500.0),
+    ("Mids", 500.0, 2000.0),
+    ("Presence", 2000.0, 4000.0),
+    ("Treble", 4000.0, 20000.0),
 ]
 TRUSTED_MAX_HZ = 8000.0
 MAX_BANDS = 100
-BAND_PRESETS = (5, 8, 10, 15, 20)
+BAND_PRESETS = (5, 8, 10, 15, 20, 30, 50, 100)
+AUDIO_MODES = ("bypass", "eq", "delta")
 APO_CONFIG_DIRS = (Path(r"C:\Program Files\EqualizerAPO\config"), Path(r"C:\Program Files\Equalizer APO\config"))
 
 PLACEBO_LINES = [
@@ -50,6 +54,7 @@ NOUNS = {squig.KIND_IEM: ("IEM", "IEMs", "e.g. Blessing 2, Monarch MkIV"),
 
 def _button(text, slot, name=None, tip=None):
     b = QPushButton(text)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
     if name:
         b.setObjectName(name)
     if tip:
@@ -58,8 +63,56 @@ def _button(text, slot, name=None, tip=None):
     return b
 
 
-def _lx(f):
-    return np.log10(np.asarray(f, dtype=np.float64))
+def _hz(f) -> str:
+    f = float(f)
+    return f"{f / 1000:g}k" if f >= 1000 else f"{f:g}"
+
+
+def style_small_plot(p):
+    """The look of the small charts (error by number of bands)."""
+    from PyQt6.QtGui import QFont
+    p.setBackground(style.CARD)
+    p.setMenuEnabled(False)
+    p.setMouseEnabled(x=False, y=False)
+    p.hideButtons()
+    p.showGrid(x=False, y=True, alpha=0.09)
+    font = QFont(style.FONT)
+    font.setPixelSize(10)
+    for name in ("left", "bottom"):
+        ax = p.getAxis(name)
+        ax.setPen(pg.mkPen(style.hexa("#FFFFFF", 0.07)))
+        ax.setTextPen(pg.mkPen(style.TEXT_3))
+        ax.setTickFont(font)
+        ax.setStyle(tickLength=0, tickTextOffset=6)
+    p.getAxis("left").setWidth(30)
+
+
+def shield_icon(size=18) -> QIcon:
+    """A small white shield (Windows marks buttons that ask for admin rights with one)."""
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(QColor(0, 0, 0, 0))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = float(size)
+    path = QPainterPath()
+    path.moveTo(QPointF(s * 0.5, s * 0.08))
+    path.lineTo(QPointF(s * 0.86, s * 0.22))
+    path.cubicTo(QPointF(s * 0.86, s * 0.62), QPointF(s * 0.70, s * 0.80), QPointF(s * 0.5, s * 0.94))
+    path.cubicTo(QPointF(s * 0.30, s * 0.80), QPointF(s * 0.14, s * 0.62), QPointF(s * 0.14, s * 0.22))
+    path.closeSubpath()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawPath(path)
+    half = QPainterPath()
+    half.moveTo(QPointF(s * 0.5, s * 0.2))
+    half.lineTo(QPointF(s * 0.76, s * 0.3))
+    half.cubicTo(QPointF(s * 0.75, s * 0.6), QPointF(s * 0.64, s * 0.72), QPointF(s * 0.5, s * 0.82))
+    half.closeSubpath()
+    p.setBrush(QColor(style.ACCENT))
+    p.drawPath(half)
+    p.end()
+    return QIcon(pm)
 
 
 class Workspace(QWidget):
@@ -121,249 +174,276 @@ class Workspace(QWidget):
     # ------------------------------------------------------------------ UI construction
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
-        root.setSpacing(6)
-        root.addWidget(self._build_selection())
+        root.setContentsMargins(16, 4, 16, 10)
+        root.setSpacing(12)
+        root.addLayout(self._build_selection())
+        root.addLayout(self._build_toolbar())
 
         split = QSplitter(Qt.Orientation.Horizontal)
+        split.setChildrenCollapsible(False)
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
-        lv.addWidget(self._build_plot(), stretch=5)
-        self.cursor_lbl = QLabel("Hover over the graph to read exact values.")
-        self.cursor_lbl.setStyleSheet("color: #94a3b8; font-family: Consolas, monospace;")
-        lv.addWidget(self.cursor_lbl)
-        lv.addWidget(self._build_prefs())
-        lv.addWidget(self._build_range_table(), stretch=2)
+        lv.setSpacing(12)
+        lv.addWidget(self._build_plot(), stretch=1)
+        lower = QHBoxLayout()
+        lower.setSpacing(12)
+        lower.addWidget(self._build_prefs(), 2)
+        lower.addWidget(self._build_range_table(), 3)
+        lv.addLayout(lower)
         split.addWidget(left)
 
-        right = QWidget()
-        rv = QVBoxLayout(right)
-        rv.setContentsMargins(4, 0, 0, 0)
+        column = QWidget()
+        rv = QVBoxLayout(column)
+        rv.setContentsMargins(0, 0, 6, 0)
+        rv.setSpacing(12)
         rv.addWidget(self._build_optimizer())
-        rv.addWidget(self._build_tabs(), stretch=1)
+        rv.addWidget(self._build_tabs())
         rv.addWidget(self._build_audio())
         rv.addWidget(self._build_export())
-        split.addWidget(right)
-        split.setSizes([960, 640])
+        rv.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidget(column)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(470)
+        split.addWidget(scroll)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 1)
+        split.setSizes([1120, 500])
         root.addWidget(split, stretch=1)
 
         status = QHBoxLayout()
-        self.status_lbl = QLabel("Starting...")
+        status.setSpacing(12)
+        self.status_lbl = label("Starting…", "caption")
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
-        self.progress.setFixedWidth(280)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedWidth(220)
         status.addWidget(self.status_lbl, stretch=1)
         status.addWidget(self.progress)
         root.addLayout(status)
 
     def _build_selection(self):
-        box = QGroupBox(f"1. Source and target {self.noun_plural}")
-        g = QGridLayout(box)
-        g.setColumnStretch(1, 1)
+        row = QHBoxLayout()
+        row.setSpacing(10)
         self.search, self.completer, self.variant_combo, self.rig_lbl = {}, {}, {}, {}
-        self.fav_btn, self.mine_btn, self.quick = {}, {}, {}
-        for row, side in enumerate(SIDES):
-            color = "#38bdf8" if side == "source" else "#fbbf24"
-            lbl = QLabel(f"{side.title()} {self.noun}:")
-            lbl.setStyleSheet(f"color: {color}; font-weight: bold;")
+        self.fav_btn, self.mine_btn, self.quick, self.side_cards = {}, {}, {}, {}
+        for side in SIDES:
+            colour = style.SIDE_COLOUR[side]
+            card = Card()
+            card.title_lbl.setText(f"<span style='color:{colour}'>●</span>&nbsp; {side.title()} "
+                                   f"<span style='color:{style.TEXT_3}; font-weight:400'>{self.noun}</span>")
+            card.body.addLayout(card.header)
+            rig = label("", "pill")
+            rig.setVisible(False)
+            card.header.insertWidget(1, rig)
+
+            fav = QToolButton()
+            fav.setObjectName("star")
+            fav.setText("☆")
+            fav.setToolTip(f"Add or remove this {self.noun} (and variant) in your Favourites")
+            fav.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.FAVOURITES))
+            mine = QToolButton()
+            mine.setObjectName("mine")
+            mine.setText("+ Mine")
+            mine.setToolTip(f"Add or remove this {self.noun} in My {self.noun_plural} (the ones you own)")
+            mine.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.OWNED))
+            quick = QComboBox()
+            quick.setMinimumWidth(170)
+            quick.setToolTip(f"Load straight from My {self.noun_plural} or Favourites")
+            quick.activated.connect(lambda idx, s=side: self._on_quick_pick(s, idx))
+            for w in (fav, mine, quick):
+                card.header.addWidget(w)
+
             edit = QLineEdit()
-            edit.setPlaceholderText(f"Search {side} {self.noun} ({self.example})...")
+            edit.setObjectName("search")
+            edit.setClearButtonEnabled(True)
+            edit.setPlaceholderText(f"Search {self.noun_plural}  ·  {self.example}")
             comp = QCompleter()
             comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
             comp.setFilterMode(Qt.MatchFlag.MatchContains)
             comp.setMaxVisibleItems(15)
+            comp.popup().setStyleSheet(f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
+                                       f"border-radius: 8px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
+                                       f"border-radius: 5px; }} QListView::item:selected {{ background: {style.ACCENT}; }}")
             edit.setCompleter(comp)
             comp.activated.connect(lambda text, s=side: self._choose(s, text))
             edit.returnPressed.connect(lambda s=side: self._choose(s, self.search[s].text()))
             combo = QComboBox()
-            combo.setMinimumWidth(170)
+            combo.setMinimumWidth(150)
+            combo.setToolTip("Tips, nozzles, filters or modes this reviewer measured")
             combo.setEnabled(False)
             combo.currentIndexChanged.connect(lambda idx, s=side: self._on_variant_changed(s, idx))
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            line.addWidget(edit, stretch=1)
+            line.addWidget(combo)
+            card.add(line)
 
-            fav = QToolButton()
-            fav.setText("☆")
-            fav.setToolTip(f"Add/remove this {self.noun} (and variant) in your Favourites")
-            fav.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.FAVOURITES))
-            mine = QToolButton()
-            mine.setText("+ Mine")
-            mine.setToolTip(f"Add/remove this {self.noun} in My {self.noun_plural} (the ones you own)")
-            mine.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.OWNED))
-            quick = QComboBox()
-            quick.setMinimumWidth(190)
-            quick.setToolTip(f"Load straight from My {self.noun_plural} or Favourites")
-            quick.activated.connect(lambda idx, s=side: self._on_quick_pick(s, idx))
-            rig = QLabel("")
-            rig.setMinimumWidth(60)
+            acts = QHBoxLayout()
+            acts.setSpacing(6)
+            acts.addWidget(_button("Load", lambda _=False, s=side: self._choose(s, self.search[s].text()), "tinted"))
+            acts.addWidget(_button("+ Stack", lambda _=False, s=side: self._stack_one(s), None,
+                                   "Add this measurement to the average"))
+            acts.addWidget(_button("Stack all", lambda _=False, s=side: self._stack_all(s), None,
+                                   "Average every reviewer's measurement of this model (same rig only)"))
+            acts.addStretch(1)
+            acts.addWidget(_button("Import file…", lambda _=False, s=side: self._import_file(s), "plain",
+                                   "Load a frequency response from a .txt or .csv file"))
+            card.add(acts)
+
             self.search[side], self.completer[side], self.variant_combo[side], self.rig_lbl[side] = edit, comp, combo, rig
             self.fav_btn[side], self.mine_btn[side], self.quick[side] = fav, mine, quick
+            self.side_cards[side] = card
+            row.addWidget(card, stretch=1)
+            if side == "source":
+                swap = _button("⇄", self._swap, "round", "Swap source and target")
+                row.addWidget(swap, alignment=Qt.AlignmentFlag.AlignVCenter)
+        return row
 
-            g.addWidget(lbl, row, 0)
-            g.addWidget(edit, row, 1)
-            g.addWidget(combo, row, 2)
-            g.addWidget(_button("Load", lambda _=False, s=side: self._choose(s, self.search[s].text())), row, 3)
-            g.addWidget(_button("+ Stack", lambda _=False, s=side: self._stack_one(s), "secondary",
-                                "Add this measurement to the average"), row, 4)
-            g.addWidget(_button("Stack all", lambda _=False, s=side: self._stack_all(s), "secondary",
-                                "Average every reviewer's measurement of this model (same rig only)"), row, 5)
-            g.addWidget(_button("Import .txt", lambda _=False, s=side: self._import_file(s), "secondary"), row, 6)
-            g.addWidget(fav, row, 7)
-            g.addWidget(mine, row, 8)
-            g.addWidget(quick, row, 9)
-            g.addWidget(rig, row, 10)
-
-        ctrl = QHBoxLayout()
-        ctrl.addWidget(QLabel("Display level:"))
+    def _build_toolbar(self):
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        bar.addWidget(_button(f"{self.noun[0].upper() + self.noun[1:]} library…", self.open_library, "plain",
+                              f"Browse and filter every {self.noun} by brand, model, tips and nozzles; "
+                              f"manage My {self.noun_plural} and Favourites"))
+        bar.addWidget(_button("Re-index", lambda: self._start_index(force=True), "plain",
+                              "Download squig.link's list of measurements again"))
+        self.rig_warn = label("", "warning", wrap=True)
+        bar.addWidget(self.rig_warn, stretch=1)
+        bar.addWidget(label("Level match", "secondary"))
         self.norm_combo = QComboBox()
-        self.norm_combo.addItems(["Average 300 Hz – 3 kHz", "At frequency (1/3-oct average)"])
+        self.norm_combo.addItems(["Average 300 Hz – 3 kHz", "At a frequency"])
         self.norm_combo.currentIndexChanged.connect(self._on_norm_changed)
-        ctrl.addWidget(self.norm_combo)
+        bar.addWidget(self.norm_combo)
         self.norm_spin = QSpinBox()
         self.norm_spin.setRange(100, 5000)
         self.norm_spin.setValue(1000)
         self.norm_spin.setSuffix(" Hz")
         self.norm_spin.setEnabled(False)
         self.norm_spin.valueChanged.connect(lambda _v: self._refresh())
-        ctrl.addWidget(self.norm_spin)
-        ctrl.addWidget(_button("⇄ Swap", self._swap, "secondary"))
-        ctrl.addWidget(_button(f"📚 {self.noun[0].upper() + self.noun[1:]} library…", self.open_library, "secondary",
-                               f"Browse and filter every {self.noun} by brand, model, tips and nozzles; "
-                               f"manage My {self.noun_plural} and Favourites"))
-        ctrl.addWidget(_button("↻ Re-index", lambda: self._start_index(force=True), "secondary"))
-        self.comp_chk = QCheckBox("Compensate 711↔5128")
+        bar.addWidget(self.norm_spin)
+        self.comp_chk = Switch("711 ↔ 5128 compensation")
         self.comp_chk.setChecked(True)
+        self.comp_chk.setToolTip("Correct for the difference between the two IEM measurement rigs (approximate)")
         self.comp_chk.toggled.connect(lambda _c: self._refresh())
         self.comp_chk.setVisible(self.kind == squig.KIND_IEM)
-        ctrl.addWidget(self.comp_chk)
-        self.rig_warn = QLabel("")
-        self.rig_warn.setStyleSheet("color: #f87171; font-weight: bold;")
-        self.rig_warn.setWordWrap(True)
-        ctrl.addWidget(self.rig_warn, stretch=1)
-        g.addLayout(ctrl, 2, 0, 1, 11)
-        return box
+        bar.addSpacing(6)
+        bar.addWidget(self.comp_chk)
+        return bar
 
     def _build_plot(self):
-        pg.setConfigOptions(antialias=True)
-        p = pg.PlotWidget(title="Frequency response — source + EQ vs target (level-matched)")
-        p.setBackground("#090d16")
-        p.showGrid(x=True, y=True, alpha=0.25)
-        p.setLogMode(x=True, y=False)  # PlotDataItems log-transform themselves; other items get log10 x
-        p.setXRange(math.log10(20), math.log10(20000), padding=0.01)
-        p.setYRange(-20, 15, padding=0.05)
-        p.setLabel("bottom", "Frequency (Hz)")
-        p.setLabel("left", "dB")
-        major = [(20, "20"), (50, "50"), (100, "100"), (200, "200"), (500, "500"), (1000, "1k"), (2000, "2k"),
-                 (5000, "5k"), (10000, "10k"), (20000, "20k")]
-        minor = [m * d for d in (10, 100, 1000) for m in (3, 4, 6, 7, 8, 9)] + [30000]
-        p.getAxis("bottom").setTicks([[(math.log10(f), s) for f, s in major],
-                                      [(math.log10(f), "") for f in minor if 20 <= f <= 20000]])
-        for name, f1, f2, col in ACOUSTIC_RANGES:
-            p.addItem(pg.LinearRegionItem(values=(math.log10(f1), math.log10(f2)), brush=pg.mkBrush(col),
-                                          pen=pg.mkPen("#334155", width=1, style=Qt.PenStyle.DotLine), movable=False))
-            t = pg.TextItem(name, color="#94a3b8", anchor=(0.5, 0.0))
-            t.setPos(math.log10(math.sqrt(f1 * f2)), 14.5)
-            p.addItem(t)
-        p.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("#475569", style=Qt.PenStyle.DashLine)))
-        self.min_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#38bdf888", width=1.4, style=Qt.PenStyle.DashDotLine))
-        self.max_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#38bdf888", width=1.4, style=Qt.PenStyle.DashDotLine))
-        p.addItem(self.min_line)
-        p.addItem(self.max_line)
-
-        # reviewer spread bands (drawn in log10-x coordinates; pyqtgraph reads #RRGGBBAA)
-        self.spread = {}
-        for side, col in (("source", "#38bdf833"), ("target", "#fbbf2433")):
-            lo, hi = pg.PlotCurveItem(pen=None), pg.PlotCurveItem(pen=None)
-            fill = pg.FillBetweenItem(lo, hi, brush=pg.mkBrush(col))
-            p.addItem(lo)
-            p.addItem(hi)
-            p.addItem(fill)
-            self.spread[side] = (lo, hi, fill)
-
-        p.addLegend(offset=(15, 35))
-        z = np.zeros_like(FREQ_GRID)
-        self._curves = {
-            "source": p.plot(FREQ_GRID, z, pen=pg.mkPen("#38bdf8", width=2.4), name="Source"),
-            "target_raw": p.plot(FREQ_GRID, z, pen=pg.mkPen("#94a3b8", width=1.2, style=Qt.PenStyle.DotLine), name="Target (measured)"),
-            "target": p.plot(FREQ_GRID, z, pen=pg.mkPen("#fbbf24", width=2.4, style=Qt.PenStyle.DashLine), name="Target (+ preferences)"),
-            "post": p.plot(FREQ_GRID, z, pen=pg.mkPen("#10b981", width=2.8), name="Source + EQ"),
-            "eq": p.plot(FREQ_GRID, z, pen=pg.mkPen("#c084fc", width=1.6, style=Qt.PenStyle.DotLine), name="EQ curve"),
-            "error": p.plot(FREQ_GRID, z, pen=pg.mkPen("#f87171", width=1.2), name="Residual error"),
-        }
-        self.nodes = pg.ScatterPlotItem(size=8, brush=pg.mkBrush("#c084fc"), pen=pg.mkPen("#ffffff", width=1))
-        p.addItem(self.nodes)
-        self.vline = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#64748b"))
-        p.addItem(self.vline, ignoreBounds=True)
-        p.scene().sigMouseMoved.connect(self._on_mouse)
-        self.plot = p
-        return p
+        card = Card("Frequency response", "level-matched · hover for values · click a label to hide a curve")
+        self.graph = ResponseGraph()
+        card.add(self.graph, stretch=1)
+        card.setMinimumHeight(500)
+        self._curves = self.graph.curves
+        self.nodes = self.graph.nodes
+        self.spread = self.graph.spread
+        self.plot = self.graph.top
+        self.cursor_lbl = self.graph.readout
+        return card
 
     def _build_prefs(self):
-        box = QGroupBox(f"Target preferences (layered on top of the target {self.noun})")
-        g = QGridLayout(box)
+        card = Card("Target preferences", "on top of the target")
+        card.header.addWidget(_button("Reset", self._reset_prefs, "plain"))
+        g = QGridLayout()
+        g.setHorizontalSpacing(10)
+        g.setVerticalSpacing(8)
         self.pref_spins = {}
-        specs = [("tilt", "Tilt (dB/oct, pivot 1 kHz)", -3.0, 3.0, 0.1),
-                 ("bass", "Bass shelf @105 Hz (dB)", -12.0, 12.0, 0.5),
-                 ("treble", "Treble shelf @4.5 kHz (dB)", -12.0, 12.0, 0.5),
-                 ("eargain", "Ear gain @2.75 kHz (dB)", -8.0, 8.0, 0.5)]
-        for i, (key, label, lo, hi, step) in enumerate(specs):
+        specs = [("tilt", "Tilt", " dB/oct", -3.0, 3.0, 0.1, "Pivots around 1 kHz"),
+                 ("bass", "Bass", " dB", -12.0, 12.0, 0.5, "Low shelf at 105 Hz"),
+                 ("treble", "Treble", " dB", -12.0, 12.0, 0.5, "High shelf at 4.5 kHz"),
+                 ("eargain", "Ear gain", " dB", -8.0, 8.0, 0.5, "Peak at 2.75 kHz")]
+        for i, (key, text, suffix, lo, hi, step, tip) in enumerate(specs):
             s = QDoubleSpinBox()
             s.setRange(lo, hi)
             s.setSingleStep(step)
             s.setDecimals(2 if key == "tilt" else 1)
+            s.setSuffix(suffix)
+            s.setToolTip(tip)
             s.valueChanged.connect(self._on_prefs_changed)
             self.pref_spins[key] = s
-            g.addWidget(QLabel(label), i // 2, (i % 2) * 2)
+            lbl = label(text, "secondary")
+            lbl.setToolTip(tip)
+            g.addWidget(lbl, i // 2, (i % 2) * 2)
             g.addWidget(s, i // 2, (i % 2) * 2 + 1)
-        self.layer_chk = QCheckBox("Layer preferences as separate filters (instant; adds up to 7 filters)")
+        g.setColumnStretch(1, 1)
+        g.setColumnStretch(3, 1)
+        card.add(g)
+        self.layer_chk = Switch("Add as separate filters")
         self.layer_chk.setChecked(True)
-        self.layer_chk.setToolTip("Off: preferences are fitted into the target, so they use the optimizer's band budget.\n"
-                                  "Changing them then needs a re-fit.")
+        self.layer_chk.setToolTip("On: preferences are extra filters, so they change instantly (up to 7 filters).\n"
+                                  "Off: they're fitted into the target, using the fit's bands; changing them needs a re-fit.")
         self.layer_chk.toggled.connect(self._on_prefs_changed)
-        g.addWidget(self.layer_chk, 2, 0, 1, 3)
-        g.addWidget(_button("Reset", self._reset_prefs, "secondary"), 2, 3)
-        return box
+        card.add(self.layer_chk)
+        card.body.addStretch(1)
+        return card
 
     def _build_range_table(self):
-        box = QGroupBox("Per-range breakdown (level-matched)")
-        v = QVBoxLayout(box)
+        card = Card("By frequency range", "average level, level-matched")
         t = QTableWidget(len(ACOUSTIC_RANGES), 6)
-        t.setHorizontalHeaderLabels(["Range", "Frequencies", "Source avg", "Target avg", "Needed", "Error after EQ"])
+        t.setHorizontalHeaderLabels(["RANGE", "HZ", "SOURCE", "TARGET", "NEEDED", "ERROR AFTER EQ"])
         t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        t.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         t.verticalHeader().setVisible(False)
+        t.verticalHeader().setDefaultSectionSize(27)
+        t.setShowGrid(False)
         t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        t.setFixedHeight(150)
-        v.addWidget(t)
+        t.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        t.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        t.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        t.setFixedHeight(27 * len(ACOUSTIC_RANGES) + 40)
+        card.add(t)
         self.range_table = t
-        return box
+        return card
 
     def _build_optimizer(self):
-        box = QGroupBox("2. Fit a parametric EQ")
-        g = QGridLayout(box)
-        g.addWidget(QLabel("Device:"), 0, 0)
+        card = Card("Fit EQ")
+        g = QGridLayout()
+        g.setHorizontalSpacing(10)
+        g.setVerticalSpacing(8)
+        g.addWidget(label("Device", "secondary"), 0, 0)
         self.device_combo = QComboBox()
         for d in self.devices:
             self.device_combo.addItem(d.name + ("" if d.verified else " *"), d)
         self.device_combo.currentIndexChanged.connect(self._on_device_changed)
-        g.addWidget(self.device_combo, 0, 1, 1, 3)
-
-        g.addWidget(QLabel("Bands:"), 1, 0)
+        g.addWidget(self.device_combo, 0, 1)
+        g.addWidget(label("Bands", "secondary"), 1, 0)
+        bands = QHBoxLayout()
+        bands.setSpacing(8)
         self.bands_spin = QSpinBox()
         self.bands_spin.setRange(1, MAX_BANDS)
         self.bands_spin.setValue(10)
-        self.bands_spin.setToolTip("Beyond ~10–20 bands you fit measurement noise, not sound. Up to 100 allowed anyway.")
+        self.bands_spin.setFixedWidth(58)
+        self.bands_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.bands_spin.setToolTip("Beyond about 10–20 bands you fit measurement noise, not sound. Up to 100 allowed anyway.")
         self.bands_spin.valueChanged.connect(self._on_bands_changed)
-        g.addWidget(self.bands_spin, 1, 1)
-        row = QHBoxLayout()
-        for n in BAND_PRESETS:
-            row.addWidget(_button(str(n), lambda _=False, v=n: self.bands_spin.setValue(v), "secondary"))
-        row.addWidget(_button("🧪 100", lambda: self.bands_spin.setValue(MAX_BANDS), "placebo",
-                              "Placebo mode. Works exactly as well as you believe it does."))
-        g.addLayout(row, 1, 2, 1, 2)
-        self.placebo_lbl = QLabel("")
-        self.placebo_lbl.setWordWrap(True)
-        self.placebo_lbl.setStyleSheet("color: #e879f9; font-weight: bold; padding: 2px;")
+        bands.addWidget(self.bands_spin)
+        self.bands_seg = Segmented([str(n) for n in BAND_PRESETS])
+        for n, b in zip(BAND_PRESETS, self.bands_seg.buttons):
+            if n > optimizer.PLACEBO_BANDS:
+                b.setProperty("placebo", True)
+                b.setToolTip("Placebo mode. Works exactly as well as you believe it does.")
+        self.bands_seg.clicked.connect(lambda i: self.bands_spin.setValue(BAND_PRESETS[i]))
+        bands.addWidget(self.bands_seg, stretch=1)
+        g.addLayout(bands, 1, 1)
+        g.setColumnStretch(1, 1)
+        card.add(g)
+        self.placebo_lbl = label("", "placebo", wrap=True)
         self.placebo_lbl.setVisible(False)
-        g.addWidget(self.placebo_lbl, 2, 0, 1, 4)
+        card.add(self.placebo_lbl)
+
+        self.max_out_chk = Switch("Max out")
+        self.max_out_chk.setToolTip("Uses the full 20 Hz – 20 kHz range and the most gain and Q the device allows, "
+                                    "trusts every frequency equally and drops the soft limits, so the EQ follows even "
+                                    "extreme differences as closely as it can.")
+        self.max_out_chk.toggled.connect(self._on_max_out)
+        mo = QHBoxLayout()
+        mo.addWidget(self.max_out_chk)
+        mo.addWidget(label("follow the target as closely as the device allows", "caption"), stretch=1)
+        card.add(mo)
 
         def spin(lo, hi, val, step, suffix, dec=1, integer=False):
             s = QSpinBox() if integer else QDoubleSpinBox()
@@ -377,133 +457,179 @@ class Workspace(QWidget):
 
         self.min_spin = spin(20, 1000, 20, 10, " Hz", integer=True)
         self.max_spin = spin(2000, 20000, 16000, 500, " Hz", integer=True)
-        self.boost_spin = spin(1.0, 24.0, 12.0, 1.0, " dB")
-        self.cut_spin = spin(-30.0, -1.0, -18.0, 1.0, " dB")
-        self.q_spin = spin(1.0, 30.0, 6.0, 0.5, "")
+        self.boost_spin = spin(1.0, optimizer.MAX_OUT_GAIN_DB, 12.0, 1.0, " dB")
+        self.cut_spin = spin(-optimizer.MAX_OUT_GAIN_DB, -1.0, -18.0, 1.0, " dB")
+        self.q_spin = spin(1.0, optimizer.MAX_OUT_Q, 10.0, 0.5, "")
         self.rolloff_spin = spin(4000, 20000, 8000, 500, " Hz", integer=True)
-        self.cap_spin = spin(0.0, 24.0, 6.0, 1.0, " dB")
+        self.cap_spin = spin(0.0, optimizer.MAX_OUT_GAIN_DB, 6.0, 1.0, " dB")
         for s in (self.min_spin, self.max_spin):
             s.valueChanged.connect(lambda _v: self._refresh())
-        rows = [("Match from:", self.min_spin, "to:", self.max_spin),
-                ("Max boost:", self.boost_spin, "Max cut:", self.cut_spin),
-                ("Max Q:", self.q_spin, "Trust treble less above:", self.rolloff_spin),
-                ("Treble boost cap (>10 kHz):", self.cap_spin, None, None)]
-        for i, (l1, w1, l2, w2) in enumerate(rows, start=3):
-            g.addWidget(QLabel(l1), i, 0)
-            g.addWidget(w1, i, 1)
+        self.limits_box = QWidget()
+        lg = QGridLayout(self.limits_box)
+        lg.setContentsMargins(0, 0, 0, 0)
+        lg.setHorizontalSpacing(10)
+        lg.setVerticalSpacing(8)
+        rows = [("Match from", self.min_spin, "to", self.max_spin),
+                ("Max boost", self.boost_spin, "Max cut", self.cut_spin),
+                ("Max Q", self.q_spin, "Trust less above", self.rolloff_spin),
+                ("Treble boost cap", self.cap_spin, None, None)]
+        for i, (l1, w1, l2, w2) in enumerate(rows):
+            lg.addWidget(label(l1, "secondary"), i, 0)
+            lg.addWidget(w1, i, 1)
             if l2:
-                g.addWidget(QLabel(l2), i, 2)
-                g.addWidget(w2, i, 3)
-        self.shelves_chk = QCheckBox("Low/high shelves")
+                lg.addWidget(label(l2, "secondary"), i, 2)
+                lg.addWidget(w2, i, 3)
+        self.cap_spin.setToolTip("Most a boost above 10 kHz may rise over the EQ's mid level")
+        self.rolloff_spin.setToolTip("Measurements are less reliable in the treble, so errors above this count for less")
+        lg.setColumnStretch(1, 1)
+        lg.setColumnStretch(3, 1)
+        card.add(self.limits_box)
+
+        self.shelves_chk = Switch("Shelf filters")
         self.shelves_chk.setChecked(True)
-        self.agree_chk = QCheckBox("Weight by reviewer agreement")
+        self.agree_chk = Switch("Weight by reviewer agreement")
         self.agree_chk.setChecked(True)
         self.agree_chk.setToolTip("With stacked measurements, trust frequencies where reviewers agree more.")
-        self.smooth_chk = QCheckBox("Smooth before fitting")
+        self.smooth_chk = Switch("Smooth first")
         self.smooth_chk.setChecked(True)
-        self.smooth_chk.setToolTip("1/12 octave, widening to 1/3 octave above 5 kHz.")
-        g.addWidget(self.shelves_chk, 6, 2)
-        g.addWidget(self.agree_chk, 7, 0, 1, 2)
-        g.addWidget(self.smooth_chk, 7, 2, 1, 2)
+        self.smooth_chk.setToolTip("1/24 octave, widening to 1/3 octave above 5 kHz (1/48 → 1/12 with Max out).")
+        sw = QGridLayout()
+        sw.setHorizontalSpacing(14)
+        sw.setVerticalSpacing(6)
+        sw.addWidget(self.shelves_chk, 0, 0)
+        sw.addWidget(self.smooth_chk, 0, 1)
+        sw.addWidget(self.agree_chk, 1, 0, 1, 2)
+        card.add(sw)
 
         btns = QHBoxLayout()
-        self.start_btn = _button("▶ Fit EQ", self._start_fit, "start")
-        self.stop_btn = _button("⏹ Stop (keep best)", lambda: self.runner.stop("optimizer"), "stop")
+        btns.setSpacing(8)
+        self.start_btn = _button("Fit EQ", self._start_fit, "start")
+        self.stop_btn = _button("Stop", lambda: self.runner.stop("optimizer"), "stop", "Stop and keep the best fit so far")
         self.stop_btn.setEnabled(False)
         btns.addWidget(self.start_btn, stretch=3)
-        btns.addWidget(self.stop_btn, stretch=2)
-        g.addLayout(btns, 8, 0, 1, 4)
+        btns.addWidget(self.stop_btn, stretch=1)
+        card.add(btns)
 
-        self.metrics_lbl = QLabel(f"Load a source and a target {self.noun} to begin.")
-        self.metrics_lbl.setStyleSheet("color: #10b981; font-weight: bold;")
-        self.metrics_lbl.setWordWrap(True)
-        g.addWidget(self.metrics_lbl, 9, 0, 1, 4)
+        tiles = QGridLayout()
+        tiles.setSpacing(8)
+        self.stats = {}
+        for i, (key, text) in enumerate((("err", "Error 20 Hz – 16 kHz"), ("trusted", "Error up to 8 kHz"),
+                                         ("filters", "Filters"), ("preamp", "Preamp"))):
+            tile = StatTile(text)
+            self.stats[key] = tile
+            tiles.addWidget(tile, i // 2, i % 2)
+        card.add(tiles)
+        self.metrics_lbl = label(f"Load a source and a target {self.noun} to begin.", "caption", wrap=True)
+        card.add(self.metrics_lbl)
 
         self.hist_plot = pg.PlotWidget()
-        self.hist_plot.setBackground("#090d16")
-        self.hist_plot.setFixedHeight(110)
-        self.hist_plot.setLabel("bottom", "bands")
-        self.hist_plot.setLabel("left", "error dB")
-        self.hist_plot.setTitle("Error vs number of bands (where extra bands stop paying off)", size="8pt")
-        self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen("#38bdf8", width=2), symbol="o", symbolSize=5,
-                                              symbolBrush="#38bdf8")
+        style_small_plot(self.hist_plot)
+        self.hist_plot.setFixedHeight(120)
+        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-size:11px'>Error by number of bands — "
+                                "where more bands stop helping</span>")
+        self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
+                                              symbolBrush=style.ACCENT, symbolPen=None)
         self.hist_placebo = pg.InfiniteLine(pos=optimizer.PLACEBO_BANDS, angle=90,
-                                            pen=pg.mkPen("#e879f9", width=1, style=Qt.PenStyle.DashLine),
-                                            label="placebo →", labelOpts={"color": "#e879f9", "position": 0.85})
+                                            pen=pg.mkPen(style.hexa(style.PURPLE, 0.7), width=1, style=Qt.PenStyle.DashLine),
+                                            label="placebo →", labelOpts={"color": style.PURPLE, "position": 0.85})
         self.hist_plot.addItem(self.hist_placebo)
-        g.addWidget(self.hist_plot, 10, 0, 1, 4)
-        return box
+        card.add(self.hist_plot)
+        return card
 
     def _build_tabs(self):
+        card = Card()
         tabs = QTabWidget()
+        tabs.setObjectName("inner")
+        tabs.setDocumentMode(True)
+        tabs.tabBar().setDrawBase(False)
         w = QWidget()
         v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
         self.peq_table = QTableWidget(0, 5)
-        self.peq_table.setHorizontalHeaderLabels(["Type", "Fc (Hz)", "Gain (dB)", "Q", "Role"])
+        self.peq_table.setHorizontalHeaderLabels(["TYPE", "FREQ (HZ)", "GAIN (DB)", "Q", "ROLE"])
         self.peq_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.peq_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.peq_table.verticalHeader().setDefaultSectionSize(26)
+        self.peq_table.verticalHeader().setVisible(False)
+        self.peq_table.setShowGrid(False)
+        self.peq_table.setMinimumHeight(220)
         self.peq_table.cellChanged.connect(self._on_table_edited)
         v.addWidget(self.peq_table)
-        v.addWidget(QLabel("Fitted rows are editable (type PK / LSC / HSC). Preference rows follow the sliders."))
+        v.addWidget(label("Double-click a fitted value to edit it (type: PK, LSC or HSC). "
+                          "Preference rows follow the controls.", "caption", wrap=True))
         tabs.addTab(w, "Filters")
 
         w2 = QWidget()
         g = QGridLayout(w2)
+        g.setContentsMargins(0, 0, 0, 0)
         self.stack_list = {}
         for col, side in enumerate(SIDES):
-            g.addWidget(QLabel(f"{side.title()} measurements (median-averaged):"), 0, col)
+            g.addWidget(label(f"{side.title()} (median of these)", "sectionLabel"), 0, col)
             lw = QListWidget()
+            lw.setMinimumHeight(160)
             self.stack_list[side] = lw
             g.addWidget(lw, 1, col)
-            g.addWidget(_button(f"Remove selected {side}", lambda _=False, s=side: self._remove_selected(s), "secondary"), 2, col)
+            g.addWidget(_button("Remove selected", lambda _=False, s=side: self._remove_selected(s)), 2, col)
         tabs.addTab(w2, "Stacks")
 
         self.export_view = QPlainTextEdit()
         self.export_view.setReadOnly(True)
-        self.export_view.setFont(QFont("Consolas", 10))
-        tabs.addTab(self.export_view, "Equalizer APO text")
-        return tabs
+        self.export_view.setMinimumHeight(220)
+        tabs.addTab(self.export_view, "APO text")
+        card.add(tabs)
+        return card
 
     def _build_audio(self):
-        box = QGroupBox("3. Listen (A/B)")
-        g = QGridLayout(box)
+        card = Card("Listen", "A/B with test sounds or your music")
+        self.play_btn = _button("▶  Play", self._toggle_play, "primary")
+        card.header.addWidget(self.play_btn)
+        row = QHBoxLayout()
+        row.setSpacing(8)
         self.signal_combo = QComboBox()
         self.signal_combo.addItems(["Pink noise", "Bass transients", "Harmonic pad", "Log sine sweep", "Your audio file"])
         self.signal_combo.currentIndexChanged.connect(self._on_signal_changed)
-        g.addWidget(QLabel("Signal:"), 0, 0)
-        g.addWidget(self.signal_combo, 0, 1)
-        g.addWidget(_button("Load file...", self._load_audio_file, "secondary"), 0, 2)
-        self.play_btn = _button("▶ Play", self._toggle_play)
-        g.addWidget(self.play_btn, 0, 3)
-        self.loud_chk = QCheckBox("Loudness-match bypass (K-weighted)")
+        row.addWidget(self.signal_combo, stretch=1)
+        row.addWidget(_button("Choose file…", self._load_audio_file, "plain"))
+        card.add(row)
+        self.mode_seg = Segmented(["A · Bypass", "B · EQ", "C · Difference"])
+        self.mode_btns = dict(zip(AUDIO_MODES, self.mode_seg.buttons))
+        self.mode_seg.clicked.connect(lambda i: self._set_mode(AUDIO_MODES[i]))
+        card.add(self.mode_seg)
+        self.loud_chk = Switch("Match loudness (K-weighted)")
         self.loud_chk.setChecked(True)
         self.loud_chk.setToolTip("Bypass is played at the same K-weighted loudness as the EQ'd signal (worked out for "
                                  "the test signal or file that is playing), so louder doesn't win.")
         self.loud_chk.toggled.connect(lambda c: setattr(self.audio, "loudness_match", c))
-        g.addWidget(self.loud_chk, 1, 0, 1, 2)
-        self.mode_btns = {}
-        row = QHBoxLayout()
-        for mode, label in (("bypass", "A: Bypass"), ("eq", "B: EQ"), ("delta", "C: Difference")):
-            b = _button(label, lambda _=False, m=mode: self._set_mode(m), "secondary")
-            self.mode_btns[mode] = b
-            row.addWidget(b)
-        g.addLayout(row, 1, 2, 1, 2)
+        card.add(self.loud_chk)
         if not self.audio.available:
-            box.setEnabled(False)
-            box.setTitle("3. Listen (A/B) — unavailable: install sounddevice + soundfile")
+            for i in range(card.body.count()):
+                item = card.body.itemAt(i)
+                if item.widget() is not None and item.widget() is not card.title_lbl:
+                    item.widget().setEnabled(False)
+            self.play_btn.setEnabled(False)
+            self.signal_combo.setEnabled(False)
+            card.setTitle("Listen — unavailable")
+            card.caption_lbl.setText("install sounddevice and soundfile")
         self._set_mode("eq")
-        return box
+        return card
 
     def _build_export(self):
-        box = QGroupBox("4. Export")
-        g = QGridLayout(box)
-        g.addWidget(_button("💾 Equalizer APO / ParametricEQ.txt", self._export_apo), 0, 0)
-        g.addWidget(_button("🚀 Push to Equalizer APO", self._push_apo, "start",
-                            "Saves '<source> to <target>.txt' in Equalizer APO's config folder and makes it the active profile"), 0, 1)
-        g.addWidget(_button("📱 Wavelet (from filters)", lambda: self._export_wavelet(False)), 1, 0)
-        g.addWidget(_button("📱 Wavelet (smoothed clone)", lambda: self._export_wavelet(True)), 1, 1)
-        g.addWidget(_button("🎛 Device table (.txt)", self._export_device), 2, 0)
-        g.addWidget(_button("📋 Copy APO text", self._copy_apo, "secondary"), 2, 1)
-        return box
+        card = Card("Export")
+        self.push_btn = _button("Push to Equalizer APO", self._push_apo, "primary",
+                                "Saves '<source> to <target>.txt' in Equalizer APO's config folder and makes it the "
+                                "active profile. Windows asks for admin permission if the folder is protected.")
+        self.push_btn.setIcon(shield_icon())
+        self.push_btn.setMinimumHeight(40)
+        card.add(self.push_btn)
+        g = QGridLayout()
+        g.setSpacing(8)
+        g.addWidget(_button("Save APO / ParametricEQ…", self._export_apo), 0, 0)
+        g.addWidget(_button("Copy APO text", self._copy_apo), 0, 1)
+        g.addWidget(_button("Wavelet (from filters)…", lambda: self._export_wavelet(False)), 1, 0)
+        g.addWidget(_button("Wavelet (smoothed clone)…", lambda: self._export_wavelet(True)), 1, 1)
+        g.addWidget(_button("Device table…", self._export_device), 2, 0)
+        card.add(g)
+        return card
 
     # ------------------------------------------------------------------ index & loading
     def _start_index(self, force):
@@ -776,9 +902,11 @@ class Workspace(QWidget):
             fav = item is not None and self.library.contains(self.kind, library.FAVOURITES, item)
             mine = item is not None and self.library.contains(self.kind, library.OWNED, item)
             self.fav_btn[side].setText("★" if fav else "☆")
-            self.fav_btn[side].setStyleSheet("color: #fbbf24; font-weight: bold;" if fav else "")
+            self.fav_btn[side].setProperty("on", fav)
             self.mine_btn[side].setText("✓ Mine" if mine else "+ Mine")
-            self.mine_btn[side].setStyleSheet("color: #10b981; font-weight: bold;" if mine else "")
+            self.mine_btn[side].setProperty("on", mine)
+            repolish(self.fav_btn[side])
+            repolish(self.mine_btn[side])
             for b in (self.fav_btn[side], self.mine_btn[side]):
                 b.setEnabled(item is not None)
 
@@ -873,35 +1001,14 @@ class Workspace(QWidget):
             for m in self.stacks[side]:
                 lw.addItem(f"{m.label}  [{m.rig}]")
             s = self.summaries[side]
-            self.rig_lbl[side].setText(f"rig: {s.rig}" if s else "")
+            self.rig_lbl[side].setText((f"{s.rig} rig" + (f" · {s.n} reviewers" if s.n > 1 else "")) if s else "")
+            self.rig_lbl[side].setVisible(s is not None)
         c = self._curves_now()
         self._last = c
         self.rig_warn.setText(c["warn"])
-        self.rig_warn.setStyleSheet("color: #f87171; font-weight: bold;" if not c["fit_ok"] and c["warn"]
-                                    else "color: #fbbf24;")
-        self.min_line.setPos(math.log10(self.min_spin.value()))
-        self.max_line.setPos(math.log10(self.max_spin.value()))
-
-        z = np.zeros_like(FREQ_GRID)
-        self._curves["source"].setData(FREQ_GRID, c.get("src", z))
-        self._curves["target_raw"].setData(FREQ_GRID, c.get("tgt_raw", z))
-        self._curves["target"].setData(FREQ_GRID, c.get("tgt", z))
-        self._curves["eq"].setData(FREQ_GRID, c["eq"])
-        self._curves["post"].setData(FREQ_GRID, c.get("post", z))
-        self._curves["error"].setData(FREQ_GRID, c.get("err", z))
-        for side, key in (("source", "src"), ("target", "tgt_raw")):
-            lo, hi, fill = self.spread[side]
-            s = self.summaries[side]
-            visible = s is not None and s.n > 1 and key in c
-            fill.setVisible(visible)
-            if visible:
-                shift = c[key] - s.spl
-                lo.setData(_lx(FREQ_GRID), s.lo + shift)
-                hi.setData(_lx(FREQ_GRID), s.hi + shift)
-        if c["filters"]:
-            self.nodes.setData(_lx([f.fc for f in c["filters"]]), [f.gain for f in c["filters"]])
-        else:
-            self.nodes.clear()
+        self.rig_warn.setObjectName("danger" if not c["fit_ok"] and c["warn"] else "warning")
+        repolish(self.rig_warn)
+        self.graph.set_data(c, self.summaries, self.min_spin.value(), self.max_spin.value())
 
         self._update_metrics(c)
         self._update_range_table(c)
@@ -913,7 +1020,10 @@ class Workspace(QWidget):
 
     def _update_metrics(self, c):
         if "err" not in c:
+            for tile in self.stats.values():
+                tile.set("–")
             self.metrics_lbl.setText(f"Load a source and a target {self.noun} to begin.")
+            self.metrics_lbl.setVisible(True)
             return
         m = c["mask"]
         trusted = m & (FREQ_GRID <= TRUSTED_MAX_HZ)
@@ -921,28 +1031,50 @@ class Workspace(QWidget):
         post = dsp.match_rmse(c["err"], m)
         post_t = dsp.match_rmse(c["err"], trusted)
         pre_t = dsp.match_rmse(c["src"] - c["tgt"], trusted)
-        txt = (f"Match error {int(self.min_spin.value())}–{int(self.max_spin.value())} Hz: {pre:.2f} → {post:.2f} dB   |   "
-               f"≤8 kHz (trustworthy region): {pre_t:.2f} → {post_t:.2f} dB   |   {len(c['filters'])} filters, "
-               f"preamp {dsp.preamp_for(c['filters']):.1f} dB")
+        self.stats["err"].label.setText(f"ERROR {_hz(self.min_spin.value())} HZ – {_hz(self.max_spin.value())} HZ".upper())
+
+        def quality(v):
+            return style.GREEN if v < 1.0 else style.YELLOW if v < 2.0 else style.ORANGE
+
+        have_eq = bool(c["filters"])
+        self.stats["err"].set(f"{pre:.2f} → {post:.2f} dB" if have_eq else f"{pre:.2f} dB",
+                              quality(post) if have_eq else None, "RMS difference before → after the EQ")
+        self.stats["trusted"].set(f"{pre_t:.2f} → {post_t:.2f} dB" if have_eq else f"{pre_t:.2f} dB",
+                                  quality(post_t) if have_eq else None,
+                                  "Up to 8 kHz the measurements are most trustworthy")
+        self.stats["filters"].set(str(len(c["filters"])) if have_eq else "–")
+        self.stats["preamp"].set(f"{dsp.preamp_for(c['filters']):.1f} dB" if have_eq else "–", None,
+                                 "Lowers the volume so boosts can't clip")
+        notes = []
+        if not have_eq:
+            notes.append("Press Fit EQ to match the source to the target.")
         if not self._layering() and self.base_filters and self.prefs != self.fit_prefs:
-            txt += "   |   preferences changed since the fit — press Fit to apply"
+            notes.append("Preferences changed since the fit: press Fit EQ to apply them.")
         elif self._layering() and self.base_filters and not self.fit_layered and not self.fit_prefs.is_flat():
-            txt += "   |   this fit already includes preferences — re-fit before layering"
-        self.metrics_lbl.setText(txt)
+            notes.append("This fit already includes preferences: fit again before adding them as filters.")
+        self.metrics_lbl.setText("  ".join(notes))
+        self.metrics_lbl.setVisible(bool(notes))
 
     def _update_range_table(self, c):
         have = "err" in c
-        for row, (name, f1, f2, _col) in enumerate(ACOUSTIC_RANGES):
+        for row, (name, f1, f2) in enumerate(ACOUSTIC_RANGES):
             m = (FREQ_GRID >= f1) & (FREQ_GRID <= f2)
-            vals = [name, f"{int(f1)}–{int(f2)} Hz"]
+            vals = [name, f"{_hz(f1)}–{_hz(f2)}"]
             if have:
                 s_avg, t_avg = float(np.mean(c["src"][m])), float(np.mean(c["tgt"][m]))
-                vals += [f"{s_avg:+.2f} dB", f"{t_avg:+.2f} dB", f"{t_avg - s_avg:+.2f} dB",
+                vals += [f"{s_avg:+.1f} dB", f"{t_avg:+.1f} dB", f"{t_avg - s_avg:+.1f} dB",
                          f"{float(np.sqrt(np.mean(c['err'][m] ** 2))):.2f} dB"]
             else:
                 vals += ["–"] * 4
             for col, v in enumerate(vals):
-                self.range_table.setItem(row, col, QTableWidgetItem(v))
+                item = QTableWidgetItem(v)
+                if col == 1:
+                    item.setForeground(QColor(style.TEXT_3))
+                if col == 5 and have:
+                    e = float(np.sqrt(np.mean(c["err"][m] ** 2)))
+                    item.setForeground(QColor(style.GREEN if e < 1 else style.YELLOW if e < 2 else style.ORANGE)
+                                       if c["filters"] else QColor(style.TEXT_2))
+                self.range_table.setItem(row, col, item)
 
     def _update_filter_table(self):
         t = self.peq_table
@@ -955,7 +1087,7 @@ class Workspace(QWidget):
                 item = QTableWidgetItem(v)
                 if role == "preference" or col == 4:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                    item.setForeground(QColor("#94a3b8"))
+                    item.setForeground(QColor(style.TEXT_3))
                 t.setItem(r, col, item)
         t.blockSignals(False)
 
@@ -1010,16 +1142,46 @@ class Workspace(QWidget):
         self.cut_spin.setMinimum(min(-1.0, d.gain_min))
         self.q_spin.setMaximum(max(1.0, d.q_max))
         self.shelves_chk.setEnabled(d.shelves)
+        if self.max_out_chk.isChecked():
+            self._show_max_limits()
         from .. import devices as _devices
         self.device_combo.setToolTip(d.note + f"\n\n* = limits unverified. Add/edit devices in {_devices.user_devices_path()}")
+
+    def _limit_spins(self):
+        return {"min": self.min_spin, "max": self.max_spin, "boost": self.boost_spin, "cut": self.cut_spin,
+                "q": self.q_spin, "rolloff": self.rolloff_spin, "cap": self.cap_spin}
+
+    def _show_max_limits(self):
+        """Max out: show the values the fit will really use (the device's limits, capped by max_out's)."""
+        d = self._device()
+        cfg = d.apply(optimizer.max_out(optimizer.OptimizerConfig()))
+        values = {"min": cfg.min_freq, "max": cfg.max_freq, "boost": cfg.max_boost_db, "cut": cfg.max_cut_db,
+                  "q": cfg.max_q, "rolloff": 20000, "cap": optimizer.MAX_OUT_GAIN_DB}
+        for key, spin in self._limit_spins().items():
+            spin.blockSignals(True)
+            spin.setValue(type(spin.value())(values[key]))
+            spin.blockSignals(False)
+
+    def _on_max_out(self, on):
+        if on:
+            self._saved_limits = {k: s.value() for k, s in self._limit_spins().items()}
+            self._show_max_limits()
+        elif getattr(self, "_saved_limits", None):
+            for key, spin in self._limit_spins().items():
+                spin.blockSignals(True)
+                spin.setValue(self._saved_limits[key])
+                spin.blockSignals(False)
+        self.limits_box.setEnabled(not on)
+        self._refresh()
 
     def _on_bands_changed(self, n):
         placebo = n > optimizer.PLACEBO_BANDS
         line = next((t for lim, t in PLACEBO_LINES if n > lim), "")
         self.placebo_lbl.setText(line.format(n=n, noun=self.noun))
         self.placebo_lbl.setVisible(placebo)
-        self.start_btn.setText("▶ Fit EQ (placebo strength)" if placebo else "▶ Fit EQ")
-        self.bands_spin.setStyleSheet("color: #e879f9; font-weight: bold;" if placebo else "")
+        self.start_btn.setText("Fit EQ  ·  placebo strength" if placebo else "Fit EQ")
+        self.bands_spin.setStyleSheet(f"color: {style.PURPLE}; font-weight: 600;" if placebo else "")
+        self.bands_seg.set_current(BAND_PRESETS.index(n) if n in BAND_PRESETS else None)
 
     # ------------------------------------------------------------------ fitting
     def _config(self) -> optimizer.OptimizerConfig:
@@ -1028,6 +1190,8 @@ class Workspace(QWidget):
             max_boost_db=self.boost_spin.value(), max_cut_db=self.cut_spin.value(), max_q=self.q_spin.value(),
             use_shelves=self.shelves_chk.isChecked(), treble_rolloff_hz=float(self.rolloff_spin.value()),
             treble_boost_cap_db=self.cap_spin.value(), smoothing=self.smooth_chk.isChecked())
+        if self.max_out_chk.isChecked():
+            cfg = optimizer.max_out(cfg)
         cfg = self._device().apply(cfg)
         if self._layering():  # leave room on the device for the preference filters
             n_pref = len(prefs.preference_filters(self.prefs))
@@ -1062,7 +1226,7 @@ class Workspace(QWidget):
         self.status_lbl.setText(f"Fitting: {info['stage']} — error {info['rmse']:.2f} dB ({info['elapsed']:.1f}s)")
         hist = info["history"]
         self.hist_curve.setData([h[0] for h in hist], [h[1] for h in hist])
-        self._curves["eq"].setData(FREQ_GRID, info["eq_db"])
+        self.graph.preview_eq(info["eq_db"])
 
     def _on_fit_done(self, res: optimizer.OptimizeResult):
         self.start_btn.setEnabled(True)
@@ -1109,11 +1273,8 @@ class Workspace(QWidget):
         self._sync_audio_ui()
 
     def _sync_audio_ui(self):
-        self.play_btn.setText("⏹ Stop" if self.audio.is_playing else "▶ Play")
-        for m, b in self.mode_btns.items():
-            b.setObjectName("active" if m == self.audio.mode else "secondary")
-            b.style().unpolish(b)
-            b.style().polish(b)
+        self.play_btn.setText("■  Stop" if self.audio.is_playing else "▶  Play")
+        self.mode_seg.set_current(AUDIO_MODES.index(self.audio.mode) if self.audio.mode in AUDIO_MODES else None)
         self.loud_chk.blockSignals(True)
         self.loud_chk.setChecked(self.audio.loudness_match)
         self.loud_chk.blockSignals(False)
@@ -1257,21 +1418,46 @@ class Workspace(QWidget):
                     "it. Let SquigMatch manage one marked block at the end of config.txt? Each push replaces that "
                     "block with the new profile, for every device and channel; nothing else in config.txt is changed.")
                 allowed = ans == QMessageBox.StandardButton.Yes
-            target.write_text(self._apo_text(profile=stem), encoding="utf-8")
+            # the profile as a text-mode write would store it (the platform's line endings)
+            files = {target: self._apo_text(profile=stem).replace("\n", os.linesep).encode("utf-8")}
+            if allowed and new_cfg != old_cfg:
+                files[main_cfg] = new_cfg
+            if not self._write_protected(files, cfg_dir):
+                return
             if not allowed:
                 self.status_lbl.setText(f"Wrote {target} — not active (config.txt unchanged).")
                 return
-            if new_cfg != old_cfg:
-                main_cfg.write_bytes(new_cfg)
             self.status_lbl.setText(f"Active in Equalizer APO: {filename}")
-        except PermissionError:
-            self.status_lbl.setText(f"Not pushed: Windows blocked writing to {cfg_dir}.")
-            QMessageBox.warning(self, "Permission needed",
-                                f"Windows blocked writing to {cfg_dir}. Run SquigMatch as administrator, "
-                                "or export the file and copy it there yourself.")
         except OSError as e:
             self.status_lbl.setText(f"Not pushed: {e}")
             QMessageBox.critical(self, "Could not write", str(e))
+
+    def _write_protected(self, files: dict, folder: Path) -> bool:
+        """Write {path: bytes}, in order. Where Windows refuses (Program Files), ask for admin rights once and
+        write them all that way. Returns False (with the reason shown) if nothing could be written."""
+        try:
+            for path, data in files.items():
+                path.write_bytes(data)
+            return True
+        except PermissionError:
+            pass
+        if not elevate.available():
+            self.status_lbl.setText(f"Not pushed: no permission to write to {folder}.")
+            QMessageBox.warning(self, "Permission needed", f"There is no permission to write to {folder}.")
+            return False
+        self.status_lbl.setText("Waiting for admin permission to write to Equalizer APO's folder…")
+        QGuiApplication.processEvents()
+        try:
+            elevate.write_files_as_admin(files)
+            return True
+        except elevate.ElevationCancelled:
+            self.status_lbl.setText("Not pushed: admin permission was declined, so nothing was changed.")
+        except elevate.ElevationFailed as e:
+            self.status_lbl.setText("Not pushed: the admin write failed.")
+            QMessageBox.warning(self, "Could not write with admin rights",
+                                f"Writing to {folder} with admin rights failed:\n\n{e}\n\n"
+                                "You can save the file with “Save APO / ParametricEQ…” and copy it there yourself.")
+        return False
 
     def _export_wavelet(self, clone):
         c = self._curves_now()
@@ -1301,15 +1487,3 @@ class Workspace(QWidget):
                                 "\n\nTurn off 'Layer preferences as separate filters' or lower the band count, then re-fit.")
         text = export.device_table_text(c["filters"], d, dsp.preamp_for(d.quantize(c["filters"])), self._header(c))
         self._save_text("Export device table", f"{self._file_stem(d.name.split(' (')[0])}.txt", text)
-
-    # ------------------------------------------------------------------ misc
-    def _on_mouse(self, pos):
-        if not self.plot.sceneBoundingRect().contains(pos):
-            return
-        mp = self.plot.plotItem.vb.mapSceneToView(pos)
-        i = int(np.clip(np.searchsorted(dsp.LOG2_GRID, math.log2(10 ** np.clip(mp.x(), 1.3, 4.3))), 0, FREQ_GRID.size - 1))
-        self.vline.setPos(math.log10(FREQ_GRID[i]))
-        c = self._last
-        if "err" in c:
-            self.cursor_lbl.setText(f"{FREQ_GRID[i]:8.1f} Hz | source {c['src'][i]:+6.2f} | target {c['tgt'][i]:+6.2f} | "
-                                    f"EQ {c['eq'][i]:+6.2f} | error {c['err'][i]:+5.2f} dB")

@@ -137,6 +137,8 @@ def cmd_match(a):
                                     max_boost_db=a.max_boost, max_cut_db=a.max_cut, max_q=a.max_q,
                                     use_shelves=not a.no_shelves, treble_rolloff_hz=a.treble_rolloff,
                                     treble_boost_cap_db=a.treble_cap, smoothing=not a.no_smoothing)
+    if a.max_out:
+        cfg = optimizer.max_out(cfg)
     cfg = device.apply(cfg)
     if pref_filters:
         cfg = replace(cfg, n_bands=max(1, min(cfg.n_bands, device.max_bands - len(pref_filters))))
@@ -245,7 +247,9 @@ def build_parser():
     m.add_argument("--max-freq", type=float, default=16000.0)
     m.add_argument("--max-boost", type=float, default=12.0)
     m.add_argument("--max-cut", type=float, default=-18.0)
-    m.add_argument("--max-q", type=float, default=6.0)
+    m.add_argument("--max-q", type=float, default=10.0)
+    m.add_argument("--max-out", action="store_true",
+                   help="fit as closely as possible: widest range, gain and Q the device allows, no soft limits")
     m.add_argument("--no-shelves", action="store_true")
     m.add_argument("--no-smoothing", action="store_true")
     m.add_argument("--treble-rolloff", type=float, default=8000.0, help="trust the measurements less above this (Hz)")
