@@ -8,7 +8,7 @@
 [tool.briefcase]
 project_name = "SquigMatch"
 bundle = "app.squigmatch"
-version = "7.2.1"
+version = "7.3.0"
 url = "https://github.com/3nz0fred/squigmatch"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]

@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-11-28
+
 ### Added
 - **Max out** switch (PC and phone, `--max-out` on the command line): the full 20 Hz – 20 kHz range, the most
   gain and Q the device allows, every frequency trusted equally and no soft limits, so the EQ follows even
@@ -261,7 +263,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.2.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.3.0...HEAD
+[7.3.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.3.0
 [7.2.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.1
 [7.2.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.0
 [7.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.1.1
