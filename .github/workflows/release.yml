@@ -45,6 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
+          retention-days: 1  # the release page keeps the files; this is only the hand-over to the publish job
           path: |
             dist/SquigMatch.exe
             dist/squigmatch-cli.exe
@@ -75,6 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: android
+          retention-days: 1
           path: dist/SquigMatch.apk
           if-no-files-found: error
 
