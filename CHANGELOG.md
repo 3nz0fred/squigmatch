@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-11-29
+
 ### Changed
 - **The Android app is now native**: Kotlin and Jetpack Compose with Material 3 Expressive, replacing the Toga
   interface. It runs the same Python engine as before (through Chaquopy), so fits match the PC app exactly.
@@ -287,7 +289,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v7.4.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.0.0...HEAD
+[8.0.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.0
 [7.4.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.4.0
 [7.3.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.3.0
 [7.2.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.2.1
