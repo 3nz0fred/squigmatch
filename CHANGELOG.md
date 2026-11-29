@@ -14,6 +14,20 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- **The Android app is now native**: Kotlin and Jetpack Compose with Material 3 Expressive, replacing the Toga
+  interface. It runs the same Python engine as before (through Chaquopy), so fits match the PC app exactly.
+  - Follows the phone's light/dark setting and wallpaper colours (Android 12+), with expressive motion, a
+    collapsing title bar, toggle-button groups, the morphing loading indicator and wavy progress bars.
+  - Search results appear as you type and scroll into view above the keyboard.
+  - The graph animates between fits; drag sideways or press and hold on it to read every curve's value.
+  - Installs over the previous app (same id and signing key) and keeps My IEMs, Favourites and the caches.
+- The APK is built with Gradle (`android/`); `packaging/build_android.py` runs it. Briefcase is no longer used.
+
+### Removed
+- The Toga phone interface (`squigmatch_mobile/app.py` and its helpers), `pyproject.toml` and
+  `requirements-android.txt`.
+
 ## [7.4.0] - 2026-11-28
 
 ### Changed

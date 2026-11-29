@@ -1,0 +1,120 @@
+package app.squigmatch.android.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.squigmatch.android.KINDS
+import app.squigmatch.android.MainViewModel
+import app.squigmatch.android.SOURCE
+import app.squigmatch.android.TARGET
+import app.squigmatch.android.chart.ChartColors
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SquigMatchApp(vm: MainViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val colors = ChartColors.fromScheme()
+    val engine = state.engine
+
+    LaunchedEffect(state.error) {
+        val e = state.error ?: return@LaunchedEffect
+        snackbar.showSnackbar(e)
+        vm.errorShown()
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("SquigMatch") },
+                subtitle = { Text("Make one sound like another") },
+                actions = {
+                    IconButton(onClick = vm::reindex, enabled = state.indexReady) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Re-index the database")
+                    }
+                },
+                scrollBehavior = scroll,
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().imePadding(),  // the page ends above the keyboard
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "kind") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    KINDS.forEach { (key, label) ->
+                        ToggleButton(
+                            checked = state.kind == key, onCheckedChange = { vm.setKind(key) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) { Text(label) }
+                    }
+                }
+            }
+            item(key = "status") {
+                Surface(
+                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth().animateItem(),
+                ) {
+                    Row(
+                        Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AnimatedVisibility(visible = !state.indexReady) { LoadingIndicator(Modifier.size(40.dp)) }
+                        Text(state.status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (engine != null) {
+                item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem()) }
+                item(key = "swap") { SwapButton(vm::swap, Modifier.animateItem()) }
+                item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem()) }
+                item(key = "fit") { FitCard(state, engine, vm, Modifier.animateItem()) }
+                if (state.chart != null) {
+                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem()) }
+                    item(key = "export") { ExportCard(engine, vm, Modifier.animateItem()) }
+                }
+            }
+        }
+    }
+}

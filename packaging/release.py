@@ -22,12 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = "https://github.com/3nz0fred/squigmatch"
 VERSION_FILE = Path("squigmatch") / "__init__.py"
-PYPROJECT_FILE = Path("pyproject.toml")  # the Android build's copy of the version (Briefcase needs it there)
+PYPROJECT_FILE = Path("pyproject.toml")  # kept in step too if a pyproject.toml is ever added (optional)
 CHANGELOG_FILE = Path("CHANGELOG.md")
 UNRELEASED = "Unreleased"
 
 _VERSION_RE = re.compile(r'^__version__ = "([^"]*)"[ \t]*$', re.M)
-_PYPROJECT_VERSION_RE = re.compile(r'^version = "([^"]*)"[ \t]*$', re.M)  # first one: [tool.briefcase]
+_PYPROJECT_VERSION_RE = re.compile(r'^version = "([^"]*)"[ \t]*$', re.M)  # the first one
 _HEADING_RE = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?[ \t]*$", re.M)
 _LINK_RE = re.compile(r"^\[[^\]]+\]: \S+[ \t]*$", re.M)
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")

@@ -1,11 +1,7 @@
 """The Android app: its engine layer (no interface), its graph geometry, and the whole interface driven tap by
 tap on Toga's dummy backend (no phone or emulator needed)."""
-import importlib.util
 import os
-import subprocess
-import sys
 import tempfile
-import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,11 +10,10 @@ import numpy as np
 
 from squigmatch import devices, dsp, export, library, measurements, squig
 from squigmatch.dsp import FREQ_GRID, PEQFilter
-from squigmatch_mobile import plot, session as sm
+from squigmatch_mobile import session as sm
 from tests.util import iem_like_curve
 
 ROOT = Path(__file__).resolve().parents[1]
-HAVE_TOGA_DUMMY = importlib.util.find_spec("toga") is not None and importlib.util.find_spec("toga_dummy") is not None
 
 
 def entry(model, brand, variants=("Default",), reviewer="Rev", rig="711"):
@@ -150,126 +145,3 @@ class SessionTests(unittest.TestCase):
         self.assertLessEqual(len(self.s.all_filters()), 5)
         self.assertEqual(sm.placebo_line(10, "IEM"), "")
         self.assertIn("Placebo", sm.placebo_line(31, "IEM"))
-
-
-class PlotTests(unittest.TestCase):
-    def test_axes_and_polylines(self):
-        lo, hi = plot.db_range([np.array([-3.2, 4.1]), np.array([0.0, 12.4])])
-        self.assertEqual((lo, hi), (-5.0, 15.0))
-        self.assertEqual(plot.db_range([np.array([0.0, 1.0])]), (-10.0, 15.0))
-        fr = plot.Frame(400, 260, -10, 10)
-        self.assertAlmostEqual(fr.x(20), fr.left)
-        self.assertAlmostEqual(fr.x(20000), fr.left + fr.plot_w)
-        self.assertAlmostEqual(fr.y(10), fr.top)
-        self.assertAlmostEqual(fr.y(-10), fr.top + fr.plot_h)
-        pts = plot.polyline(fr, np.zeros(FREQ_GRID.size))
-        self.assertTrue(80 <= len(pts) <= 200)
-        self.assertTrue(all(abs(y - fr.y(0)) < 1e-9 for _x, y in pts))
-        self.assertEqual(plot.y_ticks(fr), [-10, -5, 0, 5, 10])
-        self.assertNotIn("eq", plot.shown_curves({"src": 1, "eq": 2, "filters": []}))
-
-    def test_two_chart_layout(self):
-        class Flt:
-            fc = 1000.0
-        eq = np.full(FREQ_GRID.size, 4.0)
-        c = {"src": np.zeros(FREQ_GRID.size), "eq": eq, "err": np.full(FREQ_GRID.size, -2.0), "filters": [Flt()]}
-        top, bottom = plot.layout(c, 360, 300)
-        self.assertAlmostEqual(top.height, 210)
-        self.assertAlmostEqual(bottom.offset, 210)
-        self.assertEqual(bottom.db_lo, -bottom.db_hi)
-        self.assertGreaterEqual(bottom.db_hi, 4.0)
-        (x, y), = plot.eq_nodes(bottom, eq, c["filters"])
-        self.assertAlmostEqual(x, bottom.x(1000.0))
-        self.assertAlmostEqual(y, bottom.y(4.0))
-        full, none = plot.layout({"src": np.zeros(FREQ_GRID.size), "filters": []}, 360, 300)
-        self.assertIsNone(none)
-        self.assertEqual(full.height, 300)
-
-
-GUI_SCRIPT = r"""
-import os, sys, tempfile, time, asyncio
-os.environ["TOGA_BACKEND"] = "toga_dummy"
-os.environ["SQUIGMATCH_HOME"] = tempfile.mkdtemp(prefix="sm-mobile-")
-sys.path.insert(0, ROOT)
-from tests import test_mobile as T
-from squigmatch import squig
-squig.build_index = lambda force=False, progress=None, max_workers=16, kind="iem": (progress("indexing…") if progress else None) or (T.INDEX if kind == "iem" else [])
-squig.download_measurement = T.fake_download
-from squigmatch_mobile.app import main
-app = main()
-loop = app.loop
-
-def settle(sec=0.6):
-    loop.run_until_complete(asyncio.sleep(sec))
-
-settle()
-print("STATUS0", app.status.text)
-w = app.w
-w["source"]["search"].value = "perf"; settle()
-print("RESULTS", w["source"]["results"].items[1].value if len(w["source"]["results"].items) > 1 else None)
-w["source"]["results"].value = T.P8["label"]; settle()
-print("SOURCE", w["source"]["info"].text)
-w["target"]["search"].value = "monarch"; settle()
-w["target"]["results"].value = T.MK4["label"]; settle()
-w["target"]["variant"].value = "mode: rumble"; settle()
-print("TARGET", w["target"]["info"].text)
-app.bands.value = 40; app.on_bands(app.bands)
-print("PLACEBO", app.fit_btn.text, "|", app.placebo.text[:14])
-app.bands.value = 6
-loop.run_until_complete(app.on_fit(app.fit_btn))
-print("FIT", app.status.text[:5], len(app.session.filters), app.progress.value)
-print("SUMMARY", app.summary.text[:20])
-from squigmatch_mobile import plot
-app.on_canvas_resize(app.canvas, width=360, height=260)  # what a phone reports once the layout is done
-fr = app.draw_graph()
-print("GRAPH", len(app.canvas.root_state.drawing_actions) > 5, fr.db_lo < 0 < fr.db_hi)
-app.on_list("target", "favourites", w["target"]["fav"])
-print("FAV", w["target"]["fav"].text, len(w["source"]["quick"].items))
-saved = []
-from squigmatch_mobile import share
-async def fake_save(_app, name, text):
-    saved.append((name, text.splitlines()[0][:30]))
-    return "Downloads/" + name
-share.save_text = fake_save
-app.fmt.value = "ParametricEQ: Poweramp, Equalizer APO, Peace"
-loop.run_until_complete(app.on_save(None))
-print("SAVED", saved, "|", app.status.text)
-loop.run_until_complete(app.on_copy(None))
-print("COPY", app.status.text)
-app.set_kind("Headphones"); settle()
-print("KIND", app.kind, w["source"]["info"].text)
-app.set_kind("IEMs"); settle()
-print("BACK", w["source"]["info"].text, len(app.session.filters))
-app.on_swap(None)
-print("SWAP", w["source"]["info"].text[:22], len(app.session.filters))
-print("DONE")
-"""
-
-
-@unittest.skipUnless(HAVE_TOGA_DUMMY, "needs toga-core and toga-dummy (pip install -r requirements-lock.txt)")
-class MobileInterfaceTests(unittest.TestCase):
-    def test_tap_through_the_whole_app(self):
-        code = GUI_SCRIPT.replace("ROOT", repr(str(ROOT)))
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300, cwd=ROOT,
-                           encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        out = r.stdout
-        self.assertEqual(r.returncode, 0, r.stderr[-4000:])
-        self.assertIn("DONE", out, r.stderr[-4000:])
-        self.assertIn("RESULTS Kiwi Ears Performer 8s  —  [Rev | 711]", out)
-        self.assertIn("SOURCE Kiwi Ears Performer 8s\nby Rev (711)", out)
-        self.assertIn("TARGET ThieAudio Monarch MkIV [mode: rumble]\nby Rev (711)", out)
-        self.assertIn("PLACEBO Fit EQ · placebo strength | 🧪 Placebo mod", out)
-        self.assertIn("FIT Done: 6 100", out)
-        self.assertIn("SUMMARY Error up to 8 kHz: ", out)
-        self.assertIn("GRAPH True True", out)
-        self.assertIn("FAV ★ Favourite 2", out)
-        self.assertIn("SAVED [('Performer 8s to Monarch MkIV.txt', '# SquigMatch", out)
-        self.assertIn("Saved Downloads/Performer 8s to Monarch MkIV.txt.", out)
-        self.assertIn("COPY Copy works on Android; use Save here.", out)
-        self.assertIn("KIND headphone No source headphone yet", out)
-        self.assertIn("BACK Kiwi Ears Performer 8s\nby Rev (711) 6", out)
-        self.assertIn("SWAP ThieAudio Monarch MkIV 0", out)
-
-
-if __name__ == "__main__":
-    unittest.main()

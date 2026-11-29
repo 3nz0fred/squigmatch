@@ -1,0 +1,110 @@
+package app.squigmatch.android
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// What the Python bridge returns (android/ENGINE_API.md), as Kotlin types.
+
+@Serializable
+data class SearchHit(
+    val id: Int,
+    val label: String,
+    val model: String = "",
+    val brand: String = "",
+    val reviewer: String = "",
+    val rig: String = "",
+    val variants: List<String> = emptyList(),
+)
+
+@Serializable
+data class SideState(
+    val loaded: Boolean = false,
+    val describe: String = "",
+    val short: String = "",
+    val variants: List<String> = emptyList(),
+    val variant: Int = 0,
+    val every: Boolean = false,
+    val favourite: Boolean = false,
+    val mine: Boolean = false,
+    val rig: String = "",
+    val reviewers: Int = 0,
+)
+
+@Serializable
+data class Prefs(val tilt: Double = 0.0, val bass: Double = 0.0, val treble: Double = 0.0, val eargain: Double = 0.0)
+
+@Serializable
+data class Settings(
+    @SerialName("n_bands") val nBands: Int = 10,
+    val device: String = "",
+    @SerialName("use_shelves") val useShelves: Boolean = true,
+    @SerialName("max_out") val maxOut: Boolean = false,
+    @SerialName("layer_prefs") val layerPrefs: Boolean = true,
+    val prefs: Prefs = Prefs(),
+    @SerialName("max_bands") val maxBands: Int = 100,
+)
+
+@Serializable
+data class Format(val key: String, val label: String)
+
+@Serializable
+data class SavedItem(val id: Int, val label: String, val list: String)
+
+@Serializable
+data class Filter(val type: String, val fc: Double, val gain: Double, val q: Double, val role: String = "fitted")
+
+@Serializable
+data class Curves(
+    val freqs: List<Float> = emptyList(),
+    val src: List<Float?>? = null,
+    val tgt: List<Float?>? = null,
+    @SerialName("tgt_raw") val tgtRaw: List<Float?>? = null,
+    val post: List<Float?>? = null,
+    val eq: List<Float?>? = null,
+    val err: List<Float?>? = null,
+    val filters: List<Filter> = emptyList(),
+    val preamp: Double = 0.0,
+    @SerialName("error_before") val errorBefore: Double? = null,
+    @SerialName("error_after") val errorAfter: Double? = null,
+    val warn: String = "",
+    @SerialName("fit_ok") val fitOk: Boolean = true,
+)
+
+@Serializable
+data class EngineState(
+    val kind: String = "iem",
+    val noun: String = "IEM",
+    @SerialName("noun_plural") val nounPlural: String = "IEMs",
+    @SerialName("index_count") val indexCount: Int = 0,
+    val version: String = "",
+    val sides: Map<String, SideState> = emptyMap(),
+    val settings: Settings = Settings(),
+    val devices: List<String> = emptyList(),
+    val presets: List<Int> = listOf(5, 8, 10, 15, 20, 30, 50, 100),
+    @SerialName("placebo_bands") val placeboBands: Int = 30,
+    val placebo: String = "",
+    val formats: List<Format> = emptyList(),
+    val saved: List<SavedItem> = emptyList(),
+    val curves: Curves = Curves(),
+    val summary: String = "",
+    @SerialName("filter_lines") val filterLines: String = "",
+    val problems: List<String> = emptyList(),
+) {
+    fun side(name: String): SideState = sides[name] ?: SideState()
+}
+
+@Serializable
+data class FitOutcome(val ok: Boolean, val message: String = "", val state: EngineState? = null)
+
+@Serializable
+data class FitProgress(
+    val running: Boolean = false,
+    val bands: Int = 0,
+    val total: Int = 0,
+    val rmse: Double? = null,
+    val elapsed: Double = 0.0,
+    val stage: String = "",
+)
+
+@Serializable
+data class ExportedFile(val name: String, val text: String)

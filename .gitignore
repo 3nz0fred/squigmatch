@@ -19,3 +19,8 @@ desktop.ini
 .DS_Store
 # Briefcase (Android build) logs
 logs/
+
+# Native Android app (Gradle): machine-specific and generated files
+android/local.properties
+android/.gradle/
+android/.kotlin/
