@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [8.0.1] - 2026-11-30
+
 ### Changed
 - Licensed under the MIT License (was the GNU Affero General Public License v3.0 or later).
 - The README is now a proper front page: what SquigMatch does, a download link and screenshots of both apps.
@@ -293,7 +295,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.0.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.0.1...HEAD
+[8.0.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.1
 [8.0.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.0
 [7.4.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.4.0
 [7.3.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.3.0
