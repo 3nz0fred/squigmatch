@@ -6,11 +6,6 @@ Two charts share one frequency axis:
 Keeping the EQ and the error off the main chart is what makes it readable: the three response curves no
 longer fight with curves that live around 0 dB. Each scale fits itself to the data, so even a ±30 dB
 difference stays on screen. Click a legend chip to hide a curve; hover for exact values.
-
-Zoom: the mouse wheel zooms the frequency axis, Ctrl+wheel zooms the response's dB axis, dragging pans, and
-double-click (or "Reset view") returns to the full range. Once you have zoomed, autoscaling leaves your view
-alone. "Colours…" re-colours the curves (remembered in ui.json); "Full screen" moves the graph into its own
-window and back again.
 """
 from __future__ import annotations
 
@@ -19,13 +14,11 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PyQt6.QtWidgets import (
-    QColorDialog, QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
-)
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..dsp import FREQ_GRID, LOG2_GRID
-from . import style, ui_settings
+from . import style
 
 LX = np.log10(FREQ_GRID)
 X_MIN, X_MAX = math.log10(20), math.log10(20000)
@@ -39,8 +32,6 @@ RANGES = [("Sub-bass", 20, 60), ("Bass", 60, 250), ("Low mids", 250, 500), ("Mid
 LEGEND = [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
           ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
           ("eq", "EQ", style.EQ), ("error", "Error", style.ERROR)]
-# the curves whose colour the user can change, in the order the Colours dialog shows them
-CURVE_NAMES = [("target", "Target"), ("source", "Source"), ("post", "Source + EQ"), ("eq", "EQ"), ("error", "Error")]
 
 
 def _pen(colour, width, alpha=1.0, dash=False):
@@ -79,135 +70,15 @@ def y_ticks(lo, hi):
     return [(v, f"{v:+d}" if v else "0") for v in range(int(first), int(hi) + 1, step)]
 
 
-def _plain_button(text, tip, slot):
-    b = QPushButton(text)
-    b.setObjectName("plain")
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setToolTip(tip)
-    b.clicked.connect(lambda _checked=False: slot())
-    return b
-
-
-class _GraphViewBox(pg.ViewBox):
-    """Wheel zooms the frequency axis (Ctrl+wheel the dB axis, on the response chart); a double-click
-    resets the view. Dragging pans the frequency axis, as set up in ResponseGraph._style_plot."""
-
-    def __init__(self, graph, y_zoom: bool):
-        super().__init__()
-        self._graph = graph
-        self._y_zoom = y_zoom
-
-    def wheelEvent(self, ev, axis=None):
-        ev.accept()
-        delta = ev.delta()
-        if not delta:
-            return
-        scale = 0.88 ** (delta / 120.0)          # one notch in = 12% narrower
-        pos = self.mapSceneToView(ev.scenePos())
-        (x0, x1), (y0, y1) = self.viewRange()
-        if self._y_zoom and bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            lo, hi = pos.y() - (pos.y() - y0) * scale, pos.y() + (y1 - pos.y()) * scale
-            if 1.0 <= hi - lo <= 200.0:
-                self.setYRange(lo, hi, padding=0.0)
-        else:
-            lo, hi = pos.x() - (pos.x() - x0) * scale, pos.x() + (x1 - pos.x()) * scale
-            self.setXRange(lo, hi, padding=0.0)
-        self._graph._mark_zoomed()
-
-    def mouseClickEvent(self, ev):
-        if ev.button() == Qt.MouseButton.LeftButton and ev.double():
-            ev.accept()
-            self._graph.reset_view()
-            return
-        super().mouseClickEvent(ev)
-
-
-class _FullScreenWindow(QWidget):
-    """The window the graph is moved into; closing it (the title-bar X) gives the graph back to its card."""
-
-    def __init__(self, on_close):
-        super().__init__()
-        self._on_close = on_close
-
-    def closeEvent(self, ev):
-        ev.accept()
-        self._on_close()
-
-
-class ColoursDialog(QDialog):
-    """One swatch per curve (QColorDialog to change it), plus Random and Reset. Changes apply at once."""
-
-    def __init__(self, graph, parent=None):
-        super().__init__(parent)
-        self.graph = graph
-        self.setWindowTitle("Curve colours")
-        self.setModal(True)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(18, 18, 18, 18)
-        v.setSpacing(12)
-        note = QLabel("Changes apply at once and are remembered for next time.")
-        note.setObjectName("caption")
-        v.addWidget(note)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(8)
-        self._swatches: dict[str, QPushButton] = {}
-        self._names = dict(CURVE_NAMES)
-        for row, (key, text) in enumerate(CURVE_NAMES):
-            lbl = QLabel(text)
-            lbl.setObjectName("secondary")
-            sw = QPushButton()
-            sw.setObjectName("swatch")
-            sw.setFixedSize(64, 26)
-            sw.setCursor(Qt.CursorShape.PointingHandCursor)
-            sw.setToolTip(f"Pick a colour for {text}")
-            sw.clicked.connect(lambda _checked=False, k=key: self._pick(k))
-            grid.addWidget(lbl, row, 0)
-            grid.addWidget(sw, row, 1)
-            self._swatches[key] = sw
-        v.addLayout(grid)
-        bar = QHBoxLayout()
-        bar.addWidget(_plain_button("Random", "Five random colours, evenly spread round the colour wheel",
-                                    lambda: self._apply(ui_settings.random_graph_colours())))
-        bar.addWidget(_plain_button("Reset", "Back to the default colours",
-                                    lambda: self._apply(ui_settings.default_graph_colours())))
-        bar.addStretch(1)
-        done = QPushButton("Done")
-        done.setObjectName("primary")
-        done.clicked.connect(lambda _checked=False: self.accept())
-        bar.addWidget(done)
-        v.addLayout(bar)
-        self._refresh()
-
-    def _pick(self, key):
-        picked = QColorDialog.getColor(QColor(self.graph.colours()[key]), self, f"{self._names[key]} colour")
-        if picked.isValid():
-            self._apply({**self.graph.colours(), key: picked.name()})
-
-    def _apply(self, colours):
-        self.graph.set_colours(colours)
-        self._refresh()
-
-    def _refresh(self):
-        current = self.graph.colours()
-        for key, sw in self._swatches.items():
-            sw.setStyleSheet(f"QPushButton#swatch {{ background: {current[key]}; border: 1px solid {style.SEPARATOR}; "
-                             f"border-radius: 6px; }}")
-
-
 class ResponseGraph(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         pg.setConfigOptions(antialias=True)
-        self._colours = ui_settings.load_graph_colours()
-        self.zoomed = False
-        self._fs_window = None
-        self._home = None
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
 
-        # legend chips (click to hide a curve), then the view buttons
+        # legend chips (click to hide a curve)
         chips = QHBoxLayout()
         chips.setSpacing(6)
         self.chips: dict[str, QPushButton] = {}
@@ -224,16 +95,8 @@ class ResponseGraph(QWidget):
             if key == "spread":
                 chips.addSpacing(10)
         chips.addStretch(1)
-        self.btn_reset_view = _plain_button("Reset view", "Show the full frequency range again (or double-click the plot)",
-                                            self.reset_view)
-        self.btn_colours = _plain_button("Colours…", "Change the colour of each curve", self._open_colours)
-        self.btn_fullscreen = _plain_button("Full screen", "Show the graph alone in a window (Esc to return)",
-                                            self.toggle_fullscreen)
-        for b in (self.btn_reset_view, self.btn_colours, self.btn_fullscreen):
-            chips.addWidget(b)
         v.addLayout(chips)
         self._chip_colour = {k: c for k, _t, c in LEGEND}
-        self._chip_colour.update(self._colours)
         for key, b in self.chips.items():
             self._paint_chip(key, b)
 
@@ -241,8 +104,8 @@ class ResponseGraph(QWidget):
         self.view.setBackground(style.CARD)
         self.view.ci.layout.setSpacing(6)
         self.view.ci.setContentsMargins(0, 0, 6, 0)
-        self.top = self.view.addPlot(row=0, col=0, viewBox=_GraphViewBox(self, y_zoom=True))
-        self.bottom = self.view.addPlot(row=1, col=0, viewBox=_GraphViewBox(self, y_zoom=False))
+        self.top = self.view.addPlot(row=0, col=0)
+        self.bottom = self.view.addPlot(row=1, col=0)
         self.view.ci.layout.setRowStretchFactor(0, 3)
         self.view.ci.layout.setRowStretchFactor(1, 1)
         self.bottom.setXLink(self.top)
@@ -264,15 +127,12 @@ class ResponseGraph(QWidget):
         self._have_prefs = False
         self._have_spread = False
         self.view.scene().sigMouseMoved.connect(self._on_mouse)
-        for p in (self.top, self.bottom):
-            p.vb.sigRangeChangedManually.connect(lambda *_: self._mark_zoomed())
-        self.top.vb.sigYRangeChanged.connect(lambda *_: self._sync_ticks())
-        self.bottom.vb.sigYRangeChanged.connect(lambda *_: self._sync_ticks())
         self._apply_visibility()
 
     # ------------------------------------------------------------------ construction
     def _paint_chip(self, key, b):
         """A coloured dot as the chip's icon (buttons can't show rich text)."""
+        from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
         colour = self._chip_colour[key]
         pm = QPixmap(20, 20)
         pm.fill(QColor(0, 0, 0, 0))
@@ -287,8 +147,7 @@ class ResponseGraph(QWidget):
     def _style_plot(self, p):
         p.setLogMode(x=True, y=False)  # PlotDataItems log-transform themselves; other items get log10 x
         p.setMenuEnabled(False)
-        p.setMouseEnabled(x=True, y=False)  # drag pans the frequency axis only
-        p.vb.setLimits(xMin=X_MIN, xMax=X_MAX, minXRange=0.1, maxXRange=X_MAX - X_MIN)
+        p.setMouseEnabled(x=False, y=False)
         p.hideButtons()
         p.showGrid(x=True, y=True, alpha=0.09)
         p.setXRange(X_MIN, X_MAX, padding=0.0)
@@ -305,15 +164,6 @@ class ResponseGraph(QWidget):
 
     def _build_items(self):
         top, bot = self.top, self.bottom
-        c = self._colours
-        # every other frequency range is faintly lit, so the regions read at a glance
-        for i, (_name, f1, f2) in enumerate(RANGES):
-            if i % 2:
-                for p in (top, bot):
-                    shade = pg.LinearRegionItem(values=(math.log10(f1), math.log10(f2)), movable=False,
-                                                brush=pg.mkBrush(255, 255, 255, 7), pen=pg.mkPen(None))
-                    shade.setZValue(-10)
-                    p.addItem(shade, ignoreBounds=True)
         # frequency-range names along the top, with faint dividers
         self.range_labels = []
         label_font = QFont(style.FONT)
@@ -353,16 +203,16 @@ class ResponseGraph(QWidget):
         z = np.zeros_like(FREQ_GRID)
         # The target is a wide soft band with a thin core: the green "source + EQ" should run inside it.
         self.curves = {
-            "target_glow": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 9, 0.22)),
+            "target_glow": top.plot(FREQ_GRID, z, pen=_pen(style.TARGET, 9, 0.22)),
             "target_raw": top.plot(FREQ_GRID, z, pen=_pen(style.TEXT_3, 1.3, dash=True)),
-            "source": top.plot(FREQ_GRID, z, pen=_pen(c["source"], 2.0, 0.9)),
-            "target": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 1.8)),
-            "post": top.plot(FREQ_GRID, z, pen=_pen(c["post"], 2.6)),
-            "eq": bot.plot(FREQ_GRID, z, pen=_pen(c["eq"], 2.2), fillLevel=0.0,
-                           brush=pg.mkBrush(style.hexa(c["eq"], 0.16))),
-            "error": bot.plot(FREQ_GRID, z, pen=_pen(c["error"], 1.4, 0.95)),
+            "source": top.plot(FREQ_GRID, z, pen=_pen(style.SOURCE, 2.0, 0.9)),
+            "target": top.plot(FREQ_GRID, z, pen=_pen(style.TARGET, 1.8)),
+            "post": top.plot(FREQ_GRID, z, pen=_pen(style.POST, 2.6)),
+            "eq": bot.plot(FREQ_GRID, z, pen=_pen(style.EQ, 2.2), fillLevel=0.0,
+                           brush=pg.mkBrush(style.hexa(style.EQ, 0.16))),
+            "error": bot.plot(FREQ_GRID, z, pen=_pen(style.ERROR, 1.4, 0.95)),
         }
-        self.nodes = pg.ScatterPlotItem(size=9, brush=pg.mkBrush(c["eq"]), pen=pg.mkPen(style.CARD, width=2))
+        self.nodes = pg.ScatterPlotItem(size=9, brush=pg.mkBrush(style.EQ), pen=pg.mkPen(style.CARD, width=2))
         self.nodes.setZValue(10)
         bot.addItem(self.nodes)
 
@@ -378,93 +228,6 @@ class ResponseGraph(QWidget):
         for item, p in ((self.hover_top, top), (self.hover_bot, bot)):
             item.setZValue(20)
             p.addItem(item, ignoreBounds=True)
-
-    # ------------------------------------------------------------------ colours
-    def colours(self) -> dict:
-        """The current colour of each curve ('#rrggbb', keyed by target/source/post/eq/error)."""
-        return dict(self._colours)
-
-    def set_colours(self, colours: dict, save: bool = True):
-        """Re-colour the curves, nodes, legend dots and hover dots now; remember the choice in ui.json."""
-        self._colours = ui_settings.clean_graph_colours({**self._colours, **colours})
-        c = self._colours
-        cv = self.curves
-        cv["target_glow"].setPen(_pen(c["target"], 9, 0.22))
-        cv["target"].setPen(_pen(c["target"], 1.8))
-        cv["source"].setPen(_pen(c["source"], 2.0, 0.9))
-        cv["post"].setPen(_pen(c["post"], 2.6))
-        cv["eq"].setPen(_pen(c["eq"], 2.2))
-        cv["eq"].setBrush(pg.mkBrush(style.hexa(c["eq"], 0.16)))
-        cv["error"].setPen(_pen(c["error"], 1.4, 0.95))
-        self.nodes.setBrush(pg.mkBrush(c["eq"]))
-        for key in ui_settings.GRAPH_KEYS:
-            self._chip_colour[key] = c[key]
-            self._paint_chip(key, self.chips[key])
-        if save:
-            ui_settings.save_graph_colours(c)
-
-    def _open_colours(self):
-        ColoursDialog(self, self).exec()
-
-    # ------------------------------------------------------------------ zoom
-    def _mark_zoomed(self):
-        self.zoomed = True
-
-    def reset_view(self):
-        """Back to the full 20 Hz to 20 kHz range, autoscaled to the data."""
-        self.zoomed = False
-        self._autoscale()
-
-    # ------------------------------------------------------------------ fullscreen
-    def is_fullscreen(self) -> bool:
-        return self._fs_window is not None
-
-    def toggle_fullscreen(self):
-        if self._fs_window is None:
-            self._enter_fullscreen()
-        else:
-            self._leave_fullscreen()
-
-    def _enter_fullscreen(self):
-        home = self.parentWidget()
-        layout = home.layout() if home is not None else None
-        index = layout.indexOf(self) if layout is not None else -1
-        if index < 0:
-            layout = None
-        win = _FullScreenWindow(self._leave_fullscreen)
-        win.setWindowTitle("Frequency response")
-        win.resize(1200, 800)
-        inner = QVBoxLayout(win)
-        inner.setContentsMargins(16, 16, 16, 16)
-        if layout is not None:
-            layout.removeWidget(self)
-        inner.addWidget(self)           # reparents the graph into the window
-        self._home = (home, layout, index)
-        self._fs_window = win
-        escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), win)
-        escape.activated.connect(self._leave_fullscreen)
-        self.btn_fullscreen.setText("Exit full screen")
-        self.btn_fullscreen.setToolTip("Return the graph to its card (Esc)")
-        win.showMaximized()
-        style.dark_title_bar(win)
-
-    def _leave_fullscreen(self):
-        win = self._fs_window
-        if win is None:
-            return
-        self._fs_window = None
-        home, layout, index = self._home
-        self._home = None
-        win.layout().removeWidget(self)
-        if layout is not None:
-            layout.insertWidget(index, self)   # back into the card, where it was
-        else:
-            self.setParent(home)
-        self.show()
-        self.btn_fullscreen.setText("Full screen")
-        self.btn_fullscreen.setToolTip("Show the graph alone in a window (Esc to return)")
-        win.hide()
-        win.deleteLater()
 
     # ------------------------------------------------------------------ data
     def set_data(self, c: dict, summaries: dict, min_hz: float, max_hz: float):
@@ -531,28 +294,19 @@ class ResponseGraph(QWidget):
         self._autoscale()
 
     def _autoscale(self):
-        """Fit both scales to the visible curves, unless the user has zoomed: then their view stays put."""
-        if not self.zoomed:
-            c = self._data
-            visible = [c.get(k) for k, key in (("src", "source"), ("tgt", "target"), ("post", "post"),
-                                                 ("tgt_raw", "target_raw")) if self._shown(key) and k in c]
-            lo, hi = nice_range(visible)
-            bottom = [c.get(k) for k, key in (("eq", "eq"), ("err", "error")) if self._shown(key) and k in c]
-            if self.curves["eq"].isVisible() and "eq" not in c:
-                bottom.append(self.curves["eq"].yData)
-            blo, bhi = symmetric_range(bottom)
-            self.top.setXRange(X_MIN, X_MAX, padding=0.0)
-            self.top.setYRange(lo, hi, padding=0.0)
-            self.bottom.setYRange(blo, bhi, padding=0.0)
-        self._sync_ticks()
-
-    def _sync_ticks(self):
-        """Axis ticks and range names follow whatever range the charts show now (fitted or zoomed)."""
-        lo, hi = self.top.viewRange()[1]
+        c = self._data
+        visible = [c.get(k) for k, key in (("src", "source"), ("tgt", "target"), ("post", "post"),
+                                             ("tgt_raw", "target_raw")) if self._shown(key) and k in c]
+        lo, hi = nice_range(visible)
+        self.top.setYRange(lo, hi, padding=0.0)
         self.top.getAxis("left").setTicks([y_ticks(lo, hi), []])
         for t, x in self.range_labels:
             t.setPos(x, hi - (hi - lo) * 0.015)
-        blo, bhi = self.bottom.viewRange()[1]
+        bottom = [c.get(k) for k, key in (("eq", "eq"), ("err", "error")) if self._shown(key) and k in c]
+        if self.curves["eq"].isVisible() and "eq" not in c:
+            bottom.append(self.curves["eq"].yData)
+        blo, bhi = symmetric_range(bottom)
+        self.bottom.setYRange(blo, bhi, padding=0.0)
         step = 3 if bhi <= 12 else 6 if bhi <= 24 else 10
         self.bottom.getAxis("left").setTicks([[(v, f"{v:+d}" if v else "0")
                                                for v in range(int(blo), int(bhi) + 1, step)], []])
@@ -578,14 +332,13 @@ class ResponseGraph(QWidget):
                  f"{f / 1000:.2f} kHz</span>" if f >= 1000 else
                  f"<span style='color:{style.TEXT}; font-weight:600'>{f:.0f} Hz</span>"]
         top_pts, bot_pts = [], []
-        for key, name, colour_key, curve, signed in (("tgt", "Target", "target", "target", False),
-                                                      ("src", "Source", "source", "source", False),
-                                                      ("post", "Source + EQ", "post", "post", False),
-                                                      ("eq", "EQ", "eq", "eq", True),
-                                                      ("err", "Error", "error", "error", True)):
+        for key, name, colour, curve, signed in (("tgt", "Target", style.TARGET, "target", False),
+                                                  ("src", "Source", style.SOURCE, "source", False),
+                                                  ("post", "Source + EQ", style.POST, "post", False),
+                                                  ("eq", "EQ", style.EQ, "eq", True),
+                                                  ("err", "Error", style.ERROR, "error", True)):
             if key not in c or not self._shown(curve):
                 continue
-            colour = self._colours[colour_key]
             val = float(c[key][i])
             parts.append(f"<span style='color:{colour}'>●</span> {name} "
                          f"<span style='color:{style.TEXT}'>{val:+.1f} dB</span>")
