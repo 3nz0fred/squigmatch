@@ -94,3 +94,72 @@ def random_graph_colours(rng: random.Random | None = None) -> dict:
         r, g, b = colorsys.hls_to_rgb(hue, 0.65, 0.8)
         out[key] = "#{:02x}{:02x}{:02x}".format(round(r * 255), round(g * 255), round(b * 255))
     return out
+
+
+# ---- theme, start-up defaults, profiles and updates (all in ui.json, next to the graph colours)
+DEFAULT_KIND = "iem"
+MAX_BANDS = 100          # the same limit as workspace.MAX_BANDS (ui_settings must not import Qt)
+
+
+def get_setting(key: str, default=None):
+    return load_ui().get(key, default)
+
+
+def set_setting(key: str, value) -> bool:
+    data = load_ui()
+    data[key] = value
+    return save_ui(data)
+
+
+def load_theme() -> str:
+    theme = get_setting("theme", style.DEFAULT_THEME)
+    return theme if theme in style.THEMES else style.DEFAULT_THEME
+
+
+def clean_defaults(raw) -> dict:
+    """Start-up defaults: which tab opens, the device, bands and three switches. Bad entries fall back."""
+    raw = raw if isinstance(raw, dict) else {}
+    tab = raw.get("tab") if raw.get("tab") in (squig.KIND_IEM, squig.KIND_HEADPHONE) else DEFAULT_KIND
+    device = raw.get("device") if isinstance(raw.get("device"), str) else ""
+    bands = raw.get("bands")
+    bands = bands if isinstance(bands, int) and not isinstance(bands, bool) and 1 <= bands <= MAX_BANDS else 10
+
+    def flag(key, default):
+        value = raw.get(key)
+        return value if isinstance(value, bool) else default
+    return {"tab": tab, "device": device, "bands": bands, "max_out": flag("max_out", False),
+            "shelves": flag("shelves", True), "smooth": flag("smooth", True)}
+
+
+def load_defaults() -> dict:
+    return clean_defaults(get_setting("defaults"))
+
+
+def save_defaults(defaults: dict) -> bool:
+    return set_setting("defaults", clean_defaults(defaults))
+
+
+def clean_profiles(raw) -> dict:
+    """name -> settings snapshot. Only non-empty names with dict values are kept."""
+    if not isinstance(raw, dict):
+        return {}
+    return {name: snap for name, snap in raw.items()
+            if isinstance(name, str) and name.strip() and isinstance(snap, dict)}
+
+
+def load_profiles() -> dict:
+    return clean_profiles(get_setting("profiles"))
+
+
+def save_profiles(profiles: dict) -> bool:
+    return set_setting("profiles", clean_profiles(profiles))
+
+
+def load_update_channel() -> str:
+    channel = get_setting("update_channel", "stable")
+    return channel if channel in ("stable", "beta") else "stable"
+
+
+def check_updates_on_start() -> bool:
+    value = get_setting("check_updates", True)
+    return value if isinstance(value, bool) else True

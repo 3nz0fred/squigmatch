@@ -143,6 +143,11 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
 
 * **Version numbers** are `MAJOR.MINOR.PATCH` and live in one place, `squigmatch/__init__.py`. Every release has a
   git tag (`v7.1.0`) and a section in [CHANGELOG.md](CHANGELOG.md).
+* **Two channels.** `main` is the stable channel: its releases are plain versions like `8.0.1` and show as *Latest*
+  on GitHub. `beta` is where new features go first: its releases are pre-releases numbered `X.Y.Z-beta.N` (for
+  example `8.2.0-beta.1`), marked as pre-release on GitHub and titled "(beta)".
+* **Cutting a beta** is done from the `beta` branch: `python packaging/release.py cut 8.2.0-beta.1 --push`. Stable
+  releases are cut from `main`, and `cut` refuses the wrong combination (a beta on `main`, or a stable version on `beta`).
 * **Day to day:** commit changes as usual and describe each one under `## [Unreleased]` in the changelog. Every
   push to `main` runs the tests on GitHub (the *Tests* workflow).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under

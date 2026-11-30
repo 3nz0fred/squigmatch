@@ -1,5 +1,6 @@
 package app.squigmatch.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -30,7 +33,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -40,22 +46,57 @@ import app.squigmatch.android.KINDS
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.SOURCE
 import app.squigmatch.android.TARGET
+import app.squigmatch.android.UiState
 import app.squigmatch.android.chart.ChartColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SquigMatchApp(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val colors = ChartColors.fromScheme()
-    val engine = state.engine
+    var inSettings by rememberSaveable { mutableStateOf(false) }
+    var jumpToAbout by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.error) {
         val e = state.error ?: return@LaunchedEffect
         snackbar.showSnackbar(e)
         vm.errorShown()
     }
+
+    LaunchedEffect(state.startupUpdate) {
+        val update = state.startupUpdate ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = "SquigMatch ${update.version} is available",
+            actionLabel = "Update",
+            withDismissAction = true,
+        )
+        vm.startupUpdateSeen()
+        if (result == SnackbarResult.ActionPerformed) {
+            inSettings = true
+            jumpToAbout = true
+        }
+    }
+
+    BackHandler(enabled = inSettings) { inSettings = false }
+
+    if (inSettings) {
+        SettingsScreen(
+            state = state, settings = settings, vm = vm, snackbar = snackbar,
+            jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
+            onBack = { inSettings = false },
+        )
+    } else {
+        MainScreen(state = state, vm = vm, snackbar = snackbar, onSettings = { inSettings = true })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MainScreen(state: UiState, vm: MainViewModel, snackbar: SnackbarHostState, onSettings: () -> Unit) {
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val colors = ChartColors.fromScheme()
+    val engine = state.engine
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
@@ -66,6 +107,9 @@ fun SquigMatchApp(vm: MainViewModel) {
                 actions = {
                     IconButton(onClick = vm::reindex, enabled = state.indexReady) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Re-index the database")
+                    }
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
                     }
                 },
                 scrollBehavior = scroll,

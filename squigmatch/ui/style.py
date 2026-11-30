@@ -1,40 +1,71 @@
-"""The look: a dark theme in the style of macOS / iOS (system colours, rounded cards, pill controls).
+"""The look: a macOS / iOS style (system colours, rounded cards, pill controls) in three themes.
 
 Every colour the interface uses is defined here, so the graph, the widgets and the style sheet agree.
+
+Themes: "dark" (the original), "black" (true black, for OLED screens) and "light" (Apple light).
+`set_theme()` makes one the active theme: the colours below become that theme's colours. It must run before
+any window is built; SquigMatch restarts to change theme, so the windows never see a half-changed palette.
 """
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 
-# ---- palette (Apple's dark-mode system colours)
-BG = "#0E0E11"            # window
-CARD = "#1C1C1E"          # grouped content
-CARD_BORDER = "#2A2A2D"
-FILL = "#2C2C2E"          # controls
-FILL_HOVER = "#3A3A3C"
-FILL_PRESSED = "#48484A"
-SEPARATOR = "#38383A"
-TEXT = "#F5F5F7"
-TEXT_2 = "#AEAEB2"        # secondary
-TEXT_3 = "#7C7C80"        # tertiary / captions
-ACCENT = "#0A84FF"
-ACCENT_HOVER = "#409CFF"
-GREEN = "#30D158"
-ORANGE = "#FF9F0A"
-YELLOW = "#FFD60A"
-RED = "#FF453A"
-PINK = "#FF375F"
-PURPLE = "#BF5AF2"
-TEAL = "#64D2FF"
-INDIGO = "#5E5CE6"
+THEMES = ("dark", "black", "light")
+THEME_LABELS = {"dark": "Dark", "black": "True black", "light": "Light"}
+DEFAULT_THEME = "dark"
 
-# ---- what each curve is drawn in
-SOURCE = TEAL
-TARGET = ORANGE
-POST = GREEN
-EQ = PURPLE
-ERROR = RED
-SIDE_COLOUR = {"source": SOURCE, "target": TARGET}
+# Colours shared by every theme (the accents are the same on dark and black; light has its own values).
+_DARK = {
+    "BG": "#0E0E11", "CARD": "#1C1C1E", "CARD_BORDER": "#2A2A2D", "FILL": "#2C2C2E", "FILL_HOVER": "#3A3A3C",
+    "FILL_PRESSED": "#48484A", "SEPARATOR": "#38383A", "TEXT": "#F5F5F7", "TEXT_2": "#AEAEB2",
+    "TEXT_3": "#7C7C80", "ACCENT": "#0A84FF", "ACCENT_HOVER": "#409CFF", "GREEN": "#30D158",
+    "ORANGE": "#FF9F0A", "YELLOW": "#FFD60A", "RED": "#FF453A", "PINK": "#FF375F", "PURPLE": "#BF5AF2",
+    "TEAL": "#64D2FF", "INDIGO": "#5E5CE6",
+    "INK": "#FFFFFF",                 # overlays and hairlines: white on dark, black on light
+    "SEGMENT_ON": "#636366", "SEGMENT_ON_TEXT": "#FFFFFF",   # the selected segment / tab
+}
+_BLACK = dict(_DARK, BG="#000000", CARD="#0A0A0A", CARD_BORDER="#1F1F1F", FILL="#1A1A1A", FILL_HOVER="#262626",
+              FILL_PRESSED="#333336", SEPARATOR="#1F1F1F", SEGMENT_ON="#3A3A3C")
+_LIGHT = {
+    "BG": "#F2F2F7", "CARD": "#FFFFFF", "CARD_BORDER": "#E5E5EA", "FILL": "#E9E9EE", "FILL_HOVER": "#DCDCE1",
+    "FILL_PRESSED": "#CFCFD6", "SEPARATOR": "#D1D1D6", "TEXT": "#1C1C1E", "TEXT_2": "#6C6C70",
+    "TEXT_3": "#8E8E93", "ACCENT": "#007AFF", "ACCENT_HOVER": "#0064D6", "GREEN": "#34C759",
+    "ORANGE": "#FF9500", "YELLOW": "#FFCC00", "RED": "#FF3B30", "PINK": "#FF2D55", "PURPLE": "#AF52DE",
+    "TEAL": "#30B0C7", "INDIGO": "#5856D6", "INK": "#000000", "SEGMENT_ON": "#FFFFFF",
+    "SEGMENT_ON_TEXT": "#1C1C1E",
+}
+PALETTES = {"dark": _DARK, "black": _BLACK, "light": _LIGHT}
+
+
+def palette(name: str) -> dict:
+    """All colours of one theme, including the curve colours derived from the accents."""
+    if name not in PALETTES:
+        raise ValueError(f"unknown theme {name!r}")
+    p = dict(PALETTES[name])
+    p.update(SOURCE=p["TEAL"], TARGET=p["ORANGE"], POST=p["GREEN"], EQ=p["PURPLE"], ERROR=p["RED"])
+    p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
+    return p
+
+
+def set_theme(name: str) -> None:
+    """Make `name` the active theme: the module-level colour names (BG, TEXT, ACCENT, ...) change to it."""
+    global THEME
+    colours = palette(name)
+    globals().update(colours)
+    THEME = name
+
+
+THEME = DEFAULT_THEME
+# The names the rest of the code reads. They start with the default theme's values; set_theme() overwrites them.
+_NAMES = ("BG CARD CARD_BORDER FILL FILL_HOVER FILL_PRESSED SEPARATOR TEXT TEXT_2 TEXT_3 ACCENT ACCENT_HOVER "
+          "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO INK SEGMENT_ON SEGMENT_ON_TEXT "
+          "SOURCE TARGET POST EQ ERROR").split()
+_p = palette(DEFAULT_THEME)
+(BG, CARD, CARD_BORDER, FILL, FILL_HOVER, FILL_PRESSED, SEPARATOR, TEXT, TEXT_2, TEXT_3, ACCENT, ACCENT_HOVER,
+ GREEN, ORANGE, YELLOW, RED, PINK, PURPLE, TEAL, INDIGO, INK, SEGMENT_ON, SEGMENT_ON_TEXT,
+ SOURCE, TARGET, POST, EQ, ERROR) = (_p[k] for k in _NAMES)
+SIDE_COLOUR = _p["SIDE_COLOUR"]
 
 FONT = "Segoe UI Variable Text" if sys.platform == "win32" else "SF Pro Text"
 FONT_DISPLAY = "Segoe UI Variable Display" if sys.platform == "win32" else "SF Pro Display"
@@ -54,118 +85,122 @@ def hexa(hex_colour: str, alpha: float) -> str:
     return f"{hex_colour}{int(round(alpha * 255)):02x}"
 
 
-STYLE = f"""
-* {{ font-family: {FONT_STACK}; font-size: 13px; color: {TEXT}; }}
-QMainWindow, QDialog {{ background: {BG}; }}
+def stylesheet(p: dict) -> str:
+    """The application style sheet for the colours in `p` (a dict from palette())."""
+    c = SimpleNamespace(**p)
+    return f"""
+* {{ font-family: {FONT_STACK}; font-size: 13px; color: {c.TEXT}; }}
+QMainWindow, QDialog {{ background: {c.BG}; }}
 QWidget {{ background: transparent; }}
-QMainWindow > QWidget, QDialog {{ background: {BG}; }}
-QToolTip {{ background: {FILL}; color: {TEXT}; border: 1px solid {SEPARATOR}; border-radius: 6px; padding: 5px 8px; }}
+QMainWindow > QWidget, QDialog {{ background: {c.BG}; }}
+QTabWidget#root, QTabWidget#root > QStackedWidget {{ background: {c.BG}; }}
+QToolTip {{ background: {c.FILL}; color: {c.TEXT}; border: 1px solid {c.SEPARATOR}; border-radius: 6px; padding: 5px 8px; }}
 
 /* cards */
-QFrame#card {{ background: {CARD}; border: 1px solid {CARD_BORDER}; border-radius: 14px; }}
+QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: 14px; }}
 QLabel#cardTitle {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 15px; font-weight: 600; }}
-QLabel#caption {{ color: {TEXT_3}; font-size: 12px; }}
-QLabel#secondary {{ color: {TEXT_2}; }}
-QLabel#sectionLabel {{ color: {TEXT_2}; font-size: 12px; font-weight: 600; }}
-QLabel#pill {{ background: {FILL}; color: {TEXT_2}; border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600; }}
-QLabel#warning {{ color: {ORANGE}; }}
-QLabel#danger {{ color: {RED}; font-weight: 600; }}
-QLabel#placebo {{ color: {PURPLE}; font-weight: 600; }}
+QLabel#caption {{ color: {c.TEXT_3}; font-size: 12px; }}
+QLabel#secondary {{ color: {c.TEXT_2}; }}
+QLabel#sectionLabel {{ color: {c.TEXT_2}; font-size: 12px; font-weight: 600; }}
+QLabel#pill {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600; }}
+QLabel#warning {{ color: {c.ORANGE}; }}
+QLabel#danger {{ color: {c.RED}; font-weight: 600; }}
+QLabel#placebo {{ color: {c.PURPLE}; font-weight: 600; }}
 QLabel#statValue {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 20px; font-weight: 600; }}
-QLabel#statLabel {{ color: {TEXT_3}; font-size: 11px; font-weight: 600; }}
-QFrame#stat {{ background: {FILL}; border-radius: 10px; }}
-QFrame#separator {{ background: {SEPARATOR}; max-height: 1px; min-height: 1px; border: none; }}
+QLabel#statLabel {{ color: {c.TEXT_3}; font-size: 11px; font-weight: 600; }}
+QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}
+QFrame#separator {{ background: {c.SEPARATOR}; max-height: 1px; min-height: 1px; border: none; }}
 
 /* text fields and boxes */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
-    background: {FILL}; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px; min-height: 20px;
-    selection-background-color: {ACCENT}; }}
-QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {FILL_HOVER}; }}
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {ACCENT}; background: {FILL}; }}
+    background: {c.FILL}; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px; min-height: 20px;
+    selection-background-color: {c.ACCENT}; }}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
 QLineEdit#search {{ border-radius: 10px; padding: 7px 12px; font-size: 14px; }}
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {TEXT_3}; background: {CARD}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c.TEXT_3}; background: {c.CARD}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }}
-QComboBox QAbstractItemView {{ background: {FILL}; border: 1px solid {SEPARATOR}; border-radius: 8px; padding: 4px;
-    selection-background-color: {ACCENT}; outline: none; }}
+QComboBox QAbstractItemView {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: 8px; padding: 4px;
+    selection-background-color: {c.ACCENT}; outline: none; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
 QPlainTextEdit, QListWidget, QTableWidget, QTableView {{
-    background: {FILL}; border: none; border-radius: 10px; padding: 4px; selection-background-color: {rgba(ACCENT, 0.45)};
-    alternate-background-color: {rgba('#FFFFFF', 0.025)}; }}
+    background: {c.FILL}; border: none; border-radius: 10px; padding: 4px; selection-background-color: {rgba(c.ACCENT, 0.45)};
+    alternate-background-color: {rgba(c.INK, 0.025)}; }}
 QPlainTextEdit {{ font-family: '{FONT_MONO}', Consolas, monospace; font-size: 12px; }}
 QTableWidget, QTableView {{ gridline-color: transparent; }}
-QTableWidget::item, QTableView::item {{ padding: 3px 6px; border-bottom: 1px solid {rgba('#FFFFFF', 0.05)}; }}
+QTableWidget::item, QTableView::item {{ padding: 3px 6px; border-bottom: 1px solid {rgba(c.INK, 0.05)}; }}
 QHeaderView {{ background: transparent; }}
-QHeaderView::section {{ background: transparent; color: {TEXT_3}; padding: 5px 6px; border: none;
-    border-bottom: 1px solid {SEPARATOR}; font-size: 11px; font-weight: 600; }}
+QHeaderView::section {{ background: transparent; color: {c.TEXT_3}; padding: 5px 6px; border: none;
+    border-bottom: 1px solid {c.SEPARATOR}; font-size: 11px; font-weight: 600; }}
 QTableCornerButton::section {{ background: transparent; border: none; }}
 
 /* buttons */
-QPushButton, QToolButton {{ background: {FILL}; border: none; border-radius: 8px; padding: 6px 13px; font-weight: 500; }}
-QPushButton:hover, QToolButton:hover {{ background: {FILL_HOVER}; }}
-QPushButton:pressed, QToolButton:pressed {{ background: {FILL_PRESSED}; }}
-QPushButton:disabled, QToolButton:disabled {{ color: {TEXT_3}; background: {rgba(FILL, 0.6)}; }}
-QPushButton#primary, QPushButton#start {{ background: {ACCENT}; color: white; font-weight: 600; }}
-QPushButton#primary:hover, QPushButton#start:hover {{ background: {ACCENT_HOVER}; }}
-QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(ACCENT, 0.3)}; color: {rgba('#FFFFFF', 0.5)}; }}
+QPushButton, QToolButton {{ background: {c.FILL}; border: none; border-radius: 8px; padding: 6px 13px; font-weight: 500; }}
+QPushButton:hover, QToolButton:hover {{ background: {c.FILL_HOVER}; }}
+QPushButton:pressed, QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
+QPushButton:disabled, QToolButton:disabled {{ color: {c.TEXT_3}; background: {rgba(c.FILL, 0.6)}; }}
+QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: white; font-weight: 600; }}
+QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
+QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba('#FFFFFF', 0.5)}; }}
 QPushButton#start {{ font-size: 14px; padding: 10px 18px; border-radius: 10px; }}
-QPushButton#stop {{ background: {rgba(RED, 0.16)}; color: {RED}; font-weight: 600; font-size: 14px; padding: 10px 18px;
+QPushButton#stop {{ background: {rgba(c.RED, 0.16)}; color: {c.RED}; font-weight: 600; font-size: 14px; padding: 10px 18px;
     border-radius: 10px; }}
-QPushButton#stop:hover {{ background: {rgba(RED, 0.26)}; }}
-QPushButton#stop:disabled {{ background: {rgba(FILL, 0.6)}; color: {TEXT_3}; }}
-QPushButton#tinted {{ background: {rgba(ACCENT, 0.16)}; color: {ACCENT_HOVER}; font-weight: 600; }}
-QPushButton#tinted:hover {{ background: {rgba(ACCENT, 0.26)}; }}
-QPushButton#plain, QToolButton#plain {{ background: transparent; color: {ACCENT_HOVER}; padding: 6px 8px; }}
-QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(ACCENT, 0.12)}; }}
-QPushButton#round {{ background: {FILL}; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
+QPushButton#stop:hover {{ background: {rgba(c.RED, 0.26)}; }}
+QPushButton#stop:disabled {{ background: {rgba(c.FILL, 0.6)}; color: {c.TEXT_3}; }}
+QPushButton#tinted {{ background: {rgba(c.ACCENT, 0.16)}; color: {c.ACCENT_HOVER}; font-weight: 600; }}
+QPushButton#tinted:hover {{ background: {rgba(c.ACCENT, 0.26)}; }}
+QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_HOVER}; padding: 6px 8px; }}
+QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT, 0.12)}; }}
+QPushButton#round {{ background: {c.FILL}; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; font-size: 16px; }}
-QPushButton#round:hover {{ background: {FILL_HOVER}; }}
-QToolButton#star[on="true"] {{ color: {YELLOW}; }}
-QToolButton#mine[on="true"] {{ color: {GREEN}; }}
-QPushButton#chip {{ background: transparent; border: 1px solid {SEPARATOR}; border-radius: 13px; padding: 3px 11px;
-    color: {TEXT_2}; font-size: 12px; }}
-QPushButton#chip:checked {{ background: {FILL}; border: 1px solid {FILL}; color: {TEXT}; }}
-QPushButton#chip:hover {{ border: 1px solid {TEXT_3}; }}
+QPushButton#round:hover {{ background: {c.FILL_HOVER}; }}
+QToolButton#star[on="true"] {{ color: {c.YELLOW}; }}
+QToolButton#mine[on="true"] {{ color: {c.GREEN}; }}
+QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 13px; padding: 3px 11px;
+    color: {c.TEXT_2}; font-size: 12px; }}
+QPushButton#chip:checked {{ background: {c.FILL}; border: 1px solid {c.FILL}; color: {c.TEXT}; }}
+QPushButton#chip:hover {{ border: 1px solid {c.TEXT_3}; }}
 
 /* segmented control */
-QFrame#segmented {{ background: {FILL}; border-radius: 9px; }}
-QPushButton#segment {{ background: transparent; border-radius: 7px; padding: 4px 10px; color: {TEXT_2}; font-weight: 500; }}
-QPushButton#segment:hover {{ color: {TEXT}; }}
-QPushButton#segment:checked {{ background: #636366; color: white; font-weight: 600; }}
-QPushButton#segment[placebo="true"] {{ color: {rgba(PURPLE, 0.85)}; }}
-QPushButton#segment[placebo="true"]:checked {{ background: {PURPLE}; color: white; }}
+QFrame#segmented {{ background: {c.FILL}; border-radius: 9px; }}
+QPushButton#segment {{ background: transparent; border-radius: 7px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
+QPushButton#segment:hover {{ color: {c.TEXT}; }}
+QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
+QPushButton#segment[placebo="true"] {{ color: {rgba(c.PURPLE, 0.85)}; }}
+QPushButton#segment[placebo="true"]:checked {{ background: {c.PURPLE}; color: white; }}
 
 /* top-level tabs: a centred segmented control */
 QTabWidget::pane {{ border: none; }}
 QTabWidget::tab-bar {{ alignment: center; }}
 QTabBar {{ background: transparent; }}
-QTabBar::tab {{ background: {FILL}; color: {TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; font-weight: 600; }}
+QTabBar::tab {{ background: {c.FILL}; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; font-weight: 600; }}
 QTabBar::tab:first {{ border-top-left-radius: 9px; border-bottom-left-radius: 9px; }}
 QTabBar::tab:last {{ border-top-right-radius: 9px; border-bottom-right-radius: 9px; }}
 QTabBar::tab:only-one {{ border-radius: 9px; }}
-QTabBar::tab:selected {{ background: #636366; color: white; }}
-QTabBar::tab:hover:!selected {{ color: {TEXT}; }}
+QTabBar::tab:selected {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; }}
+QTabBar::tab:hover:!selected {{ color: {c.TEXT}; }}
 QTabWidget#inner QTabBar::tab {{ padding: 4px 16px; margin: 0 0 8px 0; font-size: 12px; }}
 
 /* progress, scroll bars, splitter */
-QProgressBar {{ background: {FILL}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 2px; }}
+QProgressBar {{ background: {c.FILL}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c.ACCENT}; border-radius: 2px; }}
 QScrollArea {{ border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {rgba('#FFFFFF', 0.18)}; border-radius: 3px; min-height: 30px; margin: 0 2px; }}
-QScrollBar::handle:vertical:hover {{ background: {rgba('#FFFFFF', 0.32)}; }}
+QScrollBar::handle:vertical {{ background: {rgba(c.INK, 0.18)}; border-radius: 3px; min-height: 30px; margin: 0 2px; }}
+QScrollBar::handle:vertical:hover {{ background: {rgba(c.INK, 0.32)}; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: {rgba('#FFFFFF', 0.18)}; border-radius: 3px; min-width: 30px; margin: 2px 0; }}
+QScrollBar::handle:horizontal {{ background: {rgba(c.INK, 0.18)}; border-radius: 3px; min-width: 30px; margin: 2px 0; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; width: 12px; }}
-QMenu {{ background: {FILL}; border: 1px solid {SEPARATOR}; border-radius: 8px; padding: 4px; }}
+QMenu {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: 8px; padding: 4px; }}
 QMenu::item {{ padding: 5px 14px; border-radius: 5px; }}
-QMenu::item:selected {{ background: {ACCENT}; }}
-QMessageBox, QInputDialog {{ background: {CARD}; }}
+QMenu::item:selected {{ background: {c.ACCENT}; }}
+QMessageBox, QInputDialog {{ background: {c.CARD}; }}
 QCheckBox {{ spacing: 8px; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; background: {FILL_HOVER}; }}
-QCheckBox::indicator:checked {{ background: {ACCENT}; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; background: {c.FILL_HOVER}; }}
+QCheckBox::indicator:checked {{ background: {c.ACCENT}; }}
 """
 
 
@@ -173,9 +208,10 @@ def _chevron_file() -> str:
     """The combo-box arrow, as a small SVG file (style sheets can only load images from files)."""
     import tempfile
     from pathlib import Path
-    path = Path(tempfile.gettempdir()) / "squigmatch-chevron.svg"
+    colour = palette(THEME)["TEXT_2"]
+    path = Path(tempfile.gettempdir()) / f"squigmatch-chevron-{colour.lstrip('#')}.svg"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">'
-           f'<path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="{TEXT_2}" stroke-width="1.6" '
+           f'<path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="{colour}" stroke-width="1.6" '
            f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
     try:
         if not path.exists() or path.read_text(encoding="utf-8") != svg:
@@ -185,12 +221,17 @@ def _chevron_file() -> str:
     return path.as_posix()
 
 
-def apply(app) -> None:
-    """Fusion + a dark palette + the style sheet, on the whole application (dialogs included)."""
+def apply(app, theme: str | None = None) -> None:
+    """Fusion + the active theme's palette + the style sheet, on the whole application (dialogs included).
+
+    `theme` (optional) is passed to set_theme first. Applying a second time does nothing.
+    """
     from PyQt6.QtGui import QColor, QFont, QPalette
 
     if getattr(app, "_squigmatch_styled", False):
         return
+    if theme is not None:
+        set_theme(theme)
     app.setStyle("Fusion")
     pal = QPalette()
     roles = {QPalette.ColorRole.Window: BG, QPalette.ColorRole.WindowText: TEXT, QPalette.ColorRole.Base: FILL,
@@ -207,22 +248,28 @@ def apply(app) -> None:
     font = QFont(FONT)
     font.setPointSizeF(10)
     app.setFont(font)
-    app.setStyleSheet(STYLE.replace("__CHEVRON__", _chevron_file()))
+    app.setStyleSheet(stylesheet(palette(THEME)).replace("__CHEVRON__", _chevron_file()))
     app._squigmatch_styled = True
 
 
 def dark_title_bar(widget) -> None:
-    """Windows 11: dark title bar coloured like the window, so the frame matches the theme."""
+    """Windows 11: the title bar follows the theme. Dark and true black darken it (coloured like the window);
+    the light theme asks for the normal light frame, so it does not stay dark when the system is dark."""
     if sys.platform != "win32":
         return
     try:
         import ctypes
         hwnd = int(widget.winId())
         dwm = ctypes.windll.dwmapi
-        on = ctypes.c_int(1)
-        dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))      # immersive dark mode
-        h = BG.lstrip("#")
-        colour = ctypes.c_int(int(h[4:6] + h[2:4] + h[0:2], 16))                       # COLORREF is 0x00BBGGRR
+        if THEME in ("dark", "black"):
+            on = ctypes.c_int(1)
+            dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))      # immersive dark mode
+            h = palette(THEME)["BG"].lstrip("#")
+            colour = ctypes.c_uint(int(h[4:6] + h[2:4] + h[0:2], 16))                    # COLORREF is 0x00BBGGRR
+        else:
+            off = ctypes.c_int(0)
+            dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(off), ctypes.sizeof(off))
+            colour = ctypes.c_uint(0xFFFFFFFF)                                           # DWMWA_COLOR_DEFAULT
         dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(colour), ctypes.sizeof(colour))  # caption colour
     except (AttributeError, OSError):
         pass

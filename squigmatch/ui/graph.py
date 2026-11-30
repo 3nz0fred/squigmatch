@@ -35,10 +35,11 @@ MINOR_HZ = [m * d for d in (10, 100, 1000) for m in (3, 4, 6, 7, 8, 9) if 20 <= 
 RANGES = [("Sub-bass", 20, 60), ("Bass", 60, 250), ("Low mids", 250, 500), ("Mids", 500, 2000),
           ("Presence", 2000, 4000), ("Treble", 4000, 20000)]
 
-# legend key -> (label, colour)
-LEGEND = [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
-          ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
-          ("eq", "EQ", style.EQ), ("error", "Error", style.ERROR)]
+def _legend() -> list:
+    """legend key -> (label, colour) for the active theme (a function: the theme can change before the graph is built)."""
+    return [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
+            ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
+            ("eq", "EQ", style.EQ), ("error", "Error", style.ERROR)]
 # the curves whose colour the user can change, in the order the Colours dialog shows them
 CURVE_NAMES = [("target", "Target"), ("source", "Source"), ("post", "Source + EQ"), ("eq", "EQ"), ("error", "Error")]
 
@@ -211,7 +212,7 @@ class ResponseGraph(QWidget):
         chips = QHBoxLayout()
         chips.setSpacing(6)
         self.chips: dict[str, QPushButton] = {}
-        for key, text, colour in LEGEND:
+        for key, text, colour in _legend():
             b = QPushButton(text)
             b.setObjectName("chip")
             b.setCheckable(True)
@@ -232,7 +233,7 @@ class ResponseGraph(QWidget):
         for b in (self.btn_reset_view, self.btn_colours, self.btn_fullscreen):
             chips.addWidget(b)
         v.addLayout(chips)
-        self._chip_colour = {k: c for k, _t, c in LEGEND}
+        self._chip_colour = {k: c for k, _t, c in _legend()}
         self._chip_colour.update(self._colours)
         for key, b in self.chips.items():
             self._paint_chip(key, b)
@@ -296,7 +297,7 @@ class ResponseGraph(QWidget):
         tick_font.setPixelSize(11)
         for name in ("left", "bottom"):
             ax = p.getAxis(name)
-            ax.setPen(pg.mkPen(style.hexa("#FFFFFF", 0.07)))
+            ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
             ax.setTextPen(pg.mkPen(style.TEXT_3))
             ax.setTickFont(tick_font)
             ax.setStyle(tickLength=0, tickTextOffset=8)
@@ -326,20 +327,20 @@ class ResponseGraph(QWidget):
             if f1 > 20:
                 for p in (top, bot):
                     p.addItem(pg.InfiniteLine(pos=math.log10(f1), angle=90,
-                                              pen=pg.mkPen(style.hexa("#FFFFFF", 0.08), width=1,
+                                              pen=pg.mkPen(style.hexa(style.INK, 0.08), width=1,
                                                            style=Qt.PenStyle.DotLine)), ignoreBounds=True)
         # outside the match range is dimmed
         self.outside = []
         for p in (top, bot):
             pair = []
             for _ in range(2):
-                r = pg.LinearRegionItem(values=(X_MIN, X_MIN), movable=False, brush=pg.mkBrush(0, 0, 0, 70),
+                r = pg.LinearRegionItem(values=(X_MIN, X_MIN), movable=False, brush=pg.mkBrush(0, 0, 0, 22 if style.THEME == "light" else 70),
                                         pen=pg.mkPen(None))
                 r.setZValue(-5)
                 p.addItem(r, ignoreBounds=True)
                 pair.append(r)
             self.outside.append(pair)
-        bot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa("#FFFFFF", 0.25), width=1)), ignoreBounds=True)
+        bot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)), ignoreBounds=True)
 
         # reviewer spread (drawn in log10-x coordinates)
         self.spread = {}
@@ -369,7 +370,7 @@ class ResponseGraph(QWidget):
         # hover: a line through both charts and a dot on each curve
         self.vlines = []
         for p in (top, bot):
-            line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen(style.hexa("#FFFFFF", 0.35), width=1))
+            line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen(style.hexa(style.INK, 0.35), width=1))
             line.setVisible(False)
             p.addItem(line, ignoreBounds=True)
             self.vlines.append(line)

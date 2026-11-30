@@ -14,6 +14,18 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Settings** on PC (⚙ Settings, top right) and Android (gear in the title bar):
+  - **Themes**: Dark, Light and True black on PC; System, Light, Dark and Black (OLED) on Android, plus a
+    wallpaper-colours switch (Android 12+).
+  - **Start-up defaults**: bands, device, Max out, shelves and more.
+  - **Profiles**: save the current fit settings and preferences under a name; load, rename or delete them.
+  - **About & updates**: version, licence, and a **one-click updater** with a Stable / Beta channel. The PC app
+    downloads the new exe and swaps itself after closing; Android downloads the APK and opens the system install
+    prompt. Optionally checks once at start.
+- **Beta channel**: new features are released first from the `beta` branch as `X.Y.Z-beta.N` pre-releases;
+  `main` keeps the stable releases.
+
 ## [8.1.0] - 2026-11-30
 
 ### Added

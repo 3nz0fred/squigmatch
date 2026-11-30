@@ -18,8 +18,15 @@ val repoRoot: File = rootProject.projectDir.parentFile
 val appVersion: String = Regex("""__version__ = "([^"]+)"""")
     .find(repoRoot.resolve("squigmatch/__init__.py").readText())!!.groupValues[1]
 
-/** 7.4.0 -> 7040000, the same scheme the Briefcase builds used, so updates install over them. */
-val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 1_000_000 + b * 10_000 + c * 100 }
+/**
+ * 7.4.0 -> 7040000, the same scheme the Briefcase builds used, so updates install over them.
+ * A beta sits just below its stable release: 8.2.0-beta.3 -> 8019903 (above 8.1.0 = 8010000, below 8.2.0 = 8020000).
+ */
+val appVersionCode: Int = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d*))?$""").find(appVersion)!!.let { m ->
+    val (a, b, c) = m.groupValues.subList(1, 4).map { it.toInt() }
+    val beta = m.groupValues[4].takeIf { it.isNotEmpty() }?.toInt()
+    a * 1_000_000 + b * 10_000 + c * 100 - (if (beta != null) 100 - beta else 0)
+}
 
 android {
     namespace = "app.squigmatch.android"

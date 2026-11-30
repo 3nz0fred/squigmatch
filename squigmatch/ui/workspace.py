@@ -80,7 +80,7 @@ def style_small_plot(p):
     font.setPixelSize(10)
     for name in ("left", "bottom"):
         ax = p.getAxis(name)
-        ax.setPen(pg.mkPen(style.hexa("#FFFFFF", 0.07)))
+        ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
         ax.setTextPen(pg.mkPen(style.TEXT_3))
         ax.setTickFont(font)
         ax.setStyle(tickLength=0, tickTextOffset=6)
@@ -167,6 +167,73 @@ class Workspace(QWidget):
         self.runner.shutdown()
         if self.library_window is not None:
             self.library_window.close()
+
+    # ------------------------------------------------------------------ start-up defaults and profiles (Settings)
+    def _device_index(self, name) -> int | None:
+        for i in range(self.device_combo.count()):
+            if self.device_combo.itemData(i).name == name:
+                return i
+        return None
+
+    def apply_defaults(self, d: dict) -> None:
+        """Start-up defaults from ui.json: device, max out, bands and the three switches."""
+        idx = self._device_index(d.get("device"))
+        if idx is not None:
+            self.device_combo.setCurrentIndex(idx)      # runs _on_device_changed (band and gain limits)
+        self.max_out_chk.setChecked(bool(d.get("max_out", False)))
+        self.bands_spin.setValue(int(d.get("bands", 10)))
+        self.shelves_chk.setChecked(bool(d.get("shelves", True)))
+        self.smooth_chk.setChecked(bool(d.get("smooth", True)))
+
+    def settings_snapshot(self) -> dict:
+        """The fit settings and target preferences as a plain dict (what a profile stores)."""
+        return {
+            "device": self._device().name,
+            "bands": self.bands_spin.value(),
+            "max_out": self.max_out_chk.isChecked(),
+            "limits": {k: s.value() for k, s in self._limit_spins().items()},
+            "switches": {"shelves": self.shelves_chk.isChecked(), "smooth": self.smooth_chk.isChecked(),
+                         "agree": self.agree_chk.isChecked()},
+            "prefs": {k: s.value() for k, s in self.pref_spins.items()},
+            "layered": self.layer_chk.isChecked(),
+        }
+
+    def apply_snapshot(self, snap: dict) -> None:
+        """Set this workspace to a profile. Raises ValueError/TypeError/KeyError for a damaged profile."""
+        def number(spin, value):
+            return int(value) if isinstance(spin, QSpinBox) else float(value)
+
+        def quietly(widget, action):
+            widget.blockSignals(True)
+            try:
+                action()
+            finally:
+                widget.blockSignals(False)
+
+        idx = self._device_index(snap.get("device"))
+        if idx is not None and idx != self.device_combo.currentIndex():
+            self.device_combo.setCurrentIndex(idx)
+        max_out = bool(snap.get("max_out", False))
+        if self.max_out_chk.isChecked() != max_out:
+            self.max_out_chk.setChecked(max_out)        # runs _on_max_out, which may restore saved limits
+        limits = snap.get("limits") or {}
+        if not max_out:
+            for key, spin in self._limit_spins().items():
+                if key in limits:
+                    quietly(spin, lambda s=spin, v=limits[key]: s.setValue(number(s, v)))
+        self.bands_spin.setValue(int(snap.get("bands", self.bands_spin.value())))
+        switches = snap.get("switches") or {}
+        for key, chk in (("shelves", self.shelves_chk), ("smooth", self.smooth_chk), ("agree", self.agree_chk)):
+            if key in switches:
+                quietly(chk, lambda c=chk, v=bool(switches[key]): c.setChecked(v))
+        prefs_in = snap.get("prefs") or {}
+        for key, spin in self.pref_spins.items():
+            if key in prefs_in:
+                quietly(spin, lambda s=spin, v=prefs_in[key]: s.setValue(number(s, v)))
+        if "layered" in snap:
+            quietly(self.layer_chk, lambda: self.layer_chk.setChecked(bool(snap["layered"])))
+        self._on_prefs_changed()                        # also refreshes the graph and the metrics
+        self._refresh()
 
     def list_title(self, name: str) -> str:
         return f"My {self.noun_plural}" if name == library.OWNED else "Favourites"

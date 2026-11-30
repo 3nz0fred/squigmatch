@@ -95,6 +95,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          # Betas (tags like v8.2.0-beta.1) are published as GitHub pre-releases, so they never show as "Latest".
+          case "$version" in
+            *-*) title="SquigMatch $version (beta)"; prerelease="--prerelease" ;;
+            *) title="SquigMatch $version"; prerelease="" ;;
+          esac
           python3 packaging/release.py notes "$version" > release-notes.md
           gh release create "$GITHUB_REF_NAME" dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py \
-            dist/SquigMatch.apk --title "SquigMatch $version" --notes-file release-notes.md --verify-tag
+            dist/SquigMatch.apk --title "$title" --notes-file release-notes.md --verify-tag $prerelease
