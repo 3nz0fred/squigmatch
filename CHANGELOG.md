@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-11-30
+
 ### Added
 - **Graph colours** (PC and Android): pick each curve's colour, roll random colours, or reset. Remembered between
   sessions.
@@ -304,7 +306,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.0.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.1.0...HEAD
+[8.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.1.0
 [8.0.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.1
 [8.0.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.0
 [7.4.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v7.4.0
