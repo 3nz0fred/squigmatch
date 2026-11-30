@@ -9,6 +9,9 @@ private const val GRID_ALPHA = 0.5f
 private const val CURSOR_ALPHA = 0.6f
 private const val RAW_TARGET_ALPHA = 0.8f
 
+/** Strength of the tint on every other sound region (onSurface at about 3%). */
+private const val REGION_ALPHA = 0.03f
+
 /** Tone-40-ish versions of the curve colours, for light surfaces. */
 private val LIGHT_CURVES = ChartColors(
     target = Color(0xFFE07B00),
@@ -36,6 +39,7 @@ data class ChartColors(
     val background: Color = Color.Black,
     val chip: Color = Color.DarkGray,
     val chipText: Color = Color.White,
+    val regionTint: Color = Color.White.copy(alpha = REGION_ALPHA),
 ) {
     /** The curve colour for a [SeriesKey]. */
     fun forKey(key: String): Color = when (key) {
@@ -46,6 +50,18 @@ data class ChartColors(
         SeriesKey.ERROR -> error
         else -> label
     }
+
+    /**
+     * A copy with the curve colours in [overrides] (keyed by [SeriesKey]) replaced. Curves without an
+     * override keep their colour.
+     */
+    fun withOverrides(overrides: Map<String, Color>): ChartColors = if (overrides.isEmpty()) this else copy(
+        target = overrides[SeriesKey.TARGET] ?: target,
+        source = overrides[SeriesKey.SOURCE] ?: source,
+        post = overrides[SeriesKey.POST] ?: post,
+        eq = overrides[SeriesKey.EQ] ?: eq,
+        error = overrides[SeriesKey.ERROR] ?: error,
+    )
 
     companion object {
         /** Fixed curve colours with grid, label and surface colours from [MaterialTheme.colorScheme]. */
@@ -62,6 +78,7 @@ data class ChartColors(
                 background = scheme.surfaceContainer,
                 chip = scheme.surfaceContainerHighest,
                 chipText = scheme.onSurface,
+                regionTint = scheme.onSurface.copy(alpha = REGION_ALPHA),
             )
         }
     }

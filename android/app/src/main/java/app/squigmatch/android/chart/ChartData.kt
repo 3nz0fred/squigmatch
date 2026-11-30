@@ -38,6 +38,19 @@ val X_TICKS: List<Pair<Float, String>> = listOf(
     2000f to "2k", 5000f to "5k", 10_000f to "10k", 20_000f to "20k",
 )
 
+/** A named band of the audible range, with its edges in Hz. */
+data class SoundRegion(val name: String, val lo: Float, val hi: Float)
+
+/** The sound regions along the top of the response chart, lowest first (as in the PC app). */
+val SOUND_REGIONS: List<SoundRegion> = listOf(
+    SoundRegion("Sub-bass", 20f, 60f),
+    SoundRegion("Bass", 60f, 250f),
+    SoundRegion("Low mids", 250f, 500f),
+    SoundRegion("Mids", 500f, 2_000f),
+    SoundRegion("Presence", 2_000f, 4_000f),
+    SoundRegion("Treble", 4_000f, 20_000f),
+)
+
 /** Keys used to hide/show curves. */
 object SeriesKey {
     const val TARGET = "tgt"
@@ -255,7 +268,8 @@ private fun lowerBound(freqs: FloatArray, freq: Float, n: Int = freqs.size): Int
 
 /**
  * Pixel geometry of one chart: it occupies [offsetY] until [offsetY] + [height] of a canvas [width] wide,
- * with the given margins, and maps Hz and dB to pixels.
+ * with the given margins, and maps Hz and dB to pixels. Frequencies map across the visible [window]
+ * (the whole axis unless the chart is zoomed); points outside it fall beyond the plot edges.
  */
 class PlotFrame(
     val width: Float,
@@ -266,6 +280,7 @@ class PlotFrame(
     val top: Float,
     val bottom: Float,
     val range: DbRange,
+    val window: FreqWindow = FreqWindow.FULL,
 ) {
     val plotLeft: Float get() = left
     val plotRight: Float get() = width - right
@@ -275,7 +290,10 @@ class PlotFrame(
     val plotHeight: Float get() = max(plotBottom - plotTop, 1f)
 
     /** Pixel x of [freq] Hz. */
-    fun x(freq: Float): Float = plotLeft + plotWidth * logFraction(freq)
+    fun x(freq: Float): Float = plotLeft + plotWidth * window.fraction(freq)
+
+    /** The frequency under pixel [x] (may be outside the window when [x] is beyond the plot). */
+    fun freqAt(x: Float): Float = window.freqAt((x - plotLeft) / plotWidth)
 
     /** Pixel y of [db]. */
     fun y(db: Float): Float = plotTop + plotHeight * (range.hi - db) / range.span

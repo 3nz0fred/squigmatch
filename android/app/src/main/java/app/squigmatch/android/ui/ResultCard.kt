@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,9 +14,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,31 +29,50 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.UiState
+import app.squigmatch.android.chart.ChartColorStore
 import app.squigmatch.android.chart.ChartColors
 import app.squigmatch.android.chart.ChartLegend
 import app.squigmatch.android.chart.ResponseChart
 
+/**
+ * The result card: the response chart with its legend, the error summary and the filter list.
+ * The header has a Colours action (pick each curve's colour, kept across launches) and a Fullscreen action
+ * (the chart full screen, zoomable).
+ */
 @Composable
 fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier) {
     val curves = engine.curves
+    val context = LocalContext.current
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
-    val colors = ChartColors.fromScheme()
+    var showColours by rememberSaveable { mutableStateOf(false) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var overrides by remember { mutableStateOf(ChartColorStore.load(context)) }
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val colors = ChartColors.fromScheme().withOverrides(overrides)
     val hiddenSet = hidden.toSet()
+    val toggle: (String) -> Unit = { k -> hidden = if (k in hidden) hidden - k else hidden + k }
 
-    SectionCard(title = "Result", modifier = modifier) {
+    ResultFrame(
+        modifier = modifier,
+        actions = {
+            IconButton(onClick = { showColours = true }) { Icon(Icons.Rounded.Palette, "Curve colours") }
+            IconButton(onClick = { fullscreen = true }) { Icon(Icons.Rounded.Fullscreen, "Full screen chart") }
+        },
+    ) {
         ResponseChart(state.chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
-        ChartLegend(
-            state.chart, colors, hiddenSet,
-            onToggle = { k -> hidden = if (k in hidden) hidden - k else hidden + k },
-        )
+        ChartLegend(state.chart, colors, hiddenSet, onToggle = toggle)
 
         val before = curves.errorBefore
         val after = curves.errorAfter
@@ -92,6 +118,53 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
                     }
                 }
             }
+        }
+    }
+
+    if (showColours) {
+        CurveColourSheet(
+            colors = colors,
+            overrides = overrides,
+            dark = dark,
+            onChange = {
+                overrides = it
+                ChartColorStore.save(context, it)
+            },
+            onDismiss = { showColours = false },
+        )
+    }
+    if (fullscreen) {
+        FullscreenChart(
+            data = state.chart,
+            colors = colors,
+            hidden = hiddenSet,
+            onToggle = toggle,
+            onDismiss = { fullscreen = false },
+        )
+    }
+}
+
+/**
+ * The card frame used by the result card: a rounded card with a title row (the title, then [actions] at its
+ * right) above [content]. Matches [SectionCard], which has no room for actions.
+ */
+@Composable
+private fun ResultFrame(
+    modifier: Modifier,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Result", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                actions()
+            }
+            content()
         }
     }
 }
