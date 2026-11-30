@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- Licensed under the MIT License (was the GNU Affero General Public License v3.0 or later).
+- The README is now a proper front page: what SquigMatch does, a download link and screenshots of both apps.
+
 ## [8.0.0] - 2026-11-29
 
 ### Changed

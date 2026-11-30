@@ -1,25 +1,38 @@
-# SquigMatch 7.1
+# SquigMatch
 
-Make one IEM (or headphone) sound like another: pick a **source** and a **target** from any squig.link
-database (or your own measurement files), and SquigMatch fits a parametric EQ that turns the source's frequency
-response into the target's. It exports to Equalizer APO, Wavelet, or a table for your device's PEQ app.
+**Make one IEM (or headphone) sound like another.** Pick what you have and what you want from any
+[squig.link](https://squig.link) database (or your own measurement files), and SquigMatch fits a parametric EQ
+that turns one frequency response into the other. Use it in Equalizer APO, Wavelet, Poweramp or your DAC's PEQ app.
 
-## What's in the app
+**[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows app,
+command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
 
-* **Two tabs, IEMs and Headphones,** each with the full set of tools. The Headphones tab indexes squig.link's
-  headphone databases (about 3,000 headphones). Headphone sites store several seatings per channel (`L1`, `L2`, …),
-  and SquigMatch averages all of them.
-* **My IEMs / My headphones and Favourites.** Click **+ Mine** or **☆** next to a loaded source or target. The
-  **⚡ Quick pick** menu on each row then loads it in one click: sources list your own first, targets list favourites
-  first. Each saved item remembers the exact variant (tips / nozzle / mode).
-* **Library window** (📚 button). Browse every IEM/headphone, or just your lists, and filter by brand, model/reviewer
-  text, tips, nozzle/filter/mode and rig. Send any row to the source or target.
-* **Push to Equalizer APO** saves the profile as `<source> to <target>.txt`, for example
-  `Performer8 to Monarch MkIV.txt`, and lets you edit the name first. It then points config.txt at it, using one
-  marked block at the end that SquigMatch replaces on each push. The rest of config.txt is kept byte for byte, and
-  it asks before the first change and before replacing any file it didn't write. Exports default to the same name.
-* **1–100 bands.** The 5 / 8 / 10 / 15 / 20 presets stay. Above 30 bands, **🧪 placebo mode** kicks in: it works as
-  well as you believe it does. A 100-band fit takes about 20 s.
+![SquigMatch on Windows: matching two IEMs with Max out, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
+
+<p>
+  <img src="docs/screenshots/android-start.png" width="240" alt="Android app: pick what you have and what you want">
+  <img src="docs/screenshots/android-result.png" width="240" alt="Android app: the result graph">
+  <img src="docs/screenshots/android-export.png" width="240" alt="Android app: error before and after, and export">
+</p>
+
+## What it does
+
+* **Search every squig.link reviewer at once**: about 23,000 IEMs and 3,000 headphones, with each reviewer's
+  tips, nozzles and modes as variants. Load one measurement, or the median of every reviewer's.
+* **Fits a real parametric EQ** (peaking and shelf filters) with an optimiser that adds bands where they help most,
+  then moves the least useful ones. 1–100 bands; presets 5, 8, 10, 15, 20, 30, 50, 100 (above 30 is
+  🧪 placebo mode: it works as well as you believe it does).
+* **Max out** follows even extreme differences as closely as your device allows: full range, the most gain and Q,
+  no soft limits.
+* **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
+* **Device profiles** keep the fit within what your DAC's PEQ can store (bands, gain, Q, steps).
+* **Exports**: Equalizer APO / ParametricEQ (Poweramp, Peace), Wavelet GraphicEQ, and device tables.
+  **Push to Equalizer APO** saves `<source> to <target>.txt` and makes it the active profile in one click
+  (asking Windows for admin rights if needed).
+* **Listen before you commit** (PC): loudness-matched A/B with test signals or your own music.
+* **My IEMs, Favourites and a library** to filter everything by brand, tips, nozzle and rig.
+* **Two native apps on one engine**: a macOS-style PC app (PyQt6) and an Android app in Material 3 Expressive
+  (Jetpack Compose), both running the same tested Python matching engine.
 
 ## Ways to run it
 
@@ -207,6 +220,5 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
 
 ## Licence
 
-SquigMatch is free software under the [GNU Affero General Public License v3.0](LICENSE) or any later version.
-You can use, change and share it, but anything you distribute or run as a network service that is based on it
-must be released under the same licence, with its source code.
+SquigMatch is released under the [MIT License](LICENSE). You can use, change and share it, including commercially,
+as long as the copyright and licence notice are kept.
