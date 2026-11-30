@@ -12,6 +12,7 @@ Outputs:
 """
 from __future__ import annotations
 
+import re
 import argparse
 import os
 import subprocess
@@ -65,9 +66,18 @@ def make_icon(path: Path) -> Path:
     return path
 
 
+def file_version(ver: str) -> tuple:
+    """The exe's four-number file version: 8.2.0 -> (8, 2, 0, 0); a beta keeps its number in the last place,
+    8.2.0-beta.3 -> (8, 2, 0, 3). (The full text, beta included, goes in the product version string.)"""
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$", ver.strip())
+    if not m:
+        raise ValueError(f"unexpected version {ver!r}")
+    return tuple(int(g or 0) for g in m.groups())
+
+
 def version_file(name: str, desc: str) -> Path:
     ver = app_version()
-    nums = tuple(int(x) for x in (ver.split(".") + ["0", "0", "0", "0"])[:4])
+    nums = file_version(ver)
     p = BUILD / f"version_{name}.txt"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(VERSION_TEMPLATE.format(vt=nums, ver=ver, name=name, desc=desc), encoding="utf-8")

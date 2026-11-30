@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- The Windows build failed on beta version numbers (8.2.0-beta.1 was never published); the exe's file
+  version now carries the beta number in its last place (8.2.0-beta.2 -> 8.2.0.2).
+
 ## [8.2.0-beta.1] - 2026-11-30
 
 ### Added
