@@ -103,7 +103,8 @@ def main(argv=None) -> int:
         expect(r is not None and r.returncode == 0 and report.get("ok") is True, "starts, builds its window and loads an index",
                f"exit code {getattr(r, 'returncode', 'timeout')}, report {report}")
         expect(report.get("version") == __version__, f"is version {__version__}", str(report))
-        expect(report.get("tabs") == ["IEMs", "Headphones"], "has the IEMs and Headphones tabs", str(report))
+        expect(report.get("tabs") == ["IEMs", "Headphones", "EQ editor"], "has the IEMs, Headphones and EQ editor tabs",
+               str(report))
         expect(report.get("iems") == 60, "read the cached index (no network needed)", str(report))
         if audio.AUDIO_AVAILABLE:
             expect(report.get("audio") is True, "bundles working audio libraries", str(report))

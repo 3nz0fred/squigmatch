@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- The release smoke test still expected only the IEMs and Headphones tabs, so 8.3.0-beta.1 was never published.
+
 ## [8.3.0-beta.1] - 2026-12-01
 
 ### Added
