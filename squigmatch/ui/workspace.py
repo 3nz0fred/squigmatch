@@ -115,6 +115,111 @@ def shield_icon(size=18) -> QIcon:
     return QIcon(pm)
 
 
+def apo_config_dir(parent) -> Path | None:
+    """The Equalizer APO config folder: a known install location, or the folder the user picks."""
+    for d in APO_CONFIG_DIRS:
+        if d.exists():
+            return d
+    chosen = QFileDialog.getExistingDirectory(parent, "Select the Equalizer APO 'config' folder")
+    return Path(chosen) if chosen else None
+
+
+def write_protected(parent, status, files: dict, folder: Path) -> bool:
+    """Write {path: bytes}, in order. Where Windows refuses (Program Files), ask for admin rights once and
+    write them all that way. Returns False (with the reason shown) if nothing could be written."""
+    try:
+        for path, data in files.items():
+            path.write_bytes(data)
+        return True
+    except PermissionError:
+        pass
+    if not elevate.available():
+        status(f"Not pushed: no permission to write to {folder}.")
+        QMessageBox.warning(parent, "Permission needed", f"There is no permission to write to {folder}.")
+        return False
+    status("Waiting for admin permission to write to Equalizer APO's folder…")
+    QGuiApplication.processEvents()
+    try:
+        elevate.write_files_as_admin(files)
+        return True
+    except elevate.ElevationCancelled:
+        status("Not pushed: admin permission was declined, so nothing was changed.")
+    except elevate.ElevationFailed as e:
+        status("Not pushed: the admin write failed.")
+        QMessageBox.warning(parent, "Could not write with admin rights",
+                            f"Writing to {folder} with admin rights failed:\n\n{e}\n\n"
+                            "You can save the file with “Save APO / ParametricEQ…” and copy it there yourself.")
+    return False
+
+
+def push_profile(parent, status, filters, preamp: float, header_for, default_name: str) -> bool:
+    """Save a profile in Equalizer APO's config folder and, if the user agrees, make it the active one.
+
+    Shared by the workspaces and the manual EQ editor. `header_for(stem)` gives the comment lines of the
+    profile called `stem`; `status(text)` reports the outcome. Returns True when the profile file was written.
+    """
+    cfg_dir = apo_config_dir(parent)
+    if cfg_dir is None:
+        return False
+    name, ok = QInputDialog.getText(parent, "Push to Equalizer APO",
+                                    "Profile name (saved as '<name>.txt' in Equalizer APO's config folder):",
+                                    text=default_name)
+    if not ok:
+        return False
+    stem = export.safe_filename(name)
+    filename = f"{stem}.txt"
+    target = cfg_dir / filename
+    main_cfg = cfg_dir / export.APO_MAIN_CONFIG
+    if export.is_reserved_apo_name(stem):
+        QMessageBox.warning(parent, "Choose another name",
+                            f"{export.APO_MAIN_CONFIG} is Equalizer APO's own settings file, so a profile "
+                            "can't be saved under that name. Nothing was changed.")
+        status("Not pushed: choose a profile name other than 'config'.")
+        return False
+    try:
+        # Everything that can fail or needs an answer happens before the first byte is written.
+        if target.exists() and not export.is_squigmatch_profile(target.read_bytes()):
+            ans = QMessageBox.question(parent, "Replace this file?",
+                                       f"{target} already exists and was not written by SquigMatch.\n\nReplace it?")
+            if ans != QMessageBox.StandardButton.Yes:
+                status(f"Not pushed: {filename} was left as it is.")
+                return False
+        old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
+        try:
+            new_cfg = export.apo_updated_config(old_cfg, filename)
+        except UnicodeEncodeError:
+            QMessageBox.warning(parent, "Choose another name",
+                                f"{main_cfg} is saved in an encoding that can't hold some characters of "
+                                f"'{stem}'. Use a name with plain letters and digits, or re-save config.txt "
+                                "as UTF-8. Nothing was changed.")
+            status("Not pushed: the profile name doesn't fit config.txt's encoding.")
+            return False
+        allowed = export.apo_has_managed_include(export.decode_config(old_cfg)[0])
+        if not allowed:
+            ans = QMessageBox.question(
+                parent, "Activate in Equalizer APO?",
+                f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
+                "it. Let SquigMatch manage one marked block at the end of config.txt? Each push replaces that "
+                "block with the new profile, for every device and channel; nothing else in config.txt is changed.")
+            allowed = ans == QMessageBox.StandardButton.Yes
+        # the profile as a text-mode write would store it (the platform's line endings)
+        text = export.apo_text(filters, preamp, header_for(stem))
+        files = {target: text.replace("\n", os.linesep).encode("utf-8")}
+        if allowed and new_cfg != old_cfg:
+            files[main_cfg] = new_cfg
+        if not write_protected(parent, status, files, cfg_dir):
+            return False
+        if not allowed:
+            status(f"Wrote {target} — not active (config.txt unchanged).")
+            return True
+        status(f"Active in Equalizer APO: {filename}")
+        return True
+    except OSError as e:
+        status(f"Not pushed: {e}")
+        QMessageBox.critical(parent, "Could not write", str(e))
+        return False
+
+
 class Workspace(QWidget):
     def __init__(self, kind: str, audio_engine, device_list, lib: library.Library, is_current, parent=None):
         super().__init__(parent)
@@ -1430,101 +1535,13 @@ class Workspace(QWidget):
         QGuiApplication.clipboard().setText(self._apo_text())
         self.status_lbl.setText("Equalizer APO text copied to the clipboard.")
 
-    def _apo_config_dir(self):
-        for d in APO_CONFIG_DIRS:
-            if d.exists():
-                return d
-        chosen = QFileDialog.getExistingDirectory(self, "Select the Equalizer APO 'config' folder")
-        return Path(chosen) if chosen else None
-
     def _push_apo(self):
-        if not self.active_filters():
+        c = self._curves_now()
+        if not c["filters"]:
             QMessageBox.information(self, "Nothing to export", "Fit an EQ first.")
             return
-        cfg_dir = self._apo_config_dir()
-        if cfg_dir is None:
-            return
-        name, ok = QInputDialog.getText(self, "Push to Equalizer APO",
-                                        "Profile name (saved as '<name>.txt' in Equalizer APO's config folder):",
-                                        text=self.profile_name())
-        if not ok:
-            return
-        stem = export.safe_filename(name)
-        filename = f"{stem}.txt"
-        target = cfg_dir / filename
-        main_cfg = cfg_dir / export.APO_MAIN_CONFIG
-        if export.is_reserved_apo_name(stem):
-            QMessageBox.warning(self, "Choose another name",
-                                f"{export.APO_MAIN_CONFIG} is Equalizer APO's own settings file, so a profile "
-                                "can't be saved under that name. Nothing was changed.")
-            self.status_lbl.setText("Not pushed: choose a profile name other than 'config'.")
-            return
-        try:
-            # Everything that can fail or needs an answer happens before the first byte is written.
-            if target.exists() and not export.is_squigmatch_profile(target.read_bytes()):
-                ans = QMessageBox.question(self, "Replace this file?",
-                                           f"{target} already exists and was not written by SquigMatch.\n\nReplace it?")
-                if ans != QMessageBox.StandardButton.Yes:
-                    self.status_lbl.setText(f"Not pushed: {filename} was left as it is.")
-                    return
-            old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
-            try:
-                new_cfg = export.apo_updated_config(old_cfg, filename)
-            except UnicodeEncodeError:
-                QMessageBox.warning(self, "Choose another name",
-                                    f"{main_cfg} is saved in an encoding that can't hold some characters of "
-                                    f"'{stem}'. Use a name with plain letters and digits, or re-save config.txt "
-                                    "as UTF-8. Nothing was changed.")
-                self.status_lbl.setText("Not pushed: the profile name doesn't fit config.txt's encoding.")
-                return
-            allowed = export.apo_has_managed_include(export.decode_config(old_cfg)[0])
-            if not allowed:
-                ans = QMessageBox.question(
-                    self, "Activate in Equalizer APO?",
-                    f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
-                    "it. Let SquigMatch manage one marked block at the end of config.txt? Each push replaces that "
-                    "block with the new profile, for every device and channel; nothing else in config.txt is changed.")
-                allowed = ans == QMessageBox.StandardButton.Yes
-            # the profile as a text-mode write would store it (the platform's line endings)
-            files = {target: self._apo_text(profile=stem).replace("\n", os.linesep).encode("utf-8")}
-            if allowed and new_cfg != old_cfg:
-                files[main_cfg] = new_cfg
-            if not self._write_protected(files, cfg_dir):
-                return
-            if not allowed:
-                self.status_lbl.setText(f"Wrote {target} — not active (config.txt unchanged).")
-                return
-            self.status_lbl.setText(f"Active in Equalizer APO: {filename}")
-        except OSError as e:
-            self.status_lbl.setText(f"Not pushed: {e}")
-            QMessageBox.critical(self, "Could not write", str(e))
-
-    def _write_protected(self, files: dict, folder: Path) -> bool:
-        """Write {path: bytes}, in order. Where Windows refuses (Program Files), ask for admin rights once and
-        write them all that way. Returns False (with the reason shown) if nothing could be written."""
-        try:
-            for path, data in files.items():
-                path.write_bytes(data)
-            return True
-        except PermissionError:
-            pass
-        if not elevate.available():
-            self.status_lbl.setText(f"Not pushed: no permission to write to {folder}.")
-            QMessageBox.warning(self, "Permission needed", f"There is no permission to write to {folder}.")
-            return False
-        self.status_lbl.setText("Waiting for admin permission to write to Equalizer APO's folder…")
-        QGuiApplication.processEvents()
-        try:
-            elevate.write_files_as_admin(files)
-            return True
-        except elevate.ElevationCancelled:
-            self.status_lbl.setText("Not pushed: admin permission was declined, so nothing was changed.")
-        except elevate.ElevationFailed as e:
-            self.status_lbl.setText("Not pushed: the admin write failed.")
-            QMessageBox.warning(self, "Could not write with admin rights",
-                                f"Writing to {folder} with admin rights failed:\n\n{e}\n\n"
-                                "You can save the file with “Save APO / ParametricEQ…” and copy it there yourself.")
-        return False
+        push_profile(self, self.status_lbl.setText, c["filters"], dsp.preamp_for(c["filters"]),
+                     lambda stem: self._header(c, stem), self.profile_name())
 
     def _export_wavelet(self, clone):
         c = self._curves_now()

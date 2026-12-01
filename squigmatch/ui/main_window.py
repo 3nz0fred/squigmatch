@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton,
 
 from .. import __version__, audio, devices, library, squig, updates
 from . import style, ui_settings
+from .eq_editor import EqEditor
 from .settings_window import SettingsWindow
 from .tasks import TaskRunner
 from .workspace import Workspace
@@ -31,6 +32,9 @@ class MainWindow(QMainWindow):
             ws = Workspace(kind, self.audio, self.devices, self.library, is_current=lambda k=kind: self.current_kind() == k)
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
+        self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
+        self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
+        self.tabs.addTab(self.eq_editor, "EQ editor")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.workspaces[squig.KIND_IEM].ensure_index()  # headphones index on first visit
 
@@ -46,15 +50,18 @@ class MainWindow(QMainWindow):
             self._check_for_update()
 
     # ------------------------------------------------------------------ tabs and the top-right corner
-    def current_kind(self) -> str:
+    def current_kind(self) -> str | None:
+        """The kind of the visible workspace; None when another tab (the EQ editor) is showing."""
         ws = self.tabs.currentWidget() if hasattr(self, "tabs") else None
-        return ws.kind if isinstance(ws, Workspace) else squig.KIND_IEM
+        return ws.kind if isinstance(ws, Workspace) else None
 
     def _on_tab_changed(self, _idx):
         ws = self.tabs.currentWidget()
         if isinstance(ws, Workspace):
+            self._last_kind = ws.kind
             ws.ensure_index()
             ws.activate()
+        self.eq_editor.set_active(ws is self.eq_editor)   # while its tab shows, the editor's EQ is what plays
 
     def _build_corner(self):
         box = QWidget()
@@ -75,7 +82,9 @@ class MainWindow(QMainWindow):
         self.tabs.setCornerWidget(box, Qt.Corner.TopRightCorner)
 
     def open_settings(self):
-        dlg = SettingsWindow(self.devices, self.tabs.currentWidget(), pending_update=self.pending_update, parent=self)
+        # profiles load into and save from a workspace: the visible one, or the last one on the EQ editor tab
+        ws = self.tabs.currentWidget() if isinstance(self.tabs.currentWidget(), Workspace) else self.workspaces[self._last_kind]
+        dlg = SettingsWindow(self.devices, ws, pending_update=self.pending_update, parent=self)
         dlg.update_found.connect(self._set_pending_update)
         dlg.exec()
         dlg.deleteLater()
@@ -103,6 +112,7 @@ class MainWindow(QMainWindow):
         self.update_runner.shutdown(timeout_ms=16000)
         for ws in self.workspaces.values():
             ws.shutdown()
+        self.eq_editor.save_now()
         try:
             self.audio.stop()
         finally:

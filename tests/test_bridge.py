@@ -215,6 +215,73 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(st["sides"]["source"]["reviewers"], 4)  # one reviewer's files are unavailable
         self.assertIn("median of 4 reviewers", st["sides"]["source"]["describe"])
 
+    def test_manual_eq_from_text(self):
+        text = "Preamp: -5.8 dB\r\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\r\nFilter 2: OFF PK Fc 2795 Hz Gain -2.3 dB Q 1.4\r\nFilter 3: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\r\n"
+        out = json.loads(self.bridge.eq_from_text(text))
+        self.assertEqual(set(out), {"preamp", "bands", "warnings"})
+        self.assertAlmostEqual(out["preamp"], -5.8)
+        self.assertEqual(out["bands"], [
+            {"type": "LSC", "fc": 105.0, "gain": 4.1, "q": 0.7, "enabled": True},
+            {"type": "PK", "fc": 2795.0, "gain": -2.3, "q": 1.4, "enabled": False}])
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("'LP'", out["warnings"][0])
+        empty = json.loads(self.bridge.eq_from_text(""))
+        self.assertEqual((empty["bands"], empty["preamp"]), ([], 0.0))
+        self.assertTrue(empty["warnings"])
+
+    def test_manual_eq_export_formats(self):
+        eq = {"preamp": -4.0, "bands": [
+            {"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.5, "enabled": True},
+            {"type": "HSC", "fc": 8000.0, "gain": -2.0, "q": 0.7, "enabled": False}]}
+        apo = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))
+        self.assertEqual(apo["name"], "Manual EQ.txt")
+        self.assertIn("Preamp: -4.00 dB", apo["text"])
+        self.assertIn("Filter 2: OFF HSC Fc 8000 Hz Gain -2.00 dB Q 0.700", apo["text"])
+        auto = json.loads(self.bridge.eq_export(eq, "autoeq"))
+        self.assertEqual(auto["name"], "Manual EQ.txt")
+        self.assertIn("Filter 1: ON PK Fc 1000 Hz Gain 3.00 dB Q 1.50", auto["text"])
+        wav = json.loads(self.bridge.eq_export(json.dumps(eq), "wavelet"))
+        self.assertEqual(wav["name"], "Manual EQ (Wavelet).txt")
+        self.assertTrue(wav["text"].startswith("GraphicEQ: "))
+        # the Wavelet export uses only the enabled band and matches the fitted-EQ exporter
+        from squigmatch import export
+        from squigmatch.dsp import PEQFilter
+        self.assertEqual(wav["text"], export.wavelet_from_filters([PEQFilter("PK", 1000.0, 3.0, 1.5)]))
+        with self.assertRaisesRegex(ValueError, "unknown format"):
+            self.bridge.eq_export(json.dumps(eq), "csv")
+        with self.assertRaises(ValueError):
+            self.bridge.eq_export(json.dumps({"bands": [{"type": "LP", "fc": 1, "gain": 0, "q": 1}]}), "apo")
+
+    def test_manual_eq_round_trip_through_text(self):
+        text = "Preamp: -3.2 dB\nFilter 1: ON PK Fc 500 Hz Gain -1.5 dB Q 2.00\nFilter 2: OFF HSC Fc 9000 Hz Gain 2.0 dB Q 0.70\n"
+        eq = json.loads(self.bridge.eq_from_text(text))
+        eq.pop("warnings")
+        out = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))
+        again = json.loads(self.bridge.eq_from_text(out["text"]))
+        self.assertEqual(again["warnings"], [])
+        self.assertEqual(again["bands"], eq["bands"])
+        self.assertAlmostEqual(again["preamp"], -3.2)
+
+    def test_manual_eq_from_fit(self):
+        self.assertEqual(json.loads(self.bridge.eq_from_fit("iem")), {"preamp": 0.0, "bands": [], "warnings": []})
+        self.load_pair(1)
+        self.bridge.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 3.0}}))
+        res = json.loads(self.bridge.fit("iem"))
+        self.assertTrue(res["ok"], res["message"])
+        eq = json.loads(self.bridge.eq_from_fit("iem"))
+        c = res["state"]["curves"]
+        self.assertEqual(set(eq), {"preamp", "bands", "warnings"})
+        self.assertAlmostEqual(eq["preamp"], c["preamp"], places=2)
+        self.assertEqual([(b["type"], round(b["fc"], 1)) for b in eq["bands"]],
+                         [(f["type"], round(f["fc"], 1)) for f in c["filters"]])
+        self.assertTrue(all(b["enabled"] for b in eq["bands"]))
+        # the fit comes back as an editable EQ whose APO text reads back to the same bands
+        text = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))["text"]
+        back = json.loads(self.bridge.eq_from_text(text))
+        self.assertEqual(back["warnings"], [])
+        self.assertEqual([(b["type"], round(b["gain"], 2)) for b in back["bands"]],
+                         [(b["type"], round(b["gain"], 2)) for b in eq["bands"]])
+
     def test_headphone_kind_is_separate(self):
         st = json.loads(self.bridge.state("headphone"))
         self.assertEqual((st["kind"], st["noun"], st["index_count"]), ("headphone", "headphone", 0))

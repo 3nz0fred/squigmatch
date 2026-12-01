@@ -297,3 +297,46 @@ def _curves(s) -> dict:
         "error_after": _number(c["error_after"]) if both and filters else None,
         "warn": c["warn"], "fit_ok": bool(c["fit_ok"]),
     }
+
+
+# ---------------------------------------------------------------------------------------------- manual EQ
+def _eq_arg(json_eq):
+    """A manual EQ from its JSON text (or dict): {"preamp", "bands": [{"type", "fc", "gain", "q", "enabled"}]}."""
+    from squigmatch import manual_eq
+    return manual_eq.ManualEq.from_dict(json.loads(json_eq) if isinstance(json_eq, str) else dict(json_eq))
+
+
+def eq_from_text(text: str) -> str:
+    """APO / AutoEq ParametricEQ text -> JSON {"preamp", "bands", "warnings"}. Never raises on bad lines."""
+    from squigmatch import manual_eq
+    eq, warnings = manual_eq.ManualEq.from_text(text)
+    return _dump({**eq.to_dict(), "warnings": warnings})
+
+
+def eq_export(json_eq, fmt: str) -> str:
+    """JSON {"name", "text"}. fmt: "apo", "autoeq" or "wavelet" (Wavelet GraphicEQ, no preamp)."""
+    from squigmatch import export
+    eq = _eq_arg(json_eq)
+    if fmt == "apo":
+        name, text = "Manual EQ.txt", eq.to_apo_text()
+    elif fmt == "autoeq":
+        name, text = "Manual EQ.txt", eq.to_autoeq_text()
+    elif fmt == "wavelet":
+        name, text = "Manual EQ (Wavelet).txt", export.wavelet_from_filters(eq.to_filters())
+    else:
+        raise ValueError(f"unknown format {fmt!r}")
+    return _dump({"name": name, "text": text})
+
+
+def eq_from_fit(kind: str) -> str:
+    """The current session's fitted filters (fit plus preferences) as a manual EQ JSON {"preamp", "bands"}."""
+    from squigmatch import dsp, manual_eq
+    k = _kind(kind)
+    with k.lock:
+        filters = k.session.all_filters()
+    kept = manual_eq.strongest_filters(filters)
+    preamp = dsp.preamp_for(kept) if kept else 0.0
+    out = manual_eq.ManualEq.from_filters(kept, preamp).to_dict()
+    out["warnings"] = ([f"The fit has {len(filters)} filters; the editor kept the {len(kept)} strongest."]
+                       if len(kept) < len(filters) else [])
+    return _dump(out)

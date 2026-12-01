@@ -281,7 +281,7 @@ class SelfTestTests(unittest.TestCase):
         """, SQUIGMATCH_HOME=str(home))
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         got = json.loads(report.read_text(encoding="utf-8"))
-        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones"]))
+        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones", "EQ editor"]))
         self.assertEqual(got["audio"], audio.AUDIO_AVAILABLE)
         self.assertFalse((home / "error.log").exists())
 
@@ -293,7 +293,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("DONE", out, r.stderr[-3000:])
         self.assertNotIn("DIALOG", out)
-        self.assertIn("TABS ['IEMs', 'Headphones']", out)
+        self.assertIn("TABS ['IEMs', 'Headphones', 'EQ editor']", out)
         self.assertIn("PROFILE Performer 8s to Monarch MkIV", out)
         self.assertIn("PLACEBO True | Fit EQ  ·  placebo strength", out)
         self.assertIn("FIT 40 40", out)

@@ -66,3 +66,16 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 ```
 Curve arrays are dB values on `freqs` (level-matched exactly as the PC app shows them); `null` when that
 curve doesn't exist yet (`eq` is null with no filters; `post`/`err` null until both sides are loaded).
+
+## Manual EQ
+The manual EQ editor's model is `squigmatch/manual_eq.py` (no Qt); these three functions move EQs between the
+app and the text files. The curve maths for the editor runs in Kotlin, so only text I/O goes through Python.
+An EQ is passed as JSON: `{"preamp": -5.8, "bands": [{"type": "PK", "fc": 105, "gain": 4.1, "q": 0.7, "enabled": true}]}`
+with `type` one of `PK`, `LSC`, `HSC`; `enabled: false` is a bypassed band (kept, but not in curves or the
+Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, preamp -30...0 dB.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. |
+| `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Raises `ValueError` for an unknown format. |
+| `eq_from_fit(kind)` | JSON `{"preamp", "bands", "warnings"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. A fit with more than 12 filters opens with its 12 strongest (largest |gain|) and a note in `warnings`. |

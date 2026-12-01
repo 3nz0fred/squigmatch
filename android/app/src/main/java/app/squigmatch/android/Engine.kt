@@ -37,6 +37,15 @@ class Engine private constructor(private val bridge: PyObject) {
     fun stop(kind: String) { bridge.callAttr("stop", kind) }
     fun export(kind: String, format: String): ExportedFile = json.decodeFromString(call("export", kind, format))
 
+    /** Parses Equalizer APO / AutoEQ text (or anything the bridge reads) into an EQ. Throws [EngineError]. */
+    fun eqFromText(text: String): EqDocument = json.decodeFromString(call("eq_from_text", text))
+
+    /** The fitted EQ of [kind] ("iem" or "headphone") as an editable EQ. Throws [EngineError] with no fit. */
+    fun eqFromFit(kind: String): EqDocument = json.decodeFromString(call("eq_from_fit", kind))
+
+    /** The EQ as file text in [format] ("apo", "autoeq" or "wavelet"); [eqJson] is an [EqDocument] as JSON. */
+    fun eqExport(eqJson: String, format: String): ExportedFile = json.decodeFromString(call("eq_export", eqJson, format))
+
     private fun call(name: String, vararg args: Any): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {

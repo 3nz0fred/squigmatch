@@ -1,0 +1,51 @@
+# Manual EQ editor (phase 4)
+
+Edit a parametric EQ by hand, up to **12 bands**, on PC and Android, with the graph updating instantly.
+A fitted EQ can be opened in the editor and refined; an edited EQ is used for listening, exports and pushing to
+Equalizer APO exactly like a fitted one.
+
+## Model (shared, `squigmatch/manual_eq.py`)
+* `Band(type, fc, gain, q, enabled=True)`; type is `PK` (peak), `LSC` (low shelf) or `HSC` (high shelf).
+  Limits: fc 20–20 000 Hz, gain −30…+30 dB, Q 0.1–30 (shelves 0.4–1.5 is *recommended*, not enforced).
+* `ManualEq(bands, preamp)`: add (at a frequency, defaults PK 0 dB Q 1.0), remove, duplicate, move, set fields
+  (clamped), bypass, sort by frequency, flatten (all gains 0), reset. Max 12 bands. A fit with more filters opens with its 12 strongest.
+* Curve: `response_db(freqs)` of the enabled bands (dsp.cascade_db); per-band curves for highlighting.
+* Clipping: `peak_db()` = highest point of the curve + preamp; `clipping_over_db()` = max(0, peak); `avoid_clipping()`
+  sets preamp = −(highest point of the curve), rounded down to 0.1 dB.
+* Undo / redo: every change is one step (drags are coalesced by the UI: begin/end), 100 steps.
+* Text: `from_text(text)` reads Equalizer APO / AutoEQ ParametricEQ (`Preamp: -5.8 dB`,
+  `Filter 1: ON PK Fc 105 Hz Gain 4.1 dB Q 0.70`, LS/LSC/HS/HSC/PK/PEQ, OFF = bypassed, `Filter:` without number);
+  `to_apo_text()`, `to_autoeq_text()` (same format, AutoEQ header), Wavelet GraphicEQ via export.py.
+* `from_filters(filters, preamp)` / `to_filters()` bridge to the fitted-EQ world (PEQFilter).
+
+## Look (both apps; dark first, follows the app theme)
+* **Graph**: log 20 Hz–20 kHz, ±12 dB (grows to ±24 when a band needs it), faint grid, region names along the top.
+  The total EQ curve is a thick accent line. Each band is a **numbered circle in its band colour** (palette cycles:
+  red #FF6B6B, orange #FF9F43, yellow #FECA57, lime #A3E635, teal #34D399, cyan #22D3EE, blue #60A5FA,
+  indigo #818CF8, violet #C084FC, pink #F472B6). The **selected band** gets a halo and its own curve drawn and
+  shaded in its colour. Bypassed bands are drawn hollow/dim.
+* Optional overlays when a source/target pair is loaded: target, source and source + EQ (toggle).
+* **Interaction**: drag a node = frequency (x) and gain (y); wheel over a node (PC) / pinch on it (Android) = Q;
+  double-click / double-tap empty graph = add a band there; right-click / long-press a node = menu (bypass,
+  duplicate, delete, shape). Click a node = select.
+* **Band inspector** under the graph: `Band ⓝ ‹ ›`, Shape dropdown, Frequency (− value +, Hz), Gain (− value +, dB),
+  Width Q (− value +), Bypass. Typed values are accepted; +/− step: freq ×2^(1/12), gain 0.1 dB, Q 0.05.
+* **Band controls** panel with three views:
+  * **Knobs**: one card per band — number badge in its colour, Bypass, Shape dropdown, a large Gain knob with its
+    value, small Frequency and Q knobs with values. Cards scroll horizontally.
+  * **Faders**: vertical gain faders side by side, with frequency below each.
+  * **Table**: #, shape, frequency, gain, Q, bypass, delete — all editable inline.
+  * Header shows "N bands · M enabled", **+ Add band**.
+* **Preamp** row: slider (−30…0 dB) + value; a warning "Clipping risk — x.x dB over" when the curve + preamp > 0 dB,
+  and an **Avoid clipping** button.
+* **Tools** menu: Undo, Redo, Load from fit, Flatten, Sort by frequency, Import file…, Paste from clipboard,
+  Export / Copy (APO, AutoEQ, Wavelet), Reset.
+
+## Where it lives
+* **PC**: a third top tab **EQ editor** next to IEMs and Headphones. "Open in editor" on a workspace copies its EQ in.
+  Push to Equalizer APO and the A/B player use the editor's EQ while that tab is active.
+* **Android**: an **EQ editor** screen opened from the Result card ("Edit by hand") or the top bar; Save / Share /
+  Copy export the edited EQ. The curve maths runs in Kotlin (instant while dragging); import/export text goes
+  through the Python bridge so both apps read and write identical files.
+
+Later phases reuse this editor: presets & library (phase 5), device USER slots and live sync (phase 6).

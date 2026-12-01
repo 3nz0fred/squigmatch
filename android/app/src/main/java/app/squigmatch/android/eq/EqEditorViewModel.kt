@@ -1,0 +1,220 @@
+package app.squigmatch.android.eq
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.squigmatch.android.Engine
+import app.squigmatch.android.EqBandDto
+import app.squigmatch.android.EqDocument
+import app.squigmatch.android.ExportedFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.round
+
+/** Export formats the engine writes, in menu order. */
+val EQ_FORMATS: List<Pair<String, String>> = listOf(
+    "apo" to "Equalizer APO",
+    "autoeq" to "AutoEQ",
+    "wavelet" to "Wavelet (GraphicEQ)",
+)
+
+/** Undo / redo depth. */
+const val UNDO_STEPS = 100
+
+/** What the editor screen shows. [message] is a one-off line for the snackbar (see [EqEditorViewModel.consumeMessage]). */
+data class EqEditorUi(
+    val eq: EqState = EqState(),
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val format: String = "apo",
+    val message: String? = null,
+)
+
+/**
+ * The manual EQ editor's state, kept for the whole run of the app (so leaving the screen keeps the edits).
+ *
+ * Every change is one undo step, except while a drag is running: [beginEdit] takes one snapshot, the
+ * changes in between are not recorded, and [endEdit] drops that snapshot again when nothing changed.
+ * The curve maths runs in Kotlin; the text in and out goes through the engine bridge.
+ */
+class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
+    private val _ui = MutableStateFlow(EqEditorUi())
+    val ui: StateFlow<EqEditorUi> = _ui.asStateFlow()
+
+    private val past = ArrayDeque<EqState>()
+    private val future = ArrayDeque<EqState>()
+    private var editing = false
+
+    private val current: EqState get() = _ui.value.eq
+
+    // ------------------------------------------------------------------ history
+
+    private fun publish(eq: EqState) = _ui.update {
+        it.copy(eq = eq, canUndo = past.isNotEmpty(), canRedo = future.isNotEmpty())
+    }
+
+    /** One undo step for [next] (none while a drag is running, and none when the content did not change). */
+    private fun commit(next: EqState) {
+        if (next.sameContent(current)) return publish(next)
+        if (!editing) {
+            past.addLast(current)
+            trimHistory()
+            future.clear()
+        }
+        publish(next)
+    }
+
+    private fun mutate(change: (EqState) -> EqState) = commit(change(current))
+
+    private fun trimHistory() {
+        while (past.size > UNDO_STEPS) past.removeFirst()
+    }
+
+    /** Starts one undo step for a drag or slider move. Repeated calls before [endEdit] do nothing. */
+    fun beginEdit() {
+        if (editing) return
+        editing = true
+        past.addLast(current)
+        trimHistory()
+        future.clear()
+        publish(current)
+    }
+
+    /** Ends the drag. When nothing changed, its undo step is dropped. */
+    fun endEdit() {
+        if (!editing) return
+        editing = false
+        if (past.isNotEmpty() && past.last().sameContent(current)) past.removeLast()
+        publish(current)
+    }
+
+    fun undo() {
+        if (editing || past.isEmpty()) return
+        future.addLast(current)
+        publish(past.removeLast())
+    }
+
+    fun redo() {
+        if (editing || future.isEmpty()) return
+        past.addLast(current)
+        trimHistory()
+        publish(future.removeLast())
+    }
+
+    // ------------------------------------------------------------------ editing (instant, no history by itself)
+
+    /** Selects band [i] (or none). Not an undo step. */
+    fun select(i: Int) = publish(current.select(i))
+
+    /** Changes band [i]. One step, unless a drag is running. */
+    fun edit(i: Int, change: (EqBand) -> EqBand) = mutate { it.edit(i, change) }
+
+    fun setPreamp(value: Double) = mutate { it.setPreamp(value) }
+
+    fun avoidClipping() = mutate { it.avoidClipping() }
+
+    /** A new band in the widest gap between the existing ones. */
+    fun addBand() {
+        if (current.isFull) return say(fullMessage())
+        mutate { it.add(it.suggestFrequency()) }
+    }
+
+    /** A band at [freq] Hz with [gain] dB (double-tap on the graph). */
+    fun addAt(freq: Double, gain: Double) {
+        if (current.isFull) return say(fullMessage())
+        mutate { it.add(freq.round1(), gain.round1()) }
+    }
+
+    fun remove(i: Int) = mutate { it.remove(i) }
+
+    fun duplicate(i: Int) {
+        if (current.isFull) return say(fullMessage())
+        mutate { it.duplicate(i) }
+    }
+
+    fun toggleBypass(i: Int) = mutate { it.toggleBypass(i) }
+
+    fun sort() = mutate { it.sorted() }
+
+    fun flatten() = mutate { it.flattened() }
+
+    fun setFormat(key: String) = _ui.update { it.copy(format = key) }
+
+    private fun fullMessage() = "The EQ holds up to $MAX_BANDS bands."
+
+    // ------------------------------------------------------------------ messages
+
+    fun say(text: String) = _ui.update { it.copy(message = text) }
+
+    fun consumeMessage() = _ui.update { it.copy(message = null) }
+
+    // ------------------------------------------------------------------ engine (load and export)
+
+    /** Replaces the EQ with the one the engine fitted for [kind] (an undo step). */
+    fun loadFromFit(kind: String) {
+        viewModelScope.launch {
+            val doc = bridge { it.eqFromFit(kind) } ?: return@launch
+            loadDocument(doc, "Loaded the fitted EQ.")
+        }
+    }
+
+    /** Replaces the EQ with the one in [text] (Equalizer APO / AutoEQ text). */
+    fun paste(text: String) {
+        if (text.isBlank()) return say("The clipboard has no EQ text.")
+        viewModelScope.launch {
+            val doc = bridge { it.eqFromText(text) } ?: return@launch
+            loadDocument(doc, "Pasted the EQ.")
+        }
+    }
+
+    private fun loadDocument(doc: EqDocument, message: String) {
+        val bands = doc.bands.map { it.toBand() }
+        val kept = bands.take(MAX_BANDS)
+        mutate {
+            EqState(
+                bands = kept,
+                preamp = doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
+                selected = if (kept.isEmpty()) -1 else 0,
+            )
+        }
+        val notes = doc.warnings.toMutableList()
+        if (bands.size > MAX_BANDS) notes += "Only the first $MAX_BANDS bands were kept."
+        say(if (notes.isEmpty()) message else "$message ${notes.joinToString(" ")}")
+    }
+
+    /** The file text for the chosen format, or null (with a message) when the engine could not write it. */
+    suspend fun export(format: String): ExportedFile? {
+        val json = Engine.json.encodeToString(EqDocument.serializer(), current.toDocument())
+        return bridge { it.eqExport(json, format) }
+    }
+
+    /** Runs an engine call on the IO dispatcher; failures become a message and null. */
+    private suspend fun <T> bridge(block: (Engine) -> T): T? = withContext(Dispatchers.IO) {
+        try {
+            block(Engine.get(getApplication()))
+        } catch (e: Engine.EngineError) {
+            say(e.message ?: "Something went wrong.")
+            null
+        } catch (e: Exception) {
+            say(e.message ?: "Something went wrong.")
+            null
+        }
+    }
+}
+
+// ------------------------------------------------------------------ conversions
+
+private fun EqBandDto.toBand(): EqBand = EqBand(type, fc, gain, q, enabled).clamped()
+
+/** The EQ as the engine's JSON document (warnings are the engine's, so none are sent). */
+fun EqState.toDocument(): EqDocument = EqDocument(
+    preamp = preamp,
+    bands = bands.map { EqBandDto(it.type, it.fc, it.gain, it.q, it.enabled) },
+)
+
+private fun Double.round1(): Double = round(this * 10.0) / 10.0

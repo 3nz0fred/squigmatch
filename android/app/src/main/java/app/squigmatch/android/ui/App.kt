@@ -15,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.squigmatch.android.eq.EqEditorScreen
+import app.squigmatch.android.eq.EqEditorViewModel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -57,6 +61,7 @@ fun SquigMatchApp(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     var inSettings by rememberSaveable { mutableStateOf(false) }
     var jumpToAbout by rememberSaveable { mutableStateOf(false) }
+    var inEditor by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.error) {
         val e = state.error ?: return@LaunchedEffect
@@ -80,20 +85,38 @@ fun SquigMatchApp(vm: MainViewModel) {
 
     BackHandler(enabled = inSettings) { inSettings = false }
 
-    if (inSettings) {
-        SettingsScreen(
+    // The EQ editor's state lives in its own ViewModel for the whole run of the app.
+    val eqVm: EqEditorViewModel = viewModel()
+
+    when {
+        inEditor -> EqEditorScreen(vm = eqVm, kind = state.kind, chart = state.chart, onBack = { inEditor = false })
+        inSettings -> SettingsScreen(
             state = state, settings = settings, vm = vm, snackbar = snackbar,
             jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
             onBack = { inSettings = false },
         )
-    } else {
-        MainScreen(state = state, vm = vm, snackbar = snackbar, onSettings = { inSettings = true })
+        else -> MainScreen(
+            state = state, vm = vm, snackbar = snackbar,
+            onSettings = { inSettings = true },
+            onEditor = { inEditor = true },
+            onEditByHand = {
+                eqVm.loadFromFit(state.kind)
+                inEditor = true
+            },
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MainScreen(state: UiState, vm: MainViewModel, snackbar: SnackbarHostState, onSettings: () -> Unit) {
+private fun MainScreen(
+    state: UiState,
+    vm: MainViewModel,
+    snackbar: SnackbarHostState,
+    onSettings: () -> Unit,
+    onEditor: () -> Unit,
+    onEditByHand: () -> Unit,
+) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val colors = ChartColors.fromScheme()
     val engine = state.engine
@@ -105,6 +128,9 @@ private fun MainScreen(state: UiState, vm: MainViewModel, snackbar: SnackbarHost
                 title = { Text("SquigMatch") },
                 subtitle = { Text("Make one sound like another") },
                 actions = {
+                    IconButton(onClick = onEditor) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "EQ editor")
+                    }
                     IconButton(onClick = vm::reindex, enabled = state.indexReady) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Re-index the database")
                     }
@@ -155,7 +181,7 @@ private fun MainScreen(state: UiState, vm: MainViewModel, snackbar: SnackbarHost
                 item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem()) }
                 item(key = "fit") { FitCard(state, engine, vm, Modifier.animateItem()) }
                 if (state.chart != null) {
-                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem()) }
+                    item(key = "result") { ResultCard(state, engine, onEditByHand, Modifier.animateItem()) }
                     item(key = "export") { ExportCard(engine, vm, Modifier.animateItem()) }
                 }
             }

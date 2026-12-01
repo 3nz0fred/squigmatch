@@ -14,6 +14,19 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Manual EQ editor** (PC: new *EQ editor* tab; Android: *Edit by hand* on the result, or the EQ editor button),
+  up to 12 bands:
+  - Graph with numbered, coloured band points: drag to set frequency and gain, mouse wheel / pinch for Q,
+    double-click to add a band, right-click / long-press for bypass, duplicate, delete and shape. The selected
+    band's own curve is shaded; optionally shows the loaded source and target behind.
+  - Band inspector (shape, frequency, gain, Q, bypass) and three views of every band: **Knobs**, **Faders** and
+    **Table**.
+  - Preamp with a clipping warning and **Avoid clipping**; undo / redo.
+  - **Load from fit** (a fit with more than 12 bands keeps its 12 strongest), import or paste Equalizer APO /
+    AutoEQ text, export or copy APO, AutoEQ and Wavelet files, and **Push to Equalizer APO** on PC. The PC A/B
+    player plays the edited EQ while the editor is open.
+
 ## [8.2.0-beta.2] - 2026-11-30
 
 ### Fixed

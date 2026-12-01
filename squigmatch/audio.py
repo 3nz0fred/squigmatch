@@ -74,6 +74,7 @@ class AudioEngine:
         # (sos, eq_gain, bypass_gain) - replaced atomically by _publish()
         self._state = (_IDENTITY_SOS, 1.0, 1.0)
         self._filters: list = []
+        self._preamp_db: float | None = None   # None: the preamp that keeps the EQ from clipping
         self._buffers: dict[str, np.ndarray] = {}
         self._band_power: dict[str, np.ndarray] = {}
         # callback-owned
@@ -108,15 +109,17 @@ class AudioEngine:
             self._band_power[name] = dsp.grid_band_power(freqs, psd.sum(axis=1))
         return self._band_power[name]
 
-    def set_filters(self, filters):
+    def set_filters(self, filters, preamp_db: float | None = None):
+        """The EQ to play. `preamp_db` (optional) replaces the automatic clip-free preamp, e.g. a manual EQ's."""
         self._filters = list(filters)
+        self._preamp_db = preamp_db
         self._publish()
 
     def _publish(self):
         """Compute the new DSP state, then publish it with one assignment."""
         filters = self._filters
         sos = dsp.filters_to_sos(filters, self.fs)
-        preamp_db = dsp.preamp_for(filters, fs=self.fs)
+        preamp_db = dsp.preamp_for(filters, fs=self.fs) if self._preamp_db is None else self._preamp_db
         eq_db = dsp.cascade_db(filters, fs=self.fs)
         # K-weighted loudness of the EQ path relative to the raw signal, for the signal that is playing
         eq_path_loudness_db = dsp.loudness_gain_db(eq_db, self.band_power(self.source)) + preamp_db

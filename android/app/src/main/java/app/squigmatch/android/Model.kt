@@ -108,3 +108,21 @@ data class FitProgress(
 
 @Serializable
 data class ExportedFile(val name: String, val text: String)
+
+/** One band as the engine's EQ JSON has it (see docs/manual-eq.md). */
+@Serializable
+data class EqBandDto(
+    val type: String = "PK",
+    val fc: Double = 1000.0,
+    val gain: Double = 0.0,
+    val q: Double = 1.0,
+    val enabled: Boolean = true,
+)
+
+/** An EQ as the engine reads and writes it: {"preamp", "bands", "warnings"}. */
+@Serializable
+data class EqDocument(
+    val preamp: Double = 0.0,
+    val bands: List<EqBandDto> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
