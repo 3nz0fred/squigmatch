@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [8.3.0-beta.2] - 2026-12-01
+
 ### Fixed
 - The release smoke test still expected only the IEMs and Headphones tabs, so 8.3.0-beta.1 was never published.
 
@@ -344,7 +346,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.3.0-beta.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.3.0-beta.2...HEAD
+[8.3.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.3.0-beta.2
 [8.3.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.3.0-beta.1
 [8.2.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.2.0-beta.2
 [8.2.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.2.0-beta.1
