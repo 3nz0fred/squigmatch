@@ -278,7 +278,7 @@ class IndexCacheTests(CacheTestBase):
         self.assertEqual(get.call_args[0][0], op.AUTOEQ_INDEX_URL)
         self.assertEqual(get.call_args[1]["timeout"], 30)
         self.assertIn("Sennheiser HD 650", text)
-        self.assertEqual(op._session().headers["User-Agent"], "SquigMatch")
+        self.assertEqual(op._session().headers["User-Agent"], squig.USER_AGENT)
 
 
 if __name__ == "__main__":

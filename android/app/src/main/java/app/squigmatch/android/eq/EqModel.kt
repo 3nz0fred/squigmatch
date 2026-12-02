@@ -114,26 +114,67 @@ data class EqState(
 
 // ---- curve, clipping
 
-/** Dense grid for the peak search: DC, then 2 Hz to 24 kHz log-spaced (covers a shelf's full boost). */
-private val PEAK_GRID: DoubleArray = run {
-    val points = 800
-    val lo = 2.0
-    val hi = 24_000.0
-    val ratio = hi / lo
-    DoubleArray(points + 1) { i -> if (i == 0) 0.0 else lo * exp(ln(ratio) * (i - 1) / (points - 1)) }
+/**
+ * The peak search, same method as dsp.peak_gain_db: a dense grid (DC, then 5000 log-spaced points from 2 Hz to
+ * Nyquist) plus each band's centre, then the best 8 candidates refined locally with 129 points each.
+ */
+private const val PEAK_POINTS = 5000
+private const val REFINE_TOP = 8
+private const val REFINE_POINTS = 129
+private const val NYQUIST = EQ_FS / 2.0
+
+private val PEAK_GRID: DoubleArray = DoubleArray(PEAK_POINTS + 1) { i ->
+    if (i == 0) 0.0 else 2.0 * Math.pow(NYQUIST / 2.0, (i - 1) / (PEAK_POINTS - 1.0))
+}
+private val PEAK_W = DoubleArray(PEAK_GRID.size) { 2.0 * Math.PI * PEAK_GRID[it] / EQ_FS }
+private val PEAK_C1 = DoubleArray(PEAK_GRID.size) { kotlin.math.cos(PEAK_W[it]) }
+private val PEAK_S1 = DoubleArray(PEAK_GRID.size) { kotlin.math.sin(PEAK_W[it]) }
+private val PEAK_C2 = DoubleArray(PEAK_GRID.size) { kotlin.math.cos(2.0 * PEAK_W[it]) }
+private val PEAK_S2 = DoubleArray(PEAK_GRID.size) { kotlin.math.sin(2.0 * PEAK_W[it]) }
+
+private fun sumDb(filters: List<BiquadCoefficients>, f: Double): Double {
+    var sum = 0.0
+    for (c in filters) sum += Biquad.responseDb(c, f)
+    return sum
 }
 
-/** Highest point of the enabled bands' summed response (dB), from DC to 24 kHz, centres included. */
+/** Highest point of the enabled bands' summed response (dB), from DC to Nyquist, centres included. */
 fun curvePeakDb(bands: List<EqBand>): Double {
     val enabled = bands.filter { it.enabled }
     if (enabled.isEmpty()) return 0.0
     val filters = enabled.map { Biquad.coefficients(it) }
-    val freqs = PEAK_GRID + enabled.map { it.fc }.toDoubleArray()
-    var best = Double.NEGATIVE_INFINITY
-    for (f in freqs) {
+    val n = PEAK_GRID.size
+    val resp = DoubleArray(n)
+    for (i in 0 until n) {
         var sum = 0.0
-        for (c in filters) sum += Biquad.responseDb(c, f)
-        if (sum > best) best = sum
+        for (c in filters) sum += Biquad.responseDbAt(c, PEAK_C1[i], PEAK_S1[i], PEAK_C2[i], PEAK_S2[i])
+        resp[i] = sum
+    }
+    var best = Double.NEGATIVE_INFINITY
+    // Candidates to refine: (lower, upper) frequency bounds and the response there; keep the top few.
+    val candLo = DoubleArray(REFINE_TOP); val candHi = DoubleArray(REFINE_TOP)
+    val candVal = DoubleArray(REFINE_TOP) { Double.NEGATIVE_INFINITY }
+    fun offer(value: Double, lo: Double, hi: Double) {
+        if (value > best) best = value
+        var worst = 0
+        for (j in 1 until REFINE_TOP) if (candVal[j] < candVal[worst]) worst = j
+        if (value > candVal[worst]) { candVal[worst] = value; candLo[worst] = lo; candHi[worst] = hi }
+    }
+    for (i in 0 until n) offer(resp[i], PEAK_GRID[maxOf(i - 1, 0)], PEAK_GRID[minOf(i + 1, n - 1)])
+    for (band in enabled) {
+        val fc = band.fc.coerceIn(1.0, NYQUIST)
+        var j = java.util.Arrays.binarySearch(PEAK_GRID, fc)
+        if (j < 0) j = -j - 2
+        j = j.coerceIn(0, n - 2)
+        offer(sumDb(filters, fc), PEAK_GRID[j], PEAK_GRID[j + 1])
+    }
+    for (k in 0 until REFINE_TOP) {
+        if (candVal[k] == Double.NEGATIVE_INFINITY || candHi[k] <= candLo[k]) continue
+        for (m in 0 until REFINE_POINTS) {
+            val f = candLo[k] + (candHi[k] - candLo[k]) * m / (REFINE_POINTS - 1.0)
+            val v = sumDb(filters, f)
+            if (v > best) best = v
+        }
     }
     return best
 }

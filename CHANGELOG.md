@@ -14,6 +14,32 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+Hardening release, from an external review of 8.4 (see `docs/review-8.4-response.md`).
+
+### Security
+- **Android: new private signing key.** Earlier APKs were signed with a key that was public in the repository.
+  **Android users must uninstall the old app once and install this version** (export or note your saved lists
+  first). Updates install in place again after that.
+- Every release now carries `SHA256SUMS` and an Ed25519 signature. The Windows updater refuses unsigned releases
+  and any download that doesn't match, and deletes it.
+- Pushing to Equalizer APO with admin rights no longer runs a script from the Temp folder. The commands and a
+  hash of every file go straight to the elevated process; a file changed in the meantime is refused. The window
+  stays responsive while the UAC prompt is open.
+- OPRA presets are downloaded over HTTPS. The update script copes with `%` in folder names.
+
+### Fixed
+- Clicks: switching A/B, changing the signal and changing the number of bands now crossfade (25 ms).
+- PC and Android agree on the preamp after loading a fit, and on the clipping peak (Android now searches as
+  finely as the PC).
+- Imported EQ files: a shelf without a Q gets 0.707 (not 1.0), and when a file has more than 12 bands the 12
+  strongest are kept, not the first 12.
+- Android: switching IEMs/Headphones no longer drops a pending update or download; Variant and Every reviewer
+  now work for saved items; the IEMs/Headphones switch waits for the engine; a failed engine start says so.
+- Faster: dragging EQ points redraws at most once a frame; the main window does one peak search per change
+  instead of three; replaced background tasks are stopped instead of left to finish.
+- The "Difference" listening mode explains that it includes the EQ's phase shift.
+- The app sends its real version to the measurement sites.
+
 ## [8.4.0-beta.1] - 2026-12-02
 
 ### Added

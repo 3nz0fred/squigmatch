@@ -4,9 +4,16 @@ SquigMatch itself keeps running as the normal user. When Windows refuses a write
 temporary folder and one elevated PowerShell copies them into place, so Windows shows its usual "Do you want
 to allow this app to make changes?" prompt once per push. The bytes are copied as they are: nothing is
 re-encoded on the way.
+
+The staging folder can be written by any program running as the user, so the elevated side trusts nothing in it:
+the commands travel on its command line (-EncodedCommand, which nothing else can change once it is started), with
+the SHA-256 of every staged file. All files are read into memory and checked first; if any of them changed, nothing
+is copied. Nothing is written back into the staging folder (an error log there could be swapped for a link).
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import shutil
 import sys
@@ -32,15 +39,28 @@ def _ps_quote(path) -> str:
     return "'" + str(path).replace("'", "''") + "'"
 
 
-def build_script(pairs, log_path) -> str:
-    """The PowerShell that copies each staged file to its destination; any failure is logged and exits 1."""
-    lines = ["$ErrorActionPreference = 'Stop'", "try {"]
-    for staged, dest in pairs:
-        lines.append(f"    Copy-Item -LiteralPath {_ps_quote(staged)} -Destination {_ps_quote(dest)} -Force")
-    lines += ["    exit 0", "} catch {",
-              f"    $_.Exception.Message | Out-File -LiteralPath {_ps_quote(log_path)} -Encoding utf8",
-              "    exit 1", "}"]
+EXIT_CHANGED = 2       # a staged file changed after it was written: nothing copied
+EXIT_COPY_FAILED = 3   # a destination could not be written
+
+
+def build_script(items) -> str:
+    """PowerShell for [(staged, dest, sha256 hex)]: read and check every staged file, then write them all."""
+    lines = ["$ErrorActionPreference = 'Stop'", "$sha = [Security.Cryptography.SHA256]::Create()", "$data = @()"]
+    for staged, _dest, digest in items:
+        lines += [f"$b = [IO.File]::ReadAllBytes({_ps_quote(staged)})",
+                  "$h = ([BitConverter]::ToString($sha.ComputeHash($b))).Replace('-', '').ToLower()",
+                  f"if ($h -ne '{digest}') {{ exit {EXIT_CHANGED} }}",
+                  "$data += ,$b"]
+    lines.append("try {")
+    for n, (_staged, dest, _digest) in enumerate(items):
+        lines.append(f"    [IO.File]::WriteAllBytes({_ps_quote(dest)}, $data[{n}])")
+    lines += ["} catch {", f"    exit {EXIT_COPY_FAILED}", "}", "exit 0"]
     return "\r\n".join(lines) + "\r\n"
+
+
+def encoded_command(script: str) -> str:
+    """The -EncodedCommand form of a script: base64 of its UTF-16-LE text."""
+    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
 
 
 def _run_elevated(exe: str, params: str, timeout_s: float) -> int:
@@ -87,19 +107,20 @@ def write_files_as_admin(files: dict, timeout_s: float = 120.0, runner=None) -> 
         runner = _run_elevated
     stage = Path(tempfile.mkdtemp(prefix="squigmatch-admin-"))
     try:
-        pairs = []
+        items = []
         for i, (dest, data) in enumerate(files.items()):
             staged = stage / f"{i}.bin"
             staged.write_bytes(data)
-            pairs.append((staged, Path(dest)))
-        log = stage / "error.txt"
-        script = stage / "copy.ps1"
-        script.write_text(build_script(pairs, log), encoding="utf-8-sig")  # BOM: PowerShell 5 reads it as UTF-8
+            items.append((staged, Path(dest), hashlib.sha256(data).hexdigest()))
         powershell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                                   r"System32\WindowsPowerShell\v1.0\powershell.exe")
-        code = runner(powershell, f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"', timeout_s)
+        params = f"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded_command(build_script(items))}"
+        code = runner(powershell, params, timeout_s)
+        if code == EXIT_CHANGED:
+            raise ElevationFailed("A staged file was changed by another program before it could be copied, "
+                                  "so nothing was written.")
         if code != 0:
-            detail = log.read_text(encoding="utf-8-sig", errors="replace").strip() if log.exists() else ""
-            raise ElevationFailed(detail or f"The admin copy failed (exit code {code}).")
+            raise ElevationFailed(f"Windows could not write the files into place (exit code {code}): check that "
+                                  "the folder exists and the files aren't open in another program.")
     finally:
         shutil.rmtree(stage, ignore_errors=True)

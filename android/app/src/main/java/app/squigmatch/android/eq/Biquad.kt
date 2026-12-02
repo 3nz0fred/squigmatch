@@ -69,10 +69,11 @@ object Biquad {
     /** Magnitude in dB of one biquad at [freq] Hz. */
     fun responseDb(c: BiquadCoefficients, freq: Double): Double {
         val w = 2.0 * Math.PI * freq / EQ_FS
-        val c1 = cos(w)
-        val s1 = sin(w)
-        val c2 = cos(2.0 * w)
-        val s2 = sin(2.0 * w)
+        return responseDbAt(c, cos(w), sin(w), cos(2.0 * w), sin(2.0 * w))
+    }
+
+    /** As [responseDb] with the trig of w = 2 pi f / fs already worked out (for fixed grids). */
+    fun responseDbAt(c: BiquadCoefficients, c1: Double, s1: Double, c2: Double, s2: Double): Double {
         // z^-1 = cos w - j sin w, z^-2 = cos 2w - j sin 2w
         val numRe = c.b0 + c.b1 * c1 + c.b2 * c2
         val numIm = -(c.b1 * s1 + c.b2 * s2)

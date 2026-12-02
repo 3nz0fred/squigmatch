@@ -74,7 +74,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val e = io { Engine.get(getApplication()) } ?: return@launch
+            val e = io { Engine.get(getApplication()) }
+            if (e == null) {
+                _state.update { it.copy(status = "The engine couldn't start. Restart the app.", indexReady = false) }
+                return@launch
+            }
             engine = e
             refresh()
             applyStartupDefaults()
@@ -109,7 +113,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKind(newKind: String) {
         if (newKind == kind) return
-        _state.update { UiState(kind = newKind, status = "Loading…") }
+        searchJobs.values.forEach { it.cancel() }; searchJobs.clear()
+        loadJobs.values.forEach { it.cancel() }; loadJobs.clear()
+        loaded.clear()
+        // Per-kind state starts fresh; app-wide state (updates, downloads) carries over.
+        _state.update {
+            UiState(
+                kind = newKind, status = "Loading…",
+                updateCheck = it.updateCheck, startupUpdate = it.startupUpdate,
+                needsInstallPermission = it.needsInstallPermission, installPending = it.installPending,
+                downloading = it.downloading, downloadProgress = it.downloadProgress, error = it.error,
+            )
+        }
         viewModelScope.launch { refresh(); loadIndex() }
     }
 
@@ -138,34 +153,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(search = s.search + (side to s.searchOf(side).copy(searching = on)))
     }
 
+    /** What a side was loaded from, so Variant / Every-reviewer can reload it: an index id, or a saved item. */
+    private sealed interface Loaded {
+        data class Hit(val id: Int) : Loaded
+        data class Saved(val label: String, val list: String) : Loaded
+    }
+
+    private val loaded = mutableMapOf<String, Loaded>()
+
+    /** The id the engine's load() takes for [side]'s source (negative = saved item -(id + 1)), or null. */
+    private fun loadId(side: String): Int? = when (val l = loaded[side]) {
+        is Loaded.Hit -> l.id
+        is Loaded.Saved ->
+            _state.value.engine?.saved?.firstOrNull { it.label == l.label && it.list == l.list }?.let { -it.id - 1 }
+        null -> null
+    }
+
     /** Load a search hit (variant 0, or every reviewer's median when [every]). */
     fun pick(side: String, hit: SearchHit) {
         _state.update { s -> s.copy(search = s.search + (side to SearchState())) }
-        lastHit[side] = hit
-        load(side) { engine!!.load(kind, side, hit.id, 0, currentEvery(side)) }
+        load(side, Loaded.Hit(hit.id)) { engine!!.load(kind, side, hit.id, 0, currentEvery(side)) }
     }
 
-    private val lastHit = mutableMapOf<String, SearchHit>()
-
     fun setVariant(side: String, index: Int) {
-        val hit = lastHit[side] ?: return
-        load(side) { engine!!.load(kind, side, hit.id, index, currentEvery(side)) }
+        val id = loadId(side) ?: return
+        load(side, loaded[side]) { engine!!.load(kind, side, id, index, currentEvery(side)) }
     }
 
     fun setEvery(side: String, every: Boolean) {
-        val hit = lastHit[side] ?: return
+        val id = loadId(side) ?: return
         val variant = _state.value.engine?.side(side)?.variant ?: 0
-        load(side) { engine!!.load(kind, side, hit.id, variant, every) }
+        load(side, loaded[side]) { engine!!.load(kind, side, id, variant, every) }
     }
 
     fun loadSaved(side: String, item: SavedItem) {
-        lastHit.remove(side)
-        load(side) { engine!!.loadSaved(kind, side, item.id) }
+        load(side, Loaded.Saved(item.label, item.list)) { engine!!.loadSaved(kind, side, item.id) }
     }
 
     private fun currentEvery(side: String) = _state.value.engine?.side(side)?.every ?: false
 
-    private fun load(side: String, call: () -> EngineState) {
+    private fun load(side: String, ref: Loaded?, call: () -> EngineState) {
         loadJobs[side]?.cancel()
         val k = kind
         loadJobs[side] = viewModelScope.launch {
@@ -174,13 +201,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val s = io { call() }
             poll.cancel()
             _state.update { it.copy(loading = it.loading - side) }
-            if (s != null && k == kind) apply(s, "${side.replaceFirstChar { it.uppercase() }} loaded.")
+            if (s != null && k == kind) {
+                if (ref != null) loaded[side] = ref else loaded.remove(side)
+                apply(s, "${side.replaceFirstChar { it.uppercase() }} loaded.")
+            }
         }
     }
 
     fun swap() = mutate("Swapped.") { engine!!.swap(kind) }.also {
-        val a = lastHit[SOURCE]; val b = lastHit[TARGET]
-        lastHit.clear(); a?.let { lastHit[TARGET] = it }; b?.let { lastHit[SOURCE] = it }
+        val a = loaded[SOURCE]; val b = loaded[TARGET]
+        loaded.clear(); a?.let { loaded[TARGET] = it }; b?.let { loaded[SOURCE] = it }
     }
 
     fun toggleList(side: String, list: String) = mutate(null) { engine!!.toggleList(kind, side, list) }

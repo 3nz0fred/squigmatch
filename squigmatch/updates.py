@@ -5,6 +5,8 @@ The Stable channel only looks at releases that are not marked pre-release; Beta 
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import re
 import subprocess
@@ -92,7 +94,7 @@ def pick_update(releases, current: str, channel: str = "stable", asset_name: str
 
 def fetch_releases(timeout: float = 15.0) -> list:
     """All releases of the SquigMatch repository, newest first, as GitHub returns them."""
-    resp = requests.get(RELEASES_URL, headers=_HEADERS, timeout=timeout)
+    resp = requests.get(RELEASES_URL, params={"per_page": 100}, headers=_HEADERS, timeout=timeout)
     resp.raise_for_status()
     data = resp.json()
     if not isinstance(data, list):
@@ -154,6 +156,77 @@ def download(url: str, dest, progress=None, should_stop=None, timeout: float = 6
     return dest
 
 
+SUMS_NAME = "SHA256SUMS"
+SIG_NAME = "SHA256SUMS.sig"
+# The Ed25519 public key whose private half (a GitHub secret) signs SHA256SUMS in the release workflow.
+UPDATE_PUBLIC_KEY = "54b5oRHw9TAFjvW0bTG5xdeHH0rFb7Yze8DP/DsyIsc="
+
+
+class UpdateVerificationError(Exception):
+    """The download could not be shown to come from a SquigMatch release: it is deleted, never installed."""
+
+
+def parse_sums(text: str) -> dict:
+    """{file name: sha256 hex} from a sha256sum-style SHA256SUMS ("<hex>  <name>" or "<hex> *<name>")."""
+    out = {}
+    for line in text.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or len(parts[0]) != 64:
+            continue
+        out[parts[1].lstrip("*").strip()] = parts[0].lower()
+    return out
+
+
+def verified_sums(sums: bytes, signature_b64: str, public_b64: str | None = None) -> dict:
+    """The hashes in SHA256SUMS, only if its signature checks out; UpdateVerificationError otherwise."""
+    from . import ed25519
+    try:
+        sig = base64.b64decode(signature_b64.strip(), validate=True)
+        pub = base64.b64decode(public_b64 or UPDATE_PUBLIC_KEY, validate=True)
+    except (ValueError, TypeError):
+        raise UpdateVerificationError("The release signature is not readable.") from None
+    if not ed25519.verify(pub, sums, sig):
+        raise UpdateVerificationError("The release's file list is not signed by SquigMatch.")
+    return parse_sums(sums.decode("utf-8", "replace"))
+
+
+def _fetch_bytes(url: str, timeout: float = 30.0) -> bytes:
+    resp = requests.get(url, headers={"User-Agent": _HEADERS["User-Agent"]}, timeout=timeout)
+    resp.raise_for_status()
+    return resp.content
+
+
+def sha256_of(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_verified(release: dict, asset_name: str, dest, progress=None, should_stop=None) -> Path:
+    """Download `asset_name` from `release` into `dest`, but only keep it if the release's signed SHA256SUMS
+    lists it with the same hash. Releases made before signing began (no SHA256SUMS) are refused too."""
+    sums_url, sig_url, url = (asset_url(release, n) for n in (SUMS_NAME, SIG_NAME, asset_name))
+    if not url:
+        raise UpdateVerificationError(f"The release has no {asset_name}.")
+    if not sums_url or not sig_url:
+        raise UpdateVerificationError("This release is not signed, so it cannot be installed automatically. "
+                                      "Download it from the release page instead.")
+    expected = verified_sums(_fetch_bytes(sums_url), _fetch_bytes(sig_url).decode("ascii", "replace")).get(asset_name)
+    if not expected:
+        raise UpdateVerificationError(f"{asset_name} is not in the release's signed file list.")
+    path = download(url, dest, progress=progress, should_stop=should_stop)
+    if sha256_of(path) != expected:
+        try:
+            Path(path).unlink()
+        except OSError:
+            pass
+        raise UpdateVerificationError(f"The downloaded {asset_name} does not match the signed release; "
+                                      "it was deleted.")
+    return path
+
+
 def _relaunch_for(frozen: bool, executable: str, argv: list, main_spec_name: str) -> tuple[str, list]:
     args = list(argv[1:])
     if frozen:
@@ -171,7 +244,9 @@ def relaunch_command() -> tuple[str, list]:
 
 
 def _cmd_quote(text: str) -> str:
-    return '"' + str(text).replace('"', "") + '"'
+    """Quote a path for the batch file. Paths cannot hold `"`; `%` can (a user folder named a%b%c) and cmd expands
+    %NAME% even inside quotes, so it is doubled."""
+    return '"' + str(text).replace('"', "").replace("%", "%%") + '"'
 
 
 def replacement_script(target, new, pid: int, relaunch: list) -> str:

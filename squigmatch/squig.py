@@ -18,10 +18,10 @@ from pathlib import Path
 import numpy as np
 import requests
 
-from . import dsp
+from . import __version__, dsp
 from .measurements import Measurement
 
-USER_AGENT = "SquigMatch/7.1"
+USER_AGENT = f"SquigMatch/{__version__}"
 CONFIG_DIR = Path(os.environ.get("SQUIGMATCH_HOME", Path.home() / ".squigmatch"))
 INDEX_VERSION = 9  # bump whenever parse_phonebook changes what an entry looks like
 MEASUREMENT_CACHE = CONFIG_DIR / "measurements"
@@ -72,6 +72,8 @@ def index_cache_path(kind: str = KIND_IEM) -> Path:
 # ------------------------------------------------------------------------------------------
 
 _tls = threading.local()
+_sessions: dict[int, requests.Session] = {}  # thread id -> its session, so a finished pool's can be closed
+_sessions_lock = threading.Lock()
 
 
 def http() -> requests.Session:
@@ -80,7 +82,19 @@ def http() -> requests.Session:
         s = requests.Session()
         s.headers["User-Agent"] = USER_AGENT
         _tls.session = s
+        with _sessions_lock:
+            _sessions[threading.get_ident()] = s
     return s
+
+
+def _close_other_sessions() -> None:
+    """Close the sessions of every thread but this one (call after a pool has finished: its threads are gone)."""
+    me = threading.get_ident()
+    with _sessions_lock:
+        gone = [t for t in _sessions if t != me]
+        stale = [_sessions.pop(t) for t in gone]
+    for s in stale:
+        s.close()
 
 
 def _cache_path(url: str) -> Path:
@@ -387,6 +401,7 @@ def build_index(force_refresh=False, progress=None, max_workers=16, kind: str = 
                 pass
             if done % 10 == 0 or done == len(targets):
                 say(f"Indexed {done}/{len(targets)} databases ({len(entries):,} {noun})...")
+    _close_other_sessions()
     entries.sort(key=lambda e: e["label"].lower())
     if len(entries) > 50:
         _atomic_write(index_cache_path(kind), json.dumps(entries))

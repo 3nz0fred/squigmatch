@@ -5,13 +5,14 @@ The main window shows two of these: one for IEMs and one for headphones.
 from __future__ import annotations
 
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, Qt, QStringListModel
+from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox, QCompleter, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
@@ -124,6 +125,31 @@ def apo_config_dir(parent) -> Path | None:
     return Path(chosen) if chosen else None
 
 
+def _run_keeping_ui_alive(fn):
+    """Run fn() in a worker thread while the window keeps repainting (a local event loop), then return its result
+    or raise its exception. Used for the admin write: the UAC prompt can stay open for up to two minutes."""
+    box: dict = {}
+
+    def work():
+        try:
+            box["result"] = fn()
+        except BaseException as e:  # noqa: BLE001 - handed back to the caller below
+            box["error"] = e
+    thread = threading.Thread(target=work, name="squigmatch-admin-write", daemon=True)
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.setInterval(50)
+    timer.timeout.connect(lambda: loop.quit() if not thread.is_alive() else None)
+    thread.start()
+    timer.start()
+    loop.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    timer.stop()
+    thread.join()
+    if "error" in box:
+        raise box["error"]
+    return box.get("result")
+
+
 def write_protected(parent, status, files: dict, folder: Path) -> bool:
     """Write {path: bytes}, in order. Where Windows refuses (Program Files), ask for admin rights once and
     write them all that way. Returns False (with the reason shown) if nothing could be written."""
@@ -138,9 +164,8 @@ def write_protected(parent, status, files: dict, folder: Path) -> bool:
         QMessageBox.warning(parent, "Permission needed", f"There is no permission to write to {folder}.")
         return False
     status("Waiting for admin permission to write to Equalizer APO's folder…")
-    QGuiApplication.processEvents()
     try:
-        elevate.write_files_as_admin(files)
+        _run_keeping_ui_alive(lambda: elevate.write_files_as_admin(files))
         return True
     except elevate.ElevationCancelled:
         status("Not pushed: admin permission was declined, so nothing was changed.")
@@ -765,6 +790,9 @@ class Workspace(QWidget):
         card.add(row)
         self.mode_seg = Segmented(["A · Bypass", "B · EQ", "C · Difference"])
         self.mode_btns = dict(zip(AUDIO_MODES, self.mode_seg.buttons))
+        self.mode_btns["delta"].setToolTip("Plays only what the EQ changes: the EQ'd signal minus the original. "
+                                           "This includes the EQ's phase shift, so it is not silent where the "
+                                           "frequency response is flat.")
         self.mode_seg.clicked.connect(lambda i: self._set_mode(AUDIO_MODES[i]))
         card.add(self.mode_seg)
         self.loud_chk = Switch("Match loudness (K-weighted)")
@@ -1182,15 +1210,16 @@ class Workspace(QWidget):
         repolish(self.rig_warn)
         self.graph.set_data(c, self.summaries, self.min_spin.value(), self.max_spin.value())
 
-        self._update_metrics(c)
+        pre = dsp.preamp_for(c["filters"])  # one peak search per refresh, shared below
+        self._update_metrics(c, pre)
         self._update_range_table(c)
         self._update_filter_table()
         self._update_list_buttons()
-        self.export_view.setPlainText(self._apo_text(c))
+        self.export_view.setPlainText(self._apo_text(c, preamp=pre))
         if self.is_current():
-            self.audio.set_filters(c["filters"])
+            self.audio.set_filters(c["filters"], preamp_db=pre)
 
-    def _update_metrics(self, c):
+    def _update_metrics(self, c, preamp=None):
         if "err" not in c:
             for tile in self.stats.values():
                 tile.set("–")
@@ -1215,7 +1244,9 @@ class Workspace(QWidget):
                                   quality(post_t) if have_eq else None,
                                   "Up to 8 kHz the measurements are most trustworthy")
         self.stats["filters"].set(str(len(c["filters"])) if have_eq else "–")
-        self.stats["preamp"].set(f"{dsp.preamp_for(c['filters']):.1f} dB" if have_eq else "–", None,
+        if have_eq and preamp is None:
+            preamp = dsp.preamp_for(c["filters"])
+        self.stats["preamp"].set(f"{preamp:.1f} dB" if have_eq else "–", None,
                                  "Lowers the volume so boosts can't clip")
         notes = []
         if not have_eq:
@@ -1508,9 +1539,11 @@ class Workspace(QWidget):
             lines.append(f"Level-matched error <=8 kHz: {dsp.match_rmse(c['err'], trusted):.2f} dB")
         return lines
 
-    def _apo_text(self, c=None, profile=None):
+    def _apo_text(self, c=None, profile=None, preamp=None):
         c = c or self._curves_now()
-        return export.apo_text(c["filters"], dsp.preamp_for(c["filters"]), self._header(c, profile))
+        if preamp is None:
+            preamp = dsp.preamp_for(c["filters"])
+        return export.apo_text(c["filters"], preamp, self._header(c, profile))
 
     def _file_stem(self, suffix=""):
         return export.safe_filename(self.profile_name() + (f" ({suffix})" if suffix else ""))

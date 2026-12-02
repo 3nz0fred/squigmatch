@@ -25,12 +25,12 @@ from . import squig
 from .manual_eq import Band, ManualEq, _clean
 from .presets import Preset, eq_from_dict, _now
 
-OPRA_URL = "http://opra.roonlabs.net/database_v1.jsonl"
+OPRA_URL = "https://opra.roonlabs.net/database_v1.jsonl"
 AUTOEQ_INDEX_URL = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/INDEX.md"
 AUTOEQ_RESULTS_URL = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/"
 CACHE_TTL_S = 7 * 86400
 TIMEOUT_S = 30
-USER_AGENT = "SquigMatch"
+USER_AGENT = squig.USER_AGENT
 SOURCES = ("autoeq", "opra")
 LABELS = {"opra": "OPRA", "autoeq": "AutoEQ"}
 CREDITS = {

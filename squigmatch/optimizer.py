@@ -150,6 +150,9 @@ def _bounds_for(code: int, cfg: OptimizerConfig):
             (math.log10(q_lo), math.log10(q_hi))]
 
 
+_ABS2_FLOOR = 1e-300  # same floor as dsp.cascade_db, so log() can never see 0
+
+
 class _Problem:
     """Loss + exact gradient for a fixed set of filter types."""
 
@@ -173,11 +176,33 @@ class _Problem:
     def _poly(self, c0, c1, c2):
         return c0[:, None] + c1[:, None] * self.z1 + c2[:, None] * self.z2
 
-    def eq_db(self, x):
+    def band_curves(self, x):
+        """Each band's own dB response, shape (bands, grid); excludes base_eq."""
         p = np.asarray(x).reshape(-1, 3)
         b0, b1, b2, a0, a1, a2 = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self.codes, self.cfg.fs)
         n, d = self._poly(b0, b1, b2), self._poly(a0, a1, a2)
-        return dsp.DB_PER_LN_POWER * (np.log(dsp.abs2(n)) - np.log(dsp.abs2(d))).sum(axis=0)
+        return dsp.DB_PER_LN_POWER * (np.log(np.maximum(dsp.abs2(n), _ABS2_FLOOR))
+                                      - np.log(np.maximum(dsp.abs2(d), _ABS2_FLOOR)))
+
+    def eq_db(self, x):
+        return self.band_curves(x).sum(axis=0)
+
+    def loss_from(self, eq, p):
+        """The loss (no gradient) for a total response `eq` (base_eq included) and band params `p` (bands, 3).
+        Same terms as __call__; lets refine() score a band removal without rebuilding the response."""
+        cfg = self.cfg
+        r = eq - self.delta
+        r = r - np.sum(self.w * r) / self.wsum
+        loss = float(np.dot(self.w * r, r) / self.wsum)
+        ex = np.maximum(eq[self.cap] - eq[self.mid].mean() - cfg.treble_boost_cap_db, 0.0)
+        if ex.any():
+            loss += cfg.cap_penalty * float(np.dot(ex, ex)) / self.n_cap
+        mid_level = float(eq[self.mid].mean())
+        loss += cfg.level_penalty * mid_level * mid_level
+        g = p[:, 1]
+        loss += cfg.gain_penalty * float(np.dot(g, g))
+        over = np.maximum(p[:, 2] - self.log_q_soft, 0.0)
+        return loss + cfg.q_penalty * float(np.dot(over, over))
 
     def __call__(self, x):
         if self.should_stop is not None and self.should_stop():
@@ -188,7 +213,8 @@ class _Problem:
         k = p.shape[0]
         coeffs = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self.codes, cfg.fs)
         n, d = self._poly(*coeffs[:3]), self._poly(*coeffs[3:])
-        band_db = dsp.DB_PER_LN_POWER * (np.log(dsp.abs2(n)) - np.log(dsp.abs2(d)))
+        band_db = dsp.DB_PER_LN_POWER * (np.log(np.maximum(dsp.abs2(n), _ABS2_FLOOR))
+                                         - np.log(np.maximum(dsp.abs2(d), _ABS2_FLOOR)))
         eq = self.base_eq + band_db.sum(axis=0)
 
         # closed-form level offset (envelope theorem: gradient needs no extra term)
@@ -288,9 +314,10 @@ def _best_insertion(delta, base_eq, w, mask, cfg: OptimizerConfig, should_stop=N
     """Try a single new peaking band in each candidate region (other bands frozen) and keep the best.
 
     Cheap: each trial is a 3-parameter problem; the existing bands enter as a fixed response.
+    Returns (x or None, objective evaluations spent).
     """
     bnds = _bounds_for(0, cfg)
-    best_loss, best_x = math.inf, None
+    best_loss, best_x, evals = math.inf, None, 0
     for x0 in _candidate_regions(delta - base_eq, w, mask, cfg):
         prob = _Problem(delta, w, [0], cfg, should_stop, base_eq=base_eq)
         x0 = np.clip(x0, [b[0] for b in bnds], [b[1] for b in bnds])
@@ -299,9 +326,10 @@ def _best_insertion(delta, base_eq, w, mask, cfg: OptimizerConfig, should_stop=N
             loss, xb = float(res.fun), res.x
         except StopRequested:
             raise _Stopped(None)
+        evals += prob.evals
         if loss < best_loss:
             best_loss, best_x = loss, xb
-    return best_x
+    return best_x, evals
 
 
 def _to_filters(x, codes, round_values=True) -> list:
@@ -404,27 +432,35 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
             evals += prob.evals
 
     def loss_of(xv, cds):
+        nonlocal evals
+        evals += 1
         return _Problem(delta, w, cds, cfg)(np.asarray(xv, dtype=np.float64))[0] if cds else math.inf
 
     def refine(xv, cds, bnds):
         """Move the band that helps least to wherever a band would help most, keeping each move that pays.
         Greedy insertion places early bands before it knows where later ones go; this undoes that."""
+        nonlocal evals
         best = loss_of(xv, cds)
         peaking = [i for i, c in enumerate(cds) if c == 0]
         for _ in range(cfg.refine_rounds):
             if len(peaking) < 2:
                 break
             p = np.asarray(xv).reshape(-1, 3)
-            # the band whose removal costs least
+            # the band whose removal costs least: one curve per band, then total - band_i for each check
+            prob = _Problem(delta, w, cds, cfg)
+            curves = prob.band_curves(p.ravel())
+            total = curves.sum(axis=0)
             costs = []
             for i in peaking:
                 keep = [j for j in range(len(cds)) if j != i]
-                costs.append((loss_of(p[keep].ravel(), [cds[j] for j in keep]), i))
+                costs.append((prob.loss_from(total - curves[i], p[keep]), i))
+            evals += len(peaking)
             _, worst = min(costs)
             keep = [j for j in range(len(cds)) if j != worst]
             rest = p[keep].ravel()
             rest_codes = [cds[j] for j in keep]
-            x_new = _best_insertion(delta, eq_for(rest, rest_codes), w, mask, cfg, should_stop)
+            x_new, n_ev = _best_insertion(delta, eq_for(rest, rest_codes), w, mask, cfg, should_stop)
+            evals += n_ev
             if x_new is None:
                 break
             trial = p.copy()
@@ -456,7 +492,8 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
             if should_stop is not None and should_stop():
                 raise _Stopped(x)
             try:
-                x_new = _best_insertion(delta, eq_for(x, codes), w, mask, cfg, should_stop)
+                x_new, n_ev = _best_insertion(delta, eq_for(x, codes), w, mask, cfg, should_stop)
+                evals += n_ev
             except _Stopped:
                 raise _Stopped(x)
             x = np.r_[x, x_new]

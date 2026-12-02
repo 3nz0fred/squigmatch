@@ -347,7 +347,8 @@ class ParseTests(unittest.TestCase):
         text = "".join(f"Filter {k}: ON PK Fc {100 + k} Hz Gain 1 dB Q 1\n" for k in range(1, 16))
         eq, warnings = ManualEq.from_text(text)
         self.assertEqual(len(eq.bands), 12)
-        self.assertEqual(len(warnings), 3)
+        self.assertEqual(len(warnings), 1)  # one note: 15 found, the 12 strongest kept, 3 dropped
+        self.assertIn("3", warnings[0])
 
 
 class ExportTests(unittest.TestCase):

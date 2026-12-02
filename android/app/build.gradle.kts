@@ -35,7 +35,8 @@ android {
     }
 
     defaultConfig {
-        // Same id and signing key as the earlier (Toga) app: installs over it and keeps the saved lists.
+        // Same id as the earlier (Toga) app. Since 8.5 the signing key is private, so a build signed with the old
+        // public debug key cannot be updated in place: those users uninstall and reinstall once.
         applicationId = "app.squigmatch.squigmatch_mobile"
         minSdk = 24
         targetSdk = 36
@@ -44,19 +45,25 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Release builds are signed with the private SquigMatch key, which never lives in the repository: the release
+    // workflow unpacks it from a GitHub secret and passes its path and password in these variables. A local build
+    // without them is signed with this machine's own debug key (fine for testing, never published).
+    val releaseKeystore = System.getenv("SQUIGMATCH_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
     signingConfigs {
-        getByName("debug") {
-            storeFile = repoRoot.resolve("packaging/android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("SQUIGMATCH_KEYSTORE_PASSWORD")
+                keyAlias = "squigmatch"
+                keyPassword = System.getenv("SQUIGMATCH_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false   // Chaquopy reaches Kotlin/Java classes by name; R8 needs keep rules first
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

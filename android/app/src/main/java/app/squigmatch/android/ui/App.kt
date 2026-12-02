@@ -181,6 +181,7 @@ private fun MainScreen(
                     KINDS.forEach { (key, label) ->
                         ToggleButton(
                             checked = state.kind == key, onCheckedChange = { vm.setKind(key) },
+                            enabled = state.engine != null,  // not before the engine has started
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) { Text(label) }
                     }

@@ -505,6 +505,11 @@ class EqEditor(QWidget):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(400)
         self._save_timer.timeout.connect(self.save_now)
+        self._live_timer = QTimer(self)            # at most one heavy refresh per ~frame during a drag
+        self._live_timer.setSingleShot(True)
+        self._live_timer.setInterval(16)
+        self._live_timer.timeout.connect(self._live_tick)
+        self._live_dirty = False
         self._build()
         self.refresh()
 
@@ -772,15 +777,38 @@ class EqEditor(QWidget):
 
     # ------------------------------------------------------------------ refresh
     def refresh(self, live: bool = False) -> None:
-        """Redraw everything from the model. `live` (during a drag) skips the less urgent bits."""
+        """Redraw everything from the model. `live` (during a drag) skips the less urgent bits and coalesces the
+        expensive ones (graph, clipping search, audio) to one per frame; a non-live refresh does it all now."""
         self._busy += 1
         try:
             self._clamp_selection()
-            self.graph.redraw(self.model, self.selected, self._pair_curves())
             self._refresh_inspector()
             self._refresh_views(live)
-            self._refresh_preamp()
             self._refresh_header()
+        finally:
+            self._busy -= 1
+        if not live:
+            self._live_timer.stop()
+            self._live_dirty = False
+            self._refresh_heavy()
+        elif self._live_timer.isActive():
+            self._live_dirty = True            # the timer's tick will draw the latest state
+        else:
+            self._refresh_heavy()
+            self._live_timer.start()
+
+    def _live_tick(self) -> None:
+        if self._live_dirty:
+            self._live_dirty = False
+            self._refresh_heavy()
+            self._live_timer.start()           # keep the cadence while the drag continues
+
+    def _refresh_heavy(self) -> None:
+        """The costly part of a refresh: graph redraw, clipping search, audio publish."""
+        self._busy += 1
+        try:
+            self.graph.redraw(self.model, self.selected, self._pair_curves())
+            self._refresh_preamp()
         finally:
             self._busy -= 1
         if self._active:
@@ -1176,7 +1204,7 @@ class EqEditor(QWidget):
             self._status(f"No {name} fit yet: fit an EQ on the {name} tab first.")
             return
         kept = strongest_filters(filters)
-        self._replace(ManualEq.from_filters(kept, dsp.preamp_for(filters)))
+        self._replace(ManualEq.from_filters(kept, dsp.preamp_for(kept)))
         if len(filters) > len(kept):
             self._status(f"Loaded the {len(kept)} strongest of {len(filters)} filters from the {name} fit; "
                          f"{len(filters) - len(kept)} dropped (a manual EQ holds {MAX_BANDS}).")

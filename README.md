@@ -93,9 +93,14 @@ SDK (Android Studio's are found automatically), and **Python 3.10** on the PATH:
 on the phone, only publishes scipy for 3.10, so the APK ships numpy 1.23.3 and scipy 1.8.1. The engine's tests
 pass on those versions too, and CI checks that on every push.
 
-Every APK is signed with `packaging/android/debug.keystore`, a standard Android debug key, so each new version
-installs over the last one (including the earlier Toga-based app) and keeps your saved lists. That's fine for
-installing it yourself; publishing on Google Play would need a proper release key.
+Published APKs are signed with a private release key that only the release workflow holds. A build you make yourself
+is signed with your own Android debug key, so it won't install over the published app (uninstall that first).
+Every release also carries `SHA256SUMS` and a signature (`SHA256SUMS.sig`); the Windows updater refuses any download
+that doesn't match them.
+
+**Upgrading from 8.4 or earlier on Android:** those versions were signed with a public debug key. 8.5 uses the new
+private key, so Android won't install it over the old app. Export or note your saved lists, uninstall SquigMatch,
+then install 8.5. Updates install in place again after that.
 
 How it fits together: the Compose interface (`android/app/src/main/java/app/squigmatch/android/`) calls one
 Python module, `squigmatch_mobile/bridge.py`, which returns JSON (the contract is in `android/ENGINE_API.md`).

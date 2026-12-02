@@ -10,9 +10,9 @@ Needs:
   * the Android SDK (ANDROID_HOME, or android/local.properties, or Android Studio's default location),
   * Python 3.10 on the PATH for Chaquopy to prepare the engine (it only publishes scipy for Python 3.10).
 
-Every APK is signed with packaging/android/debug.keystore, so a new build installs over the old one (including
-the earlier Toga-based app) and keeps your saved IEMs. It is a standard Android debug key (password "android"):
-fine for installing the app yourself; Google Play would need a real release key.
+Published APKs are signed with the private SquigMatch release key, which only the release workflow has (set
+SQUIGMATCH_KEYSTORE and SQUIGMATCH_KEYSTORE_PASSWORD to use it). A local build without them is signed with this
+machine's own Android debug key: fine for testing, but it will not install over a published APK.
 """
 from __future__ import annotations
 

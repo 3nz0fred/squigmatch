@@ -375,8 +375,9 @@ class SettingsWindow(QDialog):
         self.progress.setRange(0, 0)
         self.check_lbl.setText(f"Downloading {asset}…")
         self.runner.start("download",
-                          lambda report, stop: updates.download(url, dest, progress=lambda d, t: report((d, t)),
-                                                                should_stop=stop),
+                          lambda report, stop: updates.download_verified(release, asset, dest,
+                                                                         progress=lambda d, t: report((d, t)),
+                                                                         should_stop=stop),
                           lambda _path: self._on_downloaded(), self._on_download_failed,
                           on_progress=self._on_download_progress)
 

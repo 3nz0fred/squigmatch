@@ -19,7 +19,7 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 | Function | Returns | Notes |
 |---|---|---|
 | `search(kind, text)` | JSON list of hits | Up to 40. `[{"id", "label", "model", "brand", "reviewer", "rig", "variants": [names]}]`. `id` is stable until the index is rebuilt. Fewer than 2 characters → `[]`. |
-| `load(kind, side, id, variant=0, every=False)` | JSON state | *blocking*: downloads (every reviewer's median when `every`), then returns `state(kind)`. |
+| `load(kind, side, id, variant=0, every=False)` | JSON state | *blocking*: downloads (every reviewer's median when `every`), then returns `state(kind)`. A negative `id` means saved item `-(id + 1)` (so Variant / Every reviewer work on saved items). |
 | `load_saved(kind, side, saved_id)` | JSON state | *blocking*: load an item from `state.saved`. |
 | `swap(kind)` | JSON state | |
 | `toggle_list(kind, side, name)` | JSON state | `name` = `"favourites"` or `"owned"`. |

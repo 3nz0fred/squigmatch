@@ -107,25 +107,38 @@ def _download_into(k: _Kind, side: str, entry: dict, variant: int, every: bool) 
 
 
 def load(kind: str, side: str, id: int, variant: int = 0, every: bool = False) -> str:
+    """Load index entry `id`. A negative id means saved item -(id + 1): lets variant / every-reviewer changes act
+    on a saved item (whose entry may be its own snapshot, not in the index)."""
     k = _kind(kind)
     _check_side(side)
-    index = k.session.index
-    if not 0 <= int(id) < len(index):
-        raise ValueError(f"no {k.session.noun} with id {id} (the index may have been rebuilt; search again)")
-    return _download_into(k, side, index[int(id)], int(variant), bool(every))
+    id = int(id)
+    with k.lock:
+        if id < 0:
+            entry, _saved_variant = _saved_entry(k, -id - 1)
+        else:
+            index = k.session.index
+            if not 0 <= id < len(index):
+                raise ValueError(f"no {k.session.noun} with id {id} (the index may have been rebuilt; search again)")
+            entry = index[id]
+    return _download_into(k, side, entry, int(variant), bool(every))
+
+
+def _saved_entry(k: _Kind, saved_id: int):
+    """(entry, saved variant position) for saved item `saved_id`. Call with k.lock held."""
+    items = k.saved or [it for _t, it in k.session.saved_items()]
+    if not 0 <= int(saved_id) < len(items):
+        raise ValueError(f"no saved item with id {saved_id}")
+    item = items[int(saved_id)]
+    if item.is_local:
+        raise ValueError("Local measurement files can only be used in the PC app.")
+    return k.session.entry_for_item(item)
 
 
 def load_saved(kind: str, side: str, saved_id: int) -> str:
     k = _kind(kind)
     _check_side(side)
     with k.lock:
-        items = k.saved or [it for _t, it in k.session.saved_items()]
-        if not 0 <= int(saved_id) < len(items):
-            raise ValueError(f"no saved item with id {saved_id}")
-        item = items[int(saved_id)]
-        if item.is_local:
-            raise ValueError("Local measurement files can only be used in the PC app.")
-        entry, variant = k.session.entry_for_item(item)
+        entry, variant = _saved_entry(k, saved_id)
     return _download_into(k, side, entry, variant, False)
 
 
@@ -189,7 +202,7 @@ def fit(kind: str) -> str:
         try:
             job = s.prepare_fit()
         except sm.NotReady as e:
-            return _dump({"ok": False, "message": str(e), "state": json.loads(state(kind))})
+            return _dump({"ok": False, "message": str(e), "state": _state(k)})
         k.stop.clear()
         k.fit_info = {"running": True, "bands": 0, "total": job["cfg"].n_bands, "rmse": 0.0, "elapsed": 0.0,
                       "stage": "starting"}
@@ -210,7 +223,9 @@ def fit(kind: str) -> str:
         msg = (f"{'Stopped early (kept the best so far)' if result.stopped else 'Done'}: "
                f"{len(result.filters)} filters in {result.seconds:.1f} s{extra}.")
     k.message = msg
-    return _dump({"ok": bool(kept), "message": msg, "state": json.loads(state(kind))})
+    with k.lock:
+        snapshot = _state(k)
+    return _dump({"ok": bool(kept), "message": msg, "state": snapshot})
 
 
 def fit_progress(kind: str) -> str:

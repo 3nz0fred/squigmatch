@@ -18,7 +18,7 @@ import java.net.URL
  */
 object Updater {
     const val REPO_PAGE = "https://github.com/3nz0fred/squigmatch"
-    private const val RELEASES_API = "https://api.github.com/repos/3nz0fred/squigmatch/releases"
+    private const val RELEASES_API = "https://api.github.com/repos/3nz0fred/squigmatch/releases?per_page=100"
     private const val TIMEOUT_MS = 15_000
     private const val APK_NAME = "SquigMatch.apk"
 

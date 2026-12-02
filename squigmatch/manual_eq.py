@@ -337,10 +337,12 @@ class ManualEq:
             band = _parse_filter(n, m.group(1), warnings)
             if band is None:
                 continue
-            if len(bands) >= MAX_BANDS:
-                warnings.append(f"line {n}: more than {MAX_BANDS} bands, skipped")
-                continue
             bands.append(band)
+        if len(bands) > MAX_BANDS:
+            dropped = len(bands) - MAX_BANDS
+            warnings.append(f"{len(bands)} bands found, more than {MAX_BANDS}: kept the {MAX_BANDS} strongest "
+                            f"(largest gain) and dropped {dropped}")
+            bands = strongest_filters(bands)
         if preamp is None and not bands and not warnings:
             warnings.append("no preamp or filters found")
         return cls(bands, 0.0 if preamp is None else preamp), warnings
@@ -393,7 +395,8 @@ def _parse_filter(n: int, body: str, warnings: list):
     try:
         fc = _value_after(rest, "Fc", None, n)
         gain = _value_after(rest, "Gain", 0.0, n)
-        q = _value_after(rest, "Q", 1.0, n)
+        # Shelves without a Q are 0.707 in Equalizer APO's own default; peaking stays 1.0.
+        q = _value_after(rest, "Q", 0.707 if ftype in ("LSC", "HSC") else 1.0, n)
     except ValueError as e:
         warnings.append(f"line {n}: {e}, skipped")
         return None

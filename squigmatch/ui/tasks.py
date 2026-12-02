@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import threading
+import time
 import traceback
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
@@ -52,6 +53,9 @@ class TaskRunner(QObject):
     def start(self, channel: str, fn, on_done, on_failed=None, on_progress=None) -> Task:
         """fn(report, should_stop) runs in a worker thread; callbacks run in the GUI thread."""
         rid = next(self._ids)
+        old = self._tasks.get(self._latest.get(channel))
+        if old is not None:
+            old[0].request_stop()  # superseded: its result is discarded, so stop the work too
         task = Task(rid, fn)
         self._tasks[rid] = (task, channel, on_done, on_failed, on_progress)
         self._latest[channel] = rid
@@ -104,10 +108,13 @@ class TaskRunner(QObject):
             entry[0].request_stop()
 
     def shutdown(self, timeout_ms=2000):
-        for task, *_ in list(self._tasks.values()):
+        """Stop everything at once, then wait for all threads against one shared deadline."""
+        tasks = [entry[0] for entry in list(self._tasks.values())]
+        for task in tasks:
             task.request_stop()
-        for task, *_ in list(self._tasks.values()):
-            task.wait(timeout_ms)
+        deadline = time.monotonic() + timeout_ms / 1000.0
+        for task in tasks:
+            task.wait(max(0, int((deadline - time.monotonic()) * 1000)))
 
 
 def _safe_call(fn, arg):
