@@ -340,3 +340,126 @@ def eq_from_fit(kind: str) -> str:
     out["warnings"] = ([f"The fit has {len(filters)} filters; the editor kept the {len(kept)} strongest."]
                        if len(kept) < len(filters) else [])
     return _dump(out)
+
+
+# ---------------------------------------------------------------------------------------------- presets
+# The preset library (squigmatch/presets.py) and online search (squigmatch/online_presets.py). Not per kind:
+# one library for both. Results are JSON text; a preset's JSON carries "stats" (preamp, filters, fits, source_label).
+_presets_lock = threading.Lock()
+
+
+def _library():
+    if _ctx is None:
+        raise RuntimeError("bridge.start(home) must be called first")
+    with _presets_lock:
+        if _ctx.get("presets") is None:
+            from squigmatch import presets
+            _ctx["presets"] = presets.Library()
+        return _ctx["presets"]
+
+
+def _preset_json(lib, p) -> dict:
+    return {**p.to_dict(), "stats": lib.stats(p)}
+
+
+def _filter_arg(filter: str) -> str:
+    if filter not in ("all", "favourites"):
+        raise ValueError(f"unknown filter {filter!r} (use 'all' or 'favourites')")
+    return filter
+
+
+def presets_list(filter: str, query: str) -> str:
+    """JSON list of presets (sorted by name) for filter "all" / "favourites" and a text query."""
+    lib = _library()
+    return _dump([_preset_json(lib, p) for p in lib.list(_filter_arg(filter), query or "")])
+
+
+def presets_save(name: str, eq_json: str, kind: str) -> str:
+    """Save an EQ (JSON, see the Manual EQ section) as a new preset in My Library. kind: "iem", "headphone" or ""."""
+    lib = _library()
+    p = lib.save(name, _eq_arg(eq_json).to_dict(), kind=kind or "")
+    return _dump(_preset_json(lib, p))
+
+
+def presets_rename(id: str, name: str) -> str:
+    lib = _library()
+    return _dump(_preset_json(lib, lib.rename(id, name)))
+
+
+def presets_delete(id: str) -> None:
+    _library().delete(id)
+
+
+def presets_favourite(id: str, on: bool) -> str:
+    lib = _library()
+    return _dump(_preset_json(lib, lib.set_favourite(id, bool(on))))
+
+
+def presets_duplicate(id: str) -> str:
+    lib = _library()
+    return _dump(_preset_json(lib, lib.duplicate(id)))
+
+
+def presets_export(id: str, fmt: str) -> str:
+    """JSON {"name", "text"} for one preset. fmt: "apo", "autoeq" or "wavelet"."""
+    name, text = _library().export_preset(id, fmt)
+    return _dump({"name": name, "text": text})
+
+
+def presets_import_text(name: str, text: str) -> str:
+    """Import an APO / AutoEq text as one preset named `name`. JSON {"preset", "warnings"}. Raises when the text has
+    no EQ in it."""
+    lib = _library()
+    p, warnings = lib.import_text(name, text)
+    return _dump({"preset": _preset_json(lib, p), "warnings": warnings})
+
+
+def presets_export_all(which: str) -> str:
+    """JSON {"name", "text"}: the whole library ("all") or the favourites ("favourites") as a .json file."""
+    name, text = _library().export_library(which)
+    return _dump({"name": name, "text": text})
+
+
+def presets_import_all(text: str) -> str:
+    """Merge a SquigMatch library .json. JSON {"added", "skipped", "warnings"}."""
+    return _dump(_library().import_library(text))
+
+
+def _result_arg(result_json) -> dict:
+    if not isinstance(result_json, str):
+        return dict(result_json)
+    try:
+        result = json.loads(result_json)
+    except ValueError:
+        raise ValueError("not an online result (bad JSON)") from None
+    if not isinstance(result, dict):
+        raise ValueError("not an online result")
+    return result
+
+
+def online_search(query: str, source: str, kind) -> str:
+    """JSON list of online results (see online_presets.search). Blocking the first time: downloads the indexes."""
+    from squigmatch import online_presets
+    return _dump(online_presets.search(query or "", source or "all", kind or None))
+
+
+def online_preview(result_json: str) -> str:
+    """Fetch an online result to look at, WITHOUT saving it: JSON preset (with "stats"). Use online_open when the
+    user opens it in the editor or saves it. Blocking for AutoEq (downloads its file)."""
+    from squigmatch import online_presets
+    preset = online_presets.fetch(_result_arg(result_json))
+    return _dump(_preset_json(_library(), preset))
+
+
+def online_open(result_json: str) -> str:
+    """Fetch an online result and save a copy to My Library (an identical copy already there is reused). JSON
+    preset. Blocking for AutoEq (downloads its file)."""
+    from squigmatch import online_presets
+    lib = _library()
+    preset = online_presets.fetch(_result_arg(result_json))
+    return _dump(_preset_json(lib, lib.save_copy(preset)))
+
+
+def online_progress() -> str:
+    from squigmatch import online_presets
+    return online_presets.progress()

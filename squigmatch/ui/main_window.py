@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton,
 from .. import __version__, audio, devices, library, squig, updates
 from . import style, ui_settings
 from .eq_editor import EqEditor
+from .preset_window import PresetWindow
 from .settings_window import SettingsWindow
 from .tasks import TaskRunner
 from .workspace import Workspace
@@ -35,6 +36,9 @@ class MainWindow(QMainWindow):
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
+        self.presets_window: PresetWindow | None = None   # created on first use
+        self.eq_editor.presets_requested.connect(self.open_presets)
+        self.eq_editor.presets_changed.connect(self._presets_changed)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.workspaces[squig.KIND_IEM].ensure_index()  # headphones index on first visit
 
@@ -75,6 +79,11 @@ class MainWindow(QMainWindow):
         self.update_btn.setVisible(False)
         self.update_btn.clicked.connect(self.open_settings)
         row.addWidget(self.update_btn)
+        self.presets_btn = QPushButton("Presets")
+        self.presets_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.presets_btn.setToolTip("Preset library: saved EQs, favourites and EQs found online")
+        self.presets_btn.clicked.connect(self.open_presets)
+        row.addWidget(self.presets_btn)
         self.settings_btn = QPushButton("⚙ Settings")
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.open_settings)
@@ -88,6 +97,21 @@ class MainWindow(QMainWindow):
         dlg.update_found.connect(self._set_pending_update)
         dlg.exec()
         dlg.deleteLater()
+
+    # ------------------------------------------------------------------ preset library
+    def open_presets(self):
+        if self.presets_window is None:
+            self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self)
+        self.presets_window.present()
+
+    def show_editor_tab(self):
+        self.tabs.setCurrentWidget(self.eq_editor)
+        self.raise_()
+        self.activateWindow()
+
+    def _presets_changed(self):
+        if self.presets_window is not None:
+            self.presets_window.reload()
 
     # ------------------------------------------------------------------ updates (checked in the background)
     def _check_for_update(self):
@@ -110,6 +134,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.update_runner.shutdown(timeout_ms=16000)
+        if self.presets_window is not None:
+            self.presets_window.shutdown()
         for ws in self.workspaces.values():
             ws.shutdown()
         self.eq_editor.save_now()

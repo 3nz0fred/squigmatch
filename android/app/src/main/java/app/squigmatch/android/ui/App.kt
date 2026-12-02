@@ -19,6 +19,9 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.eq.EqEditorScreen
 import app.squigmatch.android.eq.EqEditorViewModel
+import app.squigmatch.android.presets.PresetLibraryScreen
+import app.squigmatch.android.presets.PresetsViewModel
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -62,6 +65,7 @@ fun SquigMatchApp(vm: MainViewModel) {
     var inSettings by rememberSaveable { mutableStateOf(false) }
     var jumpToAbout by rememberSaveable { mutableStateOf(false) }
     var inEditor by rememberSaveable { mutableStateOf(false) }
+    var inPresets by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.error) {
         val e = state.error ?: return@LaunchedEffect
@@ -87,9 +91,25 @@ fun SquigMatchApp(vm: MainViewModel) {
 
     // The EQ editor's state lives in its own ViewModel for the whole run of the app.
     val eqVm: EqEditorViewModel = viewModel()
+    // The preset library's state (My Library, search, the Discover results) lives for the whole run too.
+    val presetsVm: PresetsViewModel = viewModel()
 
     when {
-        inEditor -> EqEditorScreen(vm = eqVm, kind = state.kind, chart = state.chart, onBack = { inEditor = false })
+        // Presets come first: from the editor, Back returns to the editor (inEditor stays on underneath).
+        inPresets -> PresetLibraryScreen(
+            vm = presetsVm,
+            onBack = { inPresets = false },
+            onOpenInEditor = { preset, savedCopy ->
+                eqVm.loadPreset(preset.eq, preset.name, savedCopy)
+                inPresets = false
+                inEditor = true
+            },
+        )
+        inEditor -> EqEditorScreen(
+            vm = eqVm, kind = state.kind, chart = state.chart,
+            onBack = { inEditor = false },
+            onPresets = { inPresets = true },
+        )
         inSettings -> SettingsScreen(
             state = state, settings = settings, vm = vm, snackbar = snackbar,
             jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
@@ -99,6 +119,7 @@ fun SquigMatchApp(vm: MainViewModel) {
             state = state, vm = vm, snackbar = snackbar,
             onSettings = { inSettings = true },
             onEditor = { inEditor = true },
+            onPresets = { inPresets = true },
             onEditByHand = {
                 eqVm.loadFromFit(state.kind)
                 inEditor = true
@@ -115,6 +136,7 @@ private fun MainScreen(
     snackbar: SnackbarHostState,
     onSettings: () -> Unit,
     onEditor: () -> Unit,
+    onPresets: () -> Unit,
     onEditByHand: () -> Unit,
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -128,6 +150,9 @@ private fun MainScreen(
                 title = { Text("SquigMatch") },
                 subtitle = { Text("Make one sound like another") },
                 actions = {
+                    IconButton(onClick = onPresets) {
+                        Icon(Icons.Rounded.LibraryMusic, contentDescription = "Presets")
+                    }
                     IconButton(onClick = onEditor) {
                         Icon(Icons.Rounded.Tune, contentDescription = "EQ editor")
                     }

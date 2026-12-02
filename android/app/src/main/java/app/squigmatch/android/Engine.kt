@@ -5,6 +5,9 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.presets.parseOnlineResults
+import app.squigmatch.android.presets.parsePreset
+import app.squigmatch.android.presets.parsePresetList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -46,7 +49,33 @@ class Engine private constructor(private val bridge: PyObject) {
     /** The EQ as file text in [format] ("apo", "autoeq" or "wavelet"); [eqJson] is an [EqDocument] as JSON. */
     fun eqExport(eqJson: String, format: String): ExportedFile = json.decodeFromString(call("eq_export", eqJson, format))
 
-    private fun call(name: String, vararg args: Any): String = try {
+    // ---- presets (squigmatch/presets.py and online_presets.py through squigmatch_mobile/bridge.py)
+
+    /** The library: [filter] "all" or "favourites"; [query] matches name, author and details ("" for all). */
+    fun presetsList(filter: String, query: String): List<PresetDto> = parsePresetList(call("presets_list", filter, query))
+    fun presetsSave(name: String, eqJson: String, kind: String): PresetDto = parsePreset(call("presets_save", name, eqJson, kind))
+    fun presetsRename(id: Any, name: String) { call("presets_rename", id, name) }
+    fun presetsDelete(id: Any) { call("presets_delete", id) }
+    fun presetsFavourite(id: Any, on: Boolean) { call("presets_favourite", id, on) }
+    fun presetsDuplicate(id: Any): PresetDto = parsePreset(call("presets_duplicate", id))
+    fun presetsImportText(name: String, text: String): PresetDto = parsePreset(call("presets_import_text", name, text))
+    fun presetsExportAll(which: String): ExportedFile = json.decodeFromString(call("presets_export_all", which))
+    fun presetsImportAll(text: String): ImportResult = json.decodeFromString(call("presets_import_all", text))
+
+    /** Discover online. [source] "all", "autoeq" or "opra"; [kind] "iem", "headphone" or null for every kind. */
+    fun onlineSearch(query: String, source: String, kind: String?): List<OnlineResultDto> =
+        parseOnlineResults(call("online_search", query, source, kind))
+
+    /** The result's preset (curve and stats) without saving anything. Its id is not a library id. */
+    fun onlinePreview(result: String): PresetDto = parsePreset(call("online_preview", result))
+
+    /** Copies the result into My Library and returns it. [result] is the search result's raw JSON. */
+    fun onlineOpen(result: String): PresetDto = parsePreset(call("online_open", result))
+
+    /** What a running download or search is doing, for the screen ("" when nothing). */
+    fun onlineProgress(): String = call("online_progress")
+
+    private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {
         // "ValueError: message" -> "message": the engine's messages are written for people

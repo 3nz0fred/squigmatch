@@ -26,7 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LibraryMusic
+import app.squigmatch.android.presets.SavePresetDialog
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -93,6 +96,7 @@ fun EqEditorScreen(
     kind: String,
     chart: ChartData?,
     onBack: () -> Unit,
+    onPresets: () -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val eq = ui.eq
@@ -104,6 +108,7 @@ fun EqEditorScreen(
     var showPair by rememberSaveable { mutableStateOf(true) }
     var toolsOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ExportedFile?>(null) }
+    var savingPreset by remember { mutableStateOf(false) }
     val enabled = eq.enabledCount
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -155,6 +160,9 @@ fun EqEditorScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onPresets) {
+                        Icon(Icons.Rounded.LibraryMusic, contentDescription = "Presets")
+                    }
                     IconButton(onClick = vm::undo, enabled = ui.canUndo) {
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
                     }
@@ -189,6 +197,11 @@ fun EqEditorScreen(
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save as preset…") },
+                                leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) },
+                                onClick = { toolsOpen = false; savingPreset = true },
                             )
                             HorizontalDivider()
                             Text(
@@ -258,6 +271,12 @@ fun EqEditorScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        if (savingPreset) {
+            SavePresetDialog(
+                onDismiss = { savingPreset = false },
+                onSave = { name, presetKind -> savingPreset = false; vm.saveAsPreset(name, presetKind) },
+            )
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(

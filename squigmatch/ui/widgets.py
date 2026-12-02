@@ -193,6 +193,18 @@ def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:
     return lbl
 
 
+def button(text: str, slot, name: str | None = None, tip: str | None = None) -> QPushButton:
+    """A push button with a pointing-hand cursor that calls `slot()` (the clicked argument is dropped)."""
+    b = QPushButton(text)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    if name:
+        b.setObjectName(name)
+    if tip:
+        b.setToolTip(tip)
+    b.clicked.connect(lambda _checked=False: slot())
+    return b
+
+
 def repolish(widget):
     widget.style().unpolish(widget)
     widget.style().polish(widget)

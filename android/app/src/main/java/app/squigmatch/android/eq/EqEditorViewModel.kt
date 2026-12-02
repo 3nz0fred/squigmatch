@@ -7,6 +7,7 @@ import app.squigmatch.android.Engine
 import app.squigmatch.android.EqBandDto
 import app.squigmatch.android.EqDocument
 import app.squigmatch.android.ExportedFile
+import app.squigmatch.android.presets.keepStrongest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,6 +170,30 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val doc = bridge { it.eqFromText(text) } ?: return@launch
             loadDocument(doc, "Pasted the EQ.")
+        }
+    }
+
+    /**
+     * Loads a preset's EQ (one undo step). A preset with more bands than the editor holds keeps its
+     * [MAX_BANDS] strongest, and the message says how many were dropped. [savedCopy] adds a note that
+     * an online preset was copied to My Library on the way.
+     */
+    fun loadPreset(doc: EqDocument, name: String, savedCopy: Boolean = false) {
+        val kept = doc.bands.keepStrongest(MAX_BANDS)
+        val message = listOfNotNull(
+            "Opened $name.",
+            if (kept.size < doc.bands.size) "Kept the $MAX_BANDS strongest of ${doc.bands.size} bands." else null,
+            if (savedCopy) "Saved a copy to My Library." else null,
+        ).joinToString(" ")
+        loadDocument(doc.copy(bands = kept), message)
+    }
+
+    /** Saves the current EQ to My Library as a preset named [name] ([kind] "", "iem" or "headphone"). */
+    fun saveAsPreset(name: String, kind: String) {
+        val json = Engine.json.encodeToString(EqDocument.serializer(), current.toDocument())
+        viewModelScope.launch {
+            val saved = bridge { it.presetsSave(name, json, kind) } ?: return@launch
+            say("Saved ${saved.name} to My Library.")
         }
     }
 

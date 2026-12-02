@@ -14,6 +14,17 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Preset library** (PC: *Presets* button in the EQ editor; Android: Presets screen):
+  - **My Library** and **Favourites**: save the current EQ as a preset, then rename, duplicate, delete,
+    favourite and search. Open any preset in the EQ editor; a preset with more than 12 bands keeps its 12 strongest.
+  - **Discover**: search about 21,000 published EQs from [AutoEQ](https://github.com/jaakkopasanen/AutoEq)
+    (MIT) and the [OPRA](https://github.com/opra-project/OPRA) database (CC BY-SA 4.0), filtered by source and
+    IEM / headphone. You can look at a preset without saving it. The indexes are cached for a week and still
+    work offline.
+  - Import Equalizer APO / AutoEQ text files and SquigMatch library files. Export one preset (APO, AutoEQ,
+    Wavelet) or the whole library.
+
 ## [8.3.0-beta.2] - 2026-12-01
 
 ### Fixed

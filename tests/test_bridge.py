@@ -39,6 +39,11 @@ class BridgeTests(unittest.TestCase):
         squig.build_index = lambda force=False, progress=None, max_workers=16, kind="iem": (
             (progress("indexing…") if progress else None) or (T.INDEX if kind == "iem" else []))
         squig.download_measurement = T.fake_download
+        from squigmatch import online_presets as op
+        from tests import test_online_presets as TO
+        op.download_opra_lines = lambda: list(TO.OPRA_LINES)  # no network in the child
+        op.download_autoeq_index_text = lambda: TO.AUTOEQ_MD
+        op.download_text = lambda url: TO.EQ_FILE
 
     def setUp(self):
         b = self.bridge
@@ -281,6 +286,73 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(back["warnings"], [])
         self.assertEqual([(b["type"], round(b["gain"], 2)) for b in back["bands"]],
                          [(b["type"], round(b["gain"], 2)) for b in eq["bands"]])
+
+    def clear_presets(self):
+        lib = self.bridge._library()
+        for p in lib.list():
+            lib.delete(p.id)
+
+    def test_presets_crud_and_export_through_bridge(self):
+        self.clear_presets()
+        eq = {"preamp": -4.0, "bands": [
+            {"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.5, "enabled": True},
+            {"type": "HSC", "fc": 8000.0, "gain": -2.0, "q": 0.7, "enabled": False}]}
+        p = json.loads(self.bridge.presets_save("My EQ", json.dumps(eq), "headphone"))
+        self.assertEqual((p["name"], p["kind"], p["source"]), ("My EQ", "headphone", "mine"))
+        self.assertEqual(p["stats"], {"preamp": -4.0, "filters": 1, "fits": True, "source_label": "My Library"})
+        pid = p["id"]
+        self.assertEqual(json.loads(self.bridge.presets_rename(pid, "Renamed"))["name"], "Renamed")
+        self.assertTrue(json.loads(self.bridge.presets_favourite(pid, True))["favourite"])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("favourites", ""))], [pid])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("all", "renamed"))], [pid])
+        dup = json.loads(self.bridge.presets_duplicate(pid))
+        self.assertEqual(dup["name"], "Renamed (copy)")
+        apo = json.loads(self.bridge.presets_export(pid, "apo"))
+        self.assertEqual(apo["name"], "Renamed.txt")
+        self.assertIn("Filter 2: OFF HSC Fc 8000 Hz Gain -2.00 dB Q 0.700", apo["text"])
+        wav = json.loads(self.bridge.presets_export(pid, "wavelet"))
+        self.assertTrue(wav["text"].startswith("GraphicEQ: "))
+        with self.assertRaisesRegex(ValueError, "unknown filter"):
+            self.bridge.presets_list("mine", "")
+        self.bridge.presets_delete(dup["id"])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("all", ""))], [pid])
+
+    def test_presets_import_and_library_file_through_bridge(self):
+        self.clear_presets()
+        text = ("Preamp: -5.8 dB\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\n"
+                "Filter 2: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\n")
+        imp = json.loads(self.bridge.presets_import_text("Performer", text))
+        self.assertEqual(imp["preset"]["name"], "Performer")
+        self.assertEqual(len(imp["warnings"]), 1)
+        with self.assertRaises(ValueError):
+            self.bridge.presets_import_text("nothing", "hello")
+        lib_file = json.loads(self.bridge.presets_export_all("all"))
+        self.assertEqual(lib_file["name"], "SquigMatch presets.json")
+        res = json.loads(self.bridge.presets_import_all(lib_file["text"]))
+        self.assertEqual((res["added"], res["skipped"]), (0, 1))
+        self.assertEqual(json.loads(self.bridge.presets_export_all("favourites"))["text"].count('"id"'), 0)
+
+    def test_online_search_and_open_through_bridge(self):
+        self.clear_presets()
+        hits = json.loads(self.bridge.online_search("hd 650", "opra", None))
+        self.assertEqual([h["label"] for h in hits], ["Sennheiser HD 650"])
+        self.assertNotIn("eq", hits[0])
+        # looking at a result does not touch My Library; opening it saves one copy
+        seen = json.loads(self.bridge.online_preview(json.dumps(hits[0])))
+        self.assertEqual((seen["source"], seen["name"]), ("opra", "Sennheiser HD 650"))
+        self.assertEqual(seen["stats"]["source_label"], "OPRA · oratory1990")
+        self.assertEqual(json.loads(self.bridge.presets_list("all", "")), [])
+        opened = json.loads(self.bridge.online_open(json.dumps(hits[0])))
+        self.assertEqual((opened["source"], opened["name"], opened["kind"]), ("opra", "Sennheiser HD 650", "headphone"))
+        self.assertEqual(opened["stats"]["source_label"], "OPRA · oratory1990")
+        again = json.loads(self.bridge.online_open(json.dumps(hits[0])))
+        self.assertEqual(again["id"], opened["id"])
+        self.assertEqual(len(json.loads(self.bridge.presets_list("all", ""))), 1)
+        auto = json.loads(self.bridge.online_search("sundara", "autoeq", "headphone"))
+        self.assertEqual(len(auto), 1)
+        p = json.loads(self.bridge.online_open(json.dumps(auto[0])))
+        self.assertEqual((p["source"], p["author"], p["eq"]["preamp"]), ("autoeq", "crinacle", -3.2))
+        self.assertIsInstance(self.bridge.online_progress(), str)
 
     def test_headphone_kind_is_separate(self):
         st = json.loads(self.bridge.state("headphone"))

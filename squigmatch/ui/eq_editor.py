@@ -14,17 +14,18 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QLabel,
     QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, dsp, export, squig
+from .. import __version__, dsp, export, presets, squig
 from ..dsp import FREQ_GRID
 from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, strongest_filters
 from . import style, ui_settings
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
-from .widgets import Card, Segmented, Switch, label, repolish
+from .widgets import Card, Segmented, Switch, button, label, repolish
 from .workspace import push_profile, shield_icon
 
 # the band palette of docs/manual-eq.md (it cycles after ten bands)
@@ -65,17 +66,6 @@ def _db_tick(v: float) -> str:
 
 def _hz_text(f: float) -> str:
     return f"{f:.0f}"
-
-
-def _button(text, slot, name=None, tip=None) -> QPushButton:
-    b = QPushButton(text)
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    if name:
-        b.setObjectName(name)
-    if tip:
-        b.setToolTip(tip)
-    b.clicked.connect(lambda _checked=False: slot())
-    return b
 
 
 def _clamp(v, lo, hi):
@@ -493,7 +483,10 @@ class BandCard(QFrame):
 
 # ---------------------------------------------------------------------------------------------- editor
 class EqEditor(QWidget):
-    """The manual EQ tab: header (undo, load, tools, push), graph and inspector, band views, preamp, status."""
+    """The manual EQ tab: header (undo, load, tools, presets, push), graph and inspector, band views, preamp, status."""
+
+    presets_requested = pyqtSignal()   # the Presets button was pressed: the main window opens the library window
+    presets_changed = pyqtSignal()     # a preset was saved from here: an open library window should reload
 
     def __init__(self, audio_engine, workspaces: dict, pair_source, parent=None):
         super().__init__(parent)
@@ -501,6 +494,7 @@ class EqEditor(QWidget):
         self.workspaces = workspaces               # kind -> Workspace (for "Load from fit" and the pair overlay)
         self._pair_source = pair_source            # () -> the Workspace whose pair is drawn
         self.model = self._restore()
+        self.presets = presets.Library()           # My Library: shared with the Preset library window
         self.selected = 0 if self.model.bands else -1
         self._busy = 0                             # >0 while the widgets are being set from the model
         self._cards: list[BandCard] = []           # the Knobs view, one card per band
@@ -584,8 +578,8 @@ class EqEditor(QWidget):
         title = label("Manual EQ", "cardTitle")
         row.addWidget(title)
         row.addSpacing(10)
-        self.undo_btn = _button("Undo", self.undo, None, "Undo (Ctrl+Z)")
-        self.redo_btn = _button("Redo", self.redo, None, "Redo (Ctrl+Y)")
+        self.undo_btn = button("Undo", self.undo, None, "Undo (Ctrl+Z)")
+        self.redo_btn = button("Redo", self.redo, None, "Redo (Ctrl+Y)")
         row.addWidget(self.undo_btn)
         row.addWidget(self.redo_btn)
         self.load_btn = QToolButton()
@@ -604,10 +598,12 @@ class EqEditor(QWidget):
         self.tools_btn.setMenu(self._tools_menu())
         row.addWidget(self.tools_btn)
         row.addStretch(1)
-        self.play_btn = _button("▶  Play", self.toggle_play, None, "Play this EQ on the sound device (A/B)")
+        row.addWidget(button("Presets", self.presets_requested.emit, None,
+                             "Browse saved EQs and favourites, find EQs online, import and export"))
+        self.play_btn = button("▶  Play", self.toggle_play, None, "Play this EQ on the sound device (A/B)")
         self.play_btn.setEnabled(bool(getattr(self.audio, "available", False)))
         row.addWidget(self.play_btn)
-        self.push_btn = _button("Push to Equalizer APO", self.push, "primary",
+        self.push_btn = button("Push to Equalizer APO", self.push, "primary",
                                 "Saves 'Manual EQ.txt' in Equalizer APO's config folder and makes it the active profile.")
         self.push_btn.setIcon(shield_icon())
         self.push_btn.setMinimumHeight(36)
@@ -619,6 +615,8 @@ class EqEditor(QWidget):
         m.addAction("Flatten (all gains to 0 dB)", lambda _c=False: self._do(self.model.flatten))
         m.addAction("Sort by frequency", lambda _c=False: self._do(self.model.sort))
         m.addAction("Reset (no bands, preamp 0 dB)", lambda _c=False: self._do(self.model.reset))
+        m.addSeparator()
+        m.addAction("Save as preset…", lambda _c=False: self.save_as_preset())
         m.addSeparator()
         m.addAction("Import file…", lambda _c=False: self.import_file())
         m.addAction("Paste from clipboard", lambda _c=False: self.paste())
@@ -642,8 +640,8 @@ class EqEditor(QWidget):
         self.badge.setFixedSize(30, 30)
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row.addWidget(self.badge)
-        self.prev_btn = _button("‹", lambda: self.select(self.selected - 1), "plain", "Previous band")
-        self.next_btn = _button("›", lambda: self.select(self.selected + 1), "plain", "Next band")
+        self.prev_btn = button("‹", lambda: self.select(self.selected - 1), "plain", "Previous band")
+        self.next_btn = button("›", lambda: self.select(self.selected + 1), "plain", "Next band")
         row.addWidget(self.prev_btn)
         row.addWidget(self.next_btn)
         row.addSpacing(8)
@@ -680,8 +678,8 @@ class EqEditor(QWidget):
         h = QHBoxLayout(box)
         h.setContentsMargins(2, 2, 2, 2)
         h.setSpacing(0)
-        minus = _button("−", lambda: on_step(-1), "plain", "Smaller")
-        plus = _button("+", lambda: on_step(1), "plain", "Larger")
+        minus = button("−", lambda: on_step(-1), "plain", "Smaller")
+        plus = button("+", lambda: on_step(1), "plain", "Larger")
         spin = QDoubleSpinBox()
         spin.setRange(*limits)
         spin.setDecimals(decimals)
@@ -702,7 +700,7 @@ class EqEditor(QWidget):
         self.band_card = Card("Band controls", "")
         self.count_lbl = self.band_card.caption_lbl
         self.count_lbl.setVisible(True)
-        self.add_btn = _button("+ Add band", self.add_band, "tinted", MAX_BANDS_TEXT)
+        self.add_btn = button("+ Add band", self.add_band, "tinted", MAX_BANDS_TEXT)
         self.band_card.header.addWidget(self.add_btn)
         self.view_seg = Segmented(["Knobs", "Faders", "Table"])
         self.view_seg.clicked.connect(self._show_view)
@@ -766,7 +764,7 @@ class EqEditor(QWidget):
         self.clip_lbl = label("", "warning")
         self.clip_lbl.setVisible(False)
         row.addWidget(self.clip_lbl)
-        self.avoid_btn = _button("Avoid clipping", self.avoid_clipping, "tinted",
+        self.avoid_btn = button("Avoid clipping", self.avoid_clipping, "tinted",
                                  "Set the preamp so the curve + preamp peaks at 0 dB")
         row.addWidget(self.avoid_btn)
         card.add(row)
@@ -1184,6 +1182,37 @@ class EqEditor(QWidget):
                          f"{len(filters) - len(kept)} dropped (a manual EQ holds {MAX_BANDS}).")
         else:
             self._status(f"Loaded {len(kept)} filters from the {name} fit.")
+
+    def load_preset(self, preset) -> None:
+        """Make a preset the EQ (one undo step). A preset can have more bands than the editor's 12: the 12 strongest
+        are kept and the status line says how many were dropped."""
+        eq = preset.manual_eq()
+        kept = strongest_filters(eq.bands)
+        self._replace(ManualEq(kept, eq.preamp))
+        if len(kept) < len(eq.bands):
+            self._status(f"Loaded the {len(kept)} strongest of {len(eq.bands)} bands from {preset.name}; "
+                         f"{len(eq.bands) - len(kept)} dropped (a manual EQ holds {MAX_BANDS}).")
+        else:
+            self._status(f"Loaded {len(kept)} bands from {preset.name}.")
+
+    def save_as_preset(self) -> None:
+        """Save the current EQ to My Library. The kind (IEM or headphone) is guessed from the last workspace used."""
+        if not self.model.bands:
+            self._status("Add a band first.")
+            return
+        name, ok = QInputDialog.getText(self, "Save as preset", "Preset name:", text="My EQ")
+        if not ok:
+            return
+        try:
+            saved = self.presets.save(name, self.model, kind=self._pair_source().kind)
+        except ValueError as e:
+            self._status(str(e))
+            return
+        except OSError as e:
+            QMessageBox.critical(self, "Could not save", str(e))
+            return
+        self._status(f"Saved “{saved.name}” to My Library.")
+        self.presets_changed.emit()
 
     def _load_text(self, text: str, source: str) -> None:
         new, warnings = ManualEq.from_text(text)

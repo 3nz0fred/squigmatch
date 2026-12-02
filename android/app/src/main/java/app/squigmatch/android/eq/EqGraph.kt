@@ -109,6 +109,8 @@ fun EqGraph(
     showPair: Boolean,
     actions: EqGraphActions,
     modifier: Modifier = Modifier,
+    /** A picture only: no gestures, no band menu (the preset preview uses this). */
+    readOnly: Boolean = false,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -143,7 +145,7 @@ fun EqGraph(
                 .clip(RoundedCornerShape(20.dp))
                 .background(chart.background)
                 .onSizeChanged { size = it }
-                .pointerInput(Unit) {
+                .then(if (readOnly) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {
                         val frame = frameOf(sizeNow, limitNow)
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -174,7 +176,7 @@ fun EqGraph(
                             }
                         }
                     }
-                },
+                }),
         ) {
             drawGraph(
                 frame = frameOf(size, limit), freqs = freqs, curve = curve, selectedCurve = selectedCurve,
@@ -183,7 +185,7 @@ fun EqGraph(
             )
         }
 
-        menu.value?.let { (index, at) ->
+        menu.value?.takeIf { !readOnly }?.let { (index, at) ->
             val band = eq.band(index)
             if (band != null) {
                 DropdownMenu(

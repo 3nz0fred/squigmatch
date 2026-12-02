@@ -79,3 +79,34 @@ Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, pream
 | `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. |
 | `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Raises `ValueError` for an unknown format. |
 | `eq_from_fit(kind)` | JSON `{"preamp", "bands", "warnings"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. A fit with more than 12 filters opens with its 12 strongest (largest |gain|) and a note in `warnings`. |
+
+## Presets (library and online search)
+The preset library is `squigmatch/presets.py` (one library for both kinds, stored in `CONFIG_DIR/presets.json`,
+written atomically; a damaged file is moved to `presets.json.bak` and the library starts empty). Online presets
+come from `squigmatch/online_presets.py`: the OPRA database and the AutoEq index, each cached 7 days under
+`CONFIG_DIR/cache/`. A preset is `{"id", "name", "eq", "source", "author", "details", "kind", "favourite",
+"created", "updated", "notes", "stats"}`, where `eq` is the manual EQ JSON above (it may have more than 12
+bands when it came from online; opening it in the editor keeps the 12 strongest) and `source` is `"mine"`,
+`"autoeq"` or `"opra"`. `stats` is `{"preamp", "filters" (enabled bands), "fits" (true when the bands fit 12),
+"source_label"}`. Errors are raised with a message the user can read as it is.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `presets_list(filter, query)` | JSON list of presets | `filter`: `"all"` or `"favourites"`; `query`: every word must match name, author or details. Sorted by name. |
+| `presets_save(name, eq_json, kind)` | JSON preset | New preset in My Library. `kind`: `"iem"`, `"headphone"` or `""`. |
+| `presets_rename(id, name)` | JSON preset | |
+| `presets_delete(id)` | `None` | |
+| `presets_favourite(id, on)` | JSON preset | |
+| `presets_duplicate(id)` | JSON preset | Name gets " (copy)"; not a favourite. |
+| `presets_export(id, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"`, `"autoeq"` or `"wavelet"`. |
+| `presets_import_text(name, text)` | JSON `{"preset", "warnings"}` | An APO / AutoEq text as one new preset named `name` (the file name). Raises when the text has no preamp and no filters. |
+| `presets_export_all(which)` | JSON `{"name", "text"}` | `which`: `"all"` or `"favourites"`; a `.json` file that `presets_import_all` reads. |
+| `presets_import_all(text)` | JSON `{"added", "skipped", "warnings"}` | Merges a SquigMatch library `.json`. A preset whose id is already there gets a new id; an identical one is skipped. |
+| `online_search(query, source, kind)` | JSON list of results | `source`: `"all"`, `"autoeq"` or `"opra"`; `kind`: `"iem"`, `"headphone"` or `null`. **Blocking** the first time (downloads the indexes; then cached 7 days, the old copy is used if a download fails). Each result: `{"source", "id", "label", "author", "details", "kind", "notes", ...}`. |
+| `online_preview(result_json)` | JSON preset | Fetches the EQ to look at (**blocking** for AutoEq) without saving anything; its `id` is not a library id. |
+| `online_open(result_json)` | JSON preset | Fetches the EQ (**blocking** for AutoEq) and saves a copy to My Library; an identical copy already there is returned instead. Pass the result object from `online_search` as it came. |
+| `online_progress()` | `str` | Latest index or download message; poll while `online_search` or `online_open` runs. |
+
+Attribution to show in the app (both indexes are used under their licences): "Online presets from AutoEq (MIT)
+and OPRA (CC BY-SA 4.0)", with the links `https://github.com/jaakkopasanen/AutoEq` and
+`https://github.com/opra-project/OPRA`.

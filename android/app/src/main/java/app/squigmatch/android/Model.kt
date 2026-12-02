@@ -1,6 +1,9 @@
 package app.squigmatch.android
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonPrimitive
+import app.squigmatch.android.presets.idArgOf
 import kotlinx.serialization.Serializable
 
 // What the Python bridge returns (android/ENGINE_API.md), as Kotlin types.
@@ -126,3 +129,47 @@ data class EqDocument(
     val bands: List<EqBandDto> = emptyList(),
     val warnings: List<String> = emptyList(),
 )
+
+// ---- presets (the preset library; see docs/presets.md)
+
+/**
+ * A saved or downloaded preset. [id] is kept as the JSON primitive the engine sent, so a numeric or string id
+ * goes back to the bridge unchanged (see [idArg]). Unknown fields (created, updated, ...) are ignored.
+ */
+@Serializable
+data class PresetDto(
+    val id: JsonPrimitive = JsonPrimitive(""),
+    val name: String = "",
+    val eq: EqDocument = EqDocument(),
+    val source: String = "mine",
+    val author: String = "",
+    val details: String = "",
+    val kind: String = "",
+    val favourite: Boolean = false,
+    val notes: String = "",
+) {
+    /** The id as text, for comparing presets. */
+    val key: String get() = id.content
+
+    /** The id as the bridge takes it (a number stays a number). */
+    val idArg: Any get() = idArgOf(id)
+}
+
+/**
+ * A Discover-online search result. Only the fields the screen shows are read; [raw] keeps the whole result as
+ * the engine sent it, because `online_open` takes that JSON back.
+ */
+@Serializable
+data class OnlineResultDto(
+    val id: JsonPrimitive = JsonPrimitive(""),
+    val name: String = "",
+    val source: String = "",
+    val author: String = "",
+    val details: String = "",
+    val kind: String = "",
+    @Transient val raw: String = "",
+)
+
+/** What `presets_import_all` reports. */
+@Serializable
+data class ImportResult(val added: Int = 0)
