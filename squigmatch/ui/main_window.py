@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton,
 
 from .. import __version__, audio, devices, library, squig, updates
 from . import style, ui_settings
+from .device_tab import DeviceTab
 from .eq_editor import EqEditor
 from .preset_window import PresetWindow
 from .settings_window import SettingsWindow
@@ -45,6 +46,8 @@ class MainWindow(QMainWindow):
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
+        self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
+        self.tabs.addTab(self.device_tab, "Device EQ")
         self.presets_window: PresetWindow | None = None   # created on first use
         self.eq_editor.presets_requested.connect(self.open_presets)
         self.eq_editor.presets_changed.connect(self._presets_changed)
@@ -147,6 +150,7 @@ class MainWindow(QMainWindow):
             self.presets_window.shutdown()
         for ws in self.workspaces.values():
             ws.shutdown()
+        self.device_tab.shutdown()
         self.eq_editor.save_now()
         try:
             self.audio.stop()

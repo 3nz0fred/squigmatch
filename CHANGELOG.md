@@ -14,6 +14,25 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Device EQ** (PC: new *Device EQ* tab; Android: USB button in the top bar, or plug the device in): read and
+  write the parametric EQ stored inside USB DACs and dongles, so it plays on any phone or computer.
+  - **FiiO** (KA15, KA17, BTR13/BTR17, Retro Nano, SnowSky Melody, QX13, K-series, JA11): user slots, choose the
+    active slot, EQ off.
+  - **WalkPlay-chip dongles** (Moondrop Dawn Pro 2 / Marigold, CrinEar Protocol Max, EPZ, Tanchjim, NiceHCK,
+    Truthear KeyX and more): the Custom slot, EQ on/off, DAC filter and gain mode.
+  - **KT Micro dongles** (KT02H20, Kiwi Ears, Chu2, Tanchjim One/Bunny/Fission).
+  - Write the EQ editor's EQ or the last fit to a slot. It is fitted to the device first (band count, ranges,
+    filter types), with a pre-gain that avoids clipping. Copy and paste between slots and devices; open a device's
+    EQ in the editor; rename slots.
+  - **Safe by design:** every write is backed up first (*Restore backup* puts it back) and read back afterwards to
+    check the device stored what was sent. Reset and erase commands are never sent.
+  - Devices without a known USB protocol say why: FiiO BTR5 2021 / BTR11 (Bluetooth-only EQ), Qudelix 5K,
+    Topping D90. *Copy device report* gathers what's needed to add a new device.
+  - Protocols ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) (0BSD) and
+    [fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) (MIT). **Beta:** tested against simulated
+    devices only; please report how your device behaves.
+
 ## [8.5.0-beta.1] - 2026-12-02
 
 Hardening release, from an external review of 8.4 (see `docs/review-8.4-response.md`).

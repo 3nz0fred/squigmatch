@@ -110,3 +110,27 @@ bands when it came from online; opening it in the editor keeps the 12 strongest)
 Attribution to show in the app (both indexes are used under their licences): "Online presets from AutoEq (MIT)
 and OPRA (CC BY-SA 4.0)", with the links `https://github.com/jaakkopasanen/AutoEq` and
 `https://github.com/opra-project/OPRA`.
+
+## Device EQ (hardware PEQ over USB)
+The EQ stored inside USB DACs and dongles (`squigmatch/hwpeq/`, spec `docs/device-peq.md`). Kotlin owns the USB
+connection: `device/UsbHidTransport.kt` (`UsbHidTransport(UsbManager, UsbDevice)`, needs USB permission) offers
+`write(int reportId, byte[] payload)` (sends `[id] + payload` zero-padded to the interrupt OUT endpoint's packet
+size, or SET_REPORT when there is none), `read(int timeoutMs): byte[]?` (`[id] + payload`, `null` on timeout) and
+`close()`. It is passed as the `transport` argument; `bridge._KotlinTransport` wraps it in the Python `Transport`
+protocol and keeps the last 20 packets each way per device (for `hw_report`). Open one per operation, close it
+after, and run one call at a time (all of these block on the device; errors are plain-words `DeviceError`s).
+`info_json` is the text `hw_identify` returned; every call re-identifies from its `vid`/`pid`/`product`/
+`manufacturer`/`serial`, so limits and slots always come from the registry. EQs are the manual EQ JSON above.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
+| `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB. |
+| `hw_fit(eq_json, info_json)` | JSON `{"eq", "warnings"}` | What the device would store (strongest bands kept, values clamped and rounded, pre-gain without clipping). Raises with the reason for a filter type the device can't store. No transport. |
+| `hw_write(transport, info_json, eq_json, slot)` | JSON `{"backup", "verified", "diffs", "warnings"}` | Fits, backs up the slot, writes, reads back and compares. Raises (nothing written) for an unwritable slot or an EQ that can't be fitted. `warnings` are the fit's. |
+| `hw_select(transport, info_json, slot)` | JSON `{"slot"}` | Makes `slot` active; the slot is read back. |
+| `hw_enable(transport, info_json, on)` | JSON `{"enabled", "slot"}` | EQ on or off (off may be a special slot: `disabled_slot`). |
+| `hw_restore(transport, info_json)` | JSON `{"restored", "slot", "verified", "diffs"}` | Writes the newest backup back, verified. Raises when there is none. |
+| `hw_dac(transport, info_json)` | JSON object | DAC settings, name to value; `{}` when none. |
+| `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
+| `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |

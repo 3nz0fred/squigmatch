@@ -6,3 +6,6 @@ pyqtgraph>=0.13
 # optional: in-app A/B listening
 sounddevice>=0.4
 soundfile>=0.12
+
+# optional, device PEQ (read/write the EQ stored in USB DACs)
+hidapi>=0.14

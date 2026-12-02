@@ -478,3 +478,216 @@ def online_open(result_json: str) -> str:
 def online_progress() -> str:
     from squigmatch import online_presets
     return online_presets.progress()
+
+
+# ---------------------------------------------------------------------------------------------- device EQ (hw_*)
+# Hardware PEQ over USB (squigmatch/hwpeq, docs/device-peq.md). Kotlin owns the USB connection and hands in an
+# object with write(int, byte[]), read(int): byte[]? and close(); it opens one per operation and closes it after.
+# Every call re-identifies the device from the stored fields in `info_json` (what hw_identify returned), so the
+# limits and slots always come from the registry, never from client-supplied JSON.
+_hw_logs: dict = {}  # device key -> (sent, received) packet logs, so "Copy device report" outlives one transport
+_hw_lock = threading.Lock()
+
+
+class _KotlinTransport:
+    """The hwpeq Transport protocol on a Kotlin/Java transport object (or any object with the same three methods).
+    Java reports are [report id] + payload; Python sees (id, payload)."""
+
+    def __init__(self, java, key: str = ""):
+        from squigmatch.hwpeq.transport import PacketLog
+        self._java = java
+        self._log = PacketLog()
+        if key:
+            with _hw_lock:
+                sent, received = _hw_logs.setdefault(key, (self._log.sent, self._log.received))
+            self._log.sent, self._log.received = sent, received
+
+    @staticmethod
+    def _to_java(payload: bytes):
+        try:
+            from java import jarray, jbyte  # Chaquopy only
+        except ImportError:
+            return bytes(payload)
+        return jarray(jbyte)([b - 256 if b > 127 else b for b in bytes(payload)])
+
+    def write(self, report_id: int, payload: bytes) -> None:
+        self._log._log_tx(report_id, payload)
+        self._java.write(int(report_id), self._to_java(payload))
+
+    def read(self, timeout_ms: int):
+        data = self._java.read(int(timeout_ms))
+        if data is None:
+            return None
+        raw = bytes(b & 0xFF for b in data)
+        if not raw:
+            return None
+        self._log._log_rx(raw[0], raw[1:])
+        return raw[0], raw[1:]
+
+    def close(self) -> None:
+        self._java.close()
+
+
+def _hw_info_fields(info_json) -> dict:
+    d = json.loads(info_json) if isinstance(info_json, str) else dict(info_json)
+    if not isinstance(d, dict) or "vid" not in d or "pid" not in d:
+        raise ValueError("not a device (bad JSON)")
+    return d
+
+
+def _hw_info(info_json):
+    from squigmatch.hwpeq import registry
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    d = _hw_info_fields(info_json)
+    return registry.identify(UsbCandidate(
+        int(d["vid"]), int(d["pid"]), str(d.get("product") or ""), str(d.get("manufacturer") or ""),
+        str(d.get("serial") or ""), "android", int(d.get("interface", 0)), int(d.get("usage_page", 0xFF00))))
+
+
+def _hw_info_json(info, d: dict) -> dict:
+    p = info.profile
+    return {
+        "key": info.key, "vid": info.vid, "pid": info.pid, "product": info.product,
+        "manufacturer": d.get("manufacturer") or "", "serial": d.get("serial") or "",
+        "interface": d.get("interface", 0), "usage_page": d.get("usage_page", 0xFF00),
+        "family": info.family, "model": info.model, "supported": info.supported, "note": info.note,
+        "types": list(info.types), "disabled_slot": info.disabled_slot, "max_bands": p.max_bands,
+        "slots": [{"id": s.id, "name": s.name, "writable": s.writable} for s in info.slots],
+        "pregain_min": info.pregain_range[0], "pregain_max": info.pregain_range[1],
+        "gain_min": p.gain_min, "gain_max": p.gain_max, "q_min": p.q_min, "q_max": p.q_max,
+        "fc_min": p.fc_min, "fc_max": p.fc_max,
+    }
+
+
+def _hw_driver(transport, info_json):
+    from squigmatch.hwpeq.driver import driver_for
+    info = _hw_info(info_json)
+    return info, driver_for(info, _KotlinTransport(transport, info.key))
+
+
+def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str) -> str:
+    """JSON device description for one attached USB device; never raises for unknown devices ("supported": false
+    with a "note" saying why). Pass the whole JSON back as `info_json` to every other hw_* call."""
+    d = {"vid": int(vid), "pid": int(pid), "product": product or "", "manufacturer": manufacturer or "",
+         "serial": serial or ""}
+    return _dump(_hw_info_json(_hw_info(d), d))
+
+
+def _hw_eq_json(eq) -> dict:
+    """A device EQ as the editor's manual EQ JSON, plus "warnings" for what the editor can't show."""
+    from squigmatch import manual_eq
+    from squigmatch.hwpeq import service
+    editable = [b for b in eq.bands if b.type in manual_eq.BAND_TYPES]
+    warnings = []
+    if len(editable) < len(eq.bands):
+        warnings.append(f"{len(eq.bands) - len(editable)} low-pass, high-pass, band-pass or all-pass band(s) are "
+                        "on the device but can't be shown in the editor.")
+    manual = service.to_manual_eq(eq)
+    if len(manual.bands) < len(editable):
+        warnings.append(f"The editor shows the {len(manual.bands)} strongest of {len(editable)} bands.")
+    if eq.pregain > 0:
+        warnings.append(f"The device's pre-gain is +{eq.pregain:g} dB; the editor only cuts, so it shows 0 dB.")
+    return {**manual.to_dict(), "warnings": warnings}
+
+
+def hw_read(transport, info_json) -> str:
+    """JSON {"slot", "eq", "pregain"}: the active slot id (null if unknown), its EQ as a manual EQ JSON (with
+    "warnings") and the device's own pre-gain in dB."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    with service.device_lock(info.key):
+        slot = driver.read_slot()
+        eq = driver.read_eq()
+    return _dump({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain})
+
+
+def hw_fit(eq_json, info_json) -> str:
+    """JSON {"eq", "warnings"}: what the device would store for this manual EQ (strongest bands kept, values
+    clamped and rounded, pre-gain without clipping). Raises with the reason when it can't be stored (a filter type
+    the device lacks). Needs no transport."""
+    from squigmatch.hwpeq import service
+    fitted, warnings = service.fit_for_device(_eq_arg(eq_json), _hw_info(info_json))
+    return _dump({"eq": _hw_eq_json(fitted), "warnings": warnings})
+
+
+def hw_write(transport, info_json, eq_json, slot: int) -> str:
+    """Fit, back up the slot, write, read back and compare. JSON {"backup", "verified", "diffs", "warnings"}.
+    Raises (nothing written) when the EQ can't be fitted or the slot isn't writable."""
+    from squigmatch.hwpeq import service
+    from squigmatch.hwpeq.model import DeviceUnsupported
+    info, driver = _hw_driver(transport, info_json)
+    slot = int(slot)
+    target = info.slot(slot)
+    if target is None or not target.writable:
+        raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
+    fitted, warnings = service.fit_for_device(_eq_arg(eq_json), info)
+    out = service.write_with_backup(driver, info, fitted, slot)
+    return _dump({**out, "warnings": warnings})
+
+
+def hw_select(transport, info_json, slot: int) -> str:
+    """Make `slot` the active one. JSON {"slot"} read back from the device."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    if info.slot(int(slot)) is None:
+        raise ValueError(f"{info.model} has no slot {slot}.")
+    with service.device_lock(info.key):
+        driver.select_slot(int(slot))
+        return _dump({"slot": driver.read_slot()})
+
+
+def hw_enable(transport, info_json, on: bool) -> str:
+    """Turn the device's EQ on or off. JSON {"enabled", "slot"} (slot read back; the off state of some devices is
+    a special slot)."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    with service.device_lock(info.key):
+        driver.set_enabled(bool(on))
+        return _dump({"enabled": bool(on), "slot": driver.read_slot()})
+
+
+def hw_restore(transport, info_json) -> str:
+    """Write the newest backup of this device back (verified). JSON {"restored", "slot", "verified", "diffs"}.
+    Raises when there is no backup."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    return _dump(service.restore_last_backup(driver, info))
+
+
+def hw_dac(transport, info_json) -> str:
+    """JSON object of the device's DAC settings (name -> value); {} when it has none."""
+    info, driver = _hw_driver(transport, info_json)
+    return _dump(driver.dac_settings())
+
+
+def hw_set_dac(transport, info_json, name: str, value_json: str) -> str:
+    """Change one DAC setting (`value_json` is a JSON value) and return the settings as hw_dac does."""
+    info, driver = _hw_driver(transport, info_json)
+    driver.set_dac_setting(name, json.loads(value_json))
+    return _dump(driver.dac_settings())
+
+
+def hw_report(info_json, extra: str = "") -> str:
+    """Text for "Copy device report": ids, the registry's verdict, `extra` (Kotlin's interface and endpoint
+    description) and the last 20 packets each way of this device in this run. Needs no transport."""
+    from squigmatch import __version__
+    from squigmatch.hwpeq.transport import PacketLog
+    d = _hw_info_fields(info_json)
+    info = _hw_info(d)
+    with _hw_lock:
+        sent, received = _hw_logs.get(info.key, ((), ()))
+    log = PacketLog()
+    log.sent.extend(sent)
+    log.received.extend(received)
+    lines = [f"SquigMatch {__version__} device report",
+             f"USB {info.vid:04X}:{info.pid:04X}  {info.product or '(no name)'}  by {d.get('manufacturer') or '?'}",
+             f"Registry: {info.family} / {info.model}  supported: {info.supported}"]
+    if info.note:
+        lines.append(f"Note: {info.note}")
+    if info.supported:
+        lines.append(f"Bands: {info.profile.max_bands}  types: {', '.join(info.types)}  slots: "
+                     + ", ".join(f"{s.id}={s.name}{'' if s.writable else ' (read-only)'}" for s in info.slots))
+    if extra:
+        lines += ["", extra.strip()]
+    lines += ["", log.report()]
+    return "\n".join(lines)

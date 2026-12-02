@@ -31,7 +31,7 @@ EXCLUDES = [
     "pyqtgraph.opengl", "pyqtgraph.examples", "pyqtgraph.jupyter", "jupyter_rfb",
     "matplotlib", "pandas", "IPython", "jupyter", "notebook", "tkinter", "_tkinter",
     "PyQt5", "PySide2", "PySide6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
-    "pytest", "psutil", "pynvml", "serial", "hid",
+    "pytest", "psutil", "pynvml", "serial",
 ]
 
 VERSION_TEMPLATE = """VSVersionInfo(
@@ -92,6 +92,7 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
            "--specpath", str(BUILD / "pyinstaller")]
     for m in EXCLUDES:
         cmd += ["--exclude-module", m]
+    cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
     cmd.append(str(ROOT / "packaging" / entry))
     t = time.perf_counter()
     print(f"\n=== PyInstaller: {name} ({'windowed' if windowed else 'console'}, {'onedir' if onedir else 'onefile'})", flush=True)

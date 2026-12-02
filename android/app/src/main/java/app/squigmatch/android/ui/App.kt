@@ -16,6 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
+import app.squigmatch.android.device.DeviceScreen
+import app.squigmatch.android.device.DeviceViewModel
+import app.squigmatch.android.eq.toDocument
+import android.app.Activity
+import android.hardware.usb.UsbManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.eq.EqEditorScreen
 import app.squigmatch.android.eq.EqEditorViewModel
@@ -66,6 +73,14 @@ fun SquigMatchApp(vm: MainViewModel) {
     var jumpToAbout by rememberSaveable { mutableStateOf(false) }
     var inEditor by rememberSaveable { mutableStateOf(false) }
     var inPresets by rememberSaveable { mutableStateOf(false) }
+    var inDevice by rememberSaveable { mutableStateOf(false) }
+    var usbIntentHandled by rememberSaveable { mutableStateOf(false) }
+    // Launched by plugging a supported USB device in: open Device EQ once.
+    val launchIntent = (LocalContext.current as? Activity)?.intent
+    LaunchedEffect(Unit) {
+        if (!usbIntentHandled && launchIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) inDevice = true
+        usbIntentHandled = true
+    }
 
     LaunchedEffect(state.error) {
         val e = state.error ?: return@LaunchedEffect
@@ -93,8 +108,22 @@ fun SquigMatchApp(vm: MainViewModel) {
     val eqVm: EqEditorViewModel = viewModel()
     // The preset library's state (My Library, search, the Discover results) lives for the whole run too.
     val presetsVm: PresetsViewModel = viewModel()
+    // Attached USB devices and what was read from them live for the whole run too.
+    val deviceVm: DeviceViewModel = viewModel()
 
     when {
+        // Device EQ comes first: "Open in EQ editor" leaves it for the editor, and Back from there returns to the main page.
+        inDevice -> DeviceScreen(
+            vm = deviceVm,
+            fitKind = if (state.chart != null) state.kind else null,
+            editorEq = { eqVm.ui.value.eq.toDocument() },
+            onBack = { inDevice = false },
+            onOpenInEditor = { doc, name ->
+                eqVm.loadPreset(doc, name)
+                inDevice = false
+                inEditor = true
+            },
+        )
         // Presets come first: from the editor, Back returns to the editor (inEditor stays on underneath).
         inPresets -> PresetLibraryScreen(
             vm = presetsVm,
@@ -120,6 +149,7 @@ fun SquigMatchApp(vm: MainViewModel) {
             onSettings = { inSettings = true },
             onEditor = { inEditor = true },
             onPresets = { inPresets = true },
+            onDevice = { inDevice = true },
             onEditByHand = {
                 eqVm.loadFromFit(state.kind)
                 inEditor = true
@@ -137,6 +167,7 @@ private fun MainScreen(
     onSettings: () -> Unit,
     onEditor: () -> Unit,
     onPresets: () -> Unit,
+    onDevice: () -> Unit,
     onEditByHand: () -> Unit,
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -152,6 +183,9 @@ private fun MainScreen(
                 actions = {
                     IconButton(onClick = onPresets) {
                         Icon(Icons.Rounded.LibraryMusic, contentDescription = "Presets")
+                    }
+                    IconButton(onClick = onDevice) {
+                        Icon(Icons.Rounded.Usb, contentDescription = "Device EQ")
                     }
                     IconButton(onClick = onEditor) {
                         Icon(Icons.Rounded.Tune, contentDescription = "EQ editor")

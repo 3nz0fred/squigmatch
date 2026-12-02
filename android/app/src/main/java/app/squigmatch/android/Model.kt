@@ -173,3 +173,58 @@ data class OnlineResultDto(
 /** What `presets_import_all` reports. */
 @Serializable
 data class ImportResult(val added: Int = 0)
+
+// ---- device EQ (hardware PEQ over USB; see docs/device-peq.md and the hw_* calls in ENGINE_API.md)
+
+@Serializable
+data class DeviceSlotDto(val id: Int, val name: String = "", val writable: Boolean = false)
+
+/** What `hw_identify` returns. The raw JSON text goes back to every other hw_* call, which re-identifies from it. */
+@Serializable
+data class DeviceInfoDto(
+    val key: String = "",
+    val vid: Int = 0,
+    val pid: Int = 0,
+    val product: String = "",
+    val manufacturer: String = "",
+    val family: String = "",
+    val model: String = "",
+    val supported: Boolean = false,
+    val note: String = "",
+    val types: List<String> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
+    @SerialName("max_bands") val maxBands: Int = 0,
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("pregain_min") val pregainMin: Double = 0.0,
+    @SerialName("pregain_max") val pregainMax: Double = 0.0,
+)
+
+/** `hw_read`: the active slot (null if the device can't say), its EQ in the editor's shape, the device's pre-gain. */
+@Serializable
+data class HwReadDto(val slot: Int? = null, val eq: EqDocument = EqDocument(), val pregain: Double = 0.0)
+
+/** `hw_fit`: what the device would store, and what had to change. */
+@Serializable
+data class HwFitDto(val eq: EqDocument = EqDocument(), val warnings: List<String> = emptyList())
+
+@Serializable
+data class HwWriteDto(
+    val backup: String = "",
+    val verified: Boolean = false,
+    val diffs: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
+data class HwRestoreDto(
+    val restored: String = "",
+    val slot: Int = 0,
+    val verified: Boolean = false,
+    val diffs: List<String> = emptyList(),
+)
+
+@Serializable
+data class HwSlotDto(val slot: Int? = null)
+
+@Serializable
+data class HwEnableDto(val enabled: Boolean = false, val slot: Int? = null)

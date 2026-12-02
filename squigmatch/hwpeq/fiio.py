@@ -1,0 +1,348 @@
+"""FiiO USB HID PEQ (KA15, KA17, BTR13/17, Retro Nano, K-series, QX-series, JA11 ...).
+
+Ported from devicePEQ by Jerome O'Flaherty (0BSD) and checked against fiio-k13-control (MIT); see
+docs/device-protocols-research.md section 1. Nothing from FiiO's own web app is copied.
+
+Wire format (payload after the HID report id, all numbers big-endian):
+
+    SET  AA 0A 00 00 <cmd> <len> <data..> 00 EE
+    GET  BB 0B 00 00 <cmd> <len> <data..> 00 EE
+    reply  BB 0B 00 <seq> <cmd> <len> <data..> ...    command at [4], data from [6]
+
+Replies are matched by command (and band index), never by order: devices answer GETs in any order.
+Only commands listed in the research doc are ever sent: 0x15 0x16 0x17 0x18 0x19/0x21 0x1A. 0x1B (reset) and
+0x1C (reset all) are never sent.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+
+from ..devices import DeviceProfile
+from .discovery import UsbCandidate
+from .driver import Driver
+from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
+                    device_key)
+from .registry import unsupported
+
+FAMILY = "fiio"
+FIIO_VIDS = (0x2972, 0x0A12)  # 0x0A12 is the CSR/Qualcomm id some FiiO Bluetooth parts use: matched by name only
+FIIO_VID = 0x2972
+
+CMD_BAND, CMD_SLOT, CMD_PREGAIN, CMD_COUNT = 0x15, 0x16, 0x17, 0x18
+CMD_SAVE, CMD_SAVE_V2, CMD_SWITCH = 0x19, 0x21, 0x1A
+
+SET_HEAD = bytes([0xAA, 0x0A, 0x00, 0x00])
+GET_HEAD = bytes([0xBB, 0x0B, 0x00, 0x00])
+REPLY_HEADER = 0xBB
+
+# dsp/APO name <-> FiiO type byte. Codes 3-6 come from the K13 README; only models listed as supporting
+# them get the types.
+TYPE_CODES = {"PK": 0, "LSC": 1, "HSC": 2, "BP": 3, "LPQ": 4, "HPQ": 5, "AP": 6}
+CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
+TYPES_3 = ("PK", "LSC", "HSC")
+TYPES_7 = tuple(TYPE_CODES)
+
+WAIT_BANDS = 0.1   # devicePEQ pauses 100 ms around the band writes
+WAIT_SAVE = 0.2    # fiio-k13-control pauses 200 ms after a save
+READ_TIMEOUT_MS = 1000
+MAX_PUMPS = 300    # reports read while waiting for one reply, so a chatty device can't hold us forever
+
+
+# ---------------------------------------------------------------------------------------------- packets
+def _clamp_int(v: float, lo: int, hi: int) -> int:
+    return max(lo, min(hi, int(round(v))))
+
+
+def set_packet(cmd: int, data: bytes = b"") -> bytes:
+    return SET_HEAD + bytes([cmd, len(data)]) + bytes(data) + b"\x00\xEE"
+
+
+def get_packet(cmd: int, data: bytes = b"") -> bytes:
+    return GET_HEAD + bytes([cmd, len(data)]) + bytes(data) + b"\x00\xEE"
+
+
+def encode_gain(db: float) -> bytes:
+    """Signed 16-bit, dB x 10: -2.5 dB -> FF E7."""
+    return _clamp_int(db * 10, -32768, 32767).to_bytes(2, "big", signed=True)
+
+
+def decode_gain(b: bytes) -> float:
+    return int.from_bytes(b[:2], "big", signed=True) / 10
+
+
+def encode_freq(hz: float) -> bytes:
+    return _clamp_int(hz, 0, 65535).to_bytes(2, "big")
+
+
+def encode_q(q: float) -> bytes:
+    """Unsigned 16-bit, Q x 100: 0.71 -> 00 47."""
+    return _clamp_int(q * 100, 0, 65535).to_bytes(2, "big")
+
+
+def band_data(idx: int, band: HwBand) -> bytes:
+    """The 8 data bytes of a 0x15 SET. A disabled band is sent as 0 dB: the old gain would stay active otherwise."""
+    gain = band.gain if band.enabled else 0.0
+    return bytes([idx]) + encode_gain(gain) + encode_freq(band.fc) + encode_q(band.q) + bytes([TYPE_CODES[band.type]])
+
+
+def band_packet(idx: int, band: HwBand) -> bytes:
+    return set_packet(CMD_BAND, band_data(idx, band))
+
+
+def parse_reply(payload: bytes) -> tuple[int, bytes]:
+    """(command, data) of a reply. Raises DeviceProtocolError for something too short to be one."""
+    if len(payload) < 6:
+        raise DeviceProtocolError(f"The device sent a {len(payload)}-byte reply, too short to be a FiiO reply.")
+    return payload[4], bytes(payload[6:])
+
+
+def decode_band(data: bytes) -> tuple[int, HwBand]:
+    """(index, band) from a 0x15 reply's data. A Q of 0 means 1."""
+    if len(data) < 8:
+        raise DeviceProtocolError(f"A band reply had {len(data)} data bytes, expected 8.")
+    code = data[7]
+    if code not in CODE_TYPES:
+        raise DeviceProtocolError(f"The device reported an unknown filter type code {code}.")
+    q = int.from_bytes(data[5:7], "big") / 100
+    return data[0], HwBand(CODE_TYPES[code], float(int.from_bytes(data[3:5], "big")), decode_gain(data[1:3]),
+                           q if q > 0 else 1.0)
+
+
+# ---------------------------------------------------------------------------------------------- models
+FACTORY_NAMES = ("Jazz", "Pop", "Rock", "Dance", "R&B", "Classic", "Hip-hop")
+
+
+def _users(ids, first=1):
+    return tuple((i, f"USER{n}") for n, i in enumerate(ids, first))
+
+
+USERS_A = _users((7, 8, 9))                  # KA15, BTR13, BT11 ...
+USERS_B = _users(range(160, 170))            # QX13, Retro Nano, Melody, BTR17, K13, Oak Nano
+USERS_K = _users(range(7, 17))               # K15, K17, K19
+FACTORY = tuple(enumerate(FACTORY_NAMES))
+FACTORY_KA17 = ((0, "Jazz"), (1, "Pop"), (2, "Rock"), (3, "Dance"), (5, "Classic"), (7, "Hip-hop"))
+
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    pids: tuple = ()          # exact USB PIDs (VID 0x2972)
+    tokens: tuple = ()        # product-name words, upper case, matched as whole words
+    report_id: int = 7
+    bands: int = 10
+    gain: tuple = (-12.0, 12.0)
+    types: tuple = TYPES_3
+    users: tuple = USERS_A
+    factory: tuple = FACTORY
+    off: int | None = None    # selecting this slot turns the EQ off
+    save_cmd: int = CMD_SAVE
+    switch_cmd: int | None = None  # explicit on/off command (K13 only)
+    verified: bool = False    # real capture exists in devicePEQ
+    note: str = ""
+
+
+_UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
+
+# Order matters for name matching: first hit wins, so specific words come before generic ones.
+MODELS = (
+    Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True),
+    Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, users=_users((4, 8, 9)),
+          factory=FACTORY_KA17, verified=True,
+          note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
+    Model("FiiO QX13", pids=(0x0128,), tokens=("QX13",), gain=(-24.0, 12.0), users=USERS_B, off=240, verified=True),
+    Model("SnowSky Melody", pids=(0x0126,), tokens=("MELODY",), users=USERS_B, off=240, verified=True),
+    Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11", "JIEZI"), report_id=2, bands=5,
+          note="JA11's slot ids aren't confirmed, and its 'EQ off' slot isn't known."),
+    Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
+    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, note=_UNCONFIRMED),
+    Model("FiiO BTR17", tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
+          note=_UNCONFIRMED),
+    Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
+    Model("FiiO K19", tokens=("K19",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,
+          note=_UNCONFIRMED),
+    Model("FiiO K17", tokens=("K17",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,
+          note=_UNCONFIRMED),
+    Model("FiiO K15", tokens=("K15",), gain=(-24.0, 12.0), users=USERS_K, off=17, note=_UNCONFIRMED),
+    Model("FiiO K13 R2R", tokens=("K13",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
+          switch_cmd=CMD_SWITCH, note=_UNCONFIRMED),
+    Model("FiiO QX11", tokens=("QX11",), types=TYPES_7, off=11, note=_UNCONFIRMED),
+    Model("FiiO BT11", tokens=("BT11",), off=11, note=_UNCONFIRMED),
+    Model("FiiO Q7", tokens=("Q7",), off=11, note=_UNCONFIRMED),
+)
+
+# Bluetooth-only EQ: matched before the table so a "BTR5" never falls through to a guess.
+BT_ONLY_TOKENS = ("BTR5", "BTR11")
+BT_ONLY_NOTE = "EQ on this model is Bluetooth-only (FiiO Control app); no USB PEQ is known."
+
+
+def _has_word(upper_product: str, token: str) -> bool:
+    return re.search(rf"(?<![A-Z0-9]){re.escape(token)}(?![A-Z0-9])", upper_product) is not None
+
+
+def _find_model(c: UsbCandidate) -> Model | None:
+    if c.vid == FIIO_VID:
+        for m in MODELS:
+            if c.pid in m.pids:
+                return m
+    up = c.product.upper()
+    return next((m for m in MODELS if any(_has_word(up, t) for t in m.tokens)), None)
+
+
+def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
+    profile = DeviceProfile(m.name, max_bands=m.bands, gain_min=m.gain[0], gain_max=m.gain[1], q_min=0.1, q_max=10.0,
+                            fc_min=20.0, fc_max=20000.0, shelves=True, fc_step=1.0, gain_step=0.1, q_step=0.01,
+                            verified=m.verified, note=m.note)
+    slots = tuple(Slot(i, n, False) for i, n in m.factory) + tuple(Slot(i, n, True) for i, n in m.users)
+    return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
+                      family=FAMILY, model=m.name, profile=profile, types=m.types, slots=slots,
+                      disabled_slot=m.off, pregain_range=m.gain, note=m.note,
+                      params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd})
+
+
+def match(c: UsbCandidate) -> DeviceInfo | None:
+    """Registry hook: a FiiO device, an unsupported FiiO model, or None when it isn't FiiO's."""
+    if c.vid not in FIIO_VIDS:
+        return None
+    up = c.product.upper()
+    if any(_has_word(up, t) for t in BT_ONLY_TOKENS):
+        return unsupported(c, c.product, BT_ONLY_NOTE)
+    m = _find_model(c)
+    return _info(c, m) if m else None
+
+
+# ---------------------------------------------------------------------------------------------- driver
+class FiioDriver(Driver):
+    def __init__(self, info: DeviceInfo, transport, sleep=time.sleep, timeout_ms: int = READ_TIMEOUT_MS):
+        super().__init__(info, transport)
+        self._sleep = sleep            # injectable, so tests don't wait
+        self._timeout_ms = timeout_ms
+        self._rid = info.params.get("report_id", 7)
+        self._got: dict = {}           # replies seen so far: cmd -> data, or (0x15, idx) -> data
+        self._resume_slot: int | None = None
+
+    # -- plumbing
+    def _set(self, cmd: int, data: bytes = b"") -> None:
+        self.transport.write(self._rid, set_packet(cmd, data))
+
+    def _get(self, cmd: int, data: bytes = b"") -> None:
+        self.transport.write(self._rid, get_packet(cmd, data))
+
+    def _drain(self) -> None:
+        """Throw away input that arrived before this operation (late replies to an earlier one)."""
+        for _ in range(MAX_PUMPS):
+            if self.transport.read(0) is None:
+                break
+        self._got.clear()
+
+    def _await(self, key, what: str) -> bytes:
+        for _ in range(MAX_PUMPS):
+            if key in self._got:
+                return self._got.pop(key)
+            r = self.transport.read(self._timeout_ms)
+            if r is None:
+                raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
+                                    "use by the FiiO app?")
+            payload = r[1]
+            if not payload or payload[0] != REPLY_HEADER:
+                continue  # some other input report, not a FiiO reply
+            cmd, data = parse_reply(payload)
+            self._got[(cmd, data[0]) if cmd == CMD_BAND and data else cmd] = data
+        raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
+
+    @staticmethod
+    def _need(data: bytes, n: int, what: str) -> bytes:
+        if len(data) < n:
+            raise DeviceProtocolError(f"The {what} reply was too short ({len(data)} of {n} bytes).")
+        return data
+
+    # -- reading
+    def read_slot(self) -> int | None:
+        self._drain()
+        self._get(CMD_SLOT)
+        return self._need(self._await(CMD_SLOT, "active slot"), 1, "slot")[0]
+
+    def read_eq(self) -> HwEq:
+        self._drain()
+        self._get(CMD_SLOT)
+        self._get(CMD_COUNT)
+        self._await(CMD_SLOT, "active slot")
+        count = self._need(self._await(CMD_COUNT, "band count"), 1, "band count")[0]
+        count = min(count, self.info.profile.max_bands)
+        bands = []
+        for idx in range(count):
+            self._get(CMD_BAND, bytes([idx]))
+            got_idx, band = decode_band(self._await((CMD_BAND, idx), f"band {idx + 1}"))
+            bands.append(band)
+        self._get(CMD_PREGAIN)
+        pregain = decode_gain(self._need(self._await(CMD_PREGAIN, "pre-gain"), 2, "pre-gain"))
+        return HwEq(tuple(bands), pregain)
+
+    # -- writing
+    def _check(self, eq: HwEq, slot: int) -> None:
+        info, p = self.info, self.info.profile
+        s = info.slot(slot)
+        if s is None or not s.writable:
+            raise DeviceUnsupported(f"Slot {slot} isn't a user slot on {info.model}, so it can't be written.")
+        if len(eq.bands) > p.max_bands:
+            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
+        for i, b in enumerate(eq.bands, 1):
+            if b.type not in info.types:
+                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store "
+                                        f"(it takes {', '.join(info.types)}).")
+            for what, v, lo, hi in (("gain", b.gain, p.gain_min, p.gain_max), ("Q", b.q, p.q_min, p.q_max),
+                                    ("frequency", b.fc, p.fc_min, p.fc_max)):
+                if not lo - 1e-9 <= v <= hi + 1e-9:
+                    raise DeviceUnsupported(f"Band {i}'s {what} {v:g} is outside {info.model}'s {lo:g}..{hi:g}.")
+        lo, hi = info.pregain_range
+        if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
+            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
+
+    def write_eq(self, eq: HwEq, slot: int) -> None:
+        self._check(eq, slot)
+        bands = list(eq.bands) or [HwBand("PK", 1000.0, 0.0, 1.0)]  # a device always keeps at least one band
+        packets = [band_packet(i, b) for i, b in enumerate(bands)]  # encode everything before sending anything
+        self._drain()
+        self._set(CMD_PREGAIN, encode_gain(eq.pregain))
+        self._set(CMD_COUNT, bytes([len(bands)]))
+        self._sleep(WAIT_BANDS)
+        for pkt in packets:
+            self.transport.write(self._rid, pkt)
+        self._sleep(WAIT_BANDS)
+        self._set(self.info.params.get("save_cmd", CMD_SAVE), bytes([slot]))
+        self._sleep(WAIT_SAVE)
+        self._drain()
+        self.select_slot(slot)
+
+    def select_slot(self, slot: int) -> None:
+        known = self.info.slot(slot) is not None or slot == self.info.disabled_slot
+        if not known:
+            raise DeviceUnsupported(f"{self.info.model} has no slot {slot}.")
+        self._set(CMD_SLOT, bytes([slot]))
+        self._sleep(WAIT_BANDS)
+
+    def set_enabled(self, on: bool) -> None:
+        switch = self.info.params.get("switch_cmd")
+        if switch is not None:
+            self._set(switch, bytes([1 if on else 0]))
+            return
+        off = self.info.disabled_slot
+        if off is None:
+            raise DeviceUnsupported(f"{self.info.model}'s 'EQ off' slot isn't known, so EQ can't be switched off.")
+        if not on:
+            current = self.read_slot()
+            if current != off:
+                self._resume_slot = current
+            self.select_slot(off)
+            return
+        if self._resume_slot is not None:
+            target = self._resume_slot
+        else:
+            target = next((s.id for s in self.info.slots if s.writable), None)
+        if target is None:
+            raise DeviceUnsupported(f"{self.info.model} has no slot to switch the EQ back on with.")
+        self.select_slot(target)
+
+
+DRIVER = FiioDriver

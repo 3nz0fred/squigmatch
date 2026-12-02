@@ -75,6 +75,28 @@ class Engine private constructor(private val bridge: PyObject) {
     /** What a running download or search is doing, for the screen ("" when nothing). */
     fun onlineProgress(): String = call("online_progress")
 
+    // ---- device EQ (squigmatch/hwpeq through bridge.py). [transport] is a UsbHidTransport; infoJson is what
+    // hwIdentify returned. All of these block on the USB device: call them off the main thread, one at a time.
+
+    /** The registry's verdict on one USB device, as raw JSON (parse with [parseDeviceInfo]). */
+    fun hwIdentify(vid: Int, pid: Int, product: String, manufacturer: String, serial: String): String =
+        call("hw_identify", vid, pid, product, manufacturer, serial)
+    fun hwRead(transport: Any, infoJson: String): HwReadDto = json.decodeFromString(call("hw_read", transport, infoJson))
+    fun hwFit(eqJson: String, infoJson: String): HwFitDto = json.decodeFromString(call("hw_fit", eqJson, infoJson))
+    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int): HwWriteDto =
+        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot))
+    fun hwSelect(transport: Any, infoJson: String, slot: Int): HwSlotDto =
+        json.decodeFromString(call("hw_select", transport, infoJson, slot))
+    fun hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =
+        json.decodeFromString(call("hw_enable", transport, infoJson, on))
+    fun hwRestore(transport: Any, infoJson: String): HwRestoreDto = json.decodeFromString(call("hw_restore", transport, infoJson))
+    /** The DAC settings (name -> value) as a JSON object; empty when the device has none. */
+    fun hwDac(transport: Any, infoJson: String): JsonObject = obj(call("hw_dac", transport, infoJson))
+    fun hwSetDac(transport: Any, infoJson: String, name: String, valueJson: String): JsonObject =
+        obj(call("hw_set_dac", transport, infoJson, name, valueJson))
+    /** Text for "Copy device report"; [extra] is the USB interface description. Needs no transport. */
+    fun hwReport(infoJson: String, extra: String): String = call("hw_report", infoJson, extra)
+
     private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {

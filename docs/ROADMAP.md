@@ -11,6 +11,8 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 | 3 | Settings: dark / light / true-black, profiles, one-click updater | 8.2.0-beta.2 |
 | 4 | Manual EQ editor, up to 12 bands (PC + Android) | 8.3.0-beta.2 |
 | 5 | Preset library: My Library, Favourites, Discover (AutoEQ, OPRA) | 8.4.0-beta.1 |
+| – | Hardening from the 8.4 review | 8.5.0-beta.1 |
+| 6 | Device PEQ: FiiO, WalkPlay, KT Micro over USB (PC + Android) | 8.6.0-beta.1 |
 
 ## Next
 

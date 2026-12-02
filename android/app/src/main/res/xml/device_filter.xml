@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB vendors whose DACs and dongles have a hardware EQ (docs/device-protocols-research.md). Decimal ids. -->
+<resources>
+    <usb-device vendor-id="10610" />  <!-- 0x2972 -->
+    <usb-device vendor-id="2578" />  <!-- 0x0A12 -->
+    <usb-device vendor-id="12722" />  <!-- 0x31B2 -->
+    <usb-device vendor-id="13058" />  <!-- 0x3302 -->
+    <usb-device vendor-id="13784" />  <!-- 0x35D8 -->
+    <usb-device vendor-id="260" />  <!-- 0x0104 -->
+    <usb-device vendor-id="283" />  <!-- 0x011B -->
+    <usb-device vendor-id="285" />  <!-- 0x011D -->
+    <usb-device vendor-id="1633" />  <!-- 0x0661 -->
+    <usb-device vendor-id="1635" />  <!-- 0x0663 -->
+    <usb-device vendor-id="1638" />  <!-- 0x0666 -->
+    <usb-device vendor-id="1890" />  <!-- 0x0762 -->
+    <usb-device vendor-id="2313" />  <!-- 0x0909 -->
+    <usb-device vendor-id="3468" />  <!-- 0x0D8C -->
+    <usb-device vendor-id="12230" />  <!-- 0x2FC6 -->
+    <usb-device vendor-id="13502" />  <!-- 0x34BE -->
+    <usb-device vendor-id="13991" />  <!-- 0x36A7 -->
+    <usb-device vendor-id="14139" />  <!-- 0x373B -->
+    <usb-device vendor-id="24769" />  <!-- 0x60C1 -->
+    <usb-device vendor-id="24801" />  <!-- 0x60E1 -->
+    <usb-device vendor-id="46149" />  <!-- 0xB445 -->
+    <usb-device vendor-id="46157" />  <!-- 0xB44D -->
+</resources>

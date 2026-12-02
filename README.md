@@ -228,6 +228,19 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
 
+## Device EQ
+
+The **Device EQ** tab reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and
+KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pro 2, Tanchjim, Kiwi Ears), so a fit
+plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then write the EQ editor's
+EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
+read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason, and
+**Copy device report** collects what is needed for a bug report. It needs the optional `hidapi` package
+(`pip install hidapi`); the exe includes it. See [docs/device-peq.md](docs/device-peq.md).
+
+The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) by Jerome O'Flaherty (0BSD) and
+[fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) by SmookeyDev (MIT).
+
 ## Licence
 
 SquigMatch is released under the [MIT License](LICENSE). You can use, change and share it, including commercially,

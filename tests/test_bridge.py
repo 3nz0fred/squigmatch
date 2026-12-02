@@ -21,7 +21,7 @@ CHILD = "SQUIGMATCH_BRIDGE_TEST_CHILD"
 class BridgeInSubprocess(unittest.TestCase):
     def test_bridge_in_a_fresh_interpreter(self):
         env = {**os.environ, CHILD: "1", "PYTHONIOENCODING": "utf-8"}
-        r = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_bridge.BridgeTests"], cwd=ROOT,
+        r = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_bridge.BridgeTests", "tests.test_bridge.BridgeDeviceTests"], cwd=ROOT,
                            capture_output=True, text=True, timeout=600, env=env, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-4000:])
 
@@ -359,6 +359,114 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((st["kind"], st["noun"], st["index_count"]), ("headphone", "headphone", 0))
         with self.assertRaises(ValueError):
             self.bridge.state("speaker")
+
+
+class FakeJavaTransport:
+    """What Kotlin hands to Python: write(int, bytes), read(int) -> bytes or None, close(). Drives a hwpeq_sim device."""
+
+    def __init__(self, sim):
+        self.sim, self.inbox, self.closed = sim, [], False
+
+    def write(self, report_id, payload):
+        for rid, data in self.sim(report_id, bytes(payload[:])) or []:
+            self.inbox.append(bytes([rid]) + bytes(data))
+
+    def read(self, timeout_ms):
+        return self.inbox.pop(0) if self.inbox else None
+
+    def close(self):
+        self.closed = True
+
+
+@unittest.skipUnless(os.environ.get(CHILD), "runs in a subprocess (see BridgeInSubprocess)")
+class BridgeDeviceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from squigmatch_mobile import bridge
+        from tests.hwpeq_sim import SimFiio
+        cls.bridge, cls.Sim = bridge, SimFiio
+        bridge.start(tempfile.mkdtemp(prefix="sm-bridge-hw-"))
+        patcher = mock.patch("squigmatch.hwpeq.fiio.time.sleep")
+        patcher.start()
+        cls.addClassCleanup(patcher.stop)
+
+    def setUp(self):
+        self.sim = self.Sim(active=7)
+        self.tr = FakeJavaTransport(self.sim)
+        self.info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "")
+
+    def test_identify(self):
+        d = json.loads(self.info)
+        self.assertTrue(d["supported"])
+        self.assertEqual((d["vid"], d["pid"], d["family"]), (0x2972, 0x0104, "fiio"))
+        self.assertTrue(d["slots"] and d["types"] and d["max_bands"] > 0)
+        bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))
+        self.assertFalse(bad["supported"])
+        self.assertTrue(bad["note"])
+
+    def test_read(self):
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual(r["slot"], 7)
+        self.assertEqual(len(r["eq"]["bands"]), 1)
+        self.assertEqual(r["pregain"], 0.0)
+
+    def test_write_round_trip_and_restore(self):
+        eq = {"preamp": -2.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0, "enabled": True},
+                                        {"type": "HSC", "fc": 8000, "gain": -2.0, "q": 0.7, "enabled": True}]}
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertTrue(Path(w["backup"]).is_file())
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual([b["fc"] for b in r["eq"]["bands"]], [100, 8000])
+        self.assertAlmostEqual(r["eq"]["bands"][0]["gain"], 3.0)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info))
+        self.assertEqual((back["slot"], back["verified"]), (7, True))
+        self.assertEqual(len(json.loads(self.bridge.hw_read(self.tr, self.info))["eq"]["bands"]), 1)
+
+    def test_write_reports_verify_mismatch(self):
+        self.sim.tamper = lambda eq: type(eq)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in eq.bands),
+                                              eq.pregain)
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]}
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7))
+        self.assertFalse(w["verified"])
+        self.assertTrue(w["diffs"])
+
+    def test_write_refuses_bad_slot_and_unsupported_filter(self):
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 1.0, "q": 1.0}]})
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(self.tr, self.info, eq, 999)
+        self.assertEqual(self.sim.log, [])  # nothing was sent
+        bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(self.tr, json.dumps(bad), eq, 7)
+
+    def test_fit_warns_when_too_many_bands(self):
+        d = json.loads(self.info)
+        bands = [{"type": "PK", "fc": 100 + 50 * i, "gain": 1.0 + i * 0.1, "q": 1.0} for i in range(d["max_bands"] + 2)]
+        f = json.loads(self.bridge.hw_fit(json.dumps({"preamp": 0.0, "bands": bands}), self.info))
+        self.assertEqual(len(f["eq"]["bands"]), d["max_bands"])
+        self.assertTrue(f["warnings"])
+
+    def test_select_enable_dac_and_report(self):
+        d = json.loads(self.info)
+        other = next(s["id"] for s in d["slots"] if s["id"] != 7)
+        self.assertEqual(json.loads(self.bridge.hw_select(self.tr, self.info, other))["slot"], other)
+        off = json.loads(self.bridge.hw_enable(self.tr, self.info, False))
+        self.assertFalse(off["enabled"])
+        self.assertEqual(json.loads(self.bridge.hw_dac(self.tr, self.info)), {})
+        with self.assertRaises(Exception):
+            self.bridge.hw_set_dac(self.tr, self.info, "nope", "1")
+        text = self.bridge.hw_report(self.info, "Interface 3: HID, EP 0x02 out")
+        self.assertIn("2972:0104", text)
+        self.assertIn("EP 0x02", text)
+        self.assertIn("Sent (oldest first):", text)
+        self.assertRegex(text, r"07: AA 0A")
+
+    def test_transport_adapter_maps_none_and_ids(self):
+        t = self.bridge._KotlinTransport(self.tr)
+        self.assertIsNone(t.read(10))
+        self.tr.inbox.append(bytes([7, 1, 2]))
+        self.assertEqual(t.read(10), (7, b""))
 
 
 if __name__ == "__main__":
