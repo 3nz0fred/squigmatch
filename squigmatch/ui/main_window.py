@@ -13,6 +13,15 @@ from .tasks import TaskRunner
 from .workspace import Workspace
 
 
+def _quiet_update_check(channel, asset):
+    """The start-up update check: offline, rate-limited (GitHub's 403) or any other failure just means no update
+    button. It is not an error, so it is kept out of error.log."""
+    try:
+        return updates.check_for_update(channel, asset)
+    except Exception:  # noqa: BLE001 - a background check must never be reported as a fault
+        return None
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -117,7 +126,7 @@ class MainWindow(QMainWindow):
     def _check_for_update(self):
         channel = ui_settings.load_update_channel()
         asset = updates.running_asset_name()
-        self.update_runner.start("update", lambda _report, _stop: updates.check_for_update(channel, asset),
+        self.update_runner.start("update", lambda _report, _stop: _quiet_update_check(channel, asset),
                                  self._set_pending_update, lambda _msg: None)
 
     def _set_pending_update(self, found):

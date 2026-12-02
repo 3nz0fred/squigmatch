@@ -25,6 +25,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   - Import Equalizer APO / AutoEQ text files and SquigMatch library files. Export one preset (APO, AutoEQ,
     Wavelet) or the whole library.
 
+### Fixed
+- A failed start-up update check (offline, or GitHub's rate limit) is no longer written to error.log.
+
 ## [8.3.0-beta.2] - 2026-12-01
 
 ### Fixed
