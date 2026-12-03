@@ -67,7 +67,10 @@ def auto_fit_dialog(action="write"):
 
 class DeviceTabTests(unittest.TestCase):
     def _check(self, body):
-        r = _run_qt_script(HEADER + textwrap.dedent(body))
+        # Leave at once when the checks pass: tearing down several tabs, a MainWindow and finished QThreads in
+        # interpreter-shutdown order crashed now and then (0xC0000005) after "OK" (the CI failure on 9.0.0).
+        # A failed assert still raises before this line, so failures are still reported.
+        r = _run_qt_script(HEADER + textwrap.dedent(body) + "\nsys.stdout.flush(); sys.stderr.flush(); os._exit(0)\n")
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
 
