@@ -1,7 +1,8 @@
 """Real-time A/B audition engine.
 
-Thread-safety: the GUI only ever *replaces* `self._state` (one tuple, one assignment), and the
-filter memory `_zi` is owned by the audio callback. The old version mutated `sos` and `zi` in two
+Thread-safety: the GUI only ever *replaces* `self._state` (one immutable tuple: filter, gains, source, mode and
+loudness-match flag; one assignment), and the filter memory `_zi` is owned by the audio callback, which
+reads the tuple once per block. The old version mutated `sos` and `zi` in two
 steps from the GUI thread, so a band-count change could crash the stream.
 """
 from __future__ import annotations
@@ -9,7 +10,6 @@ from __future__ import annotations
 from fractions import Fraction
 
 import numpy as np
-from scipy.signal import resample_poly, sosfilt, welch
 
 from . import dsp
 
@@ -22,6 +22,19 @@ except Exception as e:  # noqa: BLE001 - missing package, missing PortAudio libr
     sd = sf = None
     AUDIO_AVAILABLE = False
     AUDIO_ERROR = f"{type(e).__name__}: {e}"
+
+sosfilt = None   # scipy.signal.sosfilt, set by load_signal(): scipy.signal takes over a second to import
+
+
+def load_signal():
+    """Import scipy.signal's filter on demand (never inside the audio callback). The main window calls this in
+    the background after start-up, and start() calls it before the stream opens."""
+    global sosfilt
+    if sosfilt is None:
+        from scipy.signal import sosfilt as _sosfilt
+        sosfilt = _sosfilt
+    return sosfilt
+
 
 SOURCES = ("pink_noise", "bass_transient", "harmonic_pad", "sine_sweep", "custom_file")
 _IDENTITY_SOS = np.array([[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
@@ -62,24 +75,63 @@ def generate_source(name: str, fs: int, seconds: float = 10.0) -> np.ndarray:
     return (pink / (np.max(np.abs(pink)) + 1e-9) * 0.35).astype(np.float32)
 
 
+FADE_SECONDS = 0.025   # crossfade length for A/B, source and filter-structure changes
+
+
 class AudioEngine:
     def __init__(self, fs: int = int(dsp.FS_DEFAULT)):
         self.fs = fs
         self.available = AUDIO_AVAILABLE
         self.stream = None
-        self.mode = "eq"              # "eq" | "bypass" | "delta"
-        self.loudness_match = True
-        self.source = "pink_noise"
         self.custom_audio = None
-        # (sos, eq_gain, bypass_gain) - replaced atomically by _publish()
-        self._state = (_IDENTITY_SOS, 1.0, 1.0)
+        self._source = "pink_noise"
+        # (sos, eq_gain, loudness_gain, source, mode, loudness_match) - one immutable snapshot, replaced
+        # atomically; render() reads it once per block so a block never mixes old and new settings.
+        # mode is "eq" | "bypass" | "delta".
+        self._state = (_IDENTITY_SOS, 1.0, 1.0, "pink_noise", "eq", True)
         self._filters: list = []
+        self._preamp_db: float | None = None   # None: the preamp that keeps the EQ from clipping
         self._buffers: dict[str, np.ndarray] = {}
         self._band_power: dict[str, np.ndarray] = {}
         # callback-owned
         self._zi = None
         self._pos = 0
-        self._cb_source = None
+        self._cb_buf = None       # buffer / filter / settings the previous block was rendered with
+        self._cb_sos = None
+        self._cb_cfg = None
+        self._cb_key = None
+        self._fade_left = 0       # frames of crossfade still to play
+        self._fade_old = None     # (sos, zi, buf, pos) of the outgoing voice, or None for a settings-only fade
+        self._fade_cfg = None
+        self._fade_len = max(1, int(FADE_SECONDS * fs))
+        self._cap = 0
+        self._ensure_scratch(4096)
+
+    # --- settings the GUI flips; each is one atomic replacement of the state snapshot -------------
+    @property
+    def mode(self) -> str:
+        return self._state[4]
+
+    @mode.setter
+    def mode(self, value: str):
+        self._state = self._state[:4] + (value,) + self._state[5:]
+
+    @property
+    def loudness_match(self) -> bool:
+        return self._state[5]
+
+    @loudness_match.setter
+    def loudness_match(self, value: bool):
+        self._state = self._state[:5] + (bool(value),)
+
+    @property
+    def source(self) -> str:
+        return self._state[3]
+
+    @source.setter
+    def source(self, name: str):
+        self._source = name
+        self._publish()
 
     @property
     def is_playing(self) -> bool:
@@ -97,33 +149,37 @@ class AudioEngine:
         if name == "custom_file" and self.custom_audio is None:
             raise ValueError("Load an audio file first.")
         self.buffer_for(name)
-        self.source = name
-        self._publish()  # the loudness match depends on what is playing
+        self.source = name   # publishes: the loudness match depends on what is playing
 
     def band_power(self, name: str) -> np.ndarray:
         """The signal's power in each band of the analysis grid (cached per source)."""
         if name not in self._band_power:
             buf = self.buffer_for(name).astype(np.float64)
+            from scipy.signal import welch   # loaded on first use: scipy.signal is slow to import
             freqs, psd = welch(buf, fs=self.fs, nperseg=min(len(buf), 32768), axis=0)
             self._band_power[name] = dsp.grid_band_power(freqs, psd.sum(axis=1))
         return self._band_power[name]
 
-    def set_filters(self, filters):
+    def set_filters(self, filters, preamp_db: float | None = None):
+        """The EQ to play. `preamp_db` (optional) replaces the automatic clip-free preamp, e.g. a manual EQ's."""
         self._filters = list(filters)
+        self._preamp_db = preamp_db
         self._publish()
 
     def _publish(self):
         """Compute the new DSP state, then publish it with one assignment."""
-        filters = self._filters
+        filters, source = self._filters, self._source
         sos = dsp.filters_to_sos(filters, self.fs)
-        preamp_db = dsp.preamp_for(filters, fs=self.fs)
+        preamp_db = dsp.preamp_for(filters, fs=self.fs) if self._preamp_db is None else self._preamp_db
         eq_db = dsp.cascade_db(filters, fs=self.fs)
-        # K-weighted loudness of the EQ path relative to the raw signal, for the signal that is playing
-        eq_path_loudness_db = dsp.loudness_gain_db(eq_db, self.band_power(self.source)) + preamp_db
-        self._state = (sos, 10 ** (preamp_db / 20), 10 ** (eq_path_loudness_db / 20))
+        # K-weighted loudness of the EQ path relative to the raw signal, for the signal that is playing.
+        # band_power() also creates the source's buffer, so a published source always has one.
+        eq_path_loudness_db = dsp.loudness_gain_db(eq_db, self.band_power(source)) + preamp_db
+        mode, loudness_match = self._state[4], self._state[5]
+        self._state = (sos, 10 ** (preamp_db / 20), 10 ** (eq_path_loudness_db / 20), source, mode, loudness_match)
 
     def bypass_gain(self) -> float:
-        return self._state[2] if self.loudness_match else 1.0
+        return self._state[2] if self._state[5] else 1.0
 
     def load_file(self, path):
         if not self.available:
@@ -134,32 +190,91 @@ class AudioEngine:
         data = np.column_stack([data[:, 0], data[:, 0]]) if data.shape[1] == 1 else data[:, :2]
         if sr != self.fs:
             ratio = Fraction(self.fs, int(sr)).limit_denominator(1000)
+            from scipy.signal import resample_poly
             data = resample_poly(data, ratio.numerator, ratio.denominator, axis=0).astype(np.float32)
         self.custom_audio = data
         self._band_power.pop("custom_file", None)
         self.source = "custom_file"
-        self._publish()
+
+    # --- audio thread ---------------------------------------------------------------------------
+    def _ensure_scratch(self, frames: int):
+        """Per-block work arrays, sized to the largest block seen and reused (they grow only on a bigger block)."""
+        if frames <= self._cap:
+            return
+        self._cap = frames
+        self._ramp = np.arange(frames)
+        self._idx = np.empty(frames, np.intp)
+        self._x32 = np.empty((frames, 2), np.float32)
+        self._x = np.empty((frames, 2))
+        self._xo = np.empty((frames, 2))
+
+    def _read(self, buf, pos: int, frames: int, out: np.ndarray) -> int:
+        """Copy `frames` samples of `buf` from `pos` into `out`; returns the new position."""
+        idx = self._idx[:frames]
+        np.add(self._ramp[:frames], pos, out=idx)
+        # mode="wrap" loops the buffer, and copes with buffers shorter than a block
+        np.take(buf, idx, axis=0, out=self._x32[:frames], mode="wrap")
+        out[:frames] = self._x32[:frames]
+        return int((pos + frames) % len(buf))
+
+    @staticmethod
+    def _mix(x, y, cfg):
+        mode, eq_gain, bypass_gain = cfg
+        if mode == "eq":
+            return y * eq_gain
+        if mode == "delta":
+            # (y - x) is what the EQ adds or removes *including its phase shift*, so it is NOT silent where
+            # the magnitude is flat (about -14 dB residual 1.5 octaves from a +6 dB peak). It shows how much
+            # the EQ changes the waveform, not only its magnitude response.
+            return (y - x) * eq_gain
+        return x * bypass_gain
 
     def render(self, frames: int) -> np.ndarray:
         """Produce the next block (the audio callback calls this; tests call it directly)."""
-        sos, eq_gain, loud_gain = self._state
-        if self._cb_source != self.source:
-            self._cb_source, self._pos = self.source, 0
-        buf = self.buffer_for(self.source)
-        if self._zi is None or self._zi.shape[0] != sos.shape[0]:
+        sos, eq_gain, loud_gain, source, mode, loudness_match = self._state   # one snapshot per block
+        cfg = (mode, eq_gain, loud_gain if loudness_match else 1.0)
+        key = (mode, loudness_match)
+        buf = self.buffer_for(source)   # always a cache hit: set_source()/_publish() made it on the GUI thread
+        self._ensure_scratch(frames)
+
+        if self._zi is None or self._cb_buf is None:      # fresh start (or reset): nothing to fade from
             self._zi = np.zeros((sos.shape[0], 2, 2))
-        idx = (self._pos + np.arange(frames)) % len(buf)  # wraps, and copes with buffers shorter than a block
-        self._pos = int((self._pos + frames) % len(buf))
-        x = buf[idx].astype(np.float64)
-        y, self._zi = sosfilt(sos, x, axis=0, zi=self._zi)
-        bypass = loud_gain if self.loudness_match else 1.0
-        if self.mode == "eq":
-            out = y * eq_gain
-        elif self.mode == "delta":
-            out = (y - x) * eq_gain   # only what the EQ adds or removes: silent wherever the EQ is flat
-        else:
-            out = x * bypass
-        return np.clip(out, -0.99, 0.99).astype(np.float32)
+            self._fade_left, self._fade_old = 0, None
+        elif buf is not self._cb_buf or self._zi.shape[0] != sos.shape[0]:
+            # new source or new filter structure: the old voice plays out while the new one fades in
+            self._fade_old = (self._cb_sos, self._zi, self._cb_buf, self._pos)
+            self._fade_cfg, self._fade_left = self._cb_cfg, self._fade_len
+            self._zi = np.zeros((sos.shape[0], 2, 2))
+            if buf is not self._cb_buf:
+                self._pos = 0
+        elif key != self._cb_key:                          # A/B or mode change: fade between the two outputs
+            self._fade_old, self._fade_cfg, self._fade_left = None, self._cb_cfg, self._fade_len
+
+        x = self._x[:frames]
+        self._pos = self._read(buf, self._pos, frames, x)
+        filt = sosfilt or load_signal()   # start() loads it first; this only covers direct callers (tests)
+        y, self._zi = filt(sos, x, axis=0, zi=self._zi)
+        out = self._mix(x, y, cfg)
+
+        if self._fade_left > 0:
+            n = min(frames, self._fade_left)
+            if self._fade_old is not None:
+                osos, ozi, obuf, opos = self._fade_old
+                xo = self._xo[:n]
+                opos = self._read(obuf, opos, n, xo)
+                yo, ozi = filt(osos, xo, axis=0, zi=ozi)
+                self._fade_old = (osos, ozi, obuf, opos)
+                old = self._mix(xo, yo, self._fade_cfg)
+            else:
+                old = self._mix(x[:n], y[:n], self._fade_cfg)
+            w = ((self._fade_len - self._fade_left + 1 + self._ramp[:n]) / self._fade_len)[:, None]
+            out[:n] = old * (1.0 - w) + out[:n] * w
+            self._fade_left -= n
+            if self._fade_left == 0:
+                self._fade_old = None
+        self._cb_buf, self._cb_sos, self._cb_cfg, self._cb_key = buf, sos, cfg, key
+        np.clip(out, -0.99, 0.99, out=out)
+        return out.astype(np.float32)
 
     def _callback(self, outdata, frames, time_info, status):  # noqa: ARG002
         try:
@@ -171,6 +286,7 @@ class AudioEngine:
         if not self.available:
             raise RuntimeError(f"Audio playback unavailable: {AUDIO_ERROR}")
         if self.stream is None:
+            load_signal()
             self.buffer_for(self.source)
             self._zi = None
             self.stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,

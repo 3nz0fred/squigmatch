@@ -93,9 +93,14 @@ SDK (Android Studio's are found automatically), and **Python 3.10** on the PATH:
 on the phone, only publishes scipy for 3.10, so the APK ships numpy 1.23.3 and scipy 1.8.1. The engine's tests
 pass on those versions too, and CI checks that on every push.
 
-Every APK is signed with `packaging/android/debug.keystore`, a standard Android debug key, so each new version
-installs over the last one (including the earlier Toga-based app) and keeps your saved lists. That's fine for
-installing it yourself; publishing on Google Play would need a proper release key.
+Published APKs are signed with a private release key that only the release workflow holds. A build you make yourself
+is signed with your own Android debug key, so it won't install over the published app (uninstall that first).
+Every release also carries `SHA256SUMS` and a signature (`SHA256SUMS.sig`); the Windows updater refuses any download
+that doesn't match them.
+
+**Upgrading from 8.4 or earlier on Android:** those versions were signed with a public debug key. 8.5 uses the new
+private key, so Android won't install it over the old app. Export or note your saved lists, uninstall SquigMatch,
+then install 8.5. Updates install in place again after that.
 
 How it fits together: the Compose interface (`android/app/src/main/java/app/squigmatch/android/`) calls one
 Python module, `squigmatch_mobile/bridge.py`, which returns JSON (the contract is in `android/ENGINE_API.md`).
@@ -143,6 +148,11 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
 
 * **Version numbers** are `MAJOR.MINOR.PATCH` and live in one place, `squigmatch/__init__.py`. Every release has a
   git tag (`v7.1.0`) and a section in [CHANGELOG.md](CHANGELOG.md).
+* **Two channels.** `main` is the stable channel: its releases are plain versions like `8.0.1` and show as *Latest*
+  on GitHub. `beta` is where new features go first: its releases are pre-releases numbered `X.Y.Z-beta.N` (for
+  example `8.2.0-beta.1`), marked as pre-release on GitHub and titled "(beta)".
+* **Cutting a beta** is done from the `beta` branch: `python packaging/release.py cut 8.2.0-beta.1 --push`. Stable
+  releases are cut from `main`, and `cut` refuses the wrong combination (a beta on `main`, or a stable version on `beta`).
 * **Day to day:** commit changes as usual and describe each one under `## [Unreleased]` in the changelog. Every
   push to `main` runs the tests on GitHub (the *Tests* workflow).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
@@ -217,6 +227,19 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   "hd 650"). You can edit the name in the push dialog.
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
+
+## Device EQ
+
+The **Device EQ** tab reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and
+KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pro 2, Tanchjim, Kiwi Ears), so a fit
+plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then write the EQ editor's
+EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
+read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason, and
+**Copy device report** collects what is needed for a bug report. It needs the optional `hidapi` package
+(`pip install hidapi`); the exe includes it. See [docs/device-peq.md](docs/device-peq.md).
+
+The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) by Jerome O'Flaherty (0BSD) and
+[fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) by SmookeyDev (MIT).
 
 ## Licence
 

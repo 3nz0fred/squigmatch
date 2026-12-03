@@ -1,10 +1,10 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
     QVBoxLayout, QWidget,
 )
 
@@ -22,10 +22,12 @@ class Card(QFrame):
         self.body.setSpacing(10)
         self.header = QHBoxLayout()
         self.header.setSpacing(8)
-        self.title_lbl = QLabel(title)
+        # parented to the card from the start: a parentless label that is made visible opens as its own little
+        # window for a moment (the flicker during start-up), before the layout adopts it
+        self.title_lbl = QLabel(title, self)
         self.title_lbl.setObjectName("cardTitle")
         self.header.addWidget(self.title_lbl)
-        self.caption_lbl = QLabel(caption)
+        self.caption_lbl = QLabel(caption, self)
         self.caption_lbl.setObjectName("caption")
         self.caption_lbl.setVisible(bool(caption))
         self.header.addWidget(self.caption_lbl)
@@ -193,6 +195,255 @@ def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:
     return lbl
 
 
+def button(text: str, slot, name: str | None = None, tip: str | None = None) -> QPushButton:
+    """A push button with a pointing-hand cursor that calls `slot()` (the clicked argument is dropped)."""
+    b = QPushButton(text)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    if name:
+        b.setObjectName(name)
+    if tip:
+        b.setToolTip(tip)
+    b.clicked.connect(lambda _checked=False: slot())
+    return b
+
+
 def repolish(widget):
     widget.style().unpolish(widget)
     widget.style().polish(widget)
+
+
+def is_light() -> bool:
+    return style.THEME == "light"
+
+
+def mix(a: str, b: str, t: float) -> QColor:
+    """The colour t of the way from hex colour a to hex colour b."""
+    ca, cb = QColor(a), QColor(b)
+    return QColor(int(ca.red() + (cb.red() - ca.red()) * t), int(ca.green() + (cb.green() - ca.green()) * t),
+                  int(ca.blue() + (cb.blue() - ca.blue()) * t))
+
+
+def alpha(colour, a: float) -> QColor:
+    """A copy of `colour` (hex string or QColor) with alpha 0..1."""
+    c = QColor(colour)
+    c.setAlphaF(max(0.0, min(1.0, a)))
+    return c
+
+
+class GrabSlider(QSlider):
+    """A fader that does not need the handle hit exactly. It is drawn by hand: a centred track, a bar in its colour
+    from `home` (0 dB) to the value, a 0 mark and a large round thumb. Pressing anywhere on it moves the thumb to the
+    pointer and the drag carries on from there; holding Shift moves at a tenth of the speed for fine changes (and a
+    Shift press does not jump); a double-click puts it back to `home`. Each press .. release is one sliderPressed ..
+    sliderReleased pair, so the caller's undo step and live redraw work as with a normal handle drag."""
+
+    FINE = 0.1
+    THUMB = 10          # thumb radius, px
+    TRACK = 6           # track thickness, px
+
+    def __init__(self, orientation, parent=None, home: int = 0):
+        super().__init__(orientation, parent)
+        self.home = home
+        self._colour = None          # None = the theme accent
+        self._anchor = None          # (pointer position along the track, value) when a Shift fine-drag began
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if orientation == Qt.Orientation.Vertical:
+            self.setMinimumWidth(2 * self.THUMB + 8)
+        else:
+            self.setMinimumHeight(2 * self.THUMB + 8)
+
+    def set_colour(self, colour) -> None:
+        if colour != self._colour:
+            self._colour = colour
+            self.update()
+
+    # ---- geometry: the thumb centre travels from `start` to `start + length` along the track
+    def _vertical(self) -> bool:
+        return self.orientation() == Qt.Orientation.Vertical
+
+    def _along(self, pos) -> float:
+        return pos.y() if self._vertical() else pos.x()
+
+    def _span(self) -> tuple[float, float]:
+        extent = self.height() if self._vertical() else self.width()
+        m = self.THUMB + 2
+        return float(m), max(1.0, extent - 2.0 * m)
+
+    def _pos_of(self, value: int) -> float:
+        start, length = self._span()
+        lo, hi = self.minimum(), self.maximum()
+        f = 0.0 if hi == lo else (value - lo) / (hi - lo)
+        return start + (1.0 - f if self._vertical() else f) * length     # vertical: the top is the maximum
+
+    def value_at(self, pos) -> int:
+        start, length = self._span()
+        f = min(1.0, max(0.0, (self._along(pos) - start) / length))
+        if self._vertical():
+            f = 1.0 - f
+        return int(round(self.minimum() + f * (self.maximum() - self.minimum())))
+
+    # ---- painting
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        colour = QColor(self._colour or style.ACCENT)
+        if not self.isEnabled():
+            colour.setAlphaF(0.35)
+        vert = self._vertical()
+        mid = (self.width() if vert else self.height()) / 2.0
+        start, length = self._span()
+
+        def pt(a: float) -> QPointF:
+            return QPointF(mid, a) if vert else QPointF(a, mid)
+
+        pen = QPen(QColor(style.FILL_PRESSED), self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(pt(start), pt(start + length))
+        home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
+        p.setPen(QPen(QColor(style.TEXT_3), 1.5))
+        tick = self.THUMB + 4
+        if vert:
+            p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))
+        else:
+            p.drawLine(QPointF(home, mid - tick), QPointF(home, mid + tick))
+        at = self._pos_of(self.value())
+        p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(pt(home), pt(at))
+        r = self.THUMB + (2 if self.isSliderDown() else 0)
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1.0))
+        p.setBrush(colour)
+        p.drawEllipse(pt(at), r, r)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 200))
+        p.drawEllipse(pt(at), 3.0, 3.0)
+        p.end()
+
+    # ---- mouse
+    def _follow(self, ev) -> None:
+        if ev.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            if self._anchor is None:
+                self._anchor = (self._along(ev.position()), self.value())
+            start_pos, start_val = self._anchor
+            _, length = self._span()
+            per_px = (self.maximum() - self.minimum()) / length
+            sign = -1 if self._vertical() else 1
+            self.setValue(int(round(start_val + sign * (self._along(ev.position()) - start_pos) * per_px * self.FINE)))
+        else:
+            self._anchor = None
+            self.setValue(self.value_at(ev.position()))
+
+    def mousePressEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(ev)
+        self._anchor = None
+        self.setSliderDown(True)          # emits sliderPressed: the caller opens its undo step
+        self._follow(ev)
+        self.update()
+        ev.accept()
+
+    def mouseMoveEvent(self, ev):
+        if not self.isSliderDown():
+            return super().mouseMoveEvent(ev)
+        self._follow(ev)
+        ev.accept()
+
+    def mouseReleaseEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton or not self.isSliderDown():
+            return super().mouseReleaseEvent(ev)
+        self._anchor = None
+        self.setSliderDown(False)         # emits sliderReleased: the caller closes its undo step
+        self.update()
+        ev.accept()
+
+    def mouseDoubleClickEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return super().mouseDoubleClickEvent(ev)
+        self.setSliderDown(True)
+        self.setValue(max(self.minimum(), min(self.maximum(), self.home)))
+        self.setSliderDown(False)
+        ev.accept()
+
+
+class RaisedFrame(QFrame):
+    """A raised panel painted by hand: soft drop shadow, a gentle top-lit gradient and a hairline edge that is
+    lighter on top. The whole look is one pixmap cached per size, theme and pixel ratio, so a repaint (a knob
+    turning inside) is a single blit. Leave PAD (plus the inset below) around the contents in the layout."""
+
+    PAD = 9           # room for the shadow on the left, right and top
+    TOP_INSET = 6     # the body starts this far from the top (the shadow falls downwards)
+    BOTTOM_INSET = 12
+
+    def __init__(self, radius: float = 12, parent=None):
+        super().__init__(parent)
+        self._radius = radius
+        self._accent = None
+        self._cache = None
+        self._cache_key = None
+
+    def set_accent(self, colour) -> None:
+        """Outline the panel in `colour` (None: no accent). Repaints only when it changed."""
+        if colour != self._accent:
+            self._accent = colour
+            self.update()
+
+    def body_rect(self) -> QRectF:
+        return QRectF(self.PAD, self.TOP_INSET, self.width() - 2 * self.PAD,
+                      self.height() - self.TOP_INSET - self.BOTTOM_INSET)
+
+    def _build(self, dpr: float) -> QPixmap:
+        w, h = self.width(), self.height()
+        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = self.body_rect()
+        r = self._radius
+        light = is_light()
+        p.setPen(Qt.PenStyle.NoPen)
+        layers = 9
+        each = (0.03 if light else 0.085)
+        for k in range(layers, 0, -1):          # the soft shadow: stacked, growing, faint rounded rectangles
+            p.setBrush(alpha("#000000", each))
+            p.drawRoundedRect(body.translated(0, 3).adjusted(-k * 0.8, -k * 0.8, k * 0.8, k * 0.8), r + k * 0.8,
+                              r + k * 0.8)
+        grad = QLinearGradient(body.topLeft(), body.bottomLeft())
+        if light:
+            grad.setColorAt(0.0, QColor(style.CARD))
+            grad.setColorAt(1.0, QColor(style.BG))
+        else:
+            grad.setColorAt(0.0, mix(style.CARD, style.INK, 0.10))
+            grad.setColorAt(1.0, mix(style.CARD, style.INK, 0.035))
+        p.setBrush(grad)
+        p.drawRoundedRect(body, r, r)
+        edge = body.adjusted(0.5, 0.5, -0.5, -0.5)
+        if self._accent:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(alpha(self._accent, 0.22), 5))
+            p.drawRoundedRect(edge, r, r)
+            p.setPen(QPen(QColor(self._accent), 1.6))
+            p.drawRoundedRect(edge, r, r)
+        else:
+            rim = QLinearGradient(body.topLeft(), body.bottomLeft())
+            if light:
+                rim.setColorAt(0.0, mix(style.CARD_BORDER, "#FFFFFF", 0.6))
+                rim.setColorAt(1.0, QColor(style.SEPARATOR))
+            else:
+                rim.setColorAt(0.0, alpha(style.INK, 0.24))
+                rim.setColorAt(0.45, alpha(style.INK, 0.07))
+                rim.setColorAt(1.0, alpha(style.INK, 0.05))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(rim, 1.0))
+            p.drawRoundedRect(edge, r, r)
+        p.end()
+        return pm
+
+    def paintEvent(self, _event):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr, style.THEME, self._accent)
+        if key != self._cache_key:
+            self._cache = self._build(dpr)
+            self._cache_key = key
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()

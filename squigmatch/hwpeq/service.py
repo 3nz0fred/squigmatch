@@ -1,0 +1,455 @@
+"""What the desktop tab and the Android bridge call. The safety rules of docs/device-peq.md live here, not in the
+drivers, so every device family gets them: fit before writing, back up before writing, verify after writing, one
+operation at a time per device.
+
+Protocol knowledge ported from devicePEQ by Jerome O'Flaherty (0BSD).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from .. import dsp
+from ..manual_eq import BAND_TYPES, Band, ManualEq, strongest_filters
+from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq
+
+TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
+              "HPQ": "high-pass", "AP": "all-pass"}
+PREGAIN_STEP = 0.1  # dB; a no-clip pregain is rounded down to this so the rounding can't bring clipping back
+
+
+def pregain_step(info: DeviceInfo) -> float:
+    """The device's pre-gain resolution: 0.1 dB (FiiO), whole dB where it is stored as an int8 (WalkPlay, KT Micro)."""
+    return float(info.params.get("pregain_step", PREGAIN_STEP))
+
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def device_lock(key: str) -> threading.Lock:
+    """The lock of one device. write_with_backup and restore_last_backup hold it for their whole run; take it
+    yourself (`with device_lock(info.key):`) around any other multi-step operation on that device."""
+    with _locks_guard:
+        return _locks.setdefault(key, threading.Lock())
+
+
+# ---------------------------------------------------------------------------------------------- fitting
+def _pregain_for(fitted, wanted_pre, info: DeviceInfo, warnings: list) -> float:
+    """The no-clip pre-gain for these (already quantized) filters, inside the device's range; appends a
+    warning when the range stops it avoiding clipping."""
+    step = pregain_step(info)
+    needed = math.floor(dsp.preamp_for(fitted) / step + 1e-9) * step if fitted else 0.0
+    pre = needed if wanted_pre is None else min(needed, wanted_pre)
+    pre = math.floor(pre / step + 1e-9) * step  # down, never up: rounding up could bring clipping back
+    lo, hi = info.pregain_range
+    if pre < lo:
+        warnings.append(f"Avoiding clipping needs {pre:.1f} dB of pre-gain but {info.model} only goes down to "
+                        f"{lo:g} dB; it may clip on loud music.")
+    pre = round(min(max(pre, lo), hi), 1) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return pre
+
+
+def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
+    """A ManualEq or list of PEQFilters as something this device can store, plus warnings for what changed.
+
+    Too many bands keeps the strongest. Values are clamped and rounded to the device's limits and steps. A filter
+    type the device can't store is refused (DeviceUnsupported, naming the band), never relabelled: a shelf entered
+    as a peak sounds several dB different. The pregain removes clipping (dsp.preamp_for) inside the device's range.
+    """
+    if not info.supported:
+        raise DeviceUnsupported(info.note or f"{info.model} isn't supported.")
+    if isinstance(eq, ManualEq):
+        filters, wanted_pre = eq.to_filters(), eq.preamp
+    else:
+        filters, wanted_pre = list(eq), None
+    p, warnings = info.profile, []
+
+    if len(filters) > p.max_bands:
+        warnings.append(f"{len(filters)} filters but {info.model} stores {p.max_bands}: kept the {p.max_bands} "
+                        "strongest and dropped the rest.")
+        filters = strongest_filters(filters, p.max_bands)
+
+    for i, f in enumerate(filters, 1):
+        if f.type not in info.types:
+            can = ", ".join(TYPE_WORDS.get(t, t) for t in info.types)
+            raise DeviceUnsupported(f"Band {i} is a {TYPE_WORDS.get(f.type, f.type)} filter, but {info.model} can "
+                                    f"only store {can} filters. Change that band or use a device that has it.")
+
+    fitted = p.quantize(filters)
+    for i, (a, b) in enumerate(zip(filters, fitted), 1):
+        for what, x, y, unit in (("gain", a.gain, b.gain, " dB"), ("Q", a.q, b.q, ""), ("frequency", a.fc, b.fc, " Hz")):
+            lo, hi = {"gain": (p.gain_min, p.gain_max), "Q": (p.q_min, p.q_max),
+                      "frequency": (p.fc_min, p.fc_max)}[what]
+            if not lo - 1e-9 <= x <= hi + 1e-9:
+                warnings.append(f"Band {i}: {what} {x:g}{unit} is outside {info.model}'s {lo:g}..{hi:g}{unit}; "
+                                f"using {y:g}{unit}.")
+
+    pre = _pregain_for(fitted, wanted_pre, info, warnings)
+    return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), pre), warnings
+
+
+# ---------------------------------------------------------------------------------------------- fit preview
+@dataclass
+class FitPlan:
+    """What would really be written for an EQ, and how far it is from the one that was asked for."""
+    original: list
+    original_pregain: float | None
+    device: HwEq
+    method: str          # "direct" (only rounding) | "trimmed" (strongest N / clamped) | "refit" (re-fitted)
+    reasons: list
+    rms_db: float        # RMS difference between the curves (mean offset removed), 20 Hz - 20 kHz
+    max_db: float        # worst absolute difference (same offset removed)
+    max_at_hz: float
+    original_db: "np.ndarray"
+    device_db: "np.ndarray"
+
+    @property
+    def exact(self) -> bool:
+        return self.rms_db < 0.05 and not self.reasons
+
+
+def _hw_filters(eq: HwEq) -> list:
+    return [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+
+
+def _compare_curves(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
+    d = np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+    d = d - float(np.mean(d))
+    i = int(np.argmax(np.abs(d)))
+    return float(math.sqrt(float(np.mean(d * d)))), float(abs(d[i])), float(dsp.FREQ_GRID[i])
+
+
+def _problems(filters, info: DeviceInfo) -> list[str]:
+    """Plain-English reasons these filters can't be stored as they are (empty if they can)."""
+    p, model, out = info.profile, info.model, []
+    if len(filters) > p.max_bands:
+        out.append(f"Your EQ has {len(filters)} bands; the {model} stores {p.max_bands}.")
+    for i, f in enumerate(filters, 1):
+        if f.type not in info.types:
+            out.append(f"Band {i} is a {TYPE_WORDS.get(f.type, f.type)} filter, which the {model} can't store.")
+            continue
+        for what, v, lo, hi, unit in (("gain", f.gain, p.gain_min, p.gain_max, " dB"), ("Q", f.q, p.q_min, p.q_max, ""),
+                                      ("frequency", f.fc, p.fc_min, p.fc_max, " Hz")):
+            fmt = "+g" if what == "gain" else "g"
+            if v > hi + 1e-9:
+                out.append(f"Band {i}'s {what} {format(v, fmt)}{unit} is above the {model}'s "
+                           f"{format(hi, fmt)}{unit} limit.")
+            elif v < lo - 1e-9:
+                out.append(f"Band {i}'s {what} {format(v, fmt)}{unit} is below the {model}'s "
+                           f"{format(lo, fmt)}{unit} limit.")
+    return out
+
+
+def _refit(original_db: np.ndarray, wanted_pre, info: DeviceInfo, should_stop,
+           shelves: bool = True) -> tuple[HwEq, list[str]]:
+    """Fit the device's own bands to the curve of the original EQ (the optimizer, within the device's limits)."""
+    from .. import optimizer
+    p = info.profile
+    shelves = shelves and "LSC" in info.types and "HSC" in info.types
+    # The optimizer treats overall level as free. Left unchecked the bands drift into a broadband cut (seen:
+    # -9 dB bands on a +/-2.5 dB curve), which wastes bands and makes the device quieter. So: fit the curve
+    # centred on its mid level, hold the bands' mid level at 0 dB, and give that level back through the pregain.
+    mid_level = float(np.mean(original_db[dsp.band_mask(300.0, 3000.0)]))
+    cfg = p.apply(optimizer.OptimizerConfig(
+        n_bands=p.max_bands, min_freq=20.0, max_freq=20000.0, max_boost_db=optimizer.MAX_OUT_GAIN_DB,
+        max_cut_db=-optimizer.MAX_OUT_GAIN_DB, min_q=0.1, max_q=optimizer.MAX_OUT_Q, smoothing=False,
+        treble_rolloff_hz=20000.0, treble_boost_cap_db=99.0, level_penalty=1.0, gain_penalty=2e-4,
+        use_shelves=shelves))
+    res = optimizer.fit(np.zeros_like(original_db), original_db - mid_level, cfg, should_stop=should_stop)
+    filters = [f for f in res.filters if f.type in info.types][:p.max_bands]
+    fitted = p.quantize(filters)
+    warnings: list[str] = []
+    pre = _pregain_for(fitted, None if wanted_pre is None else wanted_pre + mid_level, info, warnings)
+    return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), pre), warnings
+
+
+def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
+    """The best this device can do for `eq` (a ManualEq or list of PEQFilters): stored as asked when it fits,
+    otherwise the better of "strongest N bands, clamped" and "re-fitted to the same curve". Raises
+    DeviceUnsupported only for a device that isn't supported at all."""
+    if not info.supported:
+        raise DeviceUnsupported(info.note or f"{info.model} isn't supported.")
+    if isinstance(eq, ManualEq):
+        filters, wanted_pre = eq.to_filters(), eq.preamp
+    else:
+        filters, wanted_pre = list(eq), None
+    original_db = dsp.cascade_db(filters)
+    problems = _problems(filters, info)
+
+    def make(device: HwEq, method: str, reasons: list) -> FitPlan:
+        rms, mx, at = _compare_curves(original_db, dsp.cascade_db(_hw_filters(device)))
+        return FitPlan(filters, wanted_pre, device, method, reasons, rms, mx, at, original_db,
+                       dsp.cascade_db(_hw_filters(device)))
+
+    if not problems:
+        device, warnings = fit_for_device(eq, info)
+        return make(device, "direct", warnings)  # only a pre-gain limit warning can be left here
+
+    candidates = []
+    try:
+        device, warnings = fit_for_device(eq, info)
+    except DeviceUnsupported:
+        pass
+    else:
+        p = info.profile
+        reasons = list(problems)
+        if len(filters) > p.max_bands:
+            reasons.append(f"SquigMatch kept the {p.max_bands} strongest bands and dropped the rest.")
+        if any(w.startswith("Band ") for w in warnings):
+            reasons.append("Values outside the device's limits were moved to the nearest one it allows.")
+        reasons += [w for w in warnings if not w.startswith("Band ") and "strongest" not in w]
+        candidates.append(make(device, "trimmed", reasons))
+
+    def add_refit(shelves: bool) -> None:
+        refit, warnings = _refit(original_db, wanted_pre, info, should_stop, shelves)
+        n = len(refit.bands)
+        reasons = list(problems) + [f"SquigMatch re-fitted it with {n} band{'s' if n != 1 else ''} that the "
+                                    f"{info.model} can store, matching the same curve."] + warnings
+        candidates.append(make(refit, "refit", reasons))
+
+    add_refit(True)
+    # A shelf can lift the curve above 20 kHz, outside what the fit looks at; the no-clip pre-gain still has to
+    # make room for it, which turns the whole EQ down for nothing audible. Try once without shelves then.
+    original_peak = dsp.peak_gain_db(filters)
+    if _excess_db(candidates[-1], original_peak) > 1.0 and not (should_stop and should_stop()):
+        add_refit(False)
+    # Closest curve wins; each dB of volume lost to headroom the original didn't need counts as 0.25 dB of error.
+    return min(candidates, key=lambda c: c.rms_db + 0.25 * _excess_db(c, original_peak))
+
+
+def _excess_db(plan: "FitPlan", original_peak: float) -> float:
+    """How much higher the device version peaks than the original (dB of volume its pre-gain gives away)."""
+    return max(0.0, dsp.peak_gain_db(_hw_filters(plan.device)) - original_peak)
+
+
+# ---------------------------------------------------------------------------------------------- slot memory
+def _slots_path(info: DeviceInfo) -> Path:
+    return _config_dir() / "device-slots" / f"{safe_name(info.key)}.json"
+
+
+def _load_file(info: DeviceInfo) -> dict:
+    try:
+        data = json.loads(_slots_path(info).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _load_slots(info: DeviceInfo) -> dict:
+    slots = _load_file(info).get("slots")
+    return {k: v for k, v in slots.items() if isinstance(v, dict)} if isinstance(slots, dict) else {}
+
+
+def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None = None) -> None:
+    """Write the slot-memory file, keeping whichever part (slots / missing) isn't given. Never raises."""
+    try:
+        old = _load_file(info)
+        data = {"version": 1, "device": info.key,
+                "slots": slots if slots is not None else _load_slots(info),
+                "missing": missing if missing is not None else old.get("missing", [])}
+        path = _slots_path(info)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def remember_slot(info: DeviceInfo, slot: int, eq: HwEq, source: str) -> None:
+    """Note what `slot` held when last seen (source: "read" | "written" | "restored"). Devices like the FiiO can
+    only read the active slot, so this is the only way to show the others. Never raises on a disk problem."""
+    data = _load_slots(info)
+    data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": datetime.now().isoformat(timespec="seconds"),
+                            "source": source}
+    _save_file(info, slots=data)
+
+
+def missing_slots(info: DeviceInfo) -> set[int]:
+    """Slots the device's model list names but this unit refused when asked for them (the SnowSky Melody lists
+    10 USER slots and has 3). Found by read_all_slots; hidden from the slot list."""
+    try:
+        return {int(x) for x in _load_file(info).get("missing", [])}
+    except (TypeError, ValueError):
+        return set()
+
+
+def set_missing_slots(info: DeviceInfo, ids) -> None:
+    _save_file(info, missing=sorted({int(i) for i in ids}))
+
+
+def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
+    """Read every slot by selecting each in turn, then select the one that was playing again.
+
+    A slot is real when the device confirms it after being selected; one it refuses (the Melody answers an
+    unknown slot with 0xF0) is listed in "missing". Factory presets never change, so only those not in `known`
+    are read. Returns {"slot", "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing",
+    "dac"}."""
+    active = driver.read_slot()
+    real = [s for s in info.slots if s.id != info.disabled_slot]
+    if len(real) <= 1 or active is None:
+        # one slot (WalkPlay, KT Micro), or a device that can't say which slot plays: nothing to switch between,
+        # and selecting would have side effects (it turns a WalkPlay's EQ on), so just read what plays
+        eq = driver.read_eq()
+        eqs = {active: eq} if active is not None and active != info.disabled_slot else {}
+        return {"slot": active, "eq": eq, "eqs": eqs, "missing": [], "dac": driver.dac_settings()}
+    eqs, missing = {}, []
+    if active != info.disabled_slot:
+        eqs[active] = driver.read_eq()          # the playing slot first, without switching
+    todo = [s for s in real if s.id != active and (s.writable or s.id not in known)]
+    try:
+        for n, s in enumerate(todo, 1):
+            if report:
+                report(f"Reading {s.name} ({n} of {len(todo)})…")
+            driver.select_slot(s.id)
+            got = driver.read_slot()
+            if got is not None and got != s.id:
+                missing.append(s.id)
+                continue
+            eqs[s.id] = driver.read_eq()
+    finally:
+        if todo:
+            try:
+                driver.select_slot(active)   # put back what was playing, whatever happened above
+            except DeviceUnsupported:
+                driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
+    return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
+            "dac": driver.dac_settings()}
+
+
+def known_slots(info: DeviceInfo) -> dict[int, tuple[HwEq, str, str]]:
+    """slot -> (EQ, ISO-8601 local time, source) for every slot remembered; {} if none or the file is unreadable."""
+    out = {}
+    for k, v in _load_slots(info).items():
+        try:
+            out[int(k)] = (eq_from_dict(v["eq"]), str(v["saved"]), str(v["source"]))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- backups
+def _config_dir() -> Path:
+    from .. import squig  # looked up per call so tests (and SQUIGMATCH_HOME) can redirect it
+    return squig.CONFIG_DIR
+
+
+def safe_name(key: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", key).strip("-") or "device"
+
+
+def backup_dir(info: DeviceInfo) -> Path:
+    return _config_dir() / "device-backups" / safe_name(info.key)
+
+
+def eq_to_dict(eq: HwEq) -> dict:
+    return {"pregain": eq.pregain, "bands": [{"type": b.type, "fc": b.fc, "gain": b.gain, "q": b.q,
+                                              "enabled": b.enabled} for b in eq.bands]}
+
+
+def eq_from_dict(d: dict) -> HwEq:
+    return HwEq(tuple(HwBand(str(b["type"]), float(b["fc"]), float(b["gain"]), float(b["q"]),
+                             bool(b.get("enabled", True))) for b in d.get("bands", [])), float(d.get("pregain", 0.0)))
+
+
+def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None) -> Path:
+    folder = backup_dir(info)
+    folder.mkdir(parents=True, exist_ok=True)
+    now = datetime.now()
+    path = folder / f"{now.strftime('%Y%m%d-%H%M%S-%f')}-{slot}.json"  # sorts by time, newest last
+    data = {"version": 1, "device": info.key, "model": info.model, "slot": slot, "active_before": active,
+            "saved": now.isoformat(timespec="seconds"), "eq": eq_to_dict(eq)}
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+def _latest_backup(info: DeviceInfo) -> Path | None:
+    files = sorted(backup_dir(info).glob("*.json"))
+    return files[-1] if files else None
+
+
+# ---------------------------------------------------------------------------------------------- verifying
+def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
+    """Differences between what was written and what the device reports, beyond its rounding steps.
+    A disabled band is written as 0 dB, so that's what it should read back as."""
+    p, diffs = info.profile, []
+
+    def tol(step):
+        return step if step > 0 else 1e-6
+
+    extra = got.bands[len(wanted.bands):]
+    # a model with a fixed band count keeps the rest of its bands, written flat: they change nothing
+    padded = len(got.bands) > len(wanted.bands) and all(abs(b.gain) <= tol(p.gain_step) / 2 for b in extra)
+    if len(wanted.bands) != len(got.bands) and not padded:
+        diffs.append(f"band count: wrote {len(wanted.bands)}, device has {len(got.bands)}")
+    for i, (w, g) in enumerate(zip(wanted.bands, got.bands), 1):
+        wgain = w.gain if w.enabled else 0.0
+        if w.type != g.type:
+            diffs.append(f"band {i} type: wrote {w.type}, device has {g.type}")
+        for what, a, b, step, unit in (("frequency", w.fc, g.fc, p.fc_step, " Hz"), ("gain", wgain, g.gain, p.gain_step, " dB"),
+                                       ("Q", w.q, g.q, p.q_step, "")):
+            if abs(a - b) > tol(step) + 1e-9:
+                diffs.append(f"band {i} {what}: wrote {a:g}{unit}, device has {b:g}{unit}")
+    if abs(wanted.pregain - got.pregain) > tol(max(p.gain_step, pregain_step(info))) + 1e-9:
+        diffs.append(f"pre-gain: wrote {wanted.pregain:g} dB, device has {got.pregain:g} dB")
+    return diffs
+
+
+def _write_and_verify(driver, info: DeviceInfo, eq: HwEq, slot: int) -> tuple[list[str], HwEq]:
+    driver.write_eq(eq, slot)
+    got = driver.read_eq()
+    diffs = compare_eq(eq, got, info)
+    active = driver.read_slot()
+    if active is not None and active != slot:
+        diffs.append(f"active slot: selected {slot}, device reports {active}")
+    return diffs, got
+
+
+def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
+    """Back up the slot's current EQ, write `eq` to it, read it back and compare.
+
+    Returns {"backup": path, "verified": bool, "diffs": [text, ...]}. Errors from the device (DeviceTimeout ...)
+    propagate; if reading the old EQ fails nothing has been written. The slot is selected first so that what is
+    backed up is what is about to be overwritten.
+    """
+    with device_lock(info.key):
+        active = driver.read_slot()
+        if active is not None and active != slot:
+            driver.select_slot(slot)
+        path = _save_backup(info, slot, driver.read_eq(), active)
+        diffs, got = _write_and_verify(driver, info, eq, slot)
+        if not diffs:
+            remember_slot(info, slot, got, "written")
+    return {"backup": str(path), "verified": not diffs, "diffs": diffs}
+
+
+def restore_last_backup(driver, info: DeviceInfo) -> dict:
+    """Write the newest backup of this device back to the slot it came from (verified; no new backup is made, so
+    restoring twice gives the same result)."""
+    with device_lock(info.key):
+        path = _latest_backup(info)
+        if path is None:
+            raise DeviceUnsupported(f"There is no backup for {info.model} yet.")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        slot = int(data["slot"])
+        diffs, got = _write_and_verify(driver, info, eq_from_dict(data["eq"]), slot)
+        if not diffs:
+            remember_slot(info, slot, got, "restored")
+    return {"restored": str(path), "slot": slot, "verified": not diffs, "diffs": diffs}
+
+
+# ---------------------------------------------------------------------------------------------- bridges
+def to_manual_eq(eq: HwEq) -> ManualEq:
+    """The device's EQ as an editable one. The editor knows PK/LSC/HSC only, so low-pass, high-pass, band-pass and
+    all-pass bands are left out, and more than the editor's 12 bands keeps the strongest. A positive pre-gain
+    becomes 0 (the editor's preamp is a cut)."""
+    bands = strongest_filters([b for b in eq.bands if b.type in BAND_TYPES])
+    return ManualEq([Band(b.type, b.fc, b.gain, b.q, b.enabled) for b in bands], min(eq.pregain, 0.0))

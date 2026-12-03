@@ -34,6 +34,28 @@ class ElevateTests(unittest.TestCase):
             self.assertTrue(str(ctx.exception))
             self.assertFalse(missing.exists())
 
+    def test_a_staged_file_changed_after_staging_is_refused(self):
+        """Another program rewriting a staged file while the UAC prompt is open must not get its bytes copied."""
+        def tamper_then_run(exe, params, timeout_s):
+            for staged in Path(tempfile.gettempdir()).glob("squigmatch-admin-*/*.bin"):
+                staged.write_bytes(b"evil")
+            return run_unelevated(exe, params, timeout_s)
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "profile.txt"
+            with self.assertRaises(elevate.ElevationFailed) as ctx:
+                elevate.write_files_as_admin({target: b"Preamp: -3 dB"}, runner=tamper_then_run)
+            self.assertIn("changed", str(ctx.exception))
+            self.assertFalse(target.exists())
+
+    def test_no_script_file_is_run(self):
+        """The commands go on the command line (-EncodedCommand), not in a file another program could edit."""
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            elevate.write_files_as_admin({Path(d) / "x.txt": b"x"},
+                                         runner=lambda exe, params, t: seen.append(params) or 0)
+        self.assertIn("-EncodedCommand", seen[0])
+        self.assertNotIn("-File", seen[0])
+
     def test_declined_prompt_is_reported_as_cancelled(self):
         def declined(exe, params, timeout_s):
             raise elevate.ElevationCancelled()

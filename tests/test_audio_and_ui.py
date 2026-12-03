@@ -126,6 +126,16 @@ FAKE = {"iem": [fake_entry("Kiwi Ears Performer 8s", "Kiwi Ears", ["Default"], "
                 fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], "711", "iem", rev="Zed")],
         "headphone": [fake_entry("Sennheiser HD 600", "Sennheiser", ["Default"], "hp", "headphone")]}
 squig.build_index = lambda force_refresh=False, progress=None, max_workers=16, kind="iem": FAKE[kind]
+from squigmatch import target_curves
+CURVES = {"iem": target_curves.merge_curves(
+              target_curves.db_curves(squig.DBTarget("Super* Review", "711", "https://squig.link/data/"),
+                                      'targets = [{ type:"Reference", files:["Super 22", "Harman IE 2019"] }];')
+              + target_curves.db_curves(squig.DBTarget("Big 5128", "5128", "https://big.test/5128/data/"),
+                                        'targets = [{ type:"Reference", files:["Harman IE 2019"] }];')),
+          "headphone": target_curves.merge_curves(target_curves.db_curves(
+              squig.DBTarget("Super* Review", "hp", "https://squig.link/headphones/data/", "headphone"),
+              'targets = [{ type:"Reference", files:["Harman 2015", "Sennheiser HD 600"] }];'))}
+target_curves.build_index = lambda kind="iem", force_refresh=False, progress=None, max_workers=16, dbs=None, verify=True: CURVES[kind]
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
 from PyQt6.QtWidgets import QApplication, QMessageBox, QInputDialog
@@ -141,6 +151,8 @@ apo.mkdir()
 (apo / "config.txt").write_bytes(b"Preamp: -2 dB\r\n")
 from squigmatch.ui import workspace as wsmod
 wsmod.APO_CONFIG_DIRS = (apo,)
+wsmod._push_dialog = lambda parent, default_name, outputs, assignments: (NAMES.pop(0), "")  # "All outputs"
+wsmod.apo_outputs.list_outputs = lambda *a, **k: []
 from squigmatch.ui.main_window import MainWindow
 from squigmatch import library, measurements, dsp
 from squigmatch.dsp import PEQFilter
@@ -257,10 +269,49 @@ print("STACK", [m.reviewer for m in ws.stacks["source"]], "| saves", item.review
 ws._toggle_list("source", library.OWNED)
 print("MINE", [(i.reviewer, i.model) for i in ws.library.get("iem", library.OWNED)][-1], ws.mine_btn["source"].text())
 
+# Target curves: the second dropdown on the target card
+def fake_curve(curve, use_cache=True):
+    return measurements.Measurement(spl=iem_like_curve(11), valid=ones, label=target_curves.measurement_label(curve),
+                                    model=curve["name"], reviewer=curve["reviewer"], rig=curve["rig"], short=curve["name"],
+                                    base_url=curve["base_url"], file=curve["name"] + " Target.txt")
+target_curves.download_curve = fake_curve
+wait(lambda: ws.curves_loaded)
+cc = ws.curve_combo
+print("CURVE_ITEMS", [cc.itemText(i) for i in range(cc.count())])
+ws._on_curve_text("super 22")
+wait(lambda: ws.target_curve() is not None)
+print("CURVE", ws.search["target"].text(), "|", ws.rig_lbl["target"].text(), "|", cc.currentText(), "|", ws.profile_name())
+ws._swap()
+print("SWAP", ws.status_lbl.text()[:40], ws.stacks["source"][0].model)
+ws._toggle_list("target", library.OWNED)
+print("CURVE_MINE", ws.status_lbl.text()[:40], ws.mine_btn["target"].isEnabled())
+ws._toggle_list("target", library.FAVOURITES)
+print("CURVE_STAR", ws.fav_btn["target"].text(), [ws.quick["target"].itemText(i) for i in range(ws.quick["target"].count())
+                                                 if "◎" in ws.quick["target"].itemText(i)],
+      any("◎" in ws.quick["source"].itemText(i) for i in range(ws.quick["source"].count())))
+ws._start_fit(); wait(lambda: ws.fit_result is not None and ws.start_btn.isEnabled() and ws.base_filters)
+print("CURVE_FIT", len(ws.base_filters) > 0, ws._names()[1])
+snap = ws.settings_snapshot()
+print("SNAP", snap["target_curve"]["name"], snap["target_curve"]["rig"])
+ws._choose("target", FAKE["iem"][3]["label"]); wait(lambda: ws.stacks["target"][0].model == "Moondrop Blessing 2")
+print("BACK", ws.target_curve() is None, repr(cc.currentText()), ws.rig_lbl["target"].text(), ws.mine_btn["target"].isEnabled())
+ws.apply_snapshot(snap); wait(lambda: ws.target_curve() is not None)
+print("RESTORED", ws.target_curve()["name"], cc.currentText())
+fav = [i for i in ws.library.get("iem", library.FAVOURITES) if i.is_curve][0]
+ws.load_item("source", fav)
+print("CURVE_SOURCE", ws.status_lbl.text()[:44])
+ws._on_curve_text("harman 5128"); wait(lambda: ws.target_curve()["rig"] == "5128")
+print("CURVE_RIG", ws.rig_warn.text()[:40])
+old = {k: v for k, v in snap.items() if k != "target_curve"}
+ws.apply_snapshot(old)
+print("OLD_SNAP", ws.target_curve()["name"])
+
 w.tabs.setCurrentIndex(1); pump()
 hp = w.workspaces["headphone"]
 wait(lambda: hp.index)
 print("HP", len(hp.index), hp.comp_chk.isVisibleTo(hp), hp.search["source"].placeholderText()[:23])
+wait(lambda: hp.curves_loaded)
+print("HP_CURVES", [hp.curve_combo.itemText(i) for i in range(hp.curve_combo.count())])
 w.close(); pump()
 print("DONE", flush=True)
 """
@@ -281,7 +332,7 @@ class SelfTestTests(unittest.TestCase):
         """, SQUIGMATCH_HOME=str(home))
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         got = json.loads(report.read_text(encoding="utf-8"))
-        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones"]))
+        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones", "EQ editor", "Device EQ"]))
         self.assertEqual(got["audio"], audio.AUDIO_AVAILABLE)
         self.assertFalse((home / "error.log").exists())
 
@@ -293,7 +344,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("DONE", out, r.stderr[-3000:])
         self.assertNotIn("DIALOG", out)
-        self.assertIn("TABS ['IEMs', 'Headphones']", out)
+        self.assertIn("TABS ['IEMs', 'Headphones', 'EQ editor', 'Device EQ']", out)
         self.assertIn("PROFILE Performer 8s to Monarch MkIV", out)
         self.assertIn("PLACEBO True | Fit EQ  ·  placebo strength", out)
         self.assertIn("FIT 40 40", out)
@@ -318,6 +369,22 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("LIB_FAVS [('ThieAudio Monarch MkIV', 'mode: standard')]", out)
         self.assertIn("LOCAL my_measurement | Performer 8s to my_measurement", out)
         self.assertIn("HP 1 False Search headphones", out)
+        self.assertIn("CURVE_ITEMS ['', '— Standard targets (2) —', 'Harman IE 2019  ·  Big 5128 | 5128', "
+                      "'Harman IE 2019  ·  Super* Review | 711', '— Reviewer targets (1) —', 'Super 22  ·  Super* Review | 711']", out)
+        self.assertIn("CURVE ◎ Super 22  ·  Super* Review target | target curve · 711 rig | "
+                      "Super 22  ·  Super* Review | 711 | Blessing 2 to Super 22", out)
+        self.assertIn("SWAP Not swapped: the target is a target curv Moondrop Blessing 2", out)
+        self.assertIn("CURVE_MINE A target curve can be a favourite (☆), n False", out)
+        self.assertIn("CURVE_STAR ★ ['◎ Super 22  —  Super* Review target | 711'] False", out)
+        self.assertIn("CURVE_FIT True Super 22 target curve (Super* Review, 711)", out)
+        self.assertIn("SNAP Super 22 711", out)
+        self.assertIn("BACK True '' 711 rig True", out)
+        self.assertIn("RESTORED Super 22 Super 22  ·  Super* Review | 711", out)
+        self.assertIn("CURVE_SOURCE A target curve can only be the target — load", out)
+        self.assertIn("CURVE_RIG Source is 711, target is 5128 — these ri", out)
+        self.assertIn("OLD_SNAP Harman IE 2019", out)
+        self.assertIn("HP_CURVES ['', '— Standard targets (2) —', 'Harman 2015  ·  Super* Review | hp', "
+                      "'Sennheiser HD 600  ·  Super* Review | hp']", out)
 
 
 if __name__ == "__main__":

@@ -1,50 +1,162 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtWidgets import QApplication, QMainWindow, QTabWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
 
-from .. import __version__, audio, devices, library, squig
-from . import style
+from .. import __version__, audio, devices, library, squig, updates
+from . import style, ui_settings
+from .device_tab import DeviceTab
+from .eq_editor import EqEditor
+from .preset_window import PresetWindow
+from .settings_window import SettingsWindow
+from .tasks import TaskRunner
 from .workspace import Workspace
 
+
+def _quiet_update_check(channel, asset):
+    """The start-up update check: offline, rate-limited (GitHub's 403) or any other failure just means no update
+    button. It is not an error, so it is kept out of error.log."""
+    try:
+        return updates.check_for_update(channel, asset)
+    except Exception:  # noqa: BLE001 - a background check must never be reported as a fault
+        return None
+
+
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, progress=None):
+        """`progress(step)` (optional) is told as each part of start-up begins, for the loading window."""
         super().__init__()
+        progress = progress or (lambda _step: None)
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
-        style.apply(QApplication.instance())
+        style.apply(QApplication.instance(), ui_settings.load_theme())   # before any widget is built
+        progress("settings")
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
 
         self.tabs = QTabWidget()
+        self.tabs.setObjectName("root")
+        self.tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # paint the theme's window colour
         self.setCentralWidget(self.tabs)
         self.workspaces: dict[str, Workspace] = {}
+        progress("workspaces")
         for kind, title in ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones")):
             ws = Workspace(kind, self.audio, self.devices, self.library, is_current=lambda k=kind: self.current_kind() == k)
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
+        self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
+        progress("editor")
+        self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
+        self.tabs.addTab(self.eq_editor, "EQ editor")
+        self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
+        self.tabs.addTab(self.device_tab, "Device EQ")
+        self.presets_window: PresetWindow | None = None   # created on first use
+        self.eq_editor.presets_requested.connect(self.open_presets)
+        self.eq_editor.presets_changed.connect(self._presets_changed)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.workspaces[squig.KIND_IEM].ensure_index()  # headphones index on first visit
 
-    def current_kind(self) -> str:
+        defaults = ui_settings.load_defaults()
+        for ws in self.workspaces.values():
+            ws.apply_defaults(defaults)
+        self.tabs.setCurrentIndex(0 if defaults["tab"] == squig.KIND_IEM else 1)
+
+        self.pending_update = None
+        self.update_runner = TaskRunner(self)
+        self._build_corner()
+        if ui_settings.check_updates_on_start():
+            self._check_for_update()
+
+    # ------------------------------------------------------------------ tabs and the top-right corner
+    def current_kind(self) -> str | None:
+        """The kind of the visible workspace; None when another tab (the EQ editor) is showing."""
         ws = self.tabs.currentWidget() if hasattr(self, "tabs") else None
-        return ws.kind if isinstance(ws, Workspace) else squig.KIND_IEM
+        return ws.kind if isinstance(ws, Workspace) else None
 
     def _on_tab_changed(self, _idx):
         ws = self.tabs.currentWidget()
         if isinstance(ws, Workspace):
+            self._last_kind = ws.kind
             ws.ensure_index()
             ws.activate()
+        self.eq_editor.set_active(ws is self.eq_editor)   # while its tab shows, the editor's EQ is what plays
 
+    def _build_corner(self):
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 8, 12, 0)
+        row.setSpacing(8)
+        self.update_btn = QPushButton("")
+        self.update_btn.setObjectName("tinted")
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_btn.setToolTip("A new version is available. Open Settings to update.")
+        self.update_btn.setVisible(False)
+        self.update_btn.clicked.connect(self.open_settings)
+        row.addWidget(self.update_btn)
+        self.presets_btn = QPushButton("Presets")
+        self.presets_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.presets_btn.setToolTip("Preset library: saved EQs, favourites and EQs found online")
+        self.presets_btn.clicked.connect(self.open_presets)
+        row.addWidget(self.presets_btn)
+        self.settings_btn = QPushButton("⚙ Settings")
+        self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.settings_btn.clicked.connect(self.open_settings)
+        row.addWidget(self.settings_btn)
+        self.tabs.setCornerWidget(box, Qt.Corner.TopRightCorner)
+
+    def open_settings(self):
+        # profiles load into and save from a workspace: the visible one, or the last one on the EQ editor tab
+        ws = self.tabs.currentWidget() if isinstance(self.tabs.currentWidget(), Workspace) else self.workspaces[self._last_kind]
+        dlg = SettingsWindow(self.devices, ws, pending_update=self.pending_update, parent=self)
+        dlg.update_found.connect(self._set_pending_update)
+        dlg.exec()
+        dlg.deleteLater()
+
+    # ------------------------------------------------------------------ preset library
+    def open_presets(self):
+        if self.presets_window is None:
+            self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self)
+        self.presets_window.present()
+
+    def show_editor_tab(self):
+        self.tabs.setCurrentWidget(self.eq_editor)
+        self.raise_()
+        self.activateWindow()
+
+    def _presets_changed(self):
+        if self.presets_window is not None:
+            self.presets_window.reload()
+
+    # ------------------------------------------------------------------ updates (checked in the background)
+    def _check_for_update(self):
+        channel = ui_settings.load_update_channel()
+        asset = updates.running_asset_name()
+        self.update_runner.start("update", lambda _report, _stop: _quiet_update_check(channel, asset),
+                                 self._set_pending_update, lambda _msg: None)
+
+    def _set_pending_update(self, found):
+        if not found:
+            return
+        self.pending_update = found
+        self.update_btn.setText(f"Update to {found[0]}")
+        self.update_btn.setVisible(True)
+
+    # ------------------------------------------------------------------ window
     def showEvent(self, event):
         super().showEvent(event)
         style.dark_title_bar(self)
 
     def closeEvent(self, event):
+        self.update_runner.shutdown(timeout_ms=16000)
+        if self.presets_window is not None:
+            self.presets_window.shutdown()
         for ws in self.workspaces.values():
             ws.shutdown()
+        self.device_tab.shutdown()
+        self.eq_editor.save_now()
         try:
             self.audio.stop()
         finally:

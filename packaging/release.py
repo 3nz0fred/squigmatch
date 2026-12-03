@@ -3,8 +3,12 @@
     python packaging/release.py cut 7.2.0           bump the version, date the changelog, commit and tag
     python packaging/release.py cut 7.2.0 --push    ...and push; GitHub then builds the exes and publishes the release
     python packaging/release.py cut 7.2.0 --dry-run show what would happen, change nothing
+    python packaging/release.py cut 8.2.0-beta.1 --push   a beta: cut from the beta branch, published as a pre-release
     python packaging/release.py check [--tag v7.2.0]   verify version, changelog (and tag) agree   (used by CI)
     python packaging/release.py notes 7.2.0         print that version's changelog section          (used by CI)
+
+Two channels. Stable releases (7.2.0) are cut from `main`; betas (8.2.0-beta.1) are cut from `beta`, and
+`cut` refuses the wrong combination. A release pushes the branch it was cut from, plus its tag.
 
 Day to day: describe each change under "## [Unreleased]" in CHANGELOG.md as you make it. When you want a
 release, run `cut` with the new number. The version lives in exactly one place: squigmatch/__init__.py.
@@ -30,7 +34,9 @@ _VERSION_RE = re.compile(r'^__version__ = "([^"]*)"[ \t]*$', re.M)
 _PYPROJECT_VERSION_RE = re.compile(r'^version = "([^"]*)"[ \t]*$', re.M)  # the first one
 _HEADING_RE = re.compile(r"^## \[([^\]]+)\](?: - (\d{4}-\d{2}-\d{2}))?[ \t]*$", re.M)
 _LINK_RE = re.compile(r"^\[[^\]]+\]: \S+[ \t]*$", re.M)
-_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d*))?$")
+STABLE_BRANCH = "main"
+BETA_BRANCH = "beta"
 
 
 class ReleaseError(Exception):
@@ -42,10 +48,23 @@ class ReleaseError(Exception):
 # ------------------------------------------------------------------------------------------
 
 def parse_version(version: str) -> tuple:
+    """A sort key (major, minor, patch, pre) for '7.2.0' or '8.2.0-beta.1'.
+
+    A beta sorts before its stable release (pre = (0, N)) and stable versions use pre = (1,), so
+    8.2.0-beta.1 < 8.2.0-beta.2 < 8.2.0 < 8.2.1, and 8.1.0 < 8.2.0-beta.1.
+    """
     m = _SEMVER_RE.match(version.strip())
     if not m:
-        raise ReleaseError(f"'{version}' is not a version number like 7.2.0")
-    return tuple(int(x) for x in m.groups())
+        raise ReleaseError(f"'{version}' is not a version number like 7.2.0 or 8.2.0-beta.1")
+    major, minor, patch, beta = m.groups()
+    pre = (1,) if beta is None else (0, int(beta))
+    return (int(major), int(minor), int(patch), pre)
+
+
+def is_beta(version: str) -> bool:
+    if not _SEMVER_RE.match(version.strip()):
+        raise ReleaseError(f"'{version}' is not a version number like 7.2.0 or 8.2.0-beta.1")
+    return parse_version(version)[3][0] == 0
 
 
 def read_version(init_text: str) -> str:
@@ -173,11 +192,20 @@ def run_tests(root: Path) -> None:
 def cut_release(version: str, root: Path = ROOT, push: bool = False, skip_tests: bool = False,
                 dry_run: bool = False, today: str | None = None, say=print) -> str:
     current = read_version(_read(root, VERSION_FILE))
-    if parse_version(version) <= parse_version(current):
-        raise ReleaseError(f"{version} is not newer than the current version {current}")
+    latest = latest_release(_read(root, CHANGELOG_FILE))  # may be a beta section
+    last = max((v for v in (current, latest) if v), key=parse_version)
+    if parse_version(version) <= parse_version(last):
+        raise ReleaseError(f"{version} is not newer than the last release, {last}")
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
-    if branch != "main":
-        raise ReleaseError(f"releases are cut from 'main', but you are on '{branch}'")
+    beta = is_beta(version)
+    if branch == STABLE_BRANCH and beta:
+        raise ReleaseError(f"{version} is a beta: beta versions are cut from '{BETA_BRANCH}', not '{STABLE_BRANCH}'")
+    if branch == BETA_BRANCH and not beta:
+        raise ReleaseError(f"{version} is a stable version: stable releases are cut from {STABLE_BRANCH}, not '{BETA_BRANCH}'")
+    if branch not in (STABLE_BRANCH, BETA_BRANCH):
+        raise ReleaseError(f"releases are cut from '{STABLE_BRANCH}' (stable) or '{BETA_BRANCH}' (betas), "
+                           f"but you are on '{branch}'")
+    push_cmd = f"git push --atomic origin {branch} v{version}"
     dirty = _git(root, "status", "--porcelain")
     if dirty:
         raise ReleaseError("commit or discard your changes first; uncommitted files:\n" + dirty)
@@ -192,8 +220,8 @@ def cut_release(version: str, root: Path = ROOT, push: bool = False, skip_tests:
         say("Running the tests...")
         run_tests(root)
     if dry_run:
-        say(f"Dry run: would release {current} -> {version} dated {date}, commit 'Release {version}' and tag {tag}"
-            + (", then push." if push else "."))
+        say(f"Dry run: would release {last} -> {version} dated {date} from '{branch}', commit 'Release {version}' "
+            f"and tag {tag}" + (", then push." if push else "."))
         return tag
 
     _write(root, CHANGELOG_FILE, new_changelog)
@@ -207,10 +235,10 @@ def cut_release(version: str, root: Path = ROOT, push: bool = False, skip_tests:
     _git(root, "tag", "-a", tag, "-m", f"SquigMatch {version}")
     say(f"Committed 'Release {version}' and created the tag {tag}.")
     if push:
-        _git(root, "push", "--atomic", "origin", "main", tag)
+        _git(root, "push", "--atomic", "origin", branch, tag)
         say(f"Pushed. GitHub is now building the release: {REPO_URL}/actions")
     else:
-        say(f"To publish it, run:  git push --atomic origin main {tag}")
+        say(f"To publish it, run:  {push_cmd}")
     return tag
 
 
@@ -223,7 +251,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python packaging/release.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("cut", help="bump the version, date the changelog, commit and tag")
-    c.add_argument("version", help="the new version, e.g. 7.2.0")
+    c.add_argument("version", help="the new version, e.g. 7.2.0 (from main) or 8.2.0-beta.1 (from beta)")
     c.add_argument("--push", action="store_true", help="also push the commit and tag (publishes the release)")
     c.add_argument("--skip-tests", action="store_true")
     c.add_argument("--dry-run", action="store_true", help="check everything but change nothing")

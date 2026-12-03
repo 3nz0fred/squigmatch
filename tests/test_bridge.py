@@ -21,7 +21,7 @@ CHILD = "SQUIGMATCH_BRIDGE_TEST_CHILD"
 class BridgeInSubprocess(unittest.TestCase):
     def test_bridge_in_a_fresh_interpreter(self):
         env = {**os.environ, CHILD: "1", "PYTHONIOENCODING": "utf-8"}
-        r = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_bridge.BridgeTests"], cwd=ROOT,
+        r = subprocess.run([sys.executable, "-m", "unittest", "-v", "tests.test_bridge.BridgeTests", "tests.test_bridge.BridgeDeviceTests"], cwd=ROOT,
                            capture_output=True, text=True, timeout=600, env=env, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-4000:])
 
@@ -39,6 +39,11 @@ class BridgeTests(unittest.TestCase):
         squig.build_index = lambda force=False, progress=None, max_workers=16, kind="iem": (
             (progress("indexing…") if progress else None) or (T.INDEX if kind == "iem" else []))
         squig.download_measurement = T.fake_download
+        from squigmatch import online_presets as op
+        from tests import test_online_presets as TO
+        op.download_opra_lines = lambda: list(TO.OPRA_LINES)  # no network in the child
+        op.download_autoeq_index_text = lambda: TO.AUTOEQ_MD
+        op.download_text = lambda url: TO.EQ_FILE
 
     def setUp(self):
         b = self.bridge
@@ -215,11 +220,354 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(st["sides"]["source"]["reviewers"], 4)  # one reviewer's files are unavailable
         self.assertIn("median of 4 reviewers", st["sides"]["source"]["describe"])
 
+    def test_manual_eq_from_text(self):
+        text = "Preamp: -5.8 dB\r\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\r\nFilter 2: OFF PK Fc 2795 Hz Gain -2.3 dB Q 1.4\r\nFilter 3: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\r\n"
+        out = json.loads(self.bridge.eq_from_text(text))
+        self.assertEqual(set(out), {"preamp", "bands", "warnings"})
+        self.assertAlmostEqual(out["preamp"], -5.8)
+        self.assertEqual(out["bands"], [
+            {"type": "LSC", "fc": 105.0, "gain": 4.1, "q": 0.7, "enabled": True},
+            {"type": "PK", "fc": 2795.0, "gain": -2.3, "q": 1.4, "enabled": False}])
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("'LP'", out["warnings"][0])
+        empty = json.loads(self.bridge.eq_from_text(""))
+        self.assertEqual((empty["bands"], empty["preamp"]), ([], 0.0))
+        self.assertTrue(empty["warnings"])
+
+    def test_manual_eq_export_formats(self):
+        eq = {"preamp": -4.0, "bands": [
+            {"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.5, "enabled": True},
+            {"type": "HSC", "fc": 8000.0, "gain": -2.0, "q": 0.7, "enabled": False}]}
+        apo = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))
+        self.assertEqual(apo["name"], "Manual EQ.txt")
+        self.assertIn("Preamp: -4.00 dB", apo["text"])
+        self.assertIn("Filter 2: OFF HSC Fc 8000 Hz Gain -2.00 dB Q 0.700", apo["text"])
+        auto = json.loads(self.bridge.eq_export(eq, "autoeq"))
+        self.assertEqual(auto["name"], "Manual EQ.txt")
+        self.assertIn("Filter 1: ON PK Fc 1000 Hz Gain 3.00 dB Q 1.50", auto["text"])
+        wav = json.loads(self.bridge.eq_export(json.dumps(eq), "wavelet"))
+        self.assertEqual(wav["name"], "Manual EQ (Wavelet).txt")
+        self.assertTrue(wav["text"].startswith("GraphicEQ: "))
+        # the Wavelet export uses only the enabled band and matches the fitted-EQ exporter
+        from squigmatch import export
+        from squigmatch.dsp import PEQFilter
+        self.assertEqual(wav["text"], export.wavelet_from_filters([PEQFilter("PK", 1000.0, 3.0, 1.5)]))
+        with self.assertRaisesRegex(ValueError, "unknown format"):
+            self.bridge.eq_export(json.dumps(eq), "csv")
+        with self.assertRaises(ValueError):
+            self.bridge.eq_export(json.dumps({"bands": [{"type": "LP", "fc": 1, "gain": 0, "q": 1}]}), "apo")
+
+    def test_manual_eq_round_trip_through_text(self):
+        text = "Preamp: -3.2 dB\nFilter 1: ON PK Fc 500 Hz Gain -1.5 dB Q 2.00\nFilter 2: OFF HSC Fc 9000 Hz Gain 2.0 dB Q 0.70\n"
+        eq = json.loads(self.bridge.eq_from_text(text))
+        eq.pop("warnings")
+        out = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))
+        again = json.loads(self.bridge.eq_from_text(out["text"]))
+        self.assertEqual(again["warnings"], [])
+        self.assertEqual(again["bands"], eq["bands"])
+        self.assertAlmostEqual(again["preamp"], -3.2)
+
+    def test_manual_eq_from_fit(self):
+        self.assertEqual(json.loads(self.bridge.eq_from_fit("iem")), {"preamp": 0.0, "bands": [], "warnings": []})
+        self.load_pair(1)
+        self.bridge.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 3.0}}))
+        res = json.loads(self.bridge.fit("iem"))
+        self.assertTrue(res["ok"], res["message"])
+        eq = json.loads(self.bridge.eq_from_fit("iem"))
+        c = res["state"]["curves"]
+        self.assertEqual(set(eq), {"preamp", "bands", "warnings"})
+        self.assertAlmostEqual(eq["preamp"], c["preamp"], places=2)
+        self.assertEqual([(b["type"], round(b["fc"], 1)) for b in eq["bands"]],
+                         [(f["type"], round(f["fc"], 1)) for f in c["filters"]])
+        self.assertTrue(all(b["enabled"] for b in eq["bands"]))
+        # the fit comes back as an editable EQ whose APO text reads back to the same bands
+        text = json.loads(self.bridge.eq_export(json.dumps(eq), "apo"))["text"]
+        back = json.loads(self.bridge.eq_from_text(text))
+        self.assertEqual(back["warnings"], [])
+        self.assertEqual([(b["type"], round(b["gain"], 2)) for b in back["bands"]],
+                         [(b["type"], round(b["gain"], 2)) for b in eq["bands"]])
+
+    def clear_presets(self):
+        lib = self.bridge._library()
+        for p in lib.list():
+            lib.delete(p.id)
+
+    def test_presets_crud_and_export_through_bridge(self):
+        self.clear_presets()
+        eq = {"preamp": -4.0, "bands": [
+            {"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.5, "enabled": True},
+            {"type": "HSC", "fc": 8000.0, "gain": -2.0, "q": 0.7, "enabled": False}]}
+        p = json.loads(self.bridge.presets_save("My EQ", json.dumps(eq), "headphone"))
+        self.assertEqual((p["name"], p["kind"], p["source"]), ("My EQ", "headphone", "mine"))
+        self.assertEqual(p["stats"], {"preamp": -4.0, "filters": 1, "fits": True, "source_label": "My Library"})
+        pid = p["id"]
+        self.assertEqual(json.loads(self.bridge.presets_rename(pid, "Renamed"))["name"], "Renamed")
+        self.assertTrue(json.loads(self.bridge.presets_favourite(pid, True))["favourite"])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("favourites", ""))], [pid])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("all", "renamed"))], [pid])
+        dup = json.loads(self.bridge.presets_duplicate(pid))
+        self.assertEqual(dup["name"], "Renamed (copy)")
+        apo = json.loads(self.bridge.presets_export(pid, "apo"))
+        self.assertEqual(apo["name"], "Renamed.txt")
+        self.assertIn("Filter 2: OFF HSC Fc 8000 Hz Gain -2.00 dB Q 0.700", apo["text"])
+        wav = json.loads(self.bridge.presets_export(pid, "wavelet"))
+        self.assertTrue(wav["text"].startswith("GraphicEQ: "))
+        with self.assertRaisesRegex(ValueError, "unknown filter"):
+            self.bridge.presets_list("mine", "")
+        self.bridge.presets_delete(dup["id"])
+        self.assertEqual([x["id"] for x in json.loads(self.bridge.presets_list("all", ""))], [pid])
+
+    def test_presets_import_and_library_file_through_bridge(self):
+        self.clear_presets()
+        text = ("Preamp: -5.8 dB\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\n"
+                "Filter 2: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\n")
+        imp = json.loads(self.bridge.presets_import_text("Performer", text))
+        self.assertEqual(imp["preset"]["name"], "Performer")
+        self.assertEqual(len(imp["warnings"]), 1)
+        with self.assertRaises(ValueError):
+            self.bridge.presets_import_text("nothing", "hello")
+        lib_file = json.loads(self.bridge.presets_export_all("all"))
+        self.assertEqual(lib_file["name"], "SquigMatch presets.json")
+        res = json.loads(self.bridge.presets_import_all(lib_file["text"]))
+        self.assertEqual((res["added"], res["skipped"]), (0, 1))
+        self.assertEqual(json.loads(self.bridge.presets_export_all("favourites"))["text"].count('"id"'), 0)
+
+    def test_online_search_and_open_through_bridge(self):
+        self.clear_presets()
+        hits = json.loads(self.bridge.online_search("hd 650", "opra", None))
+        self.assertEqual([h["label"] for h in hits], ["Sennheiser HD 650"])
+        self.assertNotIn("eq", hits[0])
+        # looking at a result does not touch My Library; opening it saves one copy
+        seen = json.loads(self.bridge.online_preview(json.dumps(hits[0])))
+        self.assertEqual((seen["source"], seen["name"]), ("opra", "Sennheiser HD 650"))
+        self.assertEqual(seen["stats"]["source_label"], "OPRA · oratory1990")
+        self.assertEqual(json.loads(self.bridge.presets_list("all", "")), [])
+        opened = json.loads(self.bridge.online_open(json.dumps(hits[0])))
+        self.assertEqual((opened["source"], opened["name"], opened["kind"]), ("opra", "Sennheiser HD 650", "headphone"))
+        self.assertEqual(opened["stats"]["source_label"], "OPRA · oratory1990")
+        again = json.loads(self.bridge.online_open(json.dumps(hits[0])))
+        self.assertEqual(again["id"], opened["id"])
+        self.assertEqual(len(json.loads(self.bridge.presets_list("all", ""))), 1)
+        auto = json.loads(self.bridge.online_search("sundara", "autoeq", "headphone"))
+        self.assertEqual(len(auto), 1)
+        p = json.loads(self.bridge.online_open(json.dumps(auto[0])))
+        self.assertEqual((p["source"], p["author"], p["eq"]["preamp"]), ("autoeq", "crinacle", -3.2))
+        self.assertIsInstance(self.bridge.online_progress(), str)
+
     def test_headphone_kind_is_separate(self):
         st = json.loads(self.bridge.state("headphone"))
         self.assertEqual((st["kind"], st["noun"], st["index_count"]), ("headphone", "headphone", 0))
         with self.assertRaises(ValueError):
             self.bridge.state("speaker")
+
+
+class FakeJavaTransport:
+    """What Kotlin hands to Python: write(int, bytes), read(int) -> bytes or None, close(). Drives a hwpeq_sim device."""
+
+    def __init__(self, sim):
+        self.sim, self.inbox, self.closed = sim, [], False
+
+    def write(self, report_id, payload):
+        for rid, data in self.sim(report_id, bytes(payload[:])) or []:
+            self.inbox.append(bytes([rid]) + bytes(data))
+
+    def read(self, timeout_ms):
+        return self.inbox.pop(0) if self.inbox else None
+
+    def close(self):
+        self.closed = True
+
+
+@unittest.skipUnless(os.environ.get(CHILD), "runs in a subprocess (see BridgeInSubprocess)")
+class BridgeDeviceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from squigmatch_mobile import bridge
+        from tests.hwpeq_sim import SimFiio
+        cls.bridge, cls.Sim = bridge, SimFiio
+        bridge.start(tempfile.mkdtemp(prefix="sm-bridge-hw-"))
+        patcher = mock.patch("squigmatch.hwpeq.fiio.time.sleep")
+        patcher.start()
+        cls.addClassCleanup(patcher.stop)
+
+    def setUp(self):
+        self.sim = self.Sim(active=7)
+        self.tr = FakeJavaTransport(self.sim)
+        self.info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "")
+
+    def test_identify(self):
+        d = json.loads(self.info)
+        self.assertTrue(d["supported"])
+        self.assertEqual((d["vid"], d["pid"], d["family"]), (0x2972, 0x0104, "fiio"))
+        self.assertTrue(d["slots"] and d["types"] and d["max_bands"] > 0)
+        bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))
+        self.assertFalse(bad["supported"])
+        self.assertTrue(bad["note"])
+
+    def test_read(self):
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual(r["slot"], 7)
+        self.assertEqual(len(r["eq"]["bands"]), 1)
+        self.assertEqual(r["pregain"], 0.0)
+
+    def test_read_all_reads_every_slot_and_reports_missing_ones(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        sim = self.Sim(active=161, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+        for sid in (0, 1, 2, 3, 4, 5, 6, 160, 162):
+            sim.saved[sid] = HwEq((HwBand("PK", 500.0 + sid, 1.0, 1.0),), 0.0)
+        info = self.bridge.hw_identify(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "")
+        r = json.loads(self.bridge.hw_read_all(FakeJavaTransport(sim), info))
+        self.assertEqual((r["slot"], r["read"], r["missing"]), (161, 10, list(range(163, 170))))
+        self.assertEqual(sim.active, 161)
+        k = json.loads(self.bridge.hw_known(info))
+        self.assertEqual(k["missing"], list(range(163, 170)))
+        self.assertEqual({s["slot"] for s in k["slots"]}, {0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+
+    def test_write_round_trip_and_restore(self):
+        eq = {"preamp": -2.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0, "enabled": True},
+                                        {"type": "HSC", "fc": 8000, "gain": -2.0, "q": 0.7, "enabled": True}]}
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertTrue(Path(w["backup"]).is_file())
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual([b["fc"] for b in r["eq"]["bands"]], [100, 8000])
+        self.assertAlmostEqual(r["eq"]["bands"][0]["gain"], 3.0)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info))
+        self.assertEqual((back["slot"], back["verified"]), (7, True))
+        self.assertEqual(len(json.loads(self.bridge.hw_read(self.tr, self.info))["eq"]["bands"]), 1)
+
+    def test_write_reports_verify_mismatch(self):
+        self.sim.tamper = lambda eq: type(eq)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in eq.bands),
+                                              eq.pregain)
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]}
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7))
+        self.assertFalse(w["verified"])
+        self.assertTrue(w["diffs"])
+
+    def test_write_refuses_bad_slot_and_unsupported_filter(self):
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 1.0, "q": 1.0}]})
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(self.tr, self.info, eq, 999)
+        self.assertEqual(self.sim.log, [])  # nothing was sent
+        bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(self.tr, json.dumps(bad), eq, 7)
+
+    def test_fit_warns_when_too_many_bands(self):
+        d = json.loads(self.info)
+        bands = [{"type": "PK", "fc": 100 + 50 * i, "gain": 1.0 + i * 0.1, "q": 1.0} for i in range(d["max_bands"] + 2)]
+        f = json.loads(self.bridge.hw_fit(json.dumps({"preamp": 0.0, "bands": bands}), self.info))
+        self.assertEqual(len(f["eq"]["bands"]), d["max_bands"])
+        self.assertTrue(f["warnings"])
+
+    def test_select_enable_dac_and_report(self):
+        d = json.loads(self.info)
+        other = next(s["id"] for s in d["slots"] if s["id"] != 7)
+        self.assertEqual(json.loads(self.bridge.hw_select(self.tr, self.info, other))["slot"], other)
+        off = json.loads(self.bridge.hw_enable(self.tr, self.info, False))
+        self.assertFalse(off["enabled"])
+        self.assertEqual(json.loads(self.bridge.hw_dac(self.tr, self.info)), {})
+        with self.assertRaises(Exception):
+            self.bridge.hw_set_dac(self.tr, self.info, "nope", "1")
+        text = self.bridge.hw_report(self.info, "Interface 3: HID, EP 0x02 out")
+        self.assertIn("2972:0104", text)
+        self.assertIn("EP 0x02", text)
+        self.assertIn("Sent (oldest first):", text)
+        self.assertRegex(text, r"07: AA 0A")
+
+    def test_plan_exact_and_trimmed_shapes(self):
+        d = json.loads(self.info)
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": -3.0, "q": 1.0}]}
+        p = json.loads(self.bridge.hw_plan(json.dumps(eq), self.info))
+        for key in ("eq", "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db",
+                    "device_db"):
+            self.assertIn(key, p)
+        self.assertTrue(p["exact"])
+        self.assertEqual(p["method"], "direct")
+        self.assertEqual(len(p["freqs"]), len(p["original_db"]))
+        self.assertEqual(len(p["freqs"]), len(p["device_db"]))
+        self.assertTrue(200 <= len(p["freqs"]) <= 260)
+        self.assertEqual(len(p["eq"]["bands"]), 1)
+        many = [{"type": "PK", "fc": 100 + 40 * i, "gain": 1.0 + (i % 3), "q": 2.0} for i in range(12)]
+        self.assertLess(d["max_bands"], 12)  # the editor holds 12; the KA15 stores fewer
+        p = json.loads(self.bridge.hw_plan(json.dumps({"preamp": 0.0, "bands": many}), self.info))
+        self.assertIn(p["method"], ("trimmed", "refit"))
+        self.assertTrue(p["reasons"])
+        self.assertFalse(p["exact"])
+        self.assertLessEqual(len(p["eq"]["bands"]), d["max_bands"])
+        self.assertEqual(self.sim.log, [])  # planning never touches the device
+
+    def test_plan_refuses_unsupported_device(self):
+        bad = self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", "")
+        with self.assertRaises(Exception):
+            self.bridge.hw_plan(json.dumps({"preamp": 0.0, "bands": []}), bad)
+
+    def test_read_remembers_the_active_slot_and_known_lists_it(self):
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual(len(r["freqs"]), len(r["curve_db"]))
+        k = json.loads(self.bridge.hw_known(self.info))
+        entry = next(s for s in k["slots"] if s["slot"] == 7)
+        self.assertEqual(entry["source"], "read")
+        self.assertEqual(len(entry["curve_db"]), len(k["freqs"]))
+        self.assertEqual(len(entry["eq"]["bands"]), 1)
+        self.assertRegex(entry["saved"], r"^\d{4}-\d\d-\d\dT")
+
+    def test_remember_accepts_editor_and_device_shapes(self):
+        editor = {"preamp": -1.0, "bands": [{"type": "PK", "fc": 250, "gain": 2.0, "q": 1.0}]}
+        self.bridge.hw_remember(self.info, 3, json.dumps(editor), "written")
+        device = {"pregain": -2.0, "bands": [{"type": "HSC", "fc": 8000, "gain": -1.5, "q": 0.7}]}
+        self.bridge.hw_remember(self.info, 4, json.dumps(device), "restored")
+        by = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual((by[3]["source"], by[3]["pregain"]), ("written", -1.0))
+        self.assertEqual((by[4]["source"], by[4]["eq"]["bands"][0]["type"]), ("restored", "HSC"))
+        with self.assertRaises(Exception):
+            self.bridge.hw_remember(self.info, 3, json.dumps(editor), "bogus")
+
+    def test_write_is_remembered_for_known(self):
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]}
+        self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7)
+        by = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual(by[7]["source"], "written")
+
+    def test_restore_then_slot_reactivates_the_slot_that_was_playing(self):
+        d = json.loads(self.info)
+        playing = next(s["id"] for s in d["slots"] if s["id"] != 7 and s["id"] != d["disabled_slot"])
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        self.bridge.hw_select(self.tr, self.info, playing)
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, eq, 7))  # selects 7 on the way
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(self.sim.active, 7)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info, playing))
+        self.assertEqual(back["slot"], 7)
+        self.assertEqual(back["active"], playing)
+        self.assertTrue(back["verified"], back["diffs"])
+        self.assertEqual(self.sim.active, playing)
+
+    def test_restore_without_then_slot_keeps_the_restored_slot_active(self):
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        self.bridge.hw_write(self.tr, self.info, eq, 7)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info))
+        self.assertEqual((back["slot"], back["active"]), (7, 7))
+
+    def test_flat_eq_can_be_written_for_reset(self):
+        flat = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 1000, "gain": 0.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, flat, 7))
+        self.assertTrue(w["verified"], w["diffs"])
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual([(b["fc"], b["gain"]) for b in r["eq"]["bands"]], [(1000, 0.0)])
+
+    def test_audio_check_hides_receivers_but_not_known_dongles(self):
+        self.assertEqual(self.bridge.hw_audio(self.info), "true")
+        mouse = self.bridge.hw_identify(0x1234, 0x5678, "USB Receiver Wireless Mouse", "", "")
+        self.assertEqual(self.bridge.hw_audio(mouse), "false")
+        dac = self.bridge.hw_identify(0x1234, 0x5678, "Acme USB DAC", "", "")
+        self.assertEqual(self.bridge.hw_audio(dac), "true")
+
+    def test_transport_adapter_maps_none_and_ids(self):
+        t = self.bridge._KotlinTransport(self.tr)
+        self.assertIsNone(t.read(10))
+        self.tr.inbox.append(bytes([7, 1, 2]))
+        self.assertEqual(t.read(10), (7, b""))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ PyQt6-sip==13.13.0
 pyqtgraph==0.14.0
 sounddevice==0.5.6
 soundfile==0.14.0
+hidapi==0.15.0
 # Not pinned on purpose: requests brings the HTTPS certificate bundle, which should stay current.
 requests>=2.31,<3
 

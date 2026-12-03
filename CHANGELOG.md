@@ -14,6 +14,188 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- A Windows installer, `SquigMatch-Setup.exe`: installs SquigMatch for your user only (no admin prompt), adds a
+  Start-menu shortcut (and a desktop one if you tick it) and an uninstaller in Windows Settings › Apps. The in-app
+  updater keeps working. The portable `SquigMatch.exe` is still published too.
+- Device EQ: a fit preview before every write. It shows your EQ and the device's version on one graph, how
+  close they are, and in plain words what had to change. When an EQ has more bands or filter types than the
+  device can store, SquigMatch now re-fits it to the same curve within the device's limits instead of just
+  dropping the weakest bands, and keeps it as loud as the original.
+- Device EQ: click any slot to see its EQ on the graph, and compare slots against each other. The device can
+  only report the playing slot, so other slots show what SquigMatch last read, wrote or restored there.
+
+- Device EQ: Undo for the last device action (switching slots, EQ on/off, DAC settings, writes), a visible
+  Restore backup button and "Reset slot to flat".
+- EQ editor: Restore (back to the EQ as last loaded), Reset (all bands to 0 dB) and a reset button on each band.
+  A removed band comes back with its old settings when you add a band again; a new band goes into the widest
+  free gap instead of always at 1 kHz.
+
+- Android: the same Device EQ and EQ editor improvements: fit preview before writing, tap a slot to see
+  its EQ and compare slots, the redesigned device screen, Undo / Restore backup / Reset slot, non-audio
+  USB devices hidden, 3D knobs, raised band cards in a full-width grid, re-added bands keep their
+  settings, and Undo / Redo / Restore / Reset in the editor.
+
+- Equalizer APO: a different profile per output device. Push to Equalizer APO now asks "Use it for:" all
+  outputs, or one connected output (say your DAC, while the speakers keep their own profile). Settings lists
+  which profile each output uses, with Remove, and flags outputs where Equalizer APO isn't installed. With
+  no per-output profiles, config.txt gets exactly the same block as before.
+- Target curves: a "Target curve" dropdown on the target card (IEMs and headphones) with the standard targets
+  (Harman, Diffuse/Free Field, ISO, KEMAR/5128 DF, Etymotic, IEF Neutral…) and reviewers' own curves (Super 22,
+  HBB's Bad Guy, Timmy, Precog and many more), collected from every squig.link site's target list. Fit to a
+  curve like to any IEM; curves can be starred, show in Quick pick and are saved in profiles.
+- EQ editor: band colour schemes (Spectrum, Ocean, Sunset, Aurora, Ember, Orchid, Mono accent), a custom
+  gradient from 2–5 swatches, and saved schemes. Colours follow frequency, low bands darker and high bands
+  lighter, and no two bands share a colour.
+- Graphs: an Air region (10–20 kHz) on every graph and in the range table; Treble is now 4–10 kHz. The fit
+  preview and Android's device charts show the regions too.
+- A loading screen while the app starts: the exe shows its icon, large and sharp, straight away while it
+  unpacks; the icon then glides up into a card with a progress bar and a checklist that ticks off each part as
+  it loads, and the card fades away when the main window is ready.
+- Device EQ: connecting a DAC (or choosing it) while on the Device EQ tab reads every slot, not just the playing
+  one, and puts the playing slot back. The refresh button looks for devices and reads every slot again.
+- Device EQ: slots a unit doesn't really have are found while reading and hidden (the SnowSky Melody's model
+  lists USER1–10; a unit may have 3).
+- Android: the same on the Device EQ screen. A device is read slot by slot when it's attached or chosen, the
+  refresh button reads every slot again, and slots the unit doesn't have are hidden.
+
+### Changed
+- EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
+- EQ editor and Device EQ are much faster: a drag update went from about 64 ms to about 3 ms (smooth at
+  240 Hz), and clicking a slot from 34 ms to about 9 ms.
+- Device EQ tab redesigned: slot cards with curve thumbnails, a header with the device, an EQ switch and a
+  "Write to USER2" button, and a More menu for the rest.
+- Mice, keyboards and other non-audio USB devices are hidden from the device list ("Show all USB devices"
+  brings them back).
+- EQ editor: Reset now resets everything but the number of bands (flat peaks spread evenly across 20 Hz–20 kHz,
+  preamp 0 dB); "Zero all gains (keep frequencies)" in Tools is the old behaviour. New bands go into their place
+  by frequency, and after "Clear all bands", Add band brings the cleared bands back lowest first.
+- EQ editor: faders (and the preamp slider) no longer need the handle hit exactly. Press anywhere on a fader's
+  column and it jumps there and follows the drag; Shift drags finely; double-click goes back to 0 dB. They're
+  drawn in the band's colour from 0 dB. On Android a tap anywhere on a fader strip sets it too.
+- Start-up is a little quicker: the audio filter library now loads in the background after the window opens.
+
+### Fixed
+- A small window flickered on screen while the app started (and on the Device EQ tab): some labels and switches
+  were shown for a moment as windows of their own before being placed.
+- Device EQ: DACs whose name doesn't say "DAC" or "audio" (NiceHCK NK1 MAX) were hidden from the device list.
+  Any device Windows has an audio output for is now listed.
+- Device EQ on the FiiO KA15 (and other models that always keep 10 bands): writing fewer bands, including
+  "Reset slot to flat", left the remaining bands with their old boosts and cuts and failed with "band count:
+  wrote 1, device has 10". The unused bands are now written flat, so the slot really is what you asked for.
+- The exe crashed on restart after changing the theme ("No module named PyQt6.QtOpenGL"), and the in-app
+  update's relaunch had the same problem: the new copy reused the old copy's unpacked files as they were deleted.
+- Device EQ found nothing in the 8.6.0-beta.1 exe (the device code wasn't bundled), and Read hung on the
+  desktop app. Both fixed and tested on a FiiO KA15, BTR17 and SnowSky Melody.
+- A slot switch the device ignores is now reported instead of silently showing "EQ off".
+- Device EQ no longer "blinks" every 2 seconds: the background device scan greyed out every control and closed
+  open menus.
+
+## [8.6.0-beta.1] - 2026-12-02
+
+### Added
+- **Device EQ** (PC: new *Device EQ* tab; Android: USB button in the top bar, or plug the device in): read and
+  write the parametric EQ stored inside USB DACs and dongles, so it plays on any phone or computer.
+  - **FiiO** (KA15, KA17, BTR13/BTR17, Retro Nano, SnowSky Melody, QX13, K-series, JA11): user slots, choose the
+    active slot, EQ off.
+  - **WalkPlay-chip dongles** (Moondrop Dawn Pro 2 / Marigold, CrinEar Protocol Max, EPZ, Tanchjim, NiceHCK,
+    Truthear KeyX and more): the Custom slot, EQ on/off, DAC filter and gain mode.
+  - **KT Micro dongles** (KT02H20, Kiwi Ears, Chu2, Tanchjim One/Bunny/Fission).
+  - Write the EQ editor's EQ or the last fit to a slot. It is fitted to the device first (band count, ranges,
+    filter types), with a pre-gain that avoids clipping. Copy and paste between slots and devices; open a device's
+    EQ in the editor; rename slots.
+  - **Safe by design:** every write is backed up first (*Restore backup* puts it back) and read back afterwards to
+    check the device stored what was sent. Reset and erase commands are never sent.
+  - Devices without a known USB protocol say why: FiiO BTR5 2021 / BTR11 (Bluetooth-only EQ), Qudelix 5K,
+    Topping D90. *Copy device report* gathers what's needed to add a new device.
+  - Protocols ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) (0BSD) and
+    [fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) (MIT). **Beta:** tested against simulated
+    devices only; please report how your device behaves.
+
+## [8.5.0-beta.1] - 2026-12-02
+
+Hardening release, from an external review of 8.4 (see `docs/review-8.4-response.md`).
+
+### Security
+- **Android: new private signing key.** Earlier APKs were signed with a key that was public in the repository.
+  **Android users must uninstall the old app once and install this version** (export or note your saved lists
+  first). Updates install in place again after that.
+- Every release now carries `SHA256SUMS` and an Ed25519 signature. The Windows updater refuses unsigned releases
+  and any download that doesn't match, and deletes it.
+- Pushing to Equalizer APO with admin rights no longer runs a script from the Temp folder. The commands and a
+  hash of every file go straight to the elevated process; a file changed in the meantime is refused. The window
+  stays responsive while the UAC prompt is open.
+- OPRA presets are downloaded over HTTPS. The update script copes with `%` in folder names.
+
+### Fixed
+- Clicks: switching A/B, changing the signal and changing the number of bands now crossfade (25 ms).
+- PC and Android agree on the preamp after loading a fit, and on the clipping peak (Android now searches as
+  finely as the PC).
+- Imported EQ files: a shelf without a Q gets 0.707 (not 1.0), and when a file has more than 12 bands the 12
+  strongest are kept, not the first 12.
+- Android: switching IEMs/Headphones no longer drops a pending update or download; Variant and Every reviewer
+  now work for saved items; the IEMs/Headphones switch waits for the engine; a failed engine start says so.
+- Faster: dragging EQ points redraws at most once a frame; the main window does one peak search per change
+  instead of three; replaced background tasks are stopped instead of left to finish.
+- The "Difference" listening mode explains that it includes the EQ's phase shift.
+- The app sends its real version to the measurement sites.
+
+## [8.4.0-beta.1] - 2026-12-02
+
+### Added
+- **Preset library** (PC: *Presets* button in the EQ editor; Android: Presets screen):
+  - **My Library** and **Favourites**: save the current EQ as a preset, then rename, duplicate, delete,
+    favourite and search. Open any preset in the EQ editor; a preset with more than 12 bands keeps its 12 strongest.
+  - **Discover**: search about 21,000 published EQs from [AutoEQ](https://github.com/jaakkopasanen/AutoEq)
+    (MIT) and the [OPRA](https://github.com/opra-project/OPRA) database (CC BY-SA 4.0), filtered by source and
+    IEM / headphone. You can look at a preset without saving it. The indexes are cached for a week and still
+    work offline.
+  - Import Equalizer APO / AutoEQ text files and SquigMatch library files. Export one preset (APO, AutoEQ,
+    Wavelet) or the whole library.
+
+### Fixed
+- A failed start-up update check (offline, or GitHub's rate limit) is no longer written to error.log.
+
+## [8.3.0-beta.2] - 2026-12-01
+
+### Fixed
+- The release smoke test still expected only the IEMs and Headphones tabs, so 8.3.0-beta.1 was never published.
+
+## [8.3.0-beta.1] - 2026-12-01
+
+### Added
+- **Manual EQ editor** (PC: new *EQ editor* tab; Android: *Edit by hand* on the result, or the EQ editor button),
+  up to 12 bands:
+  - Graph with numbered, coloured band points: drag to set frequency and gain, mouse wheel / pinch for Q,
+    double-click to add a band, right-click / long-press for bypass, duplicate, delete and shape. The selected
+    band's own curve is shaded; optionally shows the loaded source and target behind.
+  - Band inspector (shape, frequency, gain, Q, bypass) and three views of every band: **Knobs**, **Faders** and
+    **Table**.
+  - Preamp with a clipping warning and **Avoid clipping**; undo / redo.
+  - **Load from fit** (a fit with more than 12 bands keeps its 12 strongest), import or paste Equalizer APO /
+    AutoEQ text, export or copy APO, AutoEQ and Wavelet files, and **Push to Equalizer APO** on PC. The PC A/B
+    player plays the edited EQ while the editor is open.
+
+## [8.2.0-beta.2] - 2026-11-30
+
+### Fixed
+- The Windows build failed on beta version numbers (8.2.0-beta.1 was never published); the exe's file
+  version now carries the beta number in its last place (8.2.0-beta.2 -> 8.2.0.2).
+
+## [8.2.0-beta.1] - 2026-11-30
+
+### Added
+- **Settings** on PC (⚙ Settings, top right) and Android (gear in the title bar):
+  - **Themes**: Dark, Light and True black on PC; System, Light, Dark and Black (OLED) on Android, plus a
+    wallpaper-colours switch (Android 12+).
+  - **Start-up defaults**: bands, device, Max out, shelves and more.
+  - **Profiles**: save the current fit settings and preferences under a name; load, rename or delete them.
+  - **About & updates**: version, licence, and a **one-click updater** with a Stable / Beta channel. The PC app
+    downloads the new exe and swaps itself after closing; Android downloads the APK and opens the system install
+    prompt. Optionally checks once at start.
+- **Beta channel**: new features are released first from the `beta` branch as `X.Y.Z-beta.N` pre-releases;
+  `main` keeps the stable releases.
+
 ## [8.1.0] - 2026-11-30
 
 ### Added
@@ -306,7 +488,14 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.1.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v8.6.0-beta.1...HEAD
+[8.6.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.6.0-beta.1
+[8.5.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.5.0-beta.1
+[8.4.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.4.0-beta.1
+[8.3.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.3.0-beta.2
+[8.3.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.3.0-beta.1
+[8.2.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.2.0-beta.2
+[8.2.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.2.0-beta.1
 [8.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.1.0
 [8.0.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.1
 [8.0.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.0.0

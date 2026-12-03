@@ -1,0 +1,174 @@
+# Phase 6: device PEQ (hardware EQ on USB DACs and dongles)
+
+SquigMatch reads and writes the parametric EQ that is stored *inside* USB DACs and dongles. A fit or a manual EQ
+can then play on any phone or computer the dongle is plugged into. Protocols come from
+[docs/device-protocols-research.md](device-protocols-research.md). They are ported from devicePEQ (0BSD) and
+fiio-k13-control (MIT); no vendor bundle is copied. Credit both projects in the README.
+
+## Scope of this release (8.6.0-beta.1)
+
+| Family | Devices (examples) | Read | Write | Slots | DAC settings |
+|---|---|---|---|---|---|
+| FiiO HID | KA15, KA17, BTR13/17, Retro Nano, SnowSky Melody, QX13, K13/K15/K17/K19, JA11 | yes | yes | user slots, select, EQ off | – |
+| WalkPlay HID | Moondrop Dawn Pro 2, CrinEar Protocol Max, EPZ TP13/TP35, Tanchjim, NiceHCK, Truthear KeyX… | yes | yes | one "Custom" slot, EQ on/off | DAC filter, gain mode (high/low) |
+| KT Micro HID | KT02H20 / Kiwi Ears / Chu2 / Tanchjim One/Bunny/Fission | yes | yes | Custom on/off | – |
+
+Not supported, with the reason shown in the app:
+- **FiiO BTR5 2021 and BTR11:** no USB PEQ is known (their EQ is Bluetooth only).
+- **Qudelix 5K:** needs Bluetooth LE.
+- **Topping D90 MQA:** has no PEQ.
+- **Conexant:** write-only, so we can't read back what was written.
+
+Unknown dongles are listed with their USB VID:PID, so users can report them.
+
+## Safety rules (all families)
+
+1. **Never send** WalkPlay `0x05` / `0x17` (erase flash, factory reset), FiiO `0x1C` (reset all), or any command
+   not listed in the research doc.
+2. **Back up before every write.** Read the slot first and save it to
+   `CONFIG_DIR/device-backups/<vid>-<pid>-<serial or name>/<timestamp>-<slot>.json`. "Restore last backup" writes it
+   back.
+3. **Verify after every write.** Read the slot again and compare each value within the device's rounding step.
+   A mismatch is reported as an error showing both values; it never fails silently.
+4. **Fit before writing.** Clamp to the device's limits (`DeviceProfile`) and keep the strongest bands if there are
+   too many. Refuse filter types the device can't do, saying which band and why; never relabel a shelf as a peak.
+   Compute the pregain so the result doesn't clip (`dsp.preamp_for`), clamped to the device's pregain range.
+5. **One operation at a time per device.** Each device has a lock, so two writes never interleave.
+
+## Python core: `squigmatch/hwpeq/`
+
+No Qt anywhere in this package; the desktop and Android (through the bridge) both use it.
+
+```python
+# model.py
+@dataclass(frozen=True)
+class HwBand:            # one band as stored on the device
+    type: str            # "PK" | "LSC" | "HSC" | "LPQ" | "HPQ" | "BP" | "AP" (dsp/APO names; LPQ/HPQ/BP/AP only where supported)
+    fc: float            # Hz
+    gain: float          # dB
+    q: float
+    enabled: bool = True
+
+@dataclass(frozen=True)
+class HwEq:
+    bands: tuple[HwBand, ...]
+    pregain: float = 0.0  # dB (FiiO "global gain", WalkPlay 0x03, KT 0x66)
+
+@dataclass(frozen=True)
+class Slot:
+    id: int               # the device's own id (FiiO 160..169, KA15 7/8/9, WalkPlay 101 …)
+    name: str             # "USER1", "Custom", "Jazz" …
+    writable: bool        # factory presets are read-only
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    key: str              # stable id for backups and settings: f"{vid:04x}:{pid:04x}:{serial or product}"
+    vid: int; pid: int
+    product: str          # USB product string
+    family: str           # "fiio" | "walkplay" | "ktmicro" | "unsupported"
+    model: str            # friendly name: "FiiO KA15"
+    profile: DeviceProfile          # from squigmatch/devices.py: bands, gain/Q/fc ranges, shelves, steps
+    types: tuple[str, ...]          # filter types it can store
+    slots: tuple[Slot, ...]
+    disabled_slot: int | None       # selecting this turns EQ off (FiiO), else None
+    pregain_range: tuple[float, float]
+    note: str = ""        # e.g. "not supported: EQ is Bluetooth-only"
+
+# transport.py
+class Transport(Protocol):
+    def write(self, report_id: int, payload: bytes) -> None: ...      # payload WITHOUT the id
+    def read(self, timeout_ms: int) -> tuple[int, bytes] | None: ...  # (report_id, payload) or None on timeout
+    def close(self) -> None: ...
+
+class FakeTransport:     # tests: records writes; replies come from a callable(report_id, payload) -> list of replies
+class HidapiTransport:   # desktop: `hid` package (hidapi). Opens by path, pads to the report length, report id first.
+
+# discovery.py
+@dataclass(frozen=True)
+class UsbCandidate:       # what the platform reports for one USB HID interface
+    vid: int; pid: int; product: str; manufacturer: str; serial: str
+    path: str                     # hidapi path (desktop) or an Android device name
+    interface: int; usage_page: int
+
+def identify(c: UsbCandidate) -> DeviceInfo   # registry lookup; family "unsupported" with a note when unknown
+def list_desktop() -> list[tuple[UsbCandidate, DeviceInfo]]   # hidapi enumerate, one entry per physical device
+                                                              # (pick the interface the family needs), [] if hidapi missing
+
+# driver.py
+class Driver(ABC):        # one per family; built with (DeviceInfo, Transport)
+    def read_slot(self) -> int | None             # the active slot
+    def read_eq(self) -> HwEq                     # the active slot's EQ
+    def write_eq(self, eq: HwEq, slot: int) -> None   # write + save to flash in `slot`, then make it active
+    def select_slot(self, slot: int) -> None
+    def set_enabled(self, on: bool) -> None
+    def dac_settings(self) -> dict                # {} where unsupported; WalkPlay: {"filter": 1..5, "gain_mode": 0|1}
+    def set_dac_setting(self, name: str, value) -> None
+
+def driver_for(info: DeviceInfo, transport: Transport) -> Driver
+
+# service.py: what the UIs and the bridge call (safety rules 2–5 live here, not in the drivers)
+def fit_for_device(eq: ManualEq | list[PEQFilter], info: DeviceInfo) -> tuple[HwEq, list[str]]   # (eq, warnings)
+def write_with_backup(driver, info, eq: HwEq, slot: int) -> dict   # {"backup": path, "verified": bool, "diffs": [...]}
+def restore_last_backup(driver, info) -> dict
+def to_manual_eq(eq: HwEq) -> ManualEq                              # for "open in the EQ editor"
+```
+
+Drivers: `fiio.py`, `walkplay.py`, `ktmicro.py`, plus `registry.py` (VID/PID/product-name tables, limits per
+model, slot maps). Packet encode/decode are **pure functions**, tested against bytes from the devicePEQ captures.
+A missed reply raises `DeviceTimeout`; a malformed reply raises `DeviceProtocolError`. Both are shown to the user
+in plain words.
+
+WalkPlay band writes include the RBJ biquad at Fs 96000, scaled by 2^30 (research doc §2). Use `dsp.biquad_coeffs`
+for the maths.
+
+## Desktop (PyQt): new "Device EQ" tab
+
+- **Device list:** a Refresh button, then name + family + "supported / not supported (why)". It notices when a
+  device is plugged in or unplugged (poll every 2 s while the tab is visible).
+- **Slots:** a list, active slot marked. **Rename** stores names locally per device key, since most devices can't
+  store names. **Activate**, **EQ on/off**.
+- **Current EQ:** graph + band table read from the device. Actions:
+  - **Open in EQ editor:** loads it as the manual EQ.
+  - **Write EQ editor → slot:** the editor's current EQ, fitted with warnings shown, confirm, backup, write,
+    verify.
+  - **Write last fit → slot:** from the IEM or headphone workspace.
+  - **Copy / Paste:** a local clipboard of one HwEq, so a slot can be copied to another slot or another device.
+  - **Restore backup.**
+- **DAC settings** (WalkPlay only): DAC filter, gain mode.
+- All device I/O runs on `TaskRunner` (never the GUI thread), one operation at a time.
+- `hidapi` becomes an optional dependency. Without it, the tab says how to get it (the exe bundles it).
+
+## Android
+
+- **Kotlin transport:** `UsbHidTransport(UsbManager, UsbDevice)`.
+  - Asks for USB permission, then claims the HID interface.
+  - `write` uses the interrupt OUT endpoint, or `controlTransfer` SET_REPORT when there is none.
+  - `read` uses the interrupt IN endpoint with a timeout.
+  - It is handed to Python (Chaquopy) as an object with `write(int, byte[])`, `read(int): byte[]?` and `close()`.
+    `squigmatch_mobile/bridge.py` wraps it in a `Transport`.
+- **Bridge calls** (documented in ENGINE_API.md), all JSON:
+  - `hw_identify(vid, pid, product, manufacturer, serial)`
+  - `hw_read(transport, info_json)` returns `{slot, eq}`
+  - `hw_write(transport, info_json, eq_json, slot)` returns `{backup, verified, diffs, warnings}`
+  - `hw_select(…)`, `hw_enable(…)`, `hw_restore(…)`, `hw_fit(eq_json, info_json)`
+  - `hw_dac(…)` / `hw_set_dac(…)`
+- **Compose:** a "Device EQ" screen reached from the top bar.
+  - It shows the same actions as the PC tab.
+  - It reacts to the USB device-attached intent filter.
+  - It covers the Material 3 Expressive look, a confirmation sheet before writing, and a result sheet showing the
+    verify outcome.
+
+## Tests
+
+- **Pure packet tests:** for every command, build the packet, then parse the capture's reply bytes.
+- **Driver tests on `FakeTransport`:** a scripted device that stores bands and answers reads, covering:
+  - a round trip (write then read gives the same EQ within the step);
+  - band-count probing (WalkPlay);
+  - a timeout;
+  - a refused filter type.
+- **`fit_for_device` tests:** too many bands, a shelf on a device with no shelves, clamping, pregain.
+- **Service tests:** a backup file is written before any write packet; a verify mismatch is reported.
+- **Android:** a unit test for the Kotlin transport's report framing; bridge tests on the Python side.
+- **On real hardware:** done by the user on their own devices (FiiO KA15, BTR17, Retro Nano, Melody and the
+  dongles) from the beta. The app's "Copy device report" button copies the VID/PID, interfaces, report sizes and the
+  last 20 packets each way, for bug reports.

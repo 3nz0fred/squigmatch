@@ -22,16 +22,78 @@ def main(argv=None) -> int:
             pass
     from PyQt6.QtWidgets import QApplication
     from .icon import app_icon
-    from .main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("SquigMatch")
     app.setWindowIcon(app_icon())
-    win = MainWindow()
     if report_path is not None:
-        return _self_test(app, win, report_path)
-    win.show()
+        _close_splash()
+        from .main_window import MainWindow
+        return _self_test(app, MainWindow(), report_path)
+    win = _start_with_loading_window(app)
     return app.exec()
+
+
+def _close_splash() -> None:
+    """Close the exe's unpacking splash (PyInstaller's pyi_splash), if there is one."""
+    try:
+        import pyi_splash  # only exists inside an exe built with --splash
+        pyi_splash.close()
+    except Exception:  # noqa: BLE001 - not frozen, no splash, or already closed
+        pass
+
+
+def _start_with_loading_window(app, index_wait_s: float = 12.0):
+    """Show the loading window (taking over from the exe's splash), build the main window while ticking the
+    checklist, wait a little for the IEM database, then open the main window as the loading window fades."""
+    import time
+
+    from .. import __version__
+    from . import loading
+
+    loader = loading.LoadingWindow(__version__, loading.peek_theme())
+    loader.centre_on_screen()
+    loader.show()
+    loader.pump(40)
+    _close_splash()                       # the loading window shows the same icon in the same place: hand over
+    loader.intro()                        # the icon glides into the header as the card fades in
+    loader.done("start")
+    loader.begin("engine")
+    import importlib                      # numpy, scipy, sound device, pyqtgraph: the slow imports, on a worker
+    loader.run(lambda: importlib.import_module("squigmatch.ui.main_window"))   # thread while the intro plays
+    from .main_window import MainWindow
+    loader.wait_intro()
+    win = MainWindow(progress=loader.step)
+    loader.step("index")
+    ws = win.workspaces.get("iem")
+    deadline = time.monotonic() + index_wait_s
+    while ws is not None and ws.runner.is_running("index") and time.monotonic() < deadline:
+        loader.pump(30)                   # offline or a slow first download: carry on, it finishes in the tab
+    loader.finish(win)
+    _warm_up_later()
+    return win
+
+
+def _warm_up_later() -> None:
+    """Import what playback needs in the background once the window is open, so pressing Play isn't slow."""
+    import threading
+
+    def run():
+        try:
+            from .. import audio
+            audio.load_signal()
+        except Exception:  # noqa: BLE001 - Play imports it again and reports any real problem
+            pass
+    threading.Thread(target=run, name="warm-up", daemon=True).start()
+
+
+def _device_families() -> list:
+    """The Device EQ families this build can load, so the smoke test catches a family PyInstaller left out."""
+    try:
+        from ..hwpeq import registry
+        return [m.FAMILY for m in registry.families()]
+    except Exception as e:  # report it rather than fail the whole self-test
+        return [f"error: {e}"]
 
 
 def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
@@ -51,7 +113,8 @@ def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
         time.sleep(0.02)
     report = {"ok": bool(ws.index), "version": __version__, "iems": len(ws.index),
               "tabs": [win.tabs.tabText(i) for i in range(win.tabs.count())],
-              "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR}
+              "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR,
+              "device_families": _device_families()}
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(report, f)
     win.close()

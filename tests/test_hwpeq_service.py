@@ -1,0 +1,372 @@
+"""fit_for_device, backups, verification and locking, on a simulated FiiO device."""
+import json
+import threading
+
+import pytest
+
+from squigmatch import dsp, squig
+from squigmatch.dsp import PEQFilter
+from squigmatch.hwpeq import service
+from squigmatch.hwpeq.discovery import pick_interfaces
+from squigmatch.hwpeq.fiio import FiioDriver
+from squigmatch.hwpeq.model import DeviceTimeout, DeviceUnsupported, HwBand, HwEq
+from squigmatch.hwpeq.registry import identify
+from squigmatch.hwpeq.transport import FakeTransport
+from squigmatch.manual_eq import ManualEq
+from tests.hwpeq_sim import SimFiio, candidate
+
+KA15 = identify(candidate())
+BTR17 = identify(candidate(pid=0x9999, product="FIIO BTR17"))
+KA17 = identify(candidate(pid=0x0093, product="FiiO KA17"))
+
+
+@pytest.fixture(autouse=True)
+def config_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(squig, "CONFIG_DIR", tmp_path)
+    return tmp_path
+
+
+def driver(info=KA15, **sim_kw):
+    sim = SimFiio(**sim_kw)
+    return FiioDriver(info, FakeTransport(sim), sleep=lambda s: None), sim
+
+
+# ------------------------------------------------------------------ fit_for_device
+def test_fit_basic_adds_no_clip_pregain():
+    filters = [PEQFilter("PK", 1000, 6.0, 1.0), PEQFilter("LSC", 100, 3.0, 0.7)]
+    eq, warnings = service.fit_for_device(filters, KA15)
+    assert warnings == []
+    assert eq.pregain <= 0 and eq.pregain == round(eq.pregain, 1)
+    assert dsp.peak_gain_db([PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands]) + eq.pregain <= 1e-9
+    assert eq.pregain < -5
+
+
+def test_fit_too_many_bands_keeps_strongest():
+    filters = [PEQFilter("PK", 100 * (i + 1), 0.5 + (3.0 if i in (2, 7) else 0.0), 1.0) for i in range(12)]
+    eq, warnings = service.fit_for_device(filters, KA15)
+    assert len(eq.bands) == 10
+    assert {b.fc for b in eq.bands} >= {300.0, 800.0}
+    assert "strongest" in warnings[0] and [b.fc for b in eq.bands] == sorted(b.fc for b in eq.bands)
+
+
+def test_fit_refuses_shelf_on_pk_only_device():
+    pk_only = identify(candidate(pid=0x9999, product="FiiO KA15"))
+    pk_only = type(pk_only)(**{**pk_only.__dict__, "types": ("PK",)})
+    with pytest.raises(DeviceUnsupported, match=r"Band 2 is a low shelf filter"):
+        service.fit_for_device([PEQFilter("PK", 500, 2, 1), PEQFilter("LSC", 100, 3, 0.7)], pk_only)
+
+
+def test_fit_clamps_and_warns():
+    eq, warnings = service.fit_for_device([PEQFilter("PK", 10, 15.0, 20.0)], KA15)
+    b = eq.bands[0]
+    assert (b.fc, b.gain, b.q) == (20.0, 12.0, 10.0)
+    assert [w.startswith("Band 1") for w in warnings] == [True, True, True, False]  # + a pregain-limit warning
+
+
+def test_fit_pregain_limited_by_device_range_warns():
+    # two +12 dB peaks at the same place: ~24 dB of boost, but the KA15's pregain stops at -12 dB
+    eq, warnings = service.fit_for_device([PEQFilter("PK", 1000, 12, 1), PEQFilter("PK", 1000, 12, 1)], KA15)
+    assert eq.pregain == -12.0 and any("clip" in w for w in warnings)
+
+
+def test_fit_pregain_is_headroom_only_for_cuts_and_never_positive():
+    eq, _ = service.fit_for_device([PEQFilter("PK", 1000, -4, 1)], KA15)
+    assert -0.1 <= eq.pregain <= 0.0  # dsp.preamp_for keeps 0.1 dB of headroom
+    assert service.fit_for_device([], KA15)[0].pregain == 0.0
+
+
+def test_fit_accepts_manual_eq_and_respects_extra_cut():
+    m = ManualEq(preamp=-9.0)
+    m.add(1000, "PK", 3.0, 1.0)
+    m.add(2000, "PK", 2.0, 1.0, enabled=False)  # a disabled band isn't written
+    eq, _ = service.fit_for_device(m, KA15)
+    assert len(eq.bands) == 1 and eq.pregain == -9.0
+
+
+def test_fit_unsupported_device_refused():
+    info = identify(candidate(pid=0x0777, product="FiiO BTR5"))
+    with pytest.raises(DeviceUnsupported, match="Bluetooth-only"):
+        service.fit_for_device([], info)
+
+
+def test_to_manual_eq():
+    eq = HwEq((HwBand("PK", 100, 2, 1), HwBand("LPQ", 9000, 0, 0.7), HwBand("HSC", 8000, -1, 0.7, enabled=False)), -2.0)
+    m = service.to_manual_eq(eq)
+    assert [(b.type, b.fc, b.enabled) for b in m.bands] == [("PK", 100, True), ("HSC", 8000, False)]
+    assert m.preamp == -2.0
+    assert service.to_manual_eq(HwEq((), 3.0)).preamp == 0.0
+
+
+# ------------------------------------------------------------------ backup / write / verify
+NEW = HwEq((HwBand("PK", 200.0, 2.0, 1.0), HwBand("HSC", 6000.0, -3.0, 0.7)), -2.0)
+OLD = (HwBand("PK", 500.0, 4.0, 1.5),)
+
+
+def test_backup_is_written_before_the_first_eq_write(config_dir):
+    seen = {}
+
+    def on_write(cmd, is_set, data):
+        if is_set and cmd == 0x17 and "files" not in seen:
+            seen["files"] = list((config_dir / "device-backups").rglob("*.json"))
+
+    d, sim = driver(bands=list(OLD), pregain=-1.0, on_write=on_write)
+    result = service.write_with_backup(d, KA15, NEW, 7)
+    assert len(seen["files"]) == 1
+    saved = json.loads(seen["files"][0].read_text())
+    assert saved["slot"] == 7 and saved["eq"]["bands"][0]["fc"] == 500.0 and saved["eq"]["pregain"] == -1.0
+    assert result["verified"] and result["diffs"] == [] and result["backup"] == str(seen["files"][0])
+    assert seen["files"][0].parent.name == "2972-0104-FiiO-KA15"
+    assert sim.saved[7] == NEW
+
+
+def test_backup_reads_the_target_slot_not_the_active_one():
+    d, sim = driver(active=7, bands=list(OLD))
+    sim.saved[8] = HwEq((HwBand("PK", 3000.0, -5.0, 2.0),), 0.0)
+    result = service.write_with_backup(d, KA15, NEW, 8)
+    saved = json.loads(open(result["backup"]).read())
+    assert saved["slot"] == 8 and saved["active_before"] == 7 and saved["eq"]["bands"][0]["fc"] == 3000.0
+    assert sim.saved[7].bands == OLD  # the other slot is untouched
+
+
+def test_unreadable_slot_means_nothing_is_written():
+    sim = SimFiio()
+    d = FiioDriver(KA15, FakeTransport(lambda rid, p: []), sleep=lambda s: None)
+    with pytest.raises(DeviceTimeout):
+        service.write_with_backup(d, KA15, NEW, 7)
+    assert all(w[1][0] != 0xAA for w in d.transport.writes)
+
+
+def test_verify_mismatch_is_reported_with_both_values():
+    d, sim = driver(bands=list(OLD))
+    sim.tamper = lambda eq: HwEq(tuple(HwBand(b.type, b.fc, b.gain + 1.0, b.q) for b in eq.bands), eq.pregain)
+    result = service.write_with_backup(d, KA15, NEW, 7)
+    assert result["verified"] is False
+    assert any("band 1 gain: wrote 2 dB, device has 3 dB" in x for x in result["diffs"])
+    assert len(result["diffs"]) == 2
+
+
+def test_verify_tolerates_the_devices_rounding_step():
+    d, sim = driver()
+    sim.tamper = lambda eq: HwEq(tuple(HwBand(b.type, b.fc, b.gain + 0.05, b.q) for b in eq.bands), eq.pregain)
+    assert service.write_with_backup(d, KA15, NEW, 7)["verified"] is True
+
+
+def test_verify_notices_wrong_band_count_and_pregain():
+    d, sim = driver()
+    sim.tamper = lambda eq: HwEq(eq.bands[:1], eq.pregain - 1)
+    diffs = service.write_with_backup(d, KA15, NEW, 7)["diffs"]
+    assert any("band count" in x for x in diffs) and any("pre-gain" in x for x in diffs)
+
+
+def test_fixed_count_device_reset_is_really_flat():
+    """The KA15 keeps 10 bands whatever count is sent. Resetting a slot to one flat band used to leave bands 2-10
+    with their old boosts and cuts and fail verification ("wrote 1, device has 10")."""
+    old = [HwBand("PK", 100.0 * (i + 1), 3.0 - i, 1.0) for i in range(10)]
+    d, sim = driver(bands=old, fixed_count=10)
+    result = service.write_with_backup(d, KA15, HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0), 7)
+    assert result["verified"] is True and result["diffs"] == []
+    assert len(sim.saved[7].bands) == 10 and all(b.gain == 0.0 for b in sim.saved[7].bands)
+    d2, sim2 = driver(bands=old, fixed_count=10)
+    assert service.write_with_backup(d2, KA15, NEW, 7)["verified"] is True   # fewer bands than the device keeps
+    assert sim2.saved[7].bands[:2] == NEW.bands and all(b.gain == 0.0 for b in sim2.saved[7].bands[2:])
+
+
+def test_extra_bands_that_still_boost_are_reported():
+    d, sim = driver(fixed_count=10)
+    sim.tamper = lambda eq: HwEq(eq.bands[:2] + (HwBand("PK", 4000.0, 5.0, 1.0),) * 8, eq.pregain)
+    assert any("band count" in x for x in service.write_with_backup(d, KA15, NEW, 7)["diffs"])
+
+
+def test_disabled_band_verifies_as_zero_gain():
+    eq = HwEq((HwBand("PK", 200.0, 5.0, 1.0, enabled=False),), 0.0)
+    d, sim = driver()
+    assert service.write_with_backup(d, KA15, eq, 7)["verified"] is True
+
+
+def test_restore_last_backup_writes_the_old_eq_back():
+    d, sim = driver(bands=list(OLD), pregain=-1.0)
+    service.write_with_backup(d, KA15, NEW, 7)
+    assert sim.saved[7] == NEW
+    result = service.restore_last_backup(d, KA15)
+    assert result["verified"] and result["slot"] == 7
+    assert sim.saved[7] == HwEq(OLD, -1.0)
+    again = service.restore_last_backup(d, KA15)  # restoring doesn't make a new backup, so it's repeatable
+    assert again["restored"] == result["restored"]
+
+
+def test_restore_without_backup_says_so():
+    d, _ = driver()
+    with pytest.raises(DeviceUnsupported, match="no backup"):
+        service.restore_last_backup(d, KA15)
+
+
+def test_latest_of_several_backups_is_restored():
+    d, sim = driver(bands=list(OLD))
+    service.write_with_backup(d, KA15, NEW, 7)                                   # backs up OLD
+    second = HwEq((HwBand("PK", 900.0, 1.0, 1.0),), 0.0)
+    service.write_with_backup(d, KA15, second, 7)                                # backs up NEW
+    service.restore_last_backup(d, KA15)
+    assert sim.saved[7] == NEW
+
+
+def test_backup_folders_are_per_device(config_dir):
+    d, _ = driver(KA17, active=4)
+    service.write_with_backup(d, KA17, HwEq((HwBand("PK", 200.0, 2.0, 1.0),), -2.0), 4)
+    assert (config_dir / "device-backups" / "2972-0093-FiiO-KA17").is_dir()
+    assert not (config_dir / "device-backups" / "2972-0104-FiiO-KA15").exists()
+
+
+def test_btr17_round_trip_uses_its_own_slots():
+    d, sim = driver(BTR17, active=160)
+    assert service.write_with_backup(d, BTR17, NEW, 163)["verified"]
+    assert sim.saved[163] == NEW
+
+
+# ------------------------------------------------------------------ locks and discovery
+def test_device_lock_is_per_key_and_serialises_operations():
+    assert service.device_lock("a") is service.device_lock("a")
+    assert service.device_lock("a") is not service.device_lock("b")
+    order = []
+    gate = threading.Event()
+
+    def on_write(cmd, is_set, data):
+        if is_set and cmd == 0x17:
+            order.append("start")
+            gate.wait(0.3)  # hold the first write while the second one tries to begin
+            order.append("end")
+
+    d1, _ = driver(on_write=on_write)
+    d2, _ = driver(on_write=lambda cmd, is_set, data: order.append("other") if cmd == 0x17 and is_set else None)
+    t1 = threading.Thread(target=service.write_with_backup, args=(d1, KA15, NEW, 7))
+    t2 = threading.Thread(target=service.write_with_backup, args=(d2, KA15, NEW, 7))
+    t1.start()
+    while "start" not in order:
+        pass
+    t2.start()
+    gate.set()
+    t1.join()
+    t2.join()
+    assert order == ["start", "end", "other"]
+
+
+def test_pick_interfaces_prefers_vendor_page():
+    cands = [candidate(usage_page=0x0C), candidate(usage_page=0xFF00), candidate(vid=0x1234, pid=1, product="x")]
+    picked = pick_interfaces(cands, identify)
+    assert len(picked) == 2
+    assert [c.usage_page for c, i in picked if i.family == "fiio"] == [0xFF00]
+
+
+def test_hidapi_transport_never_asks_for_an_endless_read(monkeypatch):
+    """hidapi reads with timeout 0 block forever; a drain's read(0) must become a short real timeout."""
+    import sys
+    import types
+    from squigmatch.hwpeq.transport import HidapiTransport
+    seen = []
+
+    class FakeDev:
+        def open_path(self, path): pass
+        def read(self, n, timeout_ms=0):
+            seen.append(timeout_ms)
+            return []
+        def close(self): pass
+
+    monkeypatch.setitem(sys.modules, "hid", types.SimpleNamespace(device=FakeDev))
+    tr = HidapiTransport(b"path")
+    assert tr.read(0) is None and tr.read(1000) is None
+    assert seen == [1, 1000]
+
+
+# ------------------------------------------------------------------ slot memory
+def test_slot_memory_round_trip(config_dir):
+    assert service.known_slots(KA15) == {}
+    service.remember_slot(KA15, 7, NEW, "read")
+    service.remember_slot(KA15, 8, HwEq(OLD, -1.0), "written")
+    got = service.known_slots(KA15)
+    assert set(got) == {7, 8}
+    eq, when, source = got[7]
+    assert eq == NEW and source == "read" and when[:2] == "20" and "T" in when
+    assert got[8][0] == HwEq(OLD, -1.0) and got[8][2] == "written"
+    assert not list((config_dir / "device-slots").glob("*.tmp"))
+    service.remember_slot(KA15, 7, HwEq((), 0.0), "restored")  # overwrites only that slot
+    assert service.known_slots(KA15)[7][2] == "restored" and 8 in service.known_slots(KA15)
+
+
+def test_slot_memory_is_per_device():
+    service.remember_slot(KA15, 7, NEW, "read")
+    assert service.known_slots(KA17) == {}
+
+
+def test_corrupt_slot_file_reads_as_empty_and_recovers(config_dir):
+    folder = config_dir / "device-slots"
+    folder.mkdir()
+    path = folder / "2972-0104-FiiO-KA15.json"
+    for junk in ("{not json", "[]", '{"slots": 5}', '{"slots": {"7": {"eq": 3}}}', ""):
+        path.write_text(junk, encoding="utf-8")
+        assert service.known_slots(KA15) == {}
+    service.remember_slot(KA15, 7, NEW, "read")
+    assert service.known_slots(KA15)[7][0] == NEW
+
+
+def test_write_with_backup_remembers_the_slot():
+    d, sim = driver(bands=list(OLD))
+    service.write_with_backup(d, KA15, NEW, 7)
+    eq, _, source = service.known_slots(KA15)[7]
+    assert eq == NEW and source == "written"
+
+
+def test_unverified_write_is_not_remembered():
+    d, sim = driver(bands=list(OLD))
+    sim.tamper = lambda eq: HwEq(eq.bands[:1], eq.pregain)
+    assert service.write_with_backup(d, KA15, NEW, 7)["verified"] is False
+    assert service.known_slots(KA15) == {}
+
+
+def test_restore_remembers_the_slot():
+    d, sim = driver(bands=list(OLD), pregain=-1.0)
+    service.write_with_backup(d, KA15, NEW, 7)
+    service.restore_last_backup(d, KA15)
+    eq, _, source = service.known_slots(KA15)[7]
+    assert eq == HwEq(OLD, -1.0) and source == "restored"
+
+
+# ------------------------------------------------------------------ reading every slot
+def test_read_all_slots_reads_each_and_puts_the_playing_one_back():
+    d, sim = driver(active=8, bands=[HwBand("PK", 800.0, 2.0, 1.0)])
+    sim.saved[7] = HwEq((HwBand("PK", 700.0, -1.0, 1.0),), -1.0)
+    sim.saved[9] = HwEq((HwBand("HSC", 9000.0, 3.0, 0.7),), -2.0)
+    for p in range(7):
+        sim.saved[p] = HwEq((HwBand("PK", 100.0 * (p + 1), 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, KA15)
+    assert r["missing"] == [] and r["slot"] == 8 and sim.active == 8
+    assert r["eq"] == sim.saved[8] and r["eqs"][7] == sim.saved[7] and r["eqs"][9] == sim.saved[9]
+    assert set(r["eqs"]) == set(range(10))
+    # presets already known are not read again; user slots always are
+    d2, sim2 = driver(active=8)
+    for sid in range(10):
+        sim2.saved.setdefault(sid, HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0))
+    r2 = service.read_all_slots(d2, KA15, known={0, 1, 2, 3, 4, 5, 6})
+    assert set(r2["eqs"]) == {7, 8, 9}
+
+
+def test_read_all_finds_slots_the_unit_does_not_have():
+    """The SnowSky Melody's model lists USER1-10 but a unit has 3: selecting a missing one answers 0xF0."""
+    melody = identify(candidate(pid=0x0126, product="SNOWSKY Melody"))
+    d, sim = driver(info=melody, active=162, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, melody)
+    assert r["missing"] == list(range(163, 170))
+    assert sim.active == 162 and r["slot"] == 162
+    assert set(r["eqs"]) == {0, 1, 2, 3, 4, 5, 6, 160, 161, 162}
+    service.set_missing_slots(melody, r["missing"])
+    service.remember_slot(melody, 160, r["eqs"][160], "read")       # the two parts of the file don't clobber
+    assert service.missing_slots(melody) == set(range(163, 170)) and 160 in service.known_slots(melody)
+
+
+def test_read_all_from_eq_off_puts_eq_off_back():
+    d, sim = driver(active=10)
+    sim.saved[10] = HwEq((), 0.0)
+    for sid in range(10):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, KA15)
+    assert sim.active == 10 and r["slot"] == 10 and 10 not in r["eqs"] and len(r["eqs"]) == 10

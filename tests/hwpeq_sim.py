@@ -1,0 +1,90 @@
+"""A scripted FiiO device for FakeTransport: keeps bands in RAM and per saved slot, answers GETs, and can answer
+out of order. Shared by test_hwpeq_fiio.py and test_hwpeq_service.py."""
+from squigmatch.hwpeq.discovery import UsbCandidate
+from squigmatch.hwpeq.fiio import CODE_TYPES, TYPE_CODES, decode_band, encode_gain, encode_q, encode_freq
+from squigmatch.hwpeq.model import HwBand, HwEq
+
+
+def candidate(vid=0x2972, pid=0x0104, product="FiiO KA15", serial="", usage_page=0xFF00):
+    return UsbCandidate(vid, pid, product, "FiiO", serial, "path", 3, usage_page)
+
+
+def reply(cmd, data):
+    return bytes([0xBB, 0x0B, 0x00, 0x01, cmd, len(data)]) + bytes(data) + b"\x00\xEE"
+
+
+class SimFiio:
+    def __init__(self, active=7, bands=None, pregain=0.0, out_of_order=False, on_write=None, fixed_count=None,
+                 present=None):
+        flat = [HwBand("PK", 1000.0, 0.0, 1.0)]
+        self.saved = {active: HwEq(tuple(bands or flat), pregain)}
+        self.active = active
+        self.ram = list(self.saved[active].bands)
+        self.count = len(self.ram)
+        self.pregain = pregain
+        self.out_of_order = out_of_order
+        self.on_write = on_write  # called with (cmd, is_set, data) before handling, for ordering tests
+        self.tamper = None        # fn(HwEq) -> HwEq applied when saving, to fake a device that stores wrong values
+        self.present = present   # slot ids this unit really has (None = any); others answer 0xF0 like the Melody
+        self.fixed_count = fixed_count   # like the KA15: always this many bands, the count command is ignored
+        if fixed_count:
+            self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * fixed_count)[:fixed_count]
+            self.count = fixed_count
+            self.saved[active] = HwEq(tuple(self.ram), pregain)
+        self._held = []
+        self.log = []
+
+    def __call__(self, report_id, payload):
+        head, cmd, n = payload[0], payload[4], payload[5]
+        data = payload[6:6 + n]
+        is_set = head == 0xAA
+        self.log.append((cmd, is_set, bytes(data)))
+        if self.on_write:
+            self.on_write(cmd, is_set, bytes(data))
+        if is_set:
+            self._set(cmd, data)
+            return []
+        out = self._get(cmd, data)
+        if self.out_of_order and cmd == 0x16:  # hold the slot reply back, then deliver it after the count reply
+            self._held = out
+            return []
+        if self.out_of_order and cmd == 0x18:
+            held, self._held = self._held, []
+            return list(out) + held
+        return out
+
+    def _set(self, cmd, data):
+        if cmd == 0x17:
+            self.pregain = int.from_bytes(data[:2], "big", signed=True) / 10
+        elif cmd == 0x18:
+            if self.fixed_count:
+                return
+            self.count = data[0]
+            self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * self.count)[:self.count]
+        elif cmd == 0x15:
+            self.ram[data[0]] = decode_band(data)[1]
+        elif cmd in (0x19, 0x21):
+            eq = HwEq(tuple(self.ram), self.pregain)
+            self.saved[data[0]] = self.tamper(eq) if self.tamper else eq
+        elif cmd == 0x16:
+            if self.present is not None and data[0] not in self.present:
+                self.active = 0xF0
+                return
+            self.active = data[0]
+            if data[0] in self.saved:
+                self.ram = list(self.saved[data[0]].bands)
+                self.count = len(self.ram)
+                self.pregain = self.saved[data[0]].pregain
+
+    def _get(self, cmd, data):
+        if cmd == 0x16:
+            return [(7, reply(0x16, [self.active]))]
+        if cmd == 0x18:
+            return [(7, reply(0x18, [self.count]))]
+        if cmd == 0x17:
+            return [(7, reply(0x17, encode_gain(self.pregain)))]
+        if cmd == 0x15:
+            b = self.ram[data[0]]
+            return [(7, reply(0x15, bytes([data[0]]) + encode_gain(b.gain) + encode_freq(b.fc) + encode_q(b.q)
+                              + bytes([TYPE_CODES[b.type]])))]
+        return []

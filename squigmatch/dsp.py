@@ -11,7 +11,6 @@ from dataclasses import dataclass, asdict
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal import sosfreqz
 
 FS_DEFAULT = 48000.0
 N_FREQ_POINTS = 500
@@ -196,7 +195,17 @@ K_WEIGHT_SOS_48K = np.array([
     [1.53512485958697, -2.69169618940638, 1.19839281085285, 1.0, -1.69065929318241, 0.73248077421585],
     [1.0, -2.0, 1.0, 1.0, -1.99004745483398, 0.99007225036621],
 ])
-_, _kh = sosfreqz(K_WEIGHT_SOS_48K, worN=FREQ_GRID, fs=48000.0)
+def sos_response(sos, freqs, fs: float) -> np.ndarray:
+    """Complex response of second-order sections at `freqs` (Hz): scipy.signal.sosfreqz without importing
+    scipy.signal, which on its own adds over a second to start-up."""
+    z = np.exp(-2j * np.pi * np.asarray(freqs, dtype=float) / fs)
+    h = np.ones_like(z)
+    for b0, b1, b2, a0, a1, a2 in np.asarray(sos, dtype=float):
+        h *= (b0 + b1 * z + b2 * z * z) / (a0 + a1 * z + a2 * z * z)
+    return h
+
+
+_kh = sos_response(K_WEIGHT_SOS_48K, FREQ_GRID, 48000.0)
 K_WEIGHT_POWER = abs2(_kh)
 
 

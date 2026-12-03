@@ -5,6 +5,11 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.device.HwKnownDto
+import app.squigmatch.android.device.HwPlanDto
+import app.squigmatch.android.presets.parseOnlineResults
+import app.squigmatch.android.presets.parsePreset
+import app.squigmatch.android.presets.parsePresetList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -37,7 +42,79 @@ class Engine private constructor(private val bridge: PyObject) {
     fun stop(kind: String) { bridge.callAttr("stop", kind) }
     fun export(kind: String, format: String): ExportedFile = json.decodeFromString(call("export", kind, format))
 
-    private fun call(name: String, vararg args: Any): String = try {
+    /** Parses Equalizer APO / AutoEQ text (or anything the bridge reads) into an EQ. Throws [EngineError]. */
+    fun eqFromText(text: String): EqDocument = json.decodeFromString(call("eq_from_text", text))
+
+    /** The fitted EQ of [kind] ("iem" or "headphone") as an editable EQ. Throws [EngineError] with no fit. */
+    fun eqFromFit(kind: String): EqDocument = json.decodeFromString(call("eq_from_fit", kind))
+
+    /** The EQ as file text in [format] ("apo", "autoeq" or "wavelet"); [eqJson] is an [EqDocument] as JSON. */
+    fun eqExport(eqJson: String, format: String): ExportedFile = json.decodeFromString(call("eq_export", eqJson, format))
+
+    // ---- presets (squigmatch/presets.py and online_presets.py through squigmatch_mobile/bridge.py)
+
+    /** The library: [filter] "all" or "favourites"; [query] matches name, author and details ("" for all). */
+    fun presetsList(filter: String, query: String): List<PresetDto> = parsePresetList(call("presets_list", filter, query))
+    fun presetsSave(name: String, eqJson: String, kind: String): PresetDto = parsePreset(call("presets_save", name, eqJson, kind))
+    fun presetsRename(id: Any, name: String) { call("presets_rename", id, name) }
+    fun presetsDelete(id: Any) { call("presets_delete", id) }
+    fun presetsFavourite(id: Any, on: Boolean) { call("presets_favourite", id, on) }
+    fun presetsDuplicate(id: Any): PresetDto = parsePreset(call("presets_duplicate", id))
+    fun presetsImportText(name: String, text: String): PresetDto = parsePreset(call("presets_import_text", name, text))
+    fun presetsExportAll(which: String): ExportedFile = json.decodeFromString(call("presets_export_all", which))
+    fun presetsImportAll(text: String): ImportResult = json.decodeFromString(call("presets_import_all", text))
+
+    /** Discover online. [source] "all", "autoeq" or "opra"; [kind] "iem", "headphone" or null for every kind. */
+    fun onlineSearch(query: String, source: String, kind: String?): List<OnlineResultDto> =
+        parseOnlineResults(call("online_search", query, source, kind))
+
+    /** The result's preset (curve and stats) without saving anything. Its id is not a library id. */
+    fun onlinePreview(result: String): PresetDto = parsePreset(call("online_preview", result))
+
+    /** Copies the result into My Library and returns it. [result] is the search result's raw JSON. */
+    fun onlineOpen(result: String): PresetDto = parsePreset(call("online_open", result))
+
+    /** What a running download or search is doing, for the screen ("" when nothing). */
+    fun onlineProgress(): String = call("online_progress")
+
+    // ---- device EQ (squigmatch/hwpeq through bridge.py). [transport] is a UsbHidTransport; infoJson is what
+    // hwIdentify returned. All of these block on the USB device: call them off the main thread, one at a time.
+
+    /** The registry's verdict on one USB device, as raw JSON (parse with [parseDeviceInfo]). */
+    fun hwIdentify(vid: Int, pid: Int, product: String, manufacturer: String, serial: String): String =
+        call("hw_identify", vid, pid, product, manufacturer, serial)
+    fun hwRead(transport: Any, infoJson: String): HwReadDto = json.decodeFromString(call("hw_read", transport, infoJson))
+    /** Reads every slot (selecting each in turn, then the playing one again) and learns which slots don't exist. */
+    fun hwReadAll(transport: Any, infoJson: String): HwReadDto =
+        json.decodeFromString(call("hw_read_all", transport, infoJson))
+    fun hwFit(eqJson: String, infoJson: String): HwFitDto = json.decodeFromString(call("hw_fit", eqJson, infoJson))
+    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int): HwWriteDto =
+        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot))
+    fun hwSelect(transport: Any, infoJson: String, slot: Int): HwSlotDto =
+        json.decodeFromString(call("hw_select", transport, infoJson, slot))
+    fun hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =
+        json.decodeFromString(call("hw_enable", transport, infoJson, on))
+    /** Writes the newest backup back; [thenSlot] (if not null) is made active afterwards (an undo of a write). */
+    fun hwRestore(transport: Any, infoJson: String, thenSlot: Int? = null): HwRestoreDto =
+        json.decodeFromString(call("hw_restore", transport, infoJson, thenSlot))
+    /** The fit preview for [eqJson] on this device: 3 to 7 seconds when the EQ has to be re-fitted. No transport. */
+    fun hwPlan(eqJson: String, infoJson: String): HwPlanDto = json.decodeFromString(call("hw_plan", eqJson, infoJson))
+    /** What each slot of the device last held, as the engine remembers it. No transport. */
+    fun hwKnown(infoJson: String): HwKnownDto = json.decodeFromString(call("hw_known", infoJson))
+    /** Notes what [slot] holds (the engine does this itself after reads, writes and restores). */
+    fun hwRemember(infoJson: String, slot: Int, eqJson: String, source: String) {
+        call("hw_remember", infoJson, slot, eqJson, source)
+    }
+    /** Does this look like a DAC or dongle rather than a mouse or keyboard receiver? */
+    fun hwAudio(infoJson: String): Boolean = call("hw_audio", infoJson) == "true"
+    /** The DAC settings (name -> value) as a JSON object; empty when the device has none. */
+    fun hwDac(transport: Any, infoJson: String): JsonObject = obj(call("hw_dac", transport, infoJson))
+    fun hwSetDac(transport: Any, infoJson: String, name: String, valueJson: String): JsonObject =
+        obj(call("hw_set_dac", transport, infoJson, name, valueJson))
+    /** Text for "Copy device report"; [extra] is the USB interface description. Needs no transport. */
+    fun hwReport(infoJson: String, extra: String): String = call("hw_report", infoJson, extra)
+
+    private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {
         // "ValueError: message" -> "message": the engine's messages are written for people

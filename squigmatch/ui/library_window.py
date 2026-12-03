@@ -240,7 +240,8 @@ class LibraryWindow(QDialog):
             total = len(self.ws.index)
         else:
             items = self.ws.library.get(self.kind, scope)
-            rows = [(it, it.variant or squig.DEFAULT_VARIANT, False) for it in items if library.match_item(it, f)]
+            rows = [(it, "target curve" if it.is_curve else it.variant or squig.DEFAULT_VARIANT, False)
+                    for it in items if library.match_item(it, f)]
             total = len(items)
 
         fav = self.ws.library.get(self.kind, library.FAVOURITES)
@@ -307,6 +308,9 @@ class LibraryWindow(QDialog):
             return
         item, _label, whole = row
         title = self.ws.list_title(name)
+        if item.is_curve and name == library.OWNED:
+            self.count_lbl.setText(f"A target curve can be a favourite, not one of {title}.")
+            return
         saved = [i for i in self.ws.library.get(self.kind, name) if _Rows.entry_key(i) == _Rows.entry_key(item)]
         if whole and saved:
             # The row is marked because some variant of it is saved: switching it off removes them all.

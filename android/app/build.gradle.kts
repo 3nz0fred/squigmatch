@@ -18,8 +18,15 @@ val repoRoot: File = rootProject.projectDir.parentFile
 val appVersion: String = Regex("""__version__ = "([^"]+)"""")
     .find(repoRoot.resolve("squigmatch/__init__.py").readText())!!.groupValues[1]
 
-/** 7.4.0 -> 7040000, the same scheme the Briefcase builds used, so updates install over them. */
-val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 1_000_000 + b * 10_000 + c * 100 }
+/**
+ * 7.4.0 -> 7040000, the same scheme the Briefcase builds used, so updates install over them.
+ * A beta sits just below its stable release: 8.2.0-beta.3 -> 8019903 (above 8.1.0 = 8010000, below 8.2.0 = 8020000).
+ */
+val appVersionCode: Int = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d*))?$""").find(appVersion)!!.let { m ->
+    val (a, b, c) = m.groupValues.subList(1, 4).map { it.toInt() }
+    val beta = m.groupValues[4].takeIf { it.isNotEmpty() }?.toInt()
+    a * 1_000_000 + b * 10_000 + c * 100 - (if (beta != null) 100 - beta else 0)
+}
 
 android {
     namespace = "app.squigmatch.android"
@@ -28,7 +35,8 @@ android {
     }
 
     defaultConfig {
-        // Same id and signing key as the earlier (Toga) app: installs over it and keeps the saved lists.
+        // Same id as the earlier (Toga) app. Since 8.5 the signing key is private, so a build signed with the old
+        // public debug key cannot be updated in place: those users uninstall and reinstall once.
         applicationId = "app.squigmatch.squigmatch_mobile"
         minSdk = 24
         targetSdk = 36
@@ -37,19 +45,25 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Release builds are signed with the private SquigMatch key, which never lives in the repository: the release
+    // workflow unpacks it from a GitHub secret and passes its path and password in these variables. A local build
+    // without them is signed with this machine's own debug key (fine for testing, never published).
+    val releaseKeystore = System.getenv("SQUIGMATCH_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
     signingConfigs {
-        getByName("debug") {
-            storeFile = repoRoot.resolve("packaging/android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("SQUIGMATCH_KEYSTORE_PASSWORD")
+                keyAlias = "squigmatch"
+                keyPassword = System.getenv("SQUIGMATCH_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false   // Chaquopy reaches Kotlin/Java classes by name; R8 needs keep rules first
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

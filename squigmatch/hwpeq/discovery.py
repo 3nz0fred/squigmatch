@@ -1,0 +1,125 @@
+"""Finding USB devices. UsbCandidate is what a platform reports for one HID interface; list_desktop() fills it from
+hidapi."""
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class UsbCandidate:
+    vid: int
+    pid: int
+    product: str
+    manufacturer: str
+    serial: str
+    path: str       # hidapi path (desktop) or an Android device name
+    interface: int
+    usage_page: int
+
+
+def _candidate(d: dict) -> UsbCandidate:
+    def text(v):
+        return v.decode("utf-8", "replace") if isinstance(v, bytes) else (v or "")
+    return UsbCandidate(int(d.get("vendor_id", 0)), int(d.get("product_id", 0)), text(d.get("product_string")),
+                        text(d.get("manufacturer_string")), text(d.get("serial_number")),
+                        text(d.get("path")), int(d.get("interface_number", -1)), int(d.get("usage_page", 0)))
+
+
+def _rank(c: UsbCandidate) -> int:
+    """Lower is better. A PEQ interface is a vendor-defined HID collection (usage page >= 0xFF00); the consumer
+    and generic-desktop collections are what the OS already owns."""
+    return 0 if c.usage_page >= 0xFF00 else 1
+
+
+def pick_interfaces(candidates, identify) -> list:
+    """One (candidate, info) per physical device, preferring the vendor-page interface when there are several.
+    All interfaces of one device share a key."""
+    best: dict = {}
+    for c in candidates:
+        info = identify(c)
+        cur = best.get(info.key)
+        if cur is None or _rank(c) < _rank(cur[0]):
+            best[info.key] = (c, info)
+    return list(best.values())
+
+
+def list_desktop() -> list:
+    """[(UsbCandidate, DeviceInfo)] for every attached USB device with a HID interface; [] if hidapi is missing."""
+    try:
+        import hid
+    except ImportError:
+        return []
+    from .registry import identify
+    try:
+        found = [_candidate(d) for d in hid.enumerate()]
+    except OSError:
+        return []
+    return pick_interfaces(found, identify)
+
+
+# ---------------------------------------------------------------------------------------------- audio or not
+AUDIO_WORDS = ("DAC", "AUDIO", "HIFI", "HI-FI", "AMP", "HEADPHONE", "HEADSET", "DSP", "SOUND", "USB-C", "CX3199",
+               "ES9", "CS431", "AK44", "TYPE-C")
+NOT_AUDIO_WORDS = ("RECEIVER", "KEYBOARD", "MOUSE", "GAMEPAD", "CONTROLLER", "TOUCHPAD", "TRACKPAD", "PEN",
+                   "FINGERPRINT")
+
+
+def audio_output_names() -> list[str]:
+    """Names of the audio output devices the OS reports; [] if sounddevice is missing or fails. Never raises."""
+    try:
+        import sounddevice
+        return [str(d.get("name", "")) for d in sounddevice.query_devices() if d.get("max_output_channels", 0) > 0]
+    except Exception:
+        return []
+
+
+USB_PATH_PROP = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2"   # an audio endpoint's device path: "{1}.USB\VID_..."
+
+
+def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
+    """(VID, PID) of every USB device Windows has an audio output for, from the MMDevices registry. A DAC whose
+    name says nothing about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
+    import re
+    try:
+        from .. import apo_outputs
+        if reader is None:
+            if sys.platform != "win32":
+                return set()
+            reader = apo_outputs.WinRegistryReader()
+        ids = set()
+        for guid in reader.subkeys(apo_outputs.RENDER_KEY):
+            path = reader.values(rf"{apo_outputs.RENDER_KEY}\{guid}\Properties").get(USB_PATH_PROP)
+            m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(path or "").upper())
+            if m:
+                ids.add((int(m.group(1), 16), int(m.group(2), 16)))
+        return ids
+    except Exception:  # noqa: BLE001 - the list just falls back to the name checks
+        return set()
+
+
+def _words(text: str) -> list[str]:
+    import re
+    return [w for w in re.split(r"[^A-Z0-9-]+", text.upper()) if w]
+
+
+def looks_like_audio(c: UsbCandidate, info, output_names=(), audio_ids=()) -> bool:
+    """Is this probably a DAC/dongle/headphone amp, rather than a mouse or keyboard receiver? Used to hide the
+    rest of the HID list by default. `audio_ids`: (VID, PID) pairs the OS has an audio output for."""
+    if info.family != "unsupported":
+        return True
+    if (c.vid, c.pid) in audio_ids:
+        return True
+    if info.params.get("audio"):
+        return True
+    product = (c.product or "").upper()
+    words = _words(product)
+    if any(w in NOT_AUDIO_WORDS for w in words):
+        return False
+    if len(product.strip()) >= 3:
+        p = product.strip()
+        for n in output_names:
+            n = str(n).upper()
+            if p in n or (len(n.strip()) >= 3 and n.strip() in p):
+                return True
+    return any(w == a or w.startswith(a) for w in words for a in AUDIO_WORDS)

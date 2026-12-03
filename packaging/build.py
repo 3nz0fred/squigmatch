@@ -12,6 +12,7 @@ Outputs:
 """
 from __future__ import annotations
 
+import re
 import argparse
 import os
 import subprocess
@@ -30,7 +31,7 @@ EXCLUDES = [
     "pyqtgraph.opengl", "pyqtgraph.examples", "pyqtgraph.jupyter", "jupyter_rfb",
     "matplotlib", "pandas", "IPython", "jupyter", "notebook", "tkinter", "_tkinter",
     "PyQt5", "PySide2", "PySide6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
-    "pytest", "psutil", "pynvml", "serial", "hid",
+    "pytest", "psutil", "pynvml", "serial",
 ]
 
 VERSION_TEMPLATE = """VSVersionInfo(
@@ -65,16 +66,47 @@ def make_icon(path: Path) -> Path:
     return path
 
 
+DPI_MANIFEST = (
+    '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">'
+    '<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>'
+    '<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>'
+    '<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>'
+    '</windowsSettings></application></assembly>')
+
+
+def make_splash(path: Path) -> Path:
+    """The picture the GUI exe shows while it unpacks, drawn by the app's own loading-window code."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtGui import QGuiApplication
+    _app = QGuiApplication.instance() or QGuiApplication(["build"])  # noqa: F841 - keeps Qt alive
+    from squigmatch import __version__
+    from squigmatch.ui.loading import splash_image
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not splash_image(__version__).save(str(path)):
+        raise RuntimeError(f"Couldn't write {path}")
+    return path
+
+
+def file_version(ver: str) -> tuple:
+    """The exe's four-number file version: 8.2.0 -> (8, 2, 0, 0); a beta keeps its number in the last place,
+    8.2.0-beta.3 -> (8, 2, 0, 3). (The full text, beta included, goes in the product version string.)"""
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$", ver.strip())
+    if not m:
+        raise ValueError(f"unexpected version {ver!r}")
+    return tuple(int(g or 0) for g in m.groups())
+
+
 def version_file(name: str, desc: str) -> Path:
     ver = app_version()
-    nums = tuple(int(x) for x in (ver.split(".") + ["0", "0", "0", "0"])[:4])
+    nums = file_version(ver)
     p = BUILD / f"version_{name}.txt"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(VERSION_TEMPLATE.format(vt=nums, ver=ver, name=name, desc=desc), encoding="utf-8")
     return p
 
 
-def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, onedir: bool, dist: Path = DIST):
+def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, onedir: bool, dist: Path = DIST,
+                splash: Path | None = None):
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
            "--onedir" if onedir else "--onefile", "--windowed" if windowed else "--console",
            "--name", name, "--icon", str(icon), "--version-file", str(version_file(name, desc)),
@@ -82,6 +114,13 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
            "--specpath", str(BUILD / "pyinstaller")]
     for m in EXCLUDES:
         cmd += ["--exclude-module", m]
+    cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
+    cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
+    if splash is not None:
+        cmd += ["--splash", str(splash)]   # shown by the bootloader while the exe unpacks, before Python starts
+        # DPI-aware from the start (Qt makes itself so anyway), so the splash is drawn sharp at 1:1 instead of
+        # being stretched by Windows on a scaled display, and lines up with the loading window
+        cmd += ["--manifest", DPI_MANIFEST]
     cmd.append(str(ROOT / "packaging" / entry))
     t = time.perf_counter()
     print(f"\n=== PyInstaller: {name} ({'windowed' if windowed else 'console'}, {'onedir' if onedir else 'onefile'})", flush=True)
@@ -110,7 +149,7 @@ def main(argv=None) -> int:
         return 1
     icon = make_icon(BUILD / "squigmatch.ico")
     pyinstaller("entry_gui.py", "SquigMatch", True, icon, "SquigMatch - IEM & headphone frequency-response matcher",
-                a.onedir, dist)
+                a.onedir, dist, splash=make_splash(BUILD / "splash.png"))
     pyinstaller("entry_cli.py", "squigmatch-cli", False, icon, "SquigMatch command line", a.onedir, dist)
     return 0
 

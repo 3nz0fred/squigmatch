@@ -19,7 +19,7 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 | Function | Returns | Notes |
 |---|---|---|
 | `search(kind, text)` | JSON list of hits | Up to 40. `[{"id", "label", "model", "brand", "reviewer", "rig", "variants": [names]}]`. `id` is stable until the index is rebuilt. Fewer than 2 characters → `[]`. |
-| `load(kind, side, id, variant=0, every=False)` | JSON state | *blocking*: downloads (every reviewer's median when `every`), then returns `state(kind)`. |
+| `load(kind, side, id, variant=0, every=False)` | JSON state | *blocking*: downloads (every reviewer's median when `every`), then returns `state(kind)`. A negative `id` means saved item `-(id + 1)` (so Variant / Every reviewer work on saved items). |
 | `load_saved(kind, side, saved_id)` | JSON state | *blocking*: load an item from `state.saved`. |
 | `swap(kind)` | JSON state | |
 | `toggle_list(kind, side, name)` | JSON state | `name` = `"favourites"` or `"owned"`. |
@@ -66,3 +66,75 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 ```
 Curve arrays are dB values on `freqs` (level-matched exactly as the PC app shows them); `null` when that
 curve doesn't exist yet (`eq` is null with no filters; `post`/`err` null until both sides are loaded).
+
+## Manual EQ
+The manual EQ editor's model is `squigmatch/manual_eq.py` (no Qt); these three functions move EQs between the
+app and the text files. The curve maths for the editor runs in Kotlin, so only text I/O goes through Python.
+An EQ is passed as JSON: `{"preamp": -5.8, "bands": [{"type": "PK", "fc": 105, "gain": 4.1, "q": 0.7, "enabled": true}]}`
+with `type` one of `PK`, `LSC`, `HSC`; `enabled: false` is a bypassed band (kept, but not in curves or the
+Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, preamp -30...0 dB.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. |
+| `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Raises `ValueError` for an unknown format. |
+| `eq_from_fit(kind)` | JSON `{"preamp", "bands", "warnings"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. A fit with more than 12 filters opens with its 12 strongest (largest |gain|) and a note in `warnings`. |
+
+## Presets (library and online search)
+The preset library is `squigmatch/presets.py` (one library for both kinds, stored in `CONFIG_DIR/presets.json`,
+written atomically; a damaged file is moved to `presets.json.bak` and the library starts empty). Online presets
+come from `squigmatch/online_presets.py`: the OPRA database and the AutoEq index, each cached 7 days under
+`CONFIG_DIR/cache/`. A preset is `{"id", "name", "eq", "source", "author", "details", "kind", "favourite",
+"created", "updated", "notes", "stats"}`, where `eq` is the manual EQ JSON above (it may have more than 12
+bands when it came from online; opening it in the editor keeps the 12 strongest) and `source` is `"mine"`,
+`"autoeq"` or `"opra"`. `stats` is `{"preamp", "filters" (enabled bands), "fits" (true when the bands fit 12),
+"source_label"}`. Errors are raised with a message the user can read as it is.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `presets_list(filter, query)` | JSON list of presets | `filter`: `"all"` or `"favourites"`; `query`: every word must match name, author or details. Sorted by name. |
+| `presets_save(name, eq_json, kind)` | JSON preset | New preset in My Library. `kind`: `"iem"`, `"headphone"` or `""`. |
+| `presets_rename(id, name)` | JSON preset | |
+| `presets_delete(id)` | `None` | |
+| `presets_favourite(id, on)` | JSON preset | |
+| `presets_duplicate(id)` | JSON preset | Name gets " (copy)"; not a favourite. |
+| `presets_export(id, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"`, `"autoeq"` or `"wavelet"`. |
+| `presets_import_text(name, text)` | JSON `{"preset", "warnings"}` | An APO / AutoEq text as one new preset named `name` (the file name). Raises when the text has no preamp and no filters. |
+| `presets_export_all(which)` | JSON `{"name", "text"}` | `which`: `"all"` or `"favourites"`; a `.json` file that `presets_import_all` reads. |
+| `presets_import_all(text)` | JSON `{"added", "skipped", "warnings"}` | Merges a SquigMatch library `.json`. A preset whose id is already there gets a new id; an identical one is skipped. |
+| `online_search(query, source, kind)` | JSON list of results | `source`: `"all"`, `"autoeq"` or `"opra"`; `kind`: `"iem"`, `"headphone"` or `null`. **Blocking** the first time (downloads the indexes; then cached 7 days, the old copy is used if a download fails). Each result: `{"source", "id", "label", "author", "details", "kind", "notes", ...}`. |
+| `online_preview(result_json)` | JSON preset | Fetches the EQ to look at (**blocking** for AutoEq) without saving anything; its `id` is not a library id. |
+| `online_open(result_json)` | JSON preset | Fetches the EQ (**blocking** for AutoEq) and saves a copy to My Library; an identical copy already there is returned instead. Pass the result object from `online_search` as it came. |
+| `online_progress()` | `str` | Latest index or download message; poll while `online_search` or `online_open` runs. |
+
+Attribution to show in the app (both indexes are used under their licences): "Online presets from AutoEq (MIT)
+and OPRA (CC BY-SA 4.0)", with the links `https://github.com/jaakkopasanen/AutoEq` and
+`https://github.com/opra-project/OPRA`.
+
+## Device EQ (hardware PEQ over USB)
+The EQ stored inside USB DACs and dongles (`squigmatch/hwpeq/`, spec `docs/device-peq.md`). Kotlin owns the USB
+connection: `device/UsbHidTransport.kt` (`UsbHidTransport(UsbManager, UsbDevice)`, needs USB permission) offers
+`write(int reportId, byte[] payload)` (sends `[id] + payload` zero-padded to the interrupt OUT endpoint's packet
+size, or SET_REPORT when there is none), `read(int timeoutMs): byte[]?` (`[id] + payload`, `null` on timeout) and
+`close()`. It is passed as the `transport` argument; `bridge._KotlinTransport` wraps it in the Python `Transport`
+protocol and keeps the last 20 packets each way per device (for `hw_report`). Open one per operation, close it
+after, and run one call at a time (all of these block on the device; errors are plain-words `DeviceError`s).
+`info_json` is the text `hw_identify` returned; every call re-identifies from its `vid`/`pid`/`product`/
+`manufacturer`/`serial`, so limits and slots always come from the registry. EQs are the manual EQ JSON above.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
+| `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain", "freqs", "curve_db"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB; `curve_db` is the device curve (dB, no pre-gain) at `freqs` (~256 log-spaced points). Also remembers the EQ as what that slot holds (`source` "read"; see `hw_known`). |
+| `hw_fit(eq_json, info_json)` | JSON `{"eq", "warnings"}` | What the device would store (strongest bands kept, values clamped and rounded, pre-gain without clipping). Raises with the reason for a filter type the device can't store. No transport. |
+| `hw_plan(eq_json, info_json)` | JSON `{"eq", "warnings", "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db", "device_db"}` | The fit preview (`service.plan_fit`), no transport; 3 to 7 s when the EQ must be re-fitted, so run it off the main thread. `eq` is what the device would store (write that, not the original: a re-fit differs from a plain trim). `method` is `direct` / `trimmed` / `refit`; `reasons` are plain-English bullets; `rms_db`/`max_db`/`max_at_hz` say how far the device curve is from the asked one (mean level removed); `exact` is true when nothing had to change. `original_db` and `device_db` are dB at `freqs` (~256 points). Raises only for an unsupported device. |
+| `hw_known(info_json)` | JSON `{"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}]}` | What each slot last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time, `source` is `read`, `written` or `restored`. Slots never seen are absent. No transport. |
+| `hw_remember(info_json, slot, eq_json, source)` | `"{}"` | Notes what `slot` holds; `eq_json` is an editor EQ or a device EQ (`{"pregain", "bands"}`). `hw_read`, `hw_write` and `hw_restore` already do this, so Kotlin rarely needs to. |
+| `hw_audio(info_json)` | `"true"` / `"false"` | Does it look like a DAC, dongle or headphone amp rather than a mouse or keyboard receiver (registry, then product-name rules; no sound-device list on Android)? The screen hides the rest unless "Show all USB devices" is on, and also counts a USB audio-class interface as audio. No transport. |
+| `hw_write(transport, info_json, eq_json, slot)` | JSON `{"backup", "verified", "diffs", "warnings"}` | Fits, backs up the slot, writes, reads back and compares. Raises (nothing written) for an unwritable slot or an EQ that can't be fitted. `warnings` are the fit's. |
+| `hw_select(transport, info_json, slot)` | JSON `{"slot"}` | Makes `slot` active; the slot is read back. |
+| `hw_enable(transport, info_json, on)` | JSON `{"enabled", "slot"}` | EQ on or off (off may be a special slot: `disabled_slot`). |
+| `hw_restore(transport, info_json, then_slot=None)` | JSON `{"restored", "slot", "verified", "diffs", "active"}` | Writes the newest backup back, verified. `slot` is the slot it went into; with `then_slot` (a slot id, or `disabled_slot` for "EQ off") that slot is made active afterwards (Undo of a write puts back the slot that was playing); `active` is the active slot read back at the end. Raises when there is no backup. |
+| `hw_dac(transport, info_json)` | JSON object | DAC settings, name to value; `{}` when none. |
+| `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
+| `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |

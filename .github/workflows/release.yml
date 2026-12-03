@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a tag like v7.2.0 builds SquigMatch.exe, squigmatch-cli.exe, SquigMatch.py and SquigMatch.apk and
+# Pushing a tag like v7.2.0 builds SquigMatch.exe, SquigMatch-Setup.exe (installer), squigmatch-cli.exe,
+# SquigMatch.py and SquigMatch.apk and
 # publishes them as a GitHub Release, with notes taken from CHANGELOG.md.
 # "Run workflow" (manual) is a dry run: it builds and uploads the files as artifacts but publishes nothing.
 on:
@@ -42,12 +43,23 @@ jobs:
       - name: Smoke-test what was built
         run: python packaging/smoke_test.py dist
 
+      - name: Install Inno Setup (if the runner image doesn't have it)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build the installer, then install, self-test and uninstall it
+        run: python packaging/build_installer.py --test
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           retention-days: 1  # the release page keeps the files; this is only the hand-over to the publish job
           path: |
             dist/SquigMatch.exe
+            dist/SquigMatch-Setup.exe
             dist/squigmatch-cli.exe
             dist/SquigMatch.py
           if-no-files-found: error
@@ -66,9 +78,21 @@ jobs:
       - name: Install the Android platform the app compiles against
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
 
+      - name: Unpack the release signing key (a GitHub secret; never in the repository)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::ANDROID_KEYSTORE_B64 secret missing"; exit 1; fi
+            echo "No release key: this dry run is signed with the runner's debug key."; exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SQUIGMATCH_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
       - name: Build the APK (Jetpack Compose app + Python engine)
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+          SQUIGMATCH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python packaging/build_android.py
 
       - uses: actions/upload-artifact@v7
@@ -93,8 +117,17 @@ jobs:
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          # Betas (tags like v8.2.0-beta.1) are published as GitHub pre-releases, so they never show as "Latest".
+          case "$version" in
+            *-*) title="SquigMatch $version (beta)"; prerelease="--prerelease" ;;
+            *) title="SquigMatch $version"; prerelease="" ;;
+          esac
           python3 packaging/release.py notes "$version" > release-notes.md
-          gh release create "$GITHUB_REF_NAME" dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py \
-            dist/SquigMatch.apk --title "SquigMatch $version" --notes-file release-notes.md --verify-tag
+          files="dist/SquigMatch-Setup.exe dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py dist/SquigMatch.apk"
+          # Signed hashes: the updaters refuse any download that is not listed here with the same hash.
+          python3 packaging/sign_release.py $files
+          gh release create "$GITHUB_REF_NAME" $files dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --title "$title" --notes-file release-notes.md --verify-tag $prerelease

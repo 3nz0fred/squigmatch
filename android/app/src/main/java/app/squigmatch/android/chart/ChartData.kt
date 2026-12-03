@@ -48,7 +48,8 @@ val SOUND_REGIONS: List<SoundRegion> = listOf(
     SoundRegion("Low mids", 250f, 500f),
     SoundRegion("Mids", 500f, 2_000f),
     SoundRegion("Presence", 2_000f, 4_000f),
-    SoundRegion("Treble", 4_000f, 20_000f),
+    SoundRegion("Treble", 4_000f, 10_000f),
+    SoundRegion("Air", 10_000f, 20_000f),
 )
 
 /** Keys used to hide/show curves. */

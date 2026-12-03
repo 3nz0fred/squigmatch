@@ -2,6 +2,7 @@ package app.squigmatch.android.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -34,16 +35,40 @@ private val Light = lightColorScheme(
     tertiary = Color(0xFF715573), tertiaryContainer = Color(0xFFFCD7FB), onTertiaryContainer = Color(0xFF29132D),
 )
 
-/** Material 3 Expressive: wallpaper colours where available (Android 12+), expressive motion everywhere. */
+/** Whether the app is drawn dark. "system" follows the device; the other three are fixed. */
+fun resolveDark(theme: String, systemDark: Boolean): Boolean = when (theme) {
+    "light" -> false
+    "dark", "black" -> true
+    else -> systemDark
+}
+
+/**
+ * Material 3 Expressive. [theme] is one of [AppSettings.theme]'s values. [dynamicColour] uses the wallpaper
+ * colours where the device has them (Android 12+). "black" keeps the dark scheme but makes the surfaces
+ * pure black for OLED screens.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SquigMatchTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun SquigMatchTheme(theme: String = "system", dynamicColour: Boolean = true, content: @Composable () -> Unit) {
+    val dark = resolveDark(theme, isSystemInDarkTheme())
     val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val useWallpaper = dynamicColour && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val base = when {
+        useWallpaper -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> Dark
         else -> Light
     }
+    val scheme = if (theme == "black" && dark) base.blackened() else base
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
 }
+
+/** Near-black surfaces for OLED screens. The accent colours are unchanged. */
+private fun ColorScheme.blackened(): ColorScheme = copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF161616),
+    surfaceContainerHighest = Color(0xFF1C1C1C),
+)

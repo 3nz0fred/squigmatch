@@ -1,0 +1,74 @@
+# SquigMatch roadmap
+
+Stable releases come from `main`; betas come from `beta`. Each phase ships as its own beta.
+
+## Done
+
+| Phase | What | Release |
+|---|---|---|
+| 1 | MIT licence, README, landing page, public repo | 8.0.1 (stable) |
+| 2 | Graph: sound regions, colours, random, fullscreen, zoom | 8.1.0 beta |
+| 3 | Settings: dark / light / true-black, profiles, one-click updater | 8.2.0-beta.2 |
+| 4 | Manual EQ editor, up to 12 bands (PC + Android) | 8.3.0-beta.2 |
+| 5 | Preset library: My Library, Favourites, Discover (AutoEQ, OPRA) | 8.4.0-beta.1 |
+| – | Hardening from the 8.4 review | 8.5.0-beta.1 |
+| 6 | Device PEQ: FiiO, WalkPlay, KT Micro over USB (PC + Android) | 8.6.0-beta.1 |
+
+## Next
+
+### 8.5 – Hardening (from the [8.4 review](review-8.4-response.md))
+
+1. **Signing and updates (security first)**
+   - Private Android release key in CI secrets; remove the debug keystore.
+     *Current Android users must reinstall once.*
+   - Signed `SHA256SUMS` (Ed25519) on every release, verified by both updaters.
+   - OPRA over HTTPS.
+   - `%` escaping in the update script; `per_page=100` on the releases API.
+2. **Equalizer APO without repeated UAC**
+   - One-time elevated setup: a `ProgramData` profile folder plus a single `Include:` line in `config.txt`.
+   - Elevation wait moved off the GUI thread.
+3. **Audio**
+   - Crossfades on A/B, mode and filter-structure changes.
+   - Atomic state for every engine flag; preallocated buffers.
+   - Honest "delta" wording.
+4. **DSP parity**
+   - Preamp from the kept bands on both platforms.
+   - Shelf Q defaults to 0.707 on import; import keeps the 12 strongest bands.
+   - Android peak search matches Python; shared test vectors both platforms must pass.
+   - `refine()` leave-one-out by subtraction.
+5. **Android lifecycle**
+   - Gate the kind toggle until the engine is ready; show engine start-up failure.
+   - `setKind()` keeps update/download state, cancels jobs, clears stale IDs.
+   - Variant and Every-reviewer controls work for saved items.
+6. **Desktop performance**
+   - Drag updates coalesced to the frame rate.
+   - One peak search per refresh.
+   - Superseded tasks stopped; shutdown with one deadline.
+   - One User-Agent built from the version.
+
+### R1 – Rust core spike (time-boxed, then go/no-go)
+
+- Port `dsp` and `optimizer` to a `squigmatch-core` crate, with analytical gradients.
+- Bind it to the desktop through PyO3 and to Android through UniFFI.
+- Parity with the current Python within 1e-6 dB; benchmark a 100-band fit.
+- **Go:**
+  - R2: Android drops Chaquopy, `bridge.py`, `session.py` and `Biquad.kt`.
+  - R3: the desktop moves to the core module by module, with native audio.
+  - R4: one shared Session for both apps.
+- **No-go:** remove scipy from Android and move Chaquopy to a supported Python.
+
+### 6 – Device PEQ and DAC settings (after the R1 decision)
+
+- Hardware parametric EQ:
+  - read and write;
+  - slots, with naming;
+  - upload, copy/paste;
+  - choose the active slot.
+- Planned brands: FiiO, Qudelix, Topping, CrinEar, Walk Play.
+- DAC settings where the protocol is known.
+- Software EQ per output device (Equalizer APO on Windows).
+- Device protocol code is written once, in the shared core.
+
+### Later
+
+- R8 minify for the Android release (needs Chaquopy keep rules, or comes free with R2).

@@ -24,3 +24,6 @@ logs/
 android/local.properties
 android/.gradle/
 android/.kotlin/
+
+# Design reference screenshots of other apps (not ours to publish)
+.design/

@@ -1,9 +1,18 @@
 package app.squigmatch.android
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.chart.ChartData
+import app.squigmatch.android.ui.AppSettings
+import app.squigmatch.android.ui.Profile
+import app.squigmatch.android.ui.SettingsRepository
+import app.squigmatch.android.update.Release
+import app.squigmatch.android.update.UpdateCheck
+import app.squigmatch.android.update.Updater
+import app.squigmatch.android.update.isNewer
+import app.squigmatch.android.update.pickRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +46,12 @@ data class UiState(
     val fitProgress: FitProgress? = null,
     val error: String? = null,                      // shown once as a snackbar
     val chart: ChartData? = null,
+    val updateCheck: UpdateCheck = UpdateCheck.Idle,
+    val startupUpdate: Release? = null,             // found when the app started; shown once as a snackbar
+    val needsInstallPermission: Boolean = false,    // Android must allow installs before the update can run
+    val installPending: Boolean = false,            // waiting for that permission, then download
+    val downloading: Boolean = false,
+    val downloadProgress: Float? = null,            // 0..1, null while the size is unknown
 ) {
     fun searchOf(side: String) = search[side] ?: SearchState()
 }
@@ -49,17 +64,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val repo = SettingsRepository(app)
+    /** The app's own settings (theme, defaults, profiles, updates), saved between launches. */
+    val settings: StateFlow<AppSettings> = repo.settings
+
     private var engine: Engine? = null
     private val searchJobs = mutableMapOf<String, Job>()
     private val loadJobs = mutableMapOf<String, Job>()
 
     init {
         viewModelScope.launch {
-            val e = io { Engine.get(getApplication()) } ?: return@launch
+            val e = io { Engine.get(getApplication()) }
+            if (e == null) {
+                _state.update { it.copy(status = "The engine couldn't start. Restart the app.", indexReady = false) }
+                return@launch
+            }
             engine = e
             refresh()
+            applyStartupDefaults()
             loadIndex()
         }
+        if (repo.settings.value.checkUpdatesOnStart) checkForUpdates(startup = true)
     }
 
     private val kind get() = _state.value.kind
@@ -88,7 +113,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKind(newKind: String) {
         if (newKind == kind) return
-        _state.update { UiState(kind = newKind, status = "Loading…") }
+        searchJobs.values.forEach { it.cancel() }; searchJobs.clear()
+        loadJobs.values.forEach { it.cancel() }; loadJobs.clear()
+        loaded.clear()
+        // Per-kind state starts fresh; app-wide state (updates, downloads) carries over.
+        _state.update {
+            UiState(
+                kind = newKind, status = "Loading…",
+                updateCheck = it.updateCheck, startupUpdate = it.startupUpdate,
+                needsInstallPermission = it.needsInstallPermission, installPending = it.installPending,
+                downloading = it.downloading, downloadProgress = it.downloadProgress, error = it.error,
+            )
+        }
         viewModelScope.launch { refresh(); loadIndex() }
     }
 
@@ -117,34 +153,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(search = s.search + (side to s.searchOf(side).copy(searching = on)))
     }
 
+    /** What a side was loaded from, so Variant / Every-reviewer can reload it: an index id, or a saved item. */
+    private sealed interface Loaded {
+        data class Hit(val id: Int) : Loaded
+        data class Saved(val label: String, val list: String) : Loaded
+    }
+
+    private val loaded = mutableMapOf<String, Loaded>()
+
+    /** The id the engine's load() takes for [side]'s source (negative = saved item -(id + 1)), or null. */
+    private fun loadId(side: String): Int? = when (val l = loaded[side]) {
+        is Loaded.Hit -> l.id
+        is Loaded.Saved ->
+            _state.value.engine?.saved?.firstOrNull { it.label == l.label && it.list == l.list }?.let { -it.id - 1 }
+        null -> null
+    }
+
     /** Load a search hit (variant 0, or every reviewer's median when [every]). */
     fun pick(side: String, hit: SearchHit) {
         _state.update { s -> s.copy(search = s.search + (side to SearchState())) }
-        lastHit[side] = hit
-        load(side) { engine!!.load(kind, side, hit.id, 0, currentEvery(side)) }
+        load(side, Loaded.Hit(hit.id)) { engine!!.load(kind, side, hit.id, 0, currentEvery(side)) }
     }
 
-    private val lastHit = mutableMapOf<String, SearchHit>()
-
     fun setVariant(side: String, index: Int) {
-        val hit = lastHit[side] ?: return
-        load(side) { engine!!.load(kind, side, hit.id, index, currentEvery(side)) }
+        val id = loadId(side) ?: return
+        load(side, loaded[side]) { engine!!.load(kind, side, id, index, currentEvery(side)) }
     }
 
     fun setEvery(side: String, every: Boolean) {
-        val hit = lastHit[side] ?: return
+        val id = loadId(side) ?: return
         val variant = _state.value.engine?.side(side)?.variant ?: 0
-        load(side) { engine!!.load(kind, side, hit.id, variant, every) }
+        load(side, loaded[side]) { engine!!.load(kind, side, id, variant, every) }
     }
 
     fun loadSaved(side: String, item: SavedItem) {
-        lastHit.remove(side)
-        load(side) { engine!!.loadSaved(kind, side, item.id) }
+        load(side, Loaded.Saved(item.label, item.list)) { engine!!.loadSaved(kind, side, item.id) }
     }
 
     private fun currentEvery(side: String) = _state.value.engine?.side(side)?.every ?: false
 
-    private fun load(side: String, call: () -> EngineState) {
+    private fun load(side: String, ref: Loaded?, call: () -> EngineState) {
         loadJobs[side]?.cancel()
         val k = kind
         loadJobs[side] = viewModelScope.launch {
@@ -153,13 +201,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val s = io { call() }
             poll.cancel()
             _state.update { it.copy(loading = it.loading - side) }
-            if (s != null && k == kind) apply(s, "${side.replaceFirstChar { it.uppercase() }} loaded.")
+            if (s != null && k == kind) {
+                if (ref != null) loaded[side] = ref else loaded.remove(side)
+                apply(s, "${side.replaceFirstChar { it.uppercase() }} loaded.")
+            }
         }
     }
 
     fun swap() = mutate("Swapped.") { engine!!.swap(kind) }.also {
-        val a = lastHit[SOURCE]; val b = lastHit[TARGET]
-        lastHit.clear(); a?.let { lastHit[TARGET] = it }; b?.let { lastHit[SOURCE] = it }
+        val a = loaded[SOURCE]; val b = loaded[TARGET]
+        loaded.clear(); a?.let { loaded[TARGET] = it }; b?.let { loaded[SOURCE] = it }
     }
 
     fun toggleList(side: String, list: String) = mutate(null) { engine!!.toggleList(kind, side, list) }
@@ -177,6 +228,146 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun settings(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
         val json = buildJsonObject(block)
         mutate(null) { engine!!.setSettings(kind, json) }
+    }
+
+    /** Once, when the engine has loaded: the saved defaults that differ from the engine's settings. */
+    private fun applyStartupDefaults() {
+        val d = repo.settings.value.defaults
+        val current = _state.value.engine?.settings ?: return
+        val changes = buildJsonObject {
+            d.bands?.takeIf { it != current.nBands }?.let { put("n_bands", it) }
+            d.device?.takeIf { it != current.device }?.let { put("device", it) }
+            d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
+            d.shelves?.takeIf { it != current.useShelves }?.let { put("use_shelves", it) }
+            d.layer?.takeIf { it != current.layerPrefs }?.let { put("layer_prefs", it) }
+        }
+        if (changes.isNotEmpty()) mutate(null) { engine!!.setSettings(kind, changes) }
+    }
+
+    // ------------------------------------------------------------------ app settings (saved on this device)
+    fun setTheme(theme: String) = repo.update { s -> s.copy(theme = theme) }
+    fun setDynamicColour(on: Boolean) = repo.update { s -> s.copy(dynamicColour = on) }
+    fun setUpdateChannel(channel: String) = repo.update { s -> s.copy(updateChannel = channel) }
+    fun setCheckUpdatesOnStart(on: Boolean) = repo.update { s -> s.copy(checkUpdatesOnStart = on) }
+
+    fun setDefaultBands(n: Int) = repo.update { s -> s.copy(defaults = s.defaults.copy(bands = n)) }
+    fun setDefaultDevice(name: String) = repo.update { s -> s.copy(defaults = s.defaults.copy(device = name)) }
+    fun setDefaultMaxOut(on: Boolean) = repo.update { s -> s.copy(defaults = s.defaults.copy(maxOut = on)) }
+    fun setDefaultShelves(on: Boolean) = repo.update { s -> s.copy(defaults = s.defaults.copy(shelves = on)) }
+    fun setDefaultLayer(on: Boolean) = repo.update { s -> s.copy(defaults = s.defaults.copy(layer = on)) }
+
+    /** Saves the engine's current settings under [name]. */
+    fun saveProfile(name: String) {
+        val s = _state.value.engine?.settings ?: return
+        val profile = Profile(
+            id = System.currentTimeMillis(), name = name.trim(), bands = s.nBands, device = s.device,
+            maxOut = s.maxOut, shelves = s.useShelves, layer = s.layerPrefs, prefs = s.prefs,
+        )
+        repo.update { cur -> cur.copy(profiles = cur.profiles + profile) }
+        say("Saved profile ${profile.name}.")
+    }
+
+    fun renameProfile(id: Long, name: String) = repo.update { s ->
+        s.copy(profiles = s.profiles.map { if (it.id == id) it.copy(name = name.trim()) else it })
+    }
+
+    fun deleteProfile(id: Long) = repo.update { s -> s.copy(profiles = s.profiles.filterNot { it.id == id }) }
+
+    /** Applies a saved profile to the engine (one settings call, so the result is consistent). */
+    fun loadProfile(p: Profile) {
+        mutate("Loaded ${p.name}.") {
+            engine!!.setSettings(kind, buildJsonObject {
+                put("n_bands", p.bands)
+                put("device", p.device)
+                put("max_out", p.maxOut)
+                put("use_shelves", p.shelves)
+                put("layer_prefs", p.layer)
+                put("prefs", buildJsonObject {
+                    put("tilt", p.prefs.tilt); put("bass", p.prefs.bass)
+                    put("treble", p.prefs.treble); put("eargain", p.prefs.eargain)
+                })
+            })
+        }
+    }
+
+    // ------------------------------------------------------------------ updates
+    /** Asks GitHub for the newest release on the chosen channel. [startup] offers it as a snackbar if newer. */
+    fun checkForUpdates(startup: Boolean = false) {
+        if (_state.value.updateCheck is UpdateCheck.Checking) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _state.update { it.copy(updateCheck = UpdateCheck.Checking) }
+            val channel = repo.settings.value.updateChannel
+            val installed = Updater.installedVersion(app)
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val pick = pickRelease(Updater.fetchReleases(), channel)
+                    when {
+                        pick == null -> UpdateCheck.Failed("No releases found for the $channel channel.")
+                        isNewer(pick, installed) -> UpdateCheck.Available(pick)
+                        else -> UpdateCheck.Current(installed)
+                    }
+                } catch (e: Exception) {
+                    UpdateCheck.Failed("Couldn't check for updates. Check your connection and try again.")
+                }
+            }
+            _state.update { s ->
+                s.copy(
+                    updateCheck = result,
+                    startupUpdate = if (startup && result is UpdateCheck.Available) result.release else s.startupUpdate,
+                )
+            }
+        }
+    }
+
+    fun startupUpdateSeen() = _state.update { it.copy(startupUpdate = null) }
+
+    /** "Update now": downloads the offered APK and hands it to the installer. */
+    fun installUpdate() {
+        val release = (_state.value.updateCheck as? UpdateCheck.Available)?.release ?: return
+        if (!Updater.canInstallPackages(getApplication())) {
+            _state.update { it.copy(needsInstallPermission = true) }
+            return
+        }
+        downloadAndInstall(release)
+    }
+
+    /** The user agreed to be sent to the install-permission page. */
+    fun confirmInstallPermission() = _state.update { it.copy(needsInstallPermission = false, installPending = true) }
+
+    fun cancelInstallPermission() = _state.update { it.copy(needsInstallPermission = false) }
+
+    /** Back from that page: carries on with the update if the permission is now on. */
+    fun resumeUpdate() {
+        if (!_state.value.installPending || !Updater.canInstallPackages(getApplication())) return
+        val release = (_state.value.updateCheck as? UpdateCheck.Available)?.release
+        _state.update { it.copy(installPending = false) }
+        if (release != null) downloadAndInstall(release)
+    }
+
+    private fun downloadAndInstall(release: Release) {
+        if (_state.value.downloading) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _state.update { it.copy(downloading = true, downloadProgress = null) }
+            val apk = withContext(Dispatchers.IO) {
+                try {
+                    Updater.download(app, release) { p -> _state.update { it.copy(downloadProgress = p) } }
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            _state.update { it.copy(downloading = false, downloadProgress = null) }
+            if (apk == null) {
+                _state.update { it.copy(error = "The update didn't download. Check your connection and try again.") }
+                return@launch
+            }
+            try {
+                Updater.install(app, apk)
+            } catch (e: ActivityNotFoundException) {
+                _state.update { it.copy(error = "Couldn't open the installer.") }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ fitting

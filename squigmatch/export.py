@@ -37,6 +37,10 @@ APO_MARKER = ("# SquigMatch active profile (managed by SquigMatch: the lines fro
               "are replaced on each push)")
 _MARKER_PREFIX = "# squigmatch active profile (managed by squigmatch"  # also matches the 7.1.0 wording
 _LEGACY_INCLUDE = "include: squigmatch.txt"  # what SquigMatch 7.0 wrote
+# The per-output form of the block (Device: sections) starts with the same marker prefix and ends here.
+APO_MARKER_MULTI = ("# SquigMatch active profile (managed by SquigMatch: the lines from here to "
+                    "'# End of SquigMatch block' are replaced on each push)")
+APO_END_MARKER = "# End of SquigMatch block"
 _RESET_LINE = re.compile(r"(device|channel)\s*:\s*all", re.IGNORECASE)
 _SELECTOR_LINE = re.compile(r"\s*(device|channel)\s*:", re.IGNORECASE)
 APO_MAIN_CONFIG = "config.txt"
@@ -59,6 +63,12 @@ def _without_managed_block(config_text: str) -> list[str]:
     while i < len(lines):
         s = lines[i].strip()
         if _is_marker(s):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip().lower() == APO_END_MARKER.lower()), None)
+            if end is not None:  # the multi-line (per-output) form
+                i = end + 1
+                if out and not out[-1].strip():
+                    out.pop()
+                continue
             i += 1
             while i < len(lines) and _RESET_LINE.fullmatch(lines[i].strip()):
                 i += 1
@@ -100,6 +110,54 @@ def apo_set_active_include(config_text: str, filename: str) -> str:
     return body + (nl if body else "") + nl.join(block) + nl
 
 
+def apo_managed_default(config_text: str) -> str | None:
+    """The profile file of a single-include SquigMatch block (the form before per-output profiles), if any."""
+    lines = [ln.strip() for ln in config_text.splitlines()]
+    for i, ln in enumerate(lines):
+        if ln.lower() == _LEGACY_INCLUDE:
+            return "squigmatch.txt"
+        if _is_marker(ln):
+            if any(x.lower() == APO_END_MARKER.lower() for x in lines[i + 1:]):
+                return None
+            j = i + 1
+            while j < len(lines) and _RESET_LINE.fullmatch(lines[j]):
+                j += 1
+            if j < len(lines) and lines[j].lower().startswith("include:"):
+                return lines[j][len("include:"):].strip() or None
+    return None
+
+
+def apo_set_assignments(config_text: str, default_file: str | None, per_output: dict[str, str],
+                        all_guids: list[str]) -> str:
+    """Return config.txt text with SquigMatch's block assigning a profile to each output device.
+
+    `per_output` maps an endpoint GUID to its profile file; `default_file` goes to every other output in
+    `all_guids` (every known render endpoint). Without per-output entries this is exactly the single-include
+    block of apo_set_active_include. Equalizer APO has no "not this device", so the default is written as a
+    Device list of every known endpoint that has no profile of its own.
+    """
+    if not per_output:
+        if default_file:
+            return apo_set_active_include(config_text, default_file)
+        return "".join(_without_managed_block(config_text))
+    nl = _newline_of(config_text)
+    user = _without_managed_block(config_text)
+    body = "".join(user)
+    if body and not body.endswith(("\n", "\r")):
+        body += nl
+    block = [APO_MARKER_MULTI, "Device: all"]
+    if any((m := _SELECTOR_LINE.match(ln)) and m.group(1).lower() == "channel" for ln in user):
+        block.append("Channel: all")
+    for guid, file in per_output.items():
+        block += [f"Device: {guid}", f"Include: {file}"]
+    assigned = {g.casefold() for g in per_output}
+    others = [g for g in dict.fromkeys(all_guids) if g.casefold() not in assigned]
+    if default_file and others:
+        block += ["Device: " + "; ".join(others), f"Include: {default_file}"]
+    block += ["Device: all", APO_END_MARKER]
+    return body + (nl if body else "") + nl.join(block) + nl
+
+
 def decode_config(raw: bytes) -> tuple[str, str, bytes]:
     """config.txt as (text, encoding, byte-order mark): UTF-8 or UTF-16 with a BOM, UTF-8 without, else ANSI."""
     for bom, enc in ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
@@ -124,6 +182,13 @@ def apo_updated_config(raw: bytes, filename: str) -> bytes:
     """
     text, encoding, bom = decode_config(raw)
     return bom + apo_set_active_include(text, filename).encode(encoding)
+
+
+def apo_updated_config_assignments(raw: bytes, default_file: str | None, per_output: dict[str, str],
+                                   all_guids: list[str]) -> bytes:
+    """Like apo_updated_config, for the per-output block. Raises UnicodeEncodeError the same way."""
+    text, encoding, bom = decode_config(raw)
+    return bom + apo_set_assignments(text, default_file, per_output, all_guids).encode(encoding)
 
 
 def is_reserved_apo_name(stem: str) -> bool:
