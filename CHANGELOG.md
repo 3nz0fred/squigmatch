@@ -53,6 +53,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   one, and puts the playing slot back. The refresh button looks for devices and reads every slot again.
 - Device EQ: slots a unit doesn't really have are found while reading and hidden (the SnowSky Melody's model
   lists USER1–10; a unit may have 3).
+- Android: the same on the Device EQ screen. A device is read slot by slot when it's attached or chosen, the
+  refresh button reads every slot again, and slots the unit doesn't have are hidden.
 
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.

@@ -164,7 +164,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      * Lists the attached USB devices that have a HID interface and asks the engine what each one is. Safe to call as
      * often as you like (for a poll): when nothing changed, the UI state is left exactly as it was.
      */
-    fun refresh() {
+    fun refresh(reread: Boolean = false) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
@@ -189,8 +189,23 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 val next = old.copy(devices = found, selected = keep, scanned = true)
                 if (identityChanged) next.forgetDevice() else next
             }
-            if (changed) onDeviceSelected()
+            if (reread) autoRead = null            // the refresh button: read every slot again, even if nothing changed
+            if (changed || reread) onDeviceSelected()
         }
+    }
+
+    /** The refresh button: look for devices again, then read every slot of the selected one. */
+    fun refreshAndRead() = refresh(reread = true)
+
+    /** The selected device's slots without those this unit doesn't have (the list from `hw_identify` stays in raw). */
+    private fun hideMissing(raw: String, missing: Collection<Int>) = _ui.update { u ->
+        u.copy(devices = u.devices.map { d ->
+            if (d.raw != raw || raw.isEmpty()) d
+            else {
+                val all = runCatching { parseDeviceInfo(raw).slots }.getOrDefault(d.info.slots)
+                d.copy(info = d.info.copy(slots = all.filter { it.id !in missing }))
+            }
+        })
     }
 
     private fun DeviceUi.forgetDevice() = copy(
@@ -225,6 +240,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val known = io { it.hwKnown(d.raw) }
             if (known != null) {
+                hideMissing(d.raw, known.missing)
                 _ui.update { u ->
                     if (u.device?.raw != d.raw) u
                     else u.copy(known = known.slots.associateBy { it.slot }, freqs = u.freqs.ifEmpty { known.freqs })
@@ -234,7 +250,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val id = d.name + d.raw
         if (autoRead != id) {
             autoRead = id
-            read()
+            readAll()   // a newly attached or chosen device: every slot, not just the playing one
         }
     }
 
@@ -275,6 +291,9 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads the active slot and its EQ (and the DAC settings, if the device has any). */
     fun read() = operate("Reading…") { d, t -> readInto(d, t) }
+
+    /** Reads every slot (each is selected in turn, then the playing one again) and hides slots the unit lacks. */
+    fun readAll() = operate("Reading every slot…") { d, t -> readInto(d, t, all = true) }
 
     /** Makes [slot] the active one, then reads it. */
     fun activate(slot: Int, record: Boolean = true) {
@@ -476,14 +495,19 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(undo = it.undo.push(UndoEntry(d.info.key, text, action))) }
 
     /** Reads the device (which also makes the engine remember the active slot) and updates the screen. */
-    private fun readInto(d: AttachedDevice, t: UsbHidTransport, show: Int? = null) {
+    private fun readInto(d: AttachedDevice, t: UsbHidTransport, show: Int? = null, all: Boolean = false) {
         val engine = Engine.get(getApplication())
-        val r = engine.hwRead(t, d.raw)
+        val r = if (all) engine.hwReadAll(t, d.raw) else engine.hwRead(t, d.raw)
+        if (all) {
+            hideMissing(d.raw, r.missing)
+            val gone = if (r.missing.isEmpty()) "" else " ${r.missing.size} listed slot(s) aren't on this unit and are hidden."
+            say("Read ${r.read} slot(s).$gone")
+        }
         val dac = try { engine.hwDac(t, d.raw) } catch (_: Exception) { JsonObject(emptyMap()) }
         val known = try { engine.hwKnown(d.raw) } catch (_: Exception) { null }
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         _ui.update {
-            val keepShown = it.shownSlot?.takeIf { s -> d.info.slots.any { sl -> sl.id == s } }
+            val keepShown = it.shownSlot?.takeIf { s -> (it.device?.info ?: d.info).slots.any { sl -> sl.id == s } }
             it.copy(
                 read = r, readAt = at, activeSlot = r.slot, dac = dac, freqs = r.freqs.ifEmpty { it.freqs },
                 known = known?.slots?.associateBy { k -> k.slot } ?: it.known,

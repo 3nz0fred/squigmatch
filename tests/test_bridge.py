@@ -410,6 +410,19 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertEqual(len(r["eq"]["bands"]), 1)
         self.assertEqual(r["pregain"], 0.0)
 
+    def test_read_all_reads_every_slot_and_reports_missing_ones(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        sim = self.Sim(active=161, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+        for sid in (0, 1, 2, 3, 4, 5, 6, 160, 162):
+            sim.saved[sid] = HwEq((HwBand("PK", 500.0 + sid, 1.0, 1.0),), 0.0)
+        info = self.bridge.hw_identify(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "")
+        r = json.loads(self.bridge.hw_read_all(FakeJavaTransport(sim), info))
+        self.assertEqual((r["slot"], r["read"], r["missing"]), (161, 10, list(range(163, 170))))
+        self.assertEqual(sim.active, 161)
+        k = json.loads(self.bridge.hw_known(info))
+        self.assertEqual(k["missing"], list(range(163, 170)))
+        self.assertEqual({s["slot"] for s in k["slots"]}, {0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+
     def test_write_round_trip_and_restore(self):
         eq = {"preamp": -2.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0, "enabled": True},
                                         {"type": "HSC", "fc": 8000, "gain": -2.0, "q": 0.7, "enabled": True}]}

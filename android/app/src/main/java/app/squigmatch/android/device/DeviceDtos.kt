@@ -36,4 +36,9 @@ data class KnownSlotDto(
 )
 
 @Serializable
-data class HwKnownDto(val freqs: List<Double> = emptyList(), val slots: List<KnownSlotDto> = emptyList())
+data class HwKnownDto(
+    val freqs: List<Double> = emptyList(),
+    val slots: List<KnownSlotDto> = emptyList(),
+    /** Slots the model lists but this unit refused when every slot was read: hidden from the screen. */
+    val missing: List<Int> = emptyList(),
+)

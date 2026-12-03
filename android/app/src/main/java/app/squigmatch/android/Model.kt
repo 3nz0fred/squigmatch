@@ -207,6 +207,9 @@ data class HwReadDto(
     val pregain: Double = 0.0,
     val freqs: List<Double> = emptyList(),
     @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+    /** `hw_read_all` only: how many slots were read, and the slots this unit doesn't have (hidden). */
+    val read: Int = 0,
+    val missing: List<Int> = emptyList(),
 )
 
 /** `hw_fit`: what the device would store, and what had to change. */

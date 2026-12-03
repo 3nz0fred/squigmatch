@@ -134,8 +134,8 @@ fun DeviceScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
-                    IconButton(onClick = vm::refresh) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices again")
+                    IconButton(onClick = vm::refreshAndRead) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices and read every slot again")
                     }
                 },
                 scrollBehavior = scroll,
@@ -382,7 +382,7 @@ private fun DeviceHeader(
                         item("Paste EQ", canWrite) { paste(null) }
                         item("Open in EQ editor", eq != null) { eq?.let { onOpenInEditor(it, info.model) } }
                         HorizontalDivider()
-                        item("Read again", !working) { vm.read() }
+                        item("Read all slots again", !working) { vm.readAll() }
                         item("Restore backup", !working) { vm.askRestore() }
                         item("Reset slot to flat", canWrite) { vm.askReset() }
                         item("Copy device report") { vm.copyReport() }

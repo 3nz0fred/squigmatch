@@ -630,6 +630,23 @@ def hw_read(transport, info_json) -> str:
                   "curve_db": _hw_curve_db(eq)})
 
 
+def hw_read_all(transport, info_json) -> str:
+    """hw_read for every slot: each slot is selected in turn and read, then the slot that was playing is selected
+    again (service.read_all_slots). Every slot read is remembered; slots this unit refuses (the SnowSky Melody's
+    model lists USER1-10, a unit may have 3) are remembered as missing. JSON is hw_read's for the playing slot plus
+    "read" (how many slots were read) and "missing" (slot ids to hide)."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    with service.device_lock(info.key):
+        r = service.read_all_slots(driver, info, known=set(service.known_slots(info)))
+    for sid, eq in r["eqs"].items():
+        service.remember_slot(info, int(sid), eq, "read")
+    service.set_missing_slots(info, r["missing"])
+    eq = r["eq"]
+    return _dump({"slot": r["slot"], "eq": _hw_eq_json(eq), "pregain": eq.pregain, "freqs": _hw_freqs(),
+                  "curve_db": _hw_curve_db(eq), "read": len(r["eqs"]), "missing": sorted(r["missing"])})
+
+
 def _hw_eq_from_any(eq_json):
     """A device EQ from either the editor's JSON ({"preamp", "bands"}) or the service's ({"pregain", "bands"})."""
     from squigmatch.hwpeq import service
@@ -654,16 +671,16 @@ def hw_remember(info_json, slot: int, eq_json, source: str) -> str:
 
 
 def hw_known(info_json) -> str:
-    """JSON {"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}]}: what each slot of this
-    device last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time. Needs no
-    transport; slots never seen are missing."""
+    """JSON {"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}], "missing": [ids]}: what
+    each slot of this device last held (FiiO devices only report the active slot), and the slots hw_read_all found
+    this unit doesn't have. `saved` is ISO-8601 local time. Needs no transport; slots never seen are left out."""
     from squigmatch.hwpeq import service
     info = _hw_info(info_json)
     slots = []
     for slot, (eq, saved, source) in sorted(service.known_slots(info).items()):
         slots.append({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain, "saved": saved, "source": source,
                       "curve_db": _hw_curve_db(eq)})
-    return _dump({"freqs": _hw_freqs(), "slots": slots})
+    return _dump({"freqs": _hw_freqs(), "slots": slots, "missing": sorted(service.missing_slots(info))})
 
 
 def hw_audio(info_json) -> str:
