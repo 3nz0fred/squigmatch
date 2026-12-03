@@ -13,10 +13,12 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 | 5 | Preset library: My Library, Favourites, Discover (AutoEQ, OPRA) | 8.4.0-beta.1 |
 | – | Hardening from the 8.4 review | 8.5.0-beta.1 |
 | 6 | Device PEQ: FiiO, WalkPlay, KT Micro over USB (PC + Android) | 8.6.0-beta.1 |
+| – | Target curves, Equalizer APO profile per output device, colour schemes, Air region, loading screen, Device EQ redesign (slot cards, fit preview, undo, every slot read), faster editor | 9.0.0 (stable) |
+| – | Windows installer (`SquigMatch-Setup.exe`), third-party notices and privacy notes | 9.0.0 (stable) |
 
 ## Next
 
-### 8.5 – Hardening (from the [8.4 review](review-8.4-response.md))
+### 8.5 – Hardening (from the [8.4 review](review-8.4-response.md)) — done in 8.5.0-beta.1, except where noted
 
 1. **Signing and updates (security first)**
    - Private Android release key in CI secrets; remove the debug keystore.
@@ -24,7 +26,8 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
    - Signed `SHA256SUMS` (Ed25519) on every release, verified by both updaters.
    - OPRA over HTTPS.
    - `%` escaping in the update script; `per_page=100` on the releases API.
-2. **Equalizer APO without repeated UAC**
+2. **Equalizer APO without repeated UAC** (the elevated command no longer runs a script from Temp and the window
+   stays responsive; the one-time setup below is *not* done)
    - One-time elevated setup: a `ProgramData` profile folder plus a single `Include:` line in `config.txt`.
    - Elevation wait moved off the GUI thread.
 3. **Audio**
@@ -57,7 +60,10 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
   - R4: one shared Session for both apps.
 - **No-go:** remove scipy from Android and move Chaquopy to a supported Python.
 
-### 6 – Device PEQ and DAC settings (after the R1 decision)
+### 6 – Device PEQ and DAC settings — done (8.6.0-beta.1, polished in 9.0.0)
+
+Shipped: FiiO, WalkPlay and KT Micro over USB on PC and Android, DAC settings on WalkPlay, and an Equalizer APO
+profile per output device (9.0.0). Still open: Qudelix (needs Bluetooth LE) and Topping. The original plan:
 
 - Hardware parametric EQ:
   - read and write;

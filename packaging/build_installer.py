@@ -41,7 +41,7 @@ def build() -> Path:
     sys.path.insert(0, str(ROOT / "packaging"))
     from squigmatch import __version__
     import build as appbuild
-    for need in (DIST / "SquigMatch.exe", DIST / "squigmatch-cli.exe"):
+    for need in (DIST / "SquigMatch.exe",):
         if not need.is_file():
             raise SystemExit(f"{need} is missing: run packaging/build.py first.")
     icon = ROOT / "build" / "squigmatch.ico"
@@ -63,7 +63,7 @@ def test(setup: Path) -> None:
     subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
                     "/NOICONS", f"/DIR={folder}", f"/LOG={log}"], check=True, timeout=300)
     exe = folder / "SquigMatch.exe"
-    for f in ("SquigMatch.exe", "squigmatch-cli.exe", "LICENSE.txt"):
+    for f in ("SquigMatch.exe", "LICENSE.txt"):
         assert (folder / f).is_file(), f"{f} wasn't installed"
     report = folder.parent / "self-test.json"
     sys.path.insert(0, str(ROOT / "packaging"))

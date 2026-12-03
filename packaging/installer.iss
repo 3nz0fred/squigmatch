@@ -54,7 +54,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#Root}\dist\SquigMatch.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Root}\dist\squigmatch-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
+; squigmatch-cli.exe isn't included (it would double the download); it is published on its own
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#Root}\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

@@ -4,10 +4,15 @@
 [squig.link](https://squig.link) database (or your own measurement files), and SquigMatch fits a parametric EQ
 that turns one frequency response into the other. Use it in Equalizer APO, Wavelet, Poweramp or your DAC's PEQ app.
 
-**[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows app,
-command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
+**[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows installer and
+portable app, command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
 
-![SquigMatch on Windows: matching two IEMs with Max out, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
+![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
+
+<p>
+  <img src="docs/screenshots/eq-editor.png" width="49%" alt="The EQ editor: coloured band points on the graph, with a knob for every band">
+  <img src="docs/screenshots/device-eq.png" width="49%" alt="Device EQ: the slots stored inside a USB DAC, with the EQ of the selected slot">
+</p>
 
 <p>
   <img src="docs/screenshots/android-start.png" width="240" alt="Android app: pick what you have and what you want">
@@ -18,31 +23,52 @@ command line, Android app and a single-file Python script. Free and open source 
 ## What it does
 
 * **Search every squig.link reviewer at once**: about 23,000 IEMs and 3,000 headphones, with each reviewer's
-  tips, nozzles and modes as variants. Load one measurement, or the median of every reviewer's.
-* **Fits a real parametric EQ** (peaking and shelf filters) with an optimiser that adds bands where they help most,
-  then moves the least useful ones. 1–100 bands; presets 5, 8, 10, 15, 20, 30, 50, 100 (above 30 is
-  🧪 placebo mode: it works as well as you believe it does).
+  tips, nozzles and modes as variants. Load one measurement, or the median of every reviewer's. Or load your own
+  measurement files.
+* **Fits a real parametric EQ** (peaking and shelf filters) to IEMs and headphones, with an optimiser that adds bands
+  where they help most, then moves the least useful ones. 1–100 bands; presets 5, 8, 10, 15, 20, 30, 50, 100 (above
+  30 is 🧪 placebo mode: it works as well as you believe it does).
+* **Target curves**: fit to a curve instead of an IEM. There are the standard targets (Harman, Diffuse/Free Field,
+  ISO, KEMAR/5128 DF, Etymotic, IEF Neutral…) and reviewers' own curves (Super 22, HBB's Bad Guy, Timmy, Precog and
+  many more), collected from every squig.link site. Star the ones you use.
 * **Max out** follows even extreme differences as closely as your device allows: full range, the most gain and Q,
   no soft limits.
 * **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
-* **Device profiles** keep the fit within what your DAC's PEQ can store (bands, gain, Q, steps).
-* **Exports**: Equalizer APO / ParametricEQ (Poweramp, Peace), Wavelet GraphicEQ, and device tables.
-  **Push to Equalizer APO** saves `<source> to <target>.txt` and makes it the active profile in one click
-  (asking Windows for admin rights if needed).
+* **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. Drag the points on the graph, or use
+  knobs, faders or a table. Band colour schemes, undo and redo, Restore and Reset, and a clipping warning with
+  *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000
+  published EQs from AutoEQ and OPRA.
+* **Device EQ**: reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and KT Micro
+  families). It reads every slot when you connect, hides slots a unit doesn't have, and shows a fit preview before
+  every write. Each write is backed up first and read back afterwards. See [Device EQ](#device-eq).
+* **Device profiles** keep a fit within what your DAC's PEQ can store (bands, gain, Q, steps).
+* **Equalizer APO**: *Push to Equalizer APO* saves `<source> to <target>.txt` and makes it the active profile in one
+  click (asking Windows for admin rights if needed). You can use a **different profile per output device**: one for
+  your DAC, another for the speakers.
+* **Exports**: Equalizer APO / ParametricEQ (Poweramp, Peace), AutoEQ, Wavelet GraphicEQ, and device tables.
 * **Listen before you commit** (PC): loudness-matched A/B with test signals or your own music.
 * **My IEMs, Favourites and a library** to filter everything by brand, tips, nozzle and rig.
+* **Graphs you can read**: sound regions (Bass, Mids, Treble and Air), your own curve colours, light, dark and true
+  black themes, fullscreen and zoom.
 * **Two native apps on one engine**: a macOS-style PC app (PyQt6) and an Android app in Material 3 Expressive
-  (Jetpack Compose), both running the same tested Python matching engine.
+  (Jetpack Compose), both running the same tested Python matching engine. The Android app has the same fitting, target
+  curves, EQ editor, preset library and Device EQ (over USB).
+* **Updates inside the app**: choose the Stable or Beta channel in Settings. Every release is signed, and the
+  updater refuses a download that doesn't match.
 
 ## Ways to run it
 
 | | What you need | How |
 |---|---|---|
-| **`dist\SquigMatch.exe`** | Nothing, just Windows | Double-click. No Python required. |
-| **`dist\squigmatch-cli.exe`** | Nothing, just Windows | `squigmatch-cli.exe match "Blessing 2" "Monarch MkIV"` (same commands as below) |
-| **`dist\SquigMatch.apk`** | An Android phone (Android 7 or later) | Copy it to the phone and open it to install (allow "install unknown apps" for your file manager when asked). See *Android app* below. |
-| **`dist\SquigMatch.py`** | Python 3.10+ and the packages in `requirements.txt` | `python SquigMatch.py` opens the app; `python SquigMatch.py match ...` runs the CLI. It's one self-contained file you can copy anywhere; rename it to `.pyw` to start without a console. |
+| **[`SquigMatch-Setup.exe`](https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch-Setup.exe)** (recommended) | Nothing, just Windows | Run it. It installs for your user account only, so there is no admin prompt, into your user programs folder. You get a Start-menu shortcut and, if you tick it, a desktop shortcut. Uninstall from Windows Settings > Apps. The in-app updater keeps working. |
+| **[`SquigMatch.exe`](https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch.exe)** (portable) | Nothing, just Windows | Double-click, from anywhere. No install and no Python required. |
+| **[`squigmatch-cli.exe`](https://github.com/3nz0fred/squigmatch/releases/latest/download/squigmatch-cli.exe)** | Nothing, just Windows | `squigmatch-cli.exe match "Blessing 2" "Monarch MkIV"` (same commands as below) |
+| **[`SquigMatch.apk`](https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch.apk)** | An Android phone (Android 7 or later) | Copy it to the phone and open it to install (allow "install unknown apps" for your file manager when asked). See *Android app* below. |
+| **[`SquigMatch.py`](https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch.py)** | Python 3.10+ and the packages in `requirements.txt` | `python SquigMatch.py` opens the app; `python SquigMatch.py match ...` runs the CLI. It's one self-contained file you can copy anywhere; rename it to `.pyw` to start without a console. |
 | The package (for development) | Same as the script | Run `python -m squigmatch` from this folder |
+
+The Windows app shows a short loading screen while it starts: its icon, then a card with a checklist that ticks off
+each part as it loads.
 
 ```bash
 pip install -r requirements.txt
@@ -51,7 +77,7 @@ pip install -r requirements.txt
 `requirements.txt` gives the oldest versions that work. `requirements-lock.txt` pins the exact versions the tests
 and the released exes are built with.
 
-### Building the script and exes
+### Building the script, the exes and the installer
 
 ```bash
 python packaging/build.py
@@ -61,6 +87,11 @@ This regenerates `dist/SquigMatch.py` from the package, then builds both exes wi
 (`pip install -r requirements-build.txt`). `python packaging/smoke_test.py` then checks all three files start and work.
 Use `--script` to only rebuild the script, or `--onedir` to build exe folders, which start faster but aren't a single
 file. The script is generated, so never edit it by hand: change the package and rebuild.
+
+`SquigMatch-Setup.exe` is built from `SquigMatch.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php)
+(`packaging/installer.iss`). The release workflow does this on GitHub; to build it yourself, install Inno Setup 6,
+run `packaging/build.py`, then `packaging/build_installer.py` (add `--test` to install it silently into a temp
+folder, self-test the installed copy and uninstall it again).
 
 ## Android app
 
@@ -80,7 +111,9 @@ scrolling page:
    Equalizer APO, Peace) and a device PEQ table.
 
 There is an IEMs / Headphones switch at the top. The first start downloads the squig.link index (about a minute);
-after that it is cached for 3 days. Equalizer APO push, audio preview and local measurement files are PC-only.
+after that it is cached for 3 days. Target curves, the EQ editor, the preset library and Device EQ (USB button in
+the top bar, or plug the device in) are there too. Equalizer APO push, audio preview and local measurement files are
+PC-only. Settings has themes, start-up defaults, profiles and the one-click updater.
 
 ### Building the APK
 
@@ -144,7 +177,7 @@ None of the tests use the network. They include an end-to-end GUI test that runs
 
 ## Versions and releases
 
-The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
+The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (public).
 
 * **Version numbers** are `MAJOR.MINOR.PATCH` and live in one place, `squigmatch/__init__.py`. Every release has a
   git tag (`v7.1.0`) and a section in [CHANGELOG.md](CHANGELOG.md).
@@ -157,8 +190,9 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (private).
   push to `main` runs the tests on GitHub (the *Tests* workflow).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
   the new version, sets the version in `squigmatch/__init__.py` (the Android build reads it from there too),
-  commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe`, `SquigMatch.py` and
-  `SquigMatch.apk`, smoke-tests the Windows files and publishes all four as a release (the *Release* workflow).
+  commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe`, `SquigMatch.py`,
+  `SquigMatch-Setup.exe` (with Inno Setup) and `SquigMatch.apk`, smoke-tests the Windows files and publishes them
+  as a release, with `SHA256SUMS` and its signature (the *Release* workflow).
 
 ```bash
 python packaging/release.py cut 7.2.0 --push
@@ -200,10 +234,14 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `devices.py` | Device PEQ limits, quantization, `~/.squigmatch/devices.json` |
 | `export.py` | APO / ParametricEQ, Wavelet GraphicEQ, device tables, profile names, Equalizer APO config.txt management |
 | `audio.py` | Real-time A/B with lock-free state swap and loudness-matched bypass |
-| `ui/` | Main window with IEM and Headphones tabs (`workspace.py`), library window, background task runner (newest result wins), crash-proof exception hooks |
+| `ui/` | Main window with IEMs, Headphones, EQ editor and Device EQ tabs (`workspace.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
+| `hwpeq/` | Device EQ: USB protocols (FiiO, WalkPlay, KT Micro), slots, fit-to-device, backups. No Qt, shared with Android |
+| `manual_eq.py`, `presets.py`, `online_presets.py` | The EQ editor's model, the preset library, and AutoEQ / OPRA search |
+| `target_curves.py` | Standard and reviewer target curves |
+| `updates.py` | The signed in-app updater (Stable and Beta channels) |
 | `cli.py` | Headless commands |
 | `ui/icon.py` | The app icon, drawn in code (used by the window and the exe) |
-| `packaging/` | `build.py` (one command builds everything), `make_single_file.py`, the exe entry points, `smoke_test.py`, `release.py` (versions, changelog, tags) |
+| `packaging/` | `build.py` (one command builds the script and exes), `installer.iss` + `build_installer.py` (the Windows installer), `make_single_file.py`, the exe entry points, `smoke_test.py`, `release.py` (versions, changelog, tags), `sign_release.py` |
 | `android/` | The Android app: Kotlin + Jetpack Compose (Gradle project), with `ENGINE_API.md` |
 | `squigmatch_mobile/` | The Android app's Python side: `session.py` (logic) and `bridge.py` (what Kotlin calls) |
 | `.github/workflows/` | `tests.yml` (every push, including the engine on the Android app's numpy and scipy) and `release.yml` (every version tag) |
@@ -213,7 +251,8 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
 ## Known limits
 
 * **Device limits.** Only Equalizer APO's limits are verified. "Qudelix-5K" has the right band count (10), but its
-  gain and Q ranges are conservative guesses. Add or correct devices in `~/.squigmatch/devices.json`; an example entry
+  gain and Q ranges are conservative guesses. (Device EQ's own limits are per model and are checked by reading back
+  every write.) Add or correct devices in `~/.squigmatch/devices.json`; an example entry
   is created on first run.
 * **Cross-rig matching (711 vs 5128)** is blocked unless you install a compensation curve. No curve ships with the app,
   because the two public sources of paired measurements didn't work (as of 2026-11-07): Hangout.Audio returns HTTP 403
@@ -236,12 +275,25 @@ plays on any phone or computer the dongle is plugged into. Pick a device, pick a
 EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
 read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason, and
 **Copy device report** collects what is needed for a bug report. It needs the optional `hidapi` package
-(`pip install hidapi`); the exe includes it. See [docs/device-peq.md](docs/device-peq.md).
+(`pip install hidapi`); the exe includes it.
+
+On connecting a DAC, SquigMatch reads every slot (and puts the playing slot back). The refresh button looks for
+devices and reads every slot again. Slots a unit doesn't really have are hidden. Models that always keep a fixed
+number of bands (the FiiO KA15 keeps 10) are written with flat bands filling the rest. See
+[docs/device-peq.md](docs/device-peq.md).
 
 The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) by Jerome O'Flaherty (0BSD) and
 [fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) by SmookeyDev (MIT).
 
 ## Licence
 
-SquigMatch is released under the [MIT License](LICENSE). You can use, change and share it, including commercially,
-as long as the copyright and licence notice are kept.
+SquigMatch's own code is released under the [MIT License](LICENSE). You can use, change and share it, including
+commercially, as long as the copyright and licence notice are kept.
+
+The built Windows files (`SquigMatch.exe`, `squigmatch-cli.exe` and `SquigMatch-Setup.exe`) bundle PyQt6 (GPL v3) and
+Qt, so those binaries are distributed under GPL-3.0-compatible terms. The source for everything is in this
+repository. `SquigMatch.py` has no third-party code in it; you install the packages yourself. Every bundled
+component and its licence is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Measurements come from
+squig.link and its reviewers and stay their authors' property; SquigMatch downloads them on demand.
+
+What the app sends and stores is in [PRIVACY.md](PRIVACY.md): no accounts, no telemetry, only downloads.

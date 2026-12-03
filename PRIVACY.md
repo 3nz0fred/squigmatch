@@ -1,0 +1,60 @@
+# Privacy
+
+SquigMatch has no accounts, no analytics and no telemetry. It does not send any personal data anywhere, and it has
+no servers of its own. Everything it does with your EQs, library and devices happens on your own PC or phone.
+
+## What it sends over the network
+
+SquigMatch only makes plain download requests (HTTPS) to these places, and only when you use the feature that
+needs them:
+
+| To | Why | When |
+|---|---|---|
+| squig.link and the reviewers' own squig.link sites | The site list, the list of measured IEMs and headphones, measurement files and target curves | When you search or load something, and when a cached index is older than 3 days (measurements: 30 days) |
+| `raw.githubusercontent.com` (AutoEq) and `opra.roonlabs.net` (OPRA) | The lists of published EQ presets, and the preset you open, in *Discover* | When you open *Discover* (the indexes are kept for a week) |
+| `api.github.com` and `github.com` (this project's releases) | Checking for a new version, and downloading it with its signature file | When you press *Check for updates*, and at start if you switched that on in Settings |
+
+Every request carries the usual information any web request does: your IP address, and a User-Agent that says
+`SquigMatch/<version>` (or `SquigMatch-updater`). Those sites may log that, as any website does. Nothing you
+type, save or fit is included in a request. The model you search for appears only as the name of the file being
+downloaded.
+
+If you are offline, the app keeps working with what is cached.
+
+## What it stores on your device
+
+On Windows everything is in `%USERPROFILE%\.squigmatch` (or the folder in the `SQUIGMATCH_HOME` environment
+variable):
+
+* settings (`ui.json`), your graph colours and band colour schemes;
+* My IEMs, favourites, profiles and your preset library (`library.json`, `presets.json`), and your own device
+  limits (`devices.json`);
+* caches of the squig.link indexes, measurements, target curves and online preset lists;
+* Device EQ: a backup of a slot before every write, and the slot names and last-known EQs the app keeps, per device
+  (`device-backups`, `device-slots`);
+* which Equalizer APO profile each output device uses (`apo-outputs.json`);
+* an error log (`error.log`), which stays on your PC. It is never sent. If you report a bug, you choose whether to
+  share it.
+
+The Android app keeps the same kind of files in its own private app storage. Other apps cannot read it. Uninstalling
+the app removes it.
+
+You can delete these folders or files at any time; the app creates what it needs again. Uninstalling SquigMatch
+on Windows does not remove `.squigmatch`, so delete it yourself if you want it gone.
+
+## Devices and other programs
+
+* **Device EQ** only talks to the USB devices you pick in the tab. It reads and writes the EQ and DAC settings of
+  that device, and never sends anything to the internet. On Android, USB access needs your permission for each
+  device.
+* **Equalizer APO:** SquigMatch writes `config.txt` and profile files in Equalizer APO's folder only when you press
+  *Push*. It asks Windows for admin rights only if that folder is protected.
+* **A/B listening** plays through the sound device you choose. Your own music files are read on your PC and are not
+  uploaded.
+* **Android permissions:** Internet (for the downloads above) and "install packages" (so the in-app updater can
+  open the system install screen). USB access for Device EQ is asked for per device. Saving and sharing go through
+  Android's own screens.
+
+## Questions
+
+Open an issue at <https://github.com/3nz0fred/squigmatch/issues>.

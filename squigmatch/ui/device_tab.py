@@ -565,8 +565,8 @@ class DeviceTab(QWidget):
         col.setContentsMargins(2, 6, 0, 0)
         col.setSpacing(3)
         col.addWidget(label("Your slots", "bigHeading"))
-        col.addWidget(label("Click a slot to see its EQ. The device only lets SquigMatch read the active one, so "
-                            "the others show what was last seen.", "caption", wrap=True))
+        col.addWidget(label("Click a slot to see its EQ. Every slot is read when the device connects; the refresh "
+                            "button reads them all again.", "caption", wrap=True))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1213,8 +1213,8 @@ class DeviceTab(QWidget):
                 self.empty_text.setText(info.note)
             else:
                 self.empty_title.setText("This slot hasn't been read yet")
-                self.empty_text.setText("The device only lets SquigMatch read the slot that is active. Activate "
-                                        "this one to switch to it and read what it holds.")
+                self.empty_text.setText("Press refresh to read every slot again, or Activate this one to switch to "
+                                        "it and read what it holds.")
             self.read_slot_btn.setVisible(not unusable and slot is not None)
         # the graph and the table
         shown = eq if eq is not None else HwEq(())
