@@ -52,6 +52,9 @@ def identify(c: UsbCandidate) -> DeviceInfo:
         return unsupported(c, name, "Topping models like this have no PEQ.")
     if "QUDELIX" in c.product.upper():
         return unsupported(c, name, "The Qudelix 5K needs Bluetooth LE for EQ, which isn't supported.")
+    if "CX3199" in c.product.upper():
+        return unsupported(c, name, "This dongle uses a Conexant CX3199x chip. The only known Conexant EQ protocol "
+                                    "is Moondrop's, which is write-only, so this one isn't supported.")
     if (c.vid, c.pid) in CONEXANT_MOONDROP:
         return unsupported(c, name, "This chip's EQ is write-only, so what was written can't be read back to "
                                     "verify it.")

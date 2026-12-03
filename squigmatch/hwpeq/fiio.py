@@ -157,7 +157,7 @@ MODELS = (
           note="JA11's slot ids aren't confirmed, and its 'EQ off' slot isn't known."),
     Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
     Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, note=_UNCONFIRMED),
-    Model("FiiO BTR17", tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
+    Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
           note=_UNCONFIRMED),
     Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
     Model("FiiO K19", tokens=("K19",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,

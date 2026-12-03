@@ -289,7 +289,9 @@ def test_user_reported_devices_identify():
     from squigmatch.hwpeq.registry import identify
     cases = [(UsbCandidate(0x2972, 0x0104, "FIIO KA15", "FIIO", "", "p", 0, 0x000C), "FiiO KA15"),
              (UsbCandidate(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "", "p", 0, 0x000C), "SnowSky Melody"),
-             (UsbCandidate(0x0A12, 0x4007, "RETRO NANO", "FiiO", "ABCDEF0123456789", "p", 2, 0xFFA0), "FiiO Retro Nano")]
+             (UsbCandidate(0x0A12, 0x4007, "RETRO NANO", "FiiO", "ABCDEF0123456789", "p", 2, 0xFFA0), "FiiO Retro Nano"),
+             (UsbCandidate(0x2972, 0x0088, "FIIO BTR17", "GuangZhou FiiO Electronics Co.,Ltd", "", "p", 3, 0x0001),
+              "FiiO BTR17")]
     for c, model in cases:
         info = identify(c)
         assert (info.family, info.model) == ("fiio", model)
@@ -302,3 +304,11 @@ def test_families_are_imported_by_name():
     src = inspect.getsource(registry)
     assert "import_module" not in src
     assert [m.FAMILY for m in registry.families()] == list(registry.FAMILY_MODULES)
+
+
+def test_generic_conexant_dongle_has_a_reason():
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    from squigmatch.hwpeq.registry import identify
+    info = identify(UsbCandidate(0x3302, 0x3349, "DUYOU CX31993+97220PROMAX", "TTGK Technology Co.,Ltd", "", "p", 2,
+                                 0x000C))
+    assert info.family == "unsupported" and "Conexant" in info.note
