@@ -15,6 +15,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [Unreleased]
 
 ### Added
+- A Windows installer, `SquigMatch-Setup.exe`: installs SquigMatch for your user only (no admin prompt), adds a
+  Start-menu shortcut (and a desktop one if you tick it) and an uninstaller in Windows Settings › Apps. The in-app
+  updater keeps working. The portable `SquigMatch.exe` is still published too.
 - Device EQ: a fit preview before every write. It shows your EQ and the device's version on one graph, how
   close they are, and in plain words what had to change. When an EQ has more bands or filter types than the
   device can store, SquigMatch now re-fits it to the same curve within the device's limits instead of just

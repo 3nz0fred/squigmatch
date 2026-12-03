@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a tag like v7.2.0 builds SquigMatch.exe, squigmatch-cli.exe, SquigMatch.py and SquigMatch.apk and
+# Pushing a tag like v7.2.0 builds SquigMatch.exe, SquigMatch-Setup.exe (installer), squigmatch-cli.exe,
+# SquigMatch.py and SquigMatch.apk and
 # publishes them as a GitHub Release, with notes taken from CHANGELOG.md.
 # "Run workflow" (manual) is a dry run: it builds and uploads the files as artifacts but publishes nothing.
 on:
@@ -42,12 +43,23 @@ jobs:
       - name: Smoke-test what was built
         run: python packaging/smoke_test.py dist
 
+      - name: Install Inno Setup (if the runner image doesn't have it)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build the installer, then install, self-test and uninstall it
+        run: python packaging/build_installer.py --test
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           retention-days: 1  # the release page keeps the files; this is only the hand-over to the publish job
           path: |
             dist/SquigMatch.exe
+            dist/SquigMatch-Setup.exe
             dist/squigmatch-cli.exe
             dist/SquigMatch.py
           if-no-files-found: error
@@ -114,7 +126,7 @@ jobs:
             *) title="SquigMatch $version"; prerelease="" ;;
           esac
           python3 packaging/release.py notes "$version" > release-notes.md
-          files="dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py dist/SquigMatch.apk"
+          files="dist/SquigMatch-Setup.exe dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py dist/SquigMatch.apk"
           # Signed hashes: the updaters refuse any download that is not listed here with the same hash.
           python3 packaging/sign_release.py $files
           gh release create "$GITHUB_REF_NAME" $files dist/SHA256SUMS dist/SHA256SUMS.sig \
