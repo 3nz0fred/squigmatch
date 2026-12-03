@@ -503,9 +503,19 @@ class DeviceTab(QWidget):
 
         def work(drv):
             drv.select_slot(slot.id)
-            return {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
+            got = drv.read_slot()
+            if got is not None and got != slot.id:
+                raise DeviceError(f"{drv.info.model} didn't switch to {slot.name}: it stayed on "
+                                  f"{self.slot_label(drv.info, got)}.")
+            return {"slot": got, "eq": drv.read_eq(), "dac": drv.dac_settings()}
 
         self._run(work, self._read_done)
+
+    def slot_label(self, info, slot_id: int) -> str:
+        if slot_id == info.disabled_slot:
+            return "EQ off"
+        s = info.slot(slot_id)
+        return self.slot_name(info, s) if s else f"slot {slot_id}"
 
     def set_enabled(self, on: bool) -> None:
         self.status("Turning the EQ " + ("on…" if on else "off…"))

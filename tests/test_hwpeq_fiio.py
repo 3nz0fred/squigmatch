@@ -312,3 +312,55 @@ def test_generic_conexant_dongle_has_a_reason():
     info = identify(UsbCandidate(0x3302, 0x3349, "DUYOU CX31993+97220PROMAX", "TTGK Technology Co.,Ltd", "", "p", 2,
                                  0x000C))
     assert info.family == "unsupported" and "Conexant" in info.note
+
+
+
+# Replies captured from the user's own devices (8.6.0-beta.1 follow-up), minus the zero padding.
+def _hx(s):
+    return bytes.fromhex(s.replace(" ", ""))
+
+
+KA15_REPLIES = [
+    "BB 0B 00 39 16 01 07 CA EE", "BB 0B 00 3B 18 01 0A C4 EE",
+    "BB 0B 00 3C 15 08 00 00 14 00 17 00 64 00 4B EE", "BB 0B 00 3D 15 08 01 00 00 00 7D 00 64 00 D1 EE",
+    "BB 0B 00 3E 15 08 02 FF EC 04 EC 00 64 00 51 EE", "BB 0B 00 3F 15 08 03 00 00 07 D0 00 64 00 81 EE",
+    "BB 0B 00 40 15 08 04 00 1E 0A D2 00 64 00 9C EE", "BB 0B 00 41 15 08 05 FF C0 1D 7E 01 2D 00 CF EE",
+    "BB 0B 00 42 15 08 06 00 2C 29 CC 00 64 00 B1 EE", "BB 0B 00 43 15 08 07 FF F2 2B 5C 00 C8 00 37 EE",
+    "BB 0B 00 44 15 08 08 00 1C 3E 80 00 64 00 F6 EE", "BB 0B 00 45 15 08 09 00 00 46 50 00 64 00 14 EE",
+    "BB 0B 00 46 17 02 00 46 28 EE",
+]
+
+
+def _replay(product, pid, replies):
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    from squigmatch.hwpeq.fiio import FiioDriver, match
+    from squigmatch.hwpeq.transport import FakeTransport
+    info = match(UsbCandidate(0x2972, pid, product, "FIIO", "", "p", 0, 0x000C))
+    by_cmd = {}
+    for r in replies:
+        b = _hx(r)
+        by_cmd[(b[4], b[6]) if b[4] == 0x15 else b[4]] = b
+
+    def responder(rid, payload):
+        cmd = payload[4]
+        key = (cmd, payload[6]) if cmd == 0x15 else cmd
+        return [(7, by_cmd[key])] if key in by_cmd else []
+
+    return FiioDriver(info, FakeTransport(responder), sleep=lambda s: None, timeout_ms=0)
+
+
+def test_ka15_capture_decodes():
+    eq = _replay("FIIO KA15", 0x0104, KA15_REPLIES).read_eq()
+    assert len(eq.bands) == 10 and eq.pregain == 7.0
+    b = eq.bands[5]
+    assert (b.type, b.fc, b.gain, b.q) == ("PK", 7550.0, -6.4, 3.01)
+    assert (eq.bands[2].fc, eq.bands[2].gain) == (1260.0, -2.0)
+
+
+def test_melody_eq_off_slot_has_no_bands():
+    replies = ["BB 0B 00 93 16 01 F0 8F EE", "BB 0B 00 95 18 01 0A 78 EE", "BB 0B 00 A0 17 02 00 1E 77 EE"]
+    replies += [f"BB 0B 00 96 15 08 {i:02X} 00 00 00 00 00 00 00 EA EE" for i in range(10)]
+    drv = _replay("SNOWSKY Melody", 0x0126, replies)
+    assert drv.read_slot() == 240
+    eq = drv.read_eq()
+    assert eq.bands == () and eq.pregain == 3.0

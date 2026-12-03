@@ -156,7 +156,9 @@ MODELS = (
     Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11", "JIEZI"), report_id=2, bands=5,
           note="JA11's slot ids aren't confirmed, and its 'EQ off' slot isn't known."),
     Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
-    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, note=_UNCONFIRMED),
+    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11,
+          note="Tested on a real Retro Nano: it didn't answer the FiiO USB EQ commands. It may need a different "
+               "interface; please send a device report if Read works for you."),
     Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
           note=_UNCONFIRMED),
     Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
@@ -274,7 +276,8 @@ class FiioDriver(Driver):
         for idx in range(count):
             self._get(CMD_BAND, bytes([idx]))
             got_idx, band = decode_band(self._await((CMD_BAND, idx), f"band {idx + 1}"))
-            bands.append(band)
+            if band.fc > 0 or band.gain != 0:  # the 'EQ off' slot reports 0 Hz / 0 dB placeholders (Melody)
+                bands.append(band)
         self._get(CMD_PREGAIN)
         pregain = decode_gain(self._need(self._await(CMD_PREGAIN, "pre-gain"), 2, "pre-gain"))
         return HwEq(tuple(bands), pregain)
