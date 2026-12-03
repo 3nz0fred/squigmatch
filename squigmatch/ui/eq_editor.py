@@ -7,12 +7,17 @@ docs/manual-eq.md ("Look"); colours come from style.py so the editor follows the
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QRadialGradient, QShortcut,
+)
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel,
@@ -25,12 +30,13 @@ from ..dsp import FREQ_GRID
 from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, strongest_filters
 from . import style, ui_settings
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
-from .widgets import Card, Segmented, Switch, button, label, repolish
+from .widgets import Card, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
 from .workspace import push_profile, shield_icon
 
 # the band palette of docs/manual-eq.md (it cycles after ten bands)
 BAND_COLOURS = ("#FF6B6B", "#FF9F43", "#FECA57", "#A3E635", "#34D399", "#22D3EE", "#60A5FA", "#818CF8",
                 "#C084FC", "#F472B6")
+BADGE_INK = "#16161A"      # digits on the pastel band colours (readable in every theme)
 SHAPES = (("PK", "Peak"), ("LSC", "Low shelf"), ("HSC", "High shelf"))
 SHAPE_NAME = dict(SHAPES)
 GRID = np.geomspace(FC_RANGE[0], FC_RANGE[1], 256)   # the curve grid used while editing (fast during drags)
@@ -38,6 +44,11 @@ HIT_PX = 12          # a node is grabbed within this many pixels
 SELECT_WHEEL_PX = 40  # the wheel changes Q of the selected band within this distance
 Q_PER_NOTCH = 1.05
 MAX_BANDS_TEXT = f"A manual EQ holds at most {MAX_BANDS} bands."
+ADD_TEXT = ("Add a band: brings back the band you removed last, or else a new one at 0 dB in the widest empty "
+            "stretch of the frequency axis")
+CARD_MIN_W, CARD_MAX_W = 176, 252      # a Knobs card (shadow margins included)
+FADER_MIN_W, FADER_MAX_W = 72, 180
+COLLIDE_OCTAVES = 1.0 / 6.0            # a brought-back band is skipped when it would sit this close to another
 
 
 def band_colour(i: int) -> str:
@@ -58,6 +69,16 @@ def _pen(colour, width):
     return pen
 
 
+@lru_cache(maxsize=256)
+def _node_brush(colour: str):
+    return pg.mkBrush(colour)
+
+
+@lru_cache(maxsize=256)
+def _node_pen(colour: str, width: float):
+    return pg.mkPen(colour, width=width)
+
+
 def _db_tick(v: float) -> str:
     if abs(v - round(v)) < 1e-9:
         return "0" if round(v) == 0 else f"{int(round(v)):+d}"
@@ -70,6 +91,17 @@ def _hz_text(f: float) -> str:
 
 def _clamp(v, lo, hi):
     return min(hi, max(lo, v))
+
+
+def largest_gap_fc(fcs) -> float:
+    """The frequency in the middle (on the log axis) of the widest empty stretch between 20 Hz, the bands and
+    20 kHz. 1 kHz when there are no bands."""
+    fcs = sorted(_clamp(float(f), FC_RANGE[0], FC_RANGE[1]) for f in fcs)
+    if not fcs:
+        return 1000.0
+    pts = [math.log10(FC_RANGE[0])] + [math.log10(f) for f in fcs] + [math.log10(FC_RANGE[1])]
+    gap, mid = max((hi - lo, (hi + lo) / 2) for lo, hi in zip(pts, pts[1:]))
+    return 10.0 ** mid
 
 
 # ---------------------------------------------------------------------------------------------- the graph
@@ -195,6 +227,11 @@ class EqGraph(QWidget):
         self._labels: list[pg.TextItem] = []
         self._nodes: list[tuple[int, float, float]] = []   # (index, log10 fc, gain) as last drawn
         self._selected = -1
+        self._sel_colour = None
+        self._label_font = QFont(style.FONT)
+        self._label_font.setPixelSize(10)
+        self._label_font.setBold(True)
+        self._label_state: list = []
         self._lim = 12
         self.set_limit(12)
         v.addWidget(self.view)
@@ -223,11 +260,13 @@ class EqGraph(QWidget):
             b = bands[self._selected]
             c = band_colour(self._selected)
             self.sel_curve.setData(GRID, model.band_response_db(self._selected, GRID))
-            self.sel_curve.setPen(_pen(c, 2))
-            self.sel_curve.setFillBrush(pg.mkBrush(style.hexa(c, 0.25)))
+            if c != self._sel_colour:                # pens and brushes only when the band colour changes
+                self._sel_colour = c
+                self.sel_curve.setPen(_pen(c, 2))
+                self.sel_curve.setFillBrush(_node_brush(style.hexa(c, 0.25)))
             self.sel_curve.setVisible(True)
             self.halo.setData(x=[math.log10(b.fc)], y=[b.gain], size=[34],
-                              brush=[pg.mkBrush(style.hexa(c, 0.22))], pen=[pg.mkPen(c, width=2)])
+                              brush=[_node_brush(style.hexa(c, 0.22))], pen=[_node_pen(c, 2)])
         else:
             self.sel_curve.setVisible(False)
             self.halo.setData(x=[], y=[])
@@ -241,8 +280,8 @@ class EqGraph(QWidget):
             xs.append(lx)
             ys.append(b.gain)
             sizes.append(22)
-            brushes.append(pg.mkBrush(style.BG if not b.enabled else c))
-            pens.append(pg.mkPen(c, width=2.5 if i == self._selected else 1.8))
+            brushes.append(_node_brush(style.BG if not b.enabled else c))
+            pens.append(_node_pen(c, 2.5 if i == self._selected else 1.8))
         self.nodes.setData(x=xs, y=ys, size=sizes, brush=brushes, pen=pens)
         self._sync_labels(bands)
 
@@ -254,20 +293,25 @@ class EqGraph(QWidget):
                 item.setVisible(False)
 
     def _sync_labels(self, bands) -> None:
-        label_font = QFont(style.FONT)
-        label_font.setPixelSize(10)
-        label_font.setBold(True)
         while len(self._labels) < len(bands):
             t = pg.TextItem("", anchor=(0.5, 0.5))
-            t.textItem.setFont(label_font)
+            t.textItem.setFont(self._label_font)
             t.setZValue(6)
             self.plot.addItem(t, ignoreBounds=True)
             self._labels.append(t)
+            self._label_state.append(None)
         while len(self._labels) > len(bands):
             self.plot.removeItem(self._labels.pop())
+            self._label_state.pop()
         for i, (b, t) in enumerate(zip(bands, self._labels)):
-            t.setText(str(i + 1))
-            t.setColor(band_colour(i) if not b.enabled else style.BG)
+            state = (i, b.enabled, b.fc, b.gain)
+            old = self._label_state[i]
+            if old == state:
+                continue
+            self._label_state[i] = state
+            if old is None or old[:2] != state[:2]:      # the text and colour only change with the number / bypass
+                t.setText(str(i + 1))
+                t.setColor(band_colour(i) if not b.enabled else BADGE_INK)
             t.setPos(math.log10(b.fc), b.gain)
 
     # ------------------------------------------------------------------ hit tests
@@ -293,14 +337,19 @@ class EqGraph(QWidget):
 
 # ---------------------------------------------------------------------------------------------- knobs
 class Knob(QWidget):
-    """A rotary control: drag up or down, wheel, double-click = default. Arc in the band colour from the default."""
+    """A raised rotary control: drag up or down, wheel, double-click = default. The value arc (band colour, with a
+    glow) runs from the default. The shadow, body, bevel and highlight are painted once per size and theme into a
+    cached pixmap; a repaint while turning only draws the arc and the pointer."""
 
     def __init__(self, lo, hi, default, colour, size, log=False, parent=None):
         super().__init__(parent)
         self.lo, self.hi, self.default, self.colour, self.log = lo, hi, default, colour, log
         self._v = default
         self._dragging = False
+        self._hover = False
         self._y = 0.0
+        self._static = None
+        self._static_key = None
         self.on_begin = self.on_value = self.on_end = None
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
@@ -317,48 +366,189 @@ class Knob(QWidget):
         return self.lo + t * (self.hi - self.lo)
 
     def set_value(self, v: float) -> None:
-        self._v = _clamp(float(v), self.lo, self.hi)
-        self.update()
+        v = _clamp(float(v), self.lo, self.hi)
+        if v != self._v:
+            self._v = v
+            self.update()
+
+    def set_colour(self, colour: str) -> None:
+        if colour != self.colour:
+            self.colour = colour
+            self.update()
 
     def value(self) -> float:
         return self._v
 
     def _emit(self, v: float) -> None:
-        self._v = _clamp(v, self.lo, self.hi)
-        self.update()
+        v = _clamp(v, self.lo, self.hi)
+        if v != self._v:
+            self._v = v
+            self.update()
         if self.on_value:
             self.on_value(self._v)
 
+    # ------------------------------------------------------------------ painting
+    def _geometry(self):
+        s = float(self.width())
+        m = max(4.0, s * 0.075)                      # room for the glow and the shadow
+        w = max(3.4, s * 0.07)                       # the track and arc width
+        r_arc = s / 2 - m - w / 2
+        r_body = r_arc - w / 2 - max(2.0, s * 0.04)
+        return s, w, r_arc, r_body
+
+    def _build_static(self, dpr: float) -> QPixmap:
+        s, w, r_arc, rb = self._geometry()
+        c = s / 2
+        light = is_light()
+        pm = QPixmap(max(1, int(s * dpr)), max(1, int(s * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        dy = s * 0.03
+        # the plate under the whole control: a soft shadow, then a recessed well the track runs in
+        r_well = r_arc + w / 2 + 1.5
+        for k in range(6, 0, -1):
+            p.setBrush(_qcolour("#000000", 0.035 if light else 0.09))
+            p.drawEllipse(QPointF(c, c + dy), r_well + k * s * 0.008, r_well + k * s * 0.008)
+        well = QLinearGradient(0, c - r_well, 0, c + r_well)
+        if light:
+            well.setColorAt(0.0, _qcolour("#000000", 0.10))
+            well.setColorAt(1.0, _qcolour("#000000", 0.02))
+        else:
+            well.setColorAt(0.0, _qcolour("#000000", 0.55))
+            well.setColorAt(1.0, _qcolour("#000000", 0.18))
+        p.setBrush(well)
+        p.drawEllipse(QPointF(c, c), r_well, r_well)
+        lip = QLinearGradient(0, c - r_well, 0, c + r_well)       # the lower edge of the well catches light
+        lip.setColorAt(0.0, _qcolour(style.INK, 0.0))
+        lip.setColorAt(1.0, _qcolour("#FFFFFF" if light else style.INK, 0.9 if light else 0.14))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(lip, 1.0))
+        p.drawEllipse(QPointF(c, c), r_well, r_well)
+        # the groove of the track
+        rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
+        groove = QPen(_qcolour("#000000", 0.11 if light else 0.5), w)
+        groove.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(groove)
+        p.drawArc(rect, 225 * 16, -270 * 16)
+        # the body: radial gradient lit from the top left
+        p.setPen(Qt.PenStyle.NoPen)
+        for k in range(7, 0, -1):
+            p.setBrush(_qcolour("#000000", 0.05 if light else 0.15))
+            p.drawEllipse(QPointF(c, c + s * 0.028), rb + k * s * 0.0075, rb + k * s * 0.0075)
+        base = QColor(style.FILL_HOVER)
+        body = QRadialGradient(QPointF(c - rb * 0.38, c - rb * 0.5), rb * 1.75)
+        if light:
+            body.setColorAt(0.0, QColor("#FFFFFF"))
+            body.setColorAt(0.5, QColor("#F1F1F5"))
+            body.setColorAt(1.0, QColor("#C9C9D0"))
+        else:
+            body.setColorAt(0.0, base.lighter(215))
+            body.setColorAt(0.45, base.lighter(112))
+            body.setColorAt(1.0, base.darker(300))
+        p.setBrush(body)
+        p.drawEllipse(QPointF(c, c), rb, rb)
+        bevel = QLinearGradient(c - rb, c - rb, c + rb, c + rb)   # the rim: bright top left, dark bottom right
+        bevel.setColorAt(0.0, _qcolour("#FFFFFF", 1.0 if light else 0.5))
+        bevel.setColorAt(0.5, _qcolour("#FFFFFF", 0.0))
+        bevel.setColorAt(1.0, _qcolour("#000000", 0.28 if light else 0.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(bevel, max(1.2, s * 0.018)))
+        p.drawEllipse(QPointF(c, c), rb - 0.6, rb - 0.6)
+        rf = rb * 0.8                                              # a slightly dished face inside the rim
+        face = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
+        face.setColorAt(0.0, _qcolour("#000000", 0.06 if light else 0.14))
+        face.setColorAt(1.0, _qcolour("#FFFFFF", 0.7 if light else 0.08))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(face)
+        p.drawEllipse(QPointF(c, c), rf, rf)
+        ring = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
+        ring.setColorAt(0.0, _qcolour("#000000", 0.18 if light else 0.5))
+        ring.setColorAt(1.0, _qcolour("#FFFFFF", 0.9 if light else 0.16))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(ring, 1.0))
+        p.drawEllipse(QPointF(c, c), rf, rf)
+        # the glossy highlight on the upper left of the body
+        clip = QPainterPath()
+        clip.addEllipse(QPointF(c, c), rb * 0.97, rb * 0.97)
+        p.setClipPath(clip)
+        gloss = QRectF(c - rb * 0.72, c - rb * 0.95, rb * 1.25, rb * 0.82)
+        spec = QLinearGradient(0, gloss.top(), 0, gloss.bottom())
+        spec.setColorAt(0.0, _qcolour("#FFFFFF", 0.85 if light else 0.5))
+        spec.setColorAt(1.0, _qcolour("#FFFFFF", 0.0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(spec)
+        p.drawEllipse(gloss)
+        p.end()
+        return pm
+
     def paintEvent(self, _ev):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), style.THEME, dpr)
+        if key != self._static_key:
+            self._static = self._build_static(dpr)
+            self._static_key = key
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        side = min(self.width(), self.height())
-        rect = QRectF(6, 6, side - 12, side - 12)
-        width = max(3.0, side / 14)
-        track = QPen(_qcolour(style.INK, 0.12), width)
-        track.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(track)
-        p.drawArc(rect, 225 * 16, -270 * 16)
-        t, td = self._to_t(self._v), self._to_t(self.default)
-        arc = QPen(QColor(self.colour), width)
-        arc.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(arc)
-        p.drawArc(rect, int((225 - 270 * td) * 16), int(round(-270 * (t - td) * 16)))
-        cx, cy, r = rect.center().x(), rect.center().y(), rect.width() / 2
-        ang = math.radians(225 - 270 * _clamp(t, 0.0, 1.0))
-        p.setPen(QPen(QColor(style.TEXT), max(1.5, side / 30)))
-        p.drawLine(QPointF(cx + 0.3 * r * math.cos(ang), cy - 0.3 * r * math.sin(ang)),
-                   QPointF(cx + 0.78 * r * math.cos(ang), cy - 0.78 * r * math.sin(ang)))
+        p.drawPixmap(0, 0, self._static)
+        s, w, r_arc, rb = self._geometry()
+        c = s / 2
+        light = is_light()
+        if self._hover or self._dragging:                          # brightens on hover
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_qcolour("#FFFFFF", 0.3 if light else (0.10 if self._dragging else 0.06)))
+            p.drawEllipse(QPointF(c, c), rb, rb)
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
+        span = int(round(-270 * (t - td) * 16))
+        colour = QColor(self.colour)
+        rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
+        if span:
+            glow = (0.40 if self._dragging else 0.26 if self._hover else 0.17) * (0.7 if light else 1.0)
+            for extra, a in ((w * 1.3, glow * 0.5), (w * 0.6, glow)):
+                pen = QPen(_qcolour(self.colour, a), w + extra)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(pen)
+                p.drawArc(rect, int((225 - 270 * td) * 16), span)
+            arc = QPen(colour, w)
+            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(arc)
+            p.drawArc(rect, int((225 - 270 * td) * 16), span)
+        ang = math.radians(225 - 270 * t)
+        ca, sa = math.cos(ang), math.sin(ang)
+        pen = QPen(_qcolour(style.TEXT, 0.92), max(1.8, s / 30))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QPointF(c + 0.28 * rb * ca, c - 0.28 * rb * sa), QPointF(c + 0.62 * rb * ca, c - 0.62 * rb * sa))
+        tip = QPointF(c + 0.76 * rb * ca, c - 0.76 * rb * sa)       # the lit dot at the tip
+        dot = max(1.7, s / 32)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(style.FILL))
-        p.drawEllipse(QPointF(cx, cy), 0.55 * r, 0.55 * r)
+        p.setBrush(_qcolour(self.colour, 0.30 if not self._dragging else 0.5))
+        p.drawEllipse(tip, dot * 2.3, dot * 2.3)
+        p.setBrush(colour)
+        p.drawEllipse(tip, dot, dot)
+        p.setBrush(_qcolour("#FFFFFF", 0.7))
+        p.drawEllipse(tip, dot * 0.4, dot * 0.4)
         p.end()
+
+    # ------------------------------------------------------------------ mouse
+    def enterEvent(self, ev):
+        self._hover = True
+        self.update()
+        super().enterEvent(ev)
+
+    def leaveEvent(self, ev):
+        self._hover = False
+        self.update()
+        super().leaveEvent(ev)
 
     def mousePressEvent(self, ev):
         if ev.button() != Qt.MouseButton.LeftButton:
             return
         self._dragging = True
         self._y = ev.position().y()
+        self.update()
         if self.on_begin:
             self.on_begin()
 
@@ -373,6 +563,7 @@ class Knob(QWidget):
     def mouseReleaseEvent(self, ev):
         if self._dragging and ev.button() == Qt.MouseButton.LeftButton:
             self._dragging = False
+            self.update()
             if self.on_end:
                 self.on_end()
 
@@ -394,24 +585,124 @@ class Knob(QWidget):
             self.on_end()
 
 
-class BandCard(QFrame):
-    """One band in the Knobs view: badge, bypass, shape, a large gain knob and small frequency and Q knobs."""
+class Badge(QWidget):
+    """The numbered colour dot of a band. Clicking it emits `clicked`. Repaints only when its state changes."""
+
+    clicked = pyqtSignal()
+
+    def __init__(self, size: int = 26, parent=None):
+        super().__init__(parent)
+        self._text = "–"
+        self._colour = None
+        self.setFixedSize(size, size)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_state(self, text: str, colour: str | None) -> None:
+        if text != self._text or colour != self._colour:
+            self._text, self._colour = text, colour
+            self.update()
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self._colour:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_qcolour("#000000", 0.2))
+            p.drawEllipse(r.translated(0, 1))
+            g = QRadialGradient(QPointF(r.center().x() - r.width() * 0.15, r.top() + r.height() * 0.25), r.width() * 0.9)
+            g.setColorAt(0.0, QColor(self._colour).lighter(125))
+            g.setColorAt(1.0, QColor(self._colour))
+            p.setBrush(g)
+            p.drawEllipse(r)
+            p.setPen(QColor(BADGE_INK))
+        else:
+            p.setPen(QPen(_qcolour(style.INK, 0.2), 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r)
+            p.setPen(QColor(style.TEXT_3))
+        font = QFont(self.font())
+        font.setPixelSize(max(10, int(self.height() * 0.46)))
+        font.setWeight(QFont.Weight.DemiBold)
+        p.setFont(font)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
+        p.end()
+
+
+class BandRow(QWidget):
+    """Lays its children out in one row that fills the width: each gets an equal share between `min_w` and `max_w`;
+    when they do not fill the row they are centred. Narrower than the minimum, the scroll area scrolls."""
+
+    def __init__(self, min_w: int, max_w: int, gap: int = 0, parent=None):
+        super().__init__(parent)
+        self.min_w, self.max_w, self.gap = min_w, max_w, gap
+        self.items: list[QWidget] = []
+
+    def add(self, widget: QWidget) -> None:
+        widget.setParent(self)
+        self.items.append(widget)
+        widget.show()
+        self.relayout()
+
+    def clear(self) -> None:
+        for w in self.items:
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+        self.items = []
+
+    def minimumSizeHint(self):
+        n = len(self.items)
+        return QSize(n * self.min_w + max(0, n - 1) * self.gap, 0)
+
+    def sizeHint(self):
+        n = len(self.items)
+        return QSize(n * self.max_w + max(0, n - 1) * self.gap, 200)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self.relayout()
+
+    def relayout(self) -> None:
+        n = len(self.items)
+        if not n:
+            return
+        avail = self.width()
+        each = int(_clamp((avail - (n - 1) * self.gap) / n, self.min_w, self.max_w))
+        x = max(0, (avail - (n * each + (n - 1) * self.gap)) // 2)
+        for w in self.items:
+            w.setGeometry(x, 0, each, self.height())
+            x += each + self.gap
+
+
+class BandCard(RaisedFrame):
+    """One band in the Knobs view: badge, reset, bypass, shape, a large gain knob and small frequency and Q knobs.
+    update_from() touches only the widgets whose value changed, so a drag costs almost nothing."""
 
     def __init__(self, editor: "EqEditor", index: int):
-        super().__init__()
+        super().__init__(14)
         self.setObjectName("bandCard")
-        self.setMinimumWidth(158)
         self.index = index
+        self._key = None
+        self._last = {}
+        pad = self.PAD + 9
         v = QVBoxLayout(self)
-        v.setContentsMargins(12, 10, 12, 12)
+        v.setContentsMargins(pad, self.TOP_INSET + 9, pad, self.BOTTOM_INSET + 9)
         v.setSpacing(6)
         top = QHBoxLayout()
-        self.badge = QPushButton(str(index + 1))
-        self.badge.setFixedSize(26, 26)
-        self.badge.setCursor(Qt.CursorShape.PointingHandCursor)
+        top.setSpacing(4)
+        self.badge = Badge(26)
         self.badge.setToolTip("Select this band")
-        self.badge.clicked.connect(lambda _c=False: editor.select(self.index))
+        self.badge.clicked.connect(lambda: editor.select(self.index))
         top.addWidget(self.badge)
+        self.reset_btn = button("↺", lambda: editor.reset_band(self.index), "plain",
+                                "Reset this band: 0 dB and Q 1.0 (frequency and shape stay)")
+        self.reset_btn.setFixedSize(26, 26)
+        top.addWidget(self.reset_btn)
         top.addStretch(1)
         self.bypass = QCheckBox("Bypass")
         self.bypass.setToolTip("Leave this band out of the EQ")
@@ -427,7 +718,7 @@ class BandCard(QFrame):
         gain_cap = label("Gain", "caption")
         gain_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(gain_cap)
-        self.gain_knob = self._knob(editor, "gain", GAIN_RANGE, 0.0, 86, log=False)
+        self.gain_knob = self._knob(editor, "gain", GAIN_RANGE, 0.0, 92, log=False)
         v.addWidget(self.gain_knob, alignment=Qt.AlignmentFlag.AlignCenter)
         self.gain_lbl = label("", "secondary")
         self.gain_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -436,8 +727,8 @@ class BandCard(QFrame):
         small = QGridLayout()
         small.setHorizontalSpacing(4)
         small.setVerticalSpacing(2)
-        self.fc_knob = self._knob(editor, "fc", FC_RANGE, 1000.0, 46, log=True)
-        self.q_knob = self._knob(editor, "q", Q_RANGE, 1.0, 46, log=True)
+        self.fc_knob = self._knob(editor, "fc", FC_RANGE, 1000.0, 54, log=True)
+        self.q_knob = self._knob(editor, "q", Q_RANGE, 1.0, 54, log=True)
         for col, (title, knob) in enumerate((("Freq (Hz)", self.fc_knob), ("Width (Q)", self.q_knob))):
             cap = label(title, "caption")
             cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -457,28 +748,82 @@ class BandCard(QFrame):
         knob.on_end = editor.end_edit
         return knob
 
+    def _set_text(self, lbl: QLabel, text: str) -> None:
+        if self._last.get(id(lbl)) != text:
+            self._last[id(lbl)] = text
+            lbl.setText(text)
+
     def update_from(self, i: int, b, selected: bool) -> None:
+        key = (i, b.type, b.fc, b.gain, b.q, b.enabled, selected)
+        if key == self._key:
+            return
+        old, self._key = self._key, key
         colour = band_colour(i)
         self.index = i
-        self.setStyleSheet(f"QFrame#bandCard {{ background: {style.CARD}; border-radius: 12px; "
-                           f"border: 1px solid {colour if selected else style.CARD_BORDER}; }}")
-        self.badge.setText(str(i + 1))
-        self.badge.setStyleSheet(f"QPushButton {{ background: {colour}; color: {style.BG}; border: none; "
-                                 f"border-radius: 13px; font-weight: 600; padding: 0; }}")
-        self.bypass.setChecked(not b.enabled)
-        self.shape.setCurrentIndex(next(n for n, (code, _s) in enumerate(SHAPES) if code == b.type))
-        self.gain_knob.set_value(b.gain)
-        self.fc_knob.set_value(b.fc)
-        self.q_knob.set_value(b.q)
-        self.gain_lbl.setText(f"{b.gain:+.1f} dB")
-        self.fc_lbl.setText(_hz_text(b.fc))
-        self.q_lbl.setText(f"{b.q:.2f}")
-        self.gain_knob.colour = colour
-        self.fc_knob.colour = colour
-        self.q_knob.colour = colour
-        self.gain_knob.update()
-        self.fc_knob.update()
-        self.q_knob.update()
+        self.set_accent(colour if selected else None)
+        self.badge.set_state(str(i + 1), colour)
+        if old is None or old[3] != b.gain or old[4] != b.q:
+            self.reset_btn.setEnabled(b.gain != 0.0 or b.q != 1.0)
+        if self.bypass.isChecked() != (not b.enabled):
+            self.bypass.setChecked(not b.enabled)
+        shape = next(n for n, (code, _s) in enumerate(SHAPES) if code == b.type)
+        if self.shape.currentIndex() != shape:
+            self.shape.setCurrentIndex(shape)
+        for knob, value in ((self.gain_knob, b.gain), (self.fc_knob, b.fc), (self.q_knob, b.q)):
+            knob.set_colour(colour)
+            knob.set_value(value)
+        self._set_text(self.gain_lbl, f"{b.gain:+.1f} dB")
+        self._set_text(self.fc_lbl, _hz_text(b.fc))
+        self._set_text(self.q_lbl, f"{b.q:.2f}")
+
+
+class FaderColumn(RaisedFrame):
+    """One band in the Faders view: badge, gain, a vertical slider and the frequency."""
+
+    def __init__(self, editor: "EqEditor", i: int):
+        super().__init__(12)
+        self._key = None
+        pad = self.PAD + 4
+        v = QVBoxLayout(self)
+        v.setContentsMargins(pad, self.TOP_INSET + 8, pad, self.BOTTOM_INSET + 8)
+        v.setSpacing(4)
+        self.index = i
+        self.badge = Badge(24)
+        self.badge.clicked.connect(lambda: editor.select(self.index))
+        v.addWidget(self.badge, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.gain = label("", "secondary")
+        self.gain.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(self.gain)
+        self.slider = QSlider(Qt.Orientation.Vertical)
+        self.slider.setRange(int(GAIN_RANGE[0] * 10), int(GAIN_RANGE[1] * 10))
+        self.slider.setPageStep(10)
+        self.slider.setMinimumHeight(180)
+        self.slider.valueChanged.connect(lambda val: editor._fader_moved(self.index, val))
+        self.slider.sliderPressed.connect(editor.begin_edit)
+        self.slider.sliderReleased.connect(editor.end_edit)
+        v.addWidget(self.slider, stretch=1, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.fc = label("", "caption")
+        self.fc.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(self.fc)
+
+    def __getitem__(self, name: str):
+        """Dict-style access to the parts (frame, slider, gain, fc), as the Faders view once kept them."""
+        return {"frame": self, "slider": self.slider, "gain": self.gain, "fc": self.fc}[name]
+
+    def update_from(self, i: int, b, selected: bool) -> None:
+        key = (i, b.gain, b.fc, selected)
+        if key == self._key:
+            return
+        self._key = key
+        self.index = i
+        colour = band_colour(i)
+        self.set_accent(colour if selected else None)
+        self.badge.set_state(str(i + 1), colour)
+        value = int(round(b.gain * 10))
+        if self.slider.value() != value:
+            self.slider.setValue(value)
+        self.gain.setText(f"{b.gain:+.1f}")
+        self.fc.setText(_hz_text(b.fc))
 
 
 # ---------------------------------------------------------------------------------------------- editor
@@ -505,13 +850,35 @@ class EqEditor(QWidget):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(400)
         self._save_timer.timeout.connect(self.save_now)
-        self._live_timer = QTimer(self)            # at most one heavy refresh per ~frame during a drag
+        self._live_timer = QTimer(self)            # at most one heavy refresh per screen frame during a drag
         self._live_timer.setSingleShot(True)
-        self._live_timer.setInterval(16)
+        self._live_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._live_timer.timeout.connect(self._live_tick)
         self._live_dirty = False
+        self._audio_timer = QTimer(self)           # the audio engine hears at most ~30 updates a second during a drag
+        self._audio_timer.setSingleShot(True)
+        self._audio_timer.setInterval(33)
+        self._audio_timer.timeout.connect(self._audio_tick)
+        self._audio_dirty = False
+        self._removed: list = []                   # bands taken out this session, newest last ("Add band" brings them back)
+        self._loaded = self._snapshot()            # the EQ as last loaded (start, preset, fit, device, file): Restore
+        self._last_counts = None
         self._build()
         self.refresh()
+
+    def _snapshot(self) -> tuple:
+        return (self.model.preamp, [replace(b) for b in self.model.bands])
+
+    def _differs_from_loaded(self) -> bool:
+        return self.model.preamp != self._loaded[0] or self.model.bands != self._loaded[1]
+
+    def _live_interval(self) -> int:
+        """Milliseconds between heavy redraws while dragging: one screen frame (4 ms on a 240 Hz monitor)."""
+        try:
+            rate = float(self.screen().refreshRate())
+        except Exception:  # noqa: BLE001 - no screen yet (offscreen, being built): assume a fast one
+            rate = 0.0
+        return max(2, min(16, int(1000.0 / rate))) if rate >= 30 else 4
 
     # ------------------------------------------------------------------ persistence
     def _restore(self) -> ManualEq:
@@ -583,10 +950,16 @@ class EqEditor(QWidget):
         title = label("Manual EQ", "cardTitle")
         row.addWidget(title)
         row.addSpacing(10)
-        self.undo_btn = button("Undo", self.undo, None, "Undo (Ctrl+Z)")
-        self.redo_btn = button("Redo", self.redo, None, "Redo (Ctrl+Y)")
-        row.addWidget(self.undo_btn)
-        row.addWidget(self.redo_btn)
+        self.undo_btn = button("↶  Undo", self.undo, None, "Undo the last change (Ctrl+Z)")
+        self.redo_btn = button("↷  Redo", self.redo, None, "Redo the change you undid (Ctrl+Y or Ctrl+Shift+Z)")
+        self.restore_btn = button("Restore", self.restore_loaded, None,
+                                  "Bring back the EQ as it was when it was last loaded (start-up, a preset, a fit, "
+                                  "the device or a file). One undo step. Disabled while nothing differs.")
+        self.reset_btn = button("Reset", self.reset_all, None,
+                                "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB (asks first, one undo step)")
+        for b in (self.undo_btn, self.redo_btn, self.restore_btn, self.reset_btn):
+            b.setMinimumHeight(32)
+            row.addWidget(b)
         self.load_btn = QToolButton()
         self.load_btn.setText("Load from fit  ▾")
         self.load_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -619,7 +992,7 @@ class EqEditor(QWidget):
         m = QMenu(self)
         m.addAction("Flatten (all gains to 0 dB)", lambda _c=False: self._do(self.model.flatten))
         m.addAction("Sort by frequency", lambda _c=False: self._do(self.model.sort))
-        m.addAction("Reset (no bands, preamp 0 dB)", lambda _c=False: self._do(self.model.reset))
+        m.addAction("Clear all bands (no bands, preamp 0 dB)", lambda _c=False: self._do(self.model.reset))
         m.addSeparator()
         m.addAction("Save as preset…", lambda _c=False: self.save_as_preset())
         m.addSeparator()
@@ -641,9 +1014,7 @@ class EqEditor(QWidget):
         row.setContentsMargins(0, 4, 0, 0)
         row.setSpacing(12)
         row.addWidget(label("Band", "sectionLabel"))
-        self.badge = QLabel("–")
-        self.badge.setFixedSize(30, 30)
-        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge = Badge(30)
         row.addWidget(self.badge)
         self.prev_btn = button("‹", lambda: self.select(self.selected - 1), "plain", "Previous band")
         self.next_btn = button("›", lambda: self.select(self.selected + 1), "plain", "Next band")
@@ -705,35 +1076,31 @@ class EqEditor(QWidget):
         self.band_card = Card("Band controls", "")
         self.count_lbl = self.band_card.caption_lbl
         self.count_lbl.setVisible(True)
-        self.add_btn = button("+ Add band", self.add_band, "tinted", MAX_BANDS_TEXT)
+        self.add_btn = button("+ Add band", self.add_band, "tinted", ADD_TEXT)
         self.band_card.header.addWidget(self.add_btn)
         self.view_seg = Segmented(["Knobs", "Faders", "Table"])
         self.view_seg.clicked.connect(self._show_view)
         self.band_card.header.addWidget(self.view_seg)
 
         self.stack = QStackedWidget()
-        # Knobs: a horizontal row of band cards
-        self.knob_host = QWidget()
-        self.knob_row = QHBoxLayout(self.knob_host)
-        self.knob_row.setContentsMargins(0, 0, 0, 0)
-        self.knob_row.setSpacing(10)
+        # Knobs: one raised card per band, sharing the full width
+        self.knob_host = BandRow(CARD_MIN_W, CARD_MAX_W, gap=-2)
         knobs = QScrollArea()
+        knobs.setFrameShape(QFrame.Shape.NoFrame)
         knobs.setWidgetResizable(True)
         knobs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         knobs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         knobs.setWidget(self.knob_host)
-        knobs.setMinimumHeight(330)
+        knobs.setMinimumHeight(372)
         self.stack.addWidget(knobs)
-        # Faders: vertical sliders side by side
-        self.fader_host = QWidget()
-        self.fader_row = QHBoxLayout(self.fader_host)
-        self.fader_row.setContentsMargins(0, 0, 0, 0)
-        self.fader_row.setSpacing(6)
+        # Faders: vertical sliders, the same way
+        self.fader_host = BandRow(FADER_MIN_W, FADER_MAX_W, gap=-2)
         faders = QScrollArea()
+        faders.setFrameShape(QFrame.Shape.NoFrame)
         faders.setWidgetResizable(True)
         faders.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         faders.setWidget(self.fader_host)
-        faders.setMinimumHeight(330)
+        faders.setMinimumHeight(372)
         self.stack.addWidget(faders)
         # Table
         self.table = QTableWidget(0, 7)
@@ -790,29 +1157,48 @@ class EqEditor(QWidget):
         if not live:
             self._live_timer.stop()
             self._live_dirty = False
-            self._refresh_heavy()
+            self._refresh_heavy(False)
         elif self._live_timer.isActive():
             self._live_dirty = True            # the timer's tick will draw the latest state
         else:
-            self._refresh_heavy()
-            self._live_timer.start()
+            self._refresh_heavy(True)
+            self._live_timer.start(self._live_interval())
 
     def _live_tick(self) -> None:
         if self._live_dirty:
             self._live_dirty = False
-            self._refresh_heavy()
-            self._live_timer.start()           # keep the cadence while the drag continues
+            self._refresh_heavy(True)
+            self._live_timer.start(self._live_interval())    # keep the cadence while the drag continues
 
-    def _refresh_heavy(self) -> None:
-        """The costly part of a refresh: graph redraw, clipping search, audio publish."""
+    def _refresh_heavy(self, live: bool = False) -> None:
+        """The costly part of a refresh: graph redraw, clipping search, audio publish. While dragging (`live`) the
+        clipping search is skipped (the preamp readout catches up when the drag ends) and audio is coalesced."""
         self._busy += 1
         try:
             self.graph.redraw(self.model, self.selected, self._pair_curves())
-            self._refresh_preamp()
+            self._refresh_preamp(search=not live)
         finally:
             self._busy -= 1
         if self._active:
+            if live:
+                self._publish_audio_soon()
+            else:
+                self._audio_timer.stop()
+                self._audio_dirty = False
+                self._publish_audio()
+
+    def _publish_audio_soon(self) -> None:
+        if self._audio_timer.isActive():
+            self._audio_dirty = True
+        else:
             self._publish_audio()
+            self._audio_timer.start()
+
+    def _audio_tick(self) -> None:
+        if self._audio_dirty:
+            self._audio_dirty = False
+            self._publish_audio()
+            self._audio_timer.start()
 
     def _clamp_selection(self) -> None:
         n = len(self.model.bands)
@@ -825,18 +1211,19 @@ class EqEditor(QWidget):
         self.prev_btn.setEnabled(self.selected > 0)
         self.next_btn.setEnabled(has and self.selected < len(bands) - 1)
         if not has:
-            self.badge.setText("–")
-            self.badge.setStyleSheet("")
+            self.badge.set_state("–", None)
             return
         b = bands[self.selected]
-        colour = band_colour(self.selected)
-        self.badge.setText(str(self.selected + 1))
-        self.badge.setStyleSheet(f"background: {colour}; color: {style.BG}; border-radius: 15px; font-weight: 600;")
-        self.shape_combo.setCurrentIndex(next(n for n, (c, _s) in enumerate(SHAPES) if c == b.type))
-        self.fc_spin.spin.setValue(b.fc)
-        self.gain_spin.spin.setValue(b.gain)
-        self.q_spin.spin.setValue(b.q)
-        self.bypass_switch.setChecked(not b.enabled)
+        self.badge.set_state(str(self.selected + 1), band_colour(self.selected))
+        shape = next(n for n, (c, _s) in enumerate(SHAPES) if c == b.type)
+        if self.shape_combo.currentIndex() != shape:
+            self.shape_combo.setCurrentIndex(shape)
+        for box, value in ((self.fc_spin, b.fc), (self.gain_spin, b.gain), (self.q_spin, b.q)):
+            spin = box.spin
+            if spin.value() != round(value, spin.decimals()):
+                spin.setValue(value)
+        if self.bypass_switch.isChecked() != (not b.enabled):
+            self.bypass_switch.setChecked(not b.enabled)
 
     def _refresh_views(self, live: bool) -> None:
         n = len(self.model.bands)
@@ -845,69 +1232,31 @@ class EqEditor(QWidget):
         for i, b in enumerate(self.model.bands):
             sel = i == self.selected
             self._cards[i].update_from(i, b, sel)
-            fader = self._faders[i]
-            fader["slider"].setValue(int(round(b.gain * 10)))
-            fader["gain"].setText(f"{b.gain:+.1f}")
-            fader["fc"].setText(_hz_text(b.fc))
-            fader["frame"].setStyleSheet(
-                f"QFrame {{ background: {style.rgba(band_colour(i), 0.12) if sel else 'transparent'}; "
-                f"border-radius: 8px; }}")
+            self._faders[i].update_from(i, b, sel)
         if not live:
             self._update_table()
         enabled = sum(1 for b in self.model.bands if b.enabled)
-        self.count_lbl.setText(f"{n} band{'s' if n != 1 else ''} · {enabled} enabled")
-        full = n >= MAX_BANDS
-        self.add_btn.setEnabled(not full)
-        self.add_btn.setToolTip(MAX_BANDS_TEXT if full else "Add a band at 1 kHz")
+        if self._last_counts != (n, enabled):
+            self._last_counts = (n, enabled)
+            self.count_lbl.setText(f"{n} band{'s' if n != 1 else ''} · {enabled} enabled")
+            full = n >= MAX_BANDS
+            self.add_btn.setEnabled(not full)
+            self.add_btn.setToolTip(MAX_BANDS_TEXT if full else ADD_TEXT)
 
     def _rebuild_views(self) -> None:
         """The band views for the current band count (only when the count changes; values update in place)."""
-        for layout in (self.knob_row, self.fader_row):
-            while layout.count():
-                item = layout.takeAt(0)
-                w = item.widget()
-                if w is not None:
-                    w.deleteLater()
+        self.knob_host.clear()
+        self.fader_host.clear()
         self._cards = []
         self._faders = []
         for i in range(len(self.model.bands)):
             card = BandCard(self, i)
-            self.knob_row.addWidget(card)
+            self.knob_host.add(card)
             self._cards.append(card)
-            self._faders.append(self._make_fader(i))
-        self.knob_row.addStretch(1)
-        self.fader_row.addStretch(1)
+            fader = FaderColumn(self, i)
+            self.fader_host.add(fader)
+            self._faders.append(fader)
         self._rebuild_table()
-
-    def _make_fader(self, i: int) -> dict:
-        frame = QFrame()
-        frame.setFixedWidth(60)
-        v = QVBoxLayout(frame)
-        v.setContentsMargins(4, 6, 4, 6)
-        v.setSpacing(4)
-        badge = QPushButton(str(i + 1))
-        badge.setFixedSize(24, 24)
-        badge.setCursor(Qt.CursorShape.PointingHandCursor)
-        badge.setStyleSheet(f"QPushButton {{ background: {band_colour(i)}; color: {style.BG}; border: none; "
-                            f"border-radius: 12px; font-weight: 600; padding: 0; }}")
-        badge.clicked.connect(lambda _c=False, n=i: self.select(n))
-        v.addWidget(badge, alignment=Qt.AlignmentFlag.AlignHCenter)
-        gain = label("", "secondary")
-        gain.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(gain)
-        slider = QSlider(Qt.Orientation.Vertical)
-        slider.setRange(int(GAIN_RANGE[0] * 10), int(GAIN_RANGE[1] * 10))
-        slider.setPageStep(10)
-        slider.setMinimumHeight(180)
-        slider.valueChanged.connect(lambda val, n=i: self._fader_moved(n, val))
-        slider.sliderPressed.connect(self.begin_edit)
-        slider.sliderReleased.connect(self.end_edit)
-        v.addWidget(slider, stretch=1, alignment=Qt.AlignmentFlag.AlignHCenter)
-        fc = label("", "caption")
-        fc.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(fc)
-        self.fader_row.addWidget(frame)
-        return {"frame": frame, "slider": slider, "gain": gain, "fc": fc}
 
     def _rebuild_table(self) -> None:
         for r in range(self.table.rowCount()):
@@ -959,11 +1308,15 @@ class EqEditor(QWidget):
             self.table.item(r, 0).setBackground(_qcolour(band_colour(r), 0.18)
                                                 if r == self.selected else QColor(0, 0, 0, 0))
 
-    def _refresh_preamp(self) -> None:
+    def _refresh_preamp(self, search: bool = True) -> None:
         pre = self.model.preamp
         if self.preamp_slider.value() != int(round(pre * 10)):
             self.preamp_slider.setValue(int(round(pre * 10)))
-        self.preamp_value.setText(f"{pre:.1f} dB")
+        text = f"{pre:.1f} dB"
+        if self.preamp_value.text() != text:
+            self.preamp_value.setText(text)
+        if not search:
+            return
         over = self.model.clipping_over_db()
         clipping = over > 0.05
         self.clip_lbl.setVisible(clipping)
@@ -974,6 +1327,7 @@ class EqEditor(QWidget):
     def _refresh_header(self) -> None:
         self.undo_btn.setEnabled(self.model.can_undo)
         self.redo_btn.setEnabled(self.model.can_redo)
+        self.restore_btn.setEnabled(self._differs_from_loaded())
 
     def _pair_curves(self) -> dict | None:
         """Target and source + this EQ from the workspace the overlay reads, when both are loaded."""
@@ -1039,9 +1393,23 @@ class EqEditor(QWidget):
         if len(self.model.bands) >= MAX_BANDS:
             self._status(MAX_BANDS_TEXT)
             return
-        i = self._do(self.model.add, 1000.0)
+        fc, kind, gain, q, enabled, brought_back = self._next_band()
+        i = self._do(self.model.add, fc, kind, gain, q, enabled)
         if i is not None:
             self.select(i)
+            if brought_back:
+                self._status(f"Brought back the band you removed: {SHAPE_NAME[kind]}, {fc:.0f} Hz, {gain:+.1f} dB.")
+
+    def _next_band(self) -> tuple:
+        """What "Add band" adds: the band removed last (skipping any whose frequency now sits within 1/6 octave of
+        a band that is there), or else a flat peak in the middle of the widest empty stretch of the axis."""
+        fcs = [b.fc for b in self.model.bands]
+        for k in range(len(self._removed) - 1, -1, -1):
+            r = self._removed[k]
+            if all(abs(math.log2(r.fc / f)) >= COLLIDE_OCTAVES for f in fcs):
+                del self._removed[k]
+                return r.fc, r.type, r.gain, r.q, r.enabled, True
+        return largest_gap_fc(fcs), "PK", 0.0, 1.0, True, False
 
     def _add_at(self, fc: float, gain: float) -> None:
         if len(self.model.bands) >= MAX_BANDS:
@@ -1052,6 +1420,9 @@ class EqEditor(QWidget):
             self.select(i)
 
     def remove_band(self, i: int) -> None:
+        if 0 <= i < len(self.model.bands):
+            self._removed.append(replace(self.model.bands[i]))     # remembered for the next "Add band"
+            del self._removed[:-24]
         self._do(self.model.remove, i)
         self.selected = min(i, len(self.model.bands) - 1)
         self.refresh()
@@ -1183,8 +1554,11 @@ class EqEditor(QWidget):
         else:
             self._status("Nothing to redo.")
 
-    def _replace(self, new: ManualEq) -> None:
-        """Make `new` the EQ: one undo step, so Undo brings the old one back."""
+    def _replace(self, new: ManualEq, remember: bool = True) -> None:
+        """Make `new` the EQ: one undo step, so Undo brings the old one back. It also becomes what Restore brings
+        back (every way of loading an EQ ends here), unless `remember` is False (Restore itself)."""
+        if remember:
+            self._loaded = (new.preamp, [replace(b) for b in new.bands])
         self.begin_edit()
         try:
             self.model.reset()
@@ -1195,6 +1569,44 @@ class EqEditor(QWidget):
             self.end_edit()
         self.selected = 0 if self.model.bands else -1
         self.refresh()
+
+    def restore_loaded(self) -> None:
+        """Back to the EQ as it was when last loaded (one undo step)."""
+        if not self._differs_from_loaded():
+            return
+        preamp, bands = self._loaded
+        self._replace(ManualEq(bands, preamp), remember=False)
+        self._status("Restored the EQ as it was when you loaded it. Undo brings your edits back.")
+
+    def reset_all(self) -> None:
+        """Every band to 0 dB with Q 1.0, preamp 0 dB (after asking; one undo step)."""
+        if not self.model.bands and self.model.preamp == 0.0:
+            return
+        answer = QMessageBox.question(
+            self, "Reset the EQ", "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? "
+            "Frequencies and shapes stay. You can undo this.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.begin_edit()
+        try:
+            for i in range(len(self.model.bands)):
+                self.model.set_field(i, "gain", 0.0)
+                self.model.set_field(i, "q", 1.0)
+            self.model.set_preamp(0.0)
+        finally:
+            self.end_edit()
+        self._status("Reset every band to 0 dB, Q 1.0 and the preamp to 0 dB.")
+
+    def reset_band(self, i: int) -> None:
+        """One band back to 0 dB and Q 1.0 (frequency, shape and bypass stay): one undo step."""
+        if not (0 <= i < len(self.model.bands)):
+            return
+        self.begin_edit()
+        try:
+            self.model.set_field(i, "gain", 0.0)
+            self.model.set_field(i, "q", 1.0)
+        finally:
+            self.end_edit()
 
     def load_fit(self, kind: str) -> None:
         ws = self.workspaces.get(kind)

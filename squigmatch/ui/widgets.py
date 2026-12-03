@@ -1,8 +1,8 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
     QVBoxLayout, QWidget,
@@ -208,3 +208,106 @@ def button(text: str, slot, name: str | None = None, tip: str | None = None) -> 
 def repolish(widget):
     widget.style().unpolish(widget)
     widget.style().polish(widget)
+
+
+def is_light() -> bool:
+    return style.THEME == "light"
+
+
+def mix(a: str, b: str, t: float) -> QColor:
+    """The colour t of the way from hex colour a to hex colour b."""
+    ca, cb = QColor(a), QColor(b)
+    return QColor(int(ca.red() + (cb.red() - ca.red()) * t), int(ca.green() + (cb.green() - ca.green()) * t),
+                  int(ca.blue() + (cb.blue() - ca.blue()) * t))
+
+
+def alpha(colour, a: float) -> QColor:
+    """A copy of `colour` (hex string or QColor) with alpha 0..1."""
+    c = QColor(colour)
+    c.setAlphaF(max(0.0, min(1.0, a)))
+    return c
+
+
+class RaisedFrame(QFrame):
+    """A raised panel painted by hand: soft drop shadow, a gentle top-lit gradient and a hairline edge that is
+    lighter on top. The whole look is one pixmap cached per size, theme and pixel ratio, so a repaint (a knob
+    turning inside) is a single blit. Leave PAD (plus the inset below) around the contents in the layout."""
+
+    PAD = 9           # room for the shadow on the left, right and top
+    TOP_INSET = 6     # the body starts this far from the top (the shadow falls downwards)
+    BOTTOM_INSET = 12
+
+    def __init__(self, radius: float = 12, parent=None):
+        super().__init__(parent)
+        self._radius = radius
+        self._accent = None
+        self._cache = None
+        self._cache_key = None
+
+    def set_accent(self, colour) -> None:
+        """Outline the panel in `colour` (None: no accent). Repaints only when it changed."""
+        if colour != self._accent:
+            self._accent = colour
+            self.update()
+
+    def body_rect(self) -> QRectF:
+        return QRectF(self.PAD, self.TOP_INSET, self.width() - 2 * self.PAD,
+                      self.height() - self.TOP_INSET - self.BOTTOM_INSET)
+
+    def _build(self, dpr: float) -> QPixmap:
+        w, h = self.width(), self.height()
+        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = self.body_rect()
+        r = self._radius
+        light = is_light()
+        p.setPen(Qt.PenStyle.NoPen)
+        layers = 9
+        each = (0.03 if light else 0.085)
+        for k in range(layers, 0, -1):          # the soft shadow: stacked, growing, faint rounded rectangles
+            p.setBrush(alpha("#000000", each))
+            p.drawRoundedRect(body.translated(0, 3).adjusted(-k * 0.8, -k * 0.8, k * 0.8, k * 0.8), r + k * 0.8,
+                              r + k * 0.8)
+        grad = QLinearGradient(body.topLeft(), body.bottomLeft())
+        if light:
+            grad.setColorAt(0.0, QColor(style.CARD))
+            grad.setColorAt(1.0, QColor(style.BG))
+        else:
+            grad.setColorAt(0.0, mix(style.CARD, style.INK, 0.10))
+            grad.setColorAt(1.0, mix(style.CARD, style.INK, 0.035))
+        p.setBrush(grad)
+        p.drawRoundedRect(body, r, r)
+        edge = body.adjusted(0.5, 0.5, -0.5, -0.5)
+        if self._accent:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(alpha(self._accent, 0.22), 5))
+            p.drawRoundedRect(edge, r, r)
+            p.setPen(QPen(QColor(self._accent), 1.6))
+            p.drawRoundedRect(edge, r, r)
+        else:
+            rim = QLinearGradient(body.topLeft(), body.bottomLeft())
+            if light:
+                rim.setColorAt(0.0, mix(style.CARD_BORDER, "#FFFFFF", 0.6))
+                rim.setColorAt(1.0, QColor(style.SEPARATOR))
+            else:
+                rim.setColorAt(0.0, alpha(style.INK, 0.24))
+                rim.setColorAt(0.45, alpha(style.INK, 0.07))
+                rim.setColorAt(1.0, alpha(style.INK, 0.05))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(rim, 1.0))
+            p.drawRoundedRect(edge, r, r)
+        p.end()
+        return pm
+
+    def paintEvent(self, _event):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr, style.THEME, self._accent)
+        if key != self._cache_key:
+            self._cache = self._build(dpr)
+            self._cache_key = key
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()

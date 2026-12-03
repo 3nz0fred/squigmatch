@@ -183,7 +183,8 @@ class DeviceTabTests(unittest.TestCase):
             from squigmatch.hwpeq import service
             eq = HwEq((HwBand("PK", 3000.0, 4.0, 1.0), HwBand("PK", 200.0, -2.0, 1.0), HwBand("PK", 9000.0, 1.0, 2.0)),
                       -2.0)
-            service.remember_slot(tab.info(), b.id, eq, "written")
+            tab._remember(tab.info(), b.id, eq, "written")   # as after a write: cache cleared, cards rebuilt
+            tab._fill_slots()
             tab.select_slot(a.id); tab.select_slot(b.id)
             assert tab.empty_overlay.isHidden() and tab.bands_tbl.rowCount() == 3
             assert "Remembered from your write" in tab.eq_card.caption_lbl.text()
@@ -315,6 +316,65 @@ class DeviceTabTests(unittest.TestCase):
             first = [s for s in tab.info().slots if s.writable][0]
             tab.slot_cards[first.id].pencil.click()
             assert tab.slot_cards[first.id].name_lbl.text() == "Rock"
+            print("OK")
+        """)
+
+
+
+    def test_undo_slot_switch_write_and_reset(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+            QMessageBox.warning = staticmethod(lambda *a, **k: None)
+            info = tab.info()
+            user1, user2 = [s for s in info.slots if s.writable][:2]
+            assert tab.active_slot == user1.id and not tab.undo_btn.isEnabled()
+            # switching slots: Undo goes back
+            tab.activate(user2.id)
+            wait_for(lambda: tab.active_slot == user2.id and not tab.busy)
+            assert tab.undo_btn.isEnabled() and "USER1" in tab.undo_btn.toolTip(), tab.undo_btn.toolTip()
+            tab.undo()
+            wait_for(lambda: tab.active_slot == user1.id and not tab.busy)
+            assert not tab.undo_btn.isEnabled(), "an undo is not itself recorded"
+            # a write: Undo restores the slot's old EQ and the slot that was playing
+            before = sim.saved[user1.id]
+            ed = w.eq_editor
+            ed.model.reset()
+            ed.model.add(2000.0, "PK", 4.0, 1.5)
+            auto_fit_dialog("write")
+            tab.select_slot(user2.id)
+            tab.write_editor()
+            wait_for(lambda: tab.active_slot == user2.id and not tab.busy and tab.undo_btn.isEnabled())
+            written = sim.saved[user2.id]
+            assert any(abs(b.gain - 4.0) < 0.05 for b in written.bands)
+            tab.undo()
+            wait_for(lambda: tab.active_slot == user1.id and not tab.busy)
+            assert user2.id not in sim.saved or not any(abs(b.gain - 4.0) < 0.05 for b in sim.saved[user2.id].bands)
+            assert sim.saved[user1.id] == before
+            # reset to flat, then undo it
+            tab.select_slot(user1.id)
+            tab.reset_slot()
+            wait_for(lambda: not tab.busy and tab.undo_btn.isEnabled())
+            assert all(b.gain == 0 for b in sim.saved[user1.id].bands)
+            tab.undo()
+            wait_for(lambda: not tab.busy and sim.saved[user1.id] == before)
+            assert tab.restore_btn.isEnabled()
+            print("OK")
+        """)
+
+    def test_background_scan_never_disables_controls(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            states = []
+            real = tab._sync
+            tab._sync = lambda: (states.append(tab.busy), real())
+            tab._scan(quiet=True)
+            assert tab._scanning and not tab.busy
+            wait_for(lambda: not tab._scanning)
+            assert not any(states), states
+            assert tab.write_btn.isEnabled()
             print("OK")
         """)
 

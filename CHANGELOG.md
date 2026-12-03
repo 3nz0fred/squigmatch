@@ -22,7 +22,16 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Device EQ: click any slot to see its EQ on the graph, and compare slots against each other. The device can
   only report the playing slot, so other slots show what SquigMatch last read, wrote or restored there.
 
+- Device EQ: Undo for the last device action (switching slots, EQ on/off, DAC settings, writes), a visible
+  Restore backup button and "Reset slot to flat".
+- EQ editor: Restore (back to the EQ as last loaded), Reset (all bands to 0 dB) and a reset button on each band.
+  A removed band comes back with its old settings when you add a band again; a new band goes into the widest
+  free gap instead of always at 1 kHz.
+
 ### Changed
+- EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
+- EQ editor and Device EQ are much faster: a drag update went from about 64 ms to about 3 ms (smooth at
+  240 Hz), and clicking a slot from 34 ms to about 9 ms.
 - Device EQ tab redesigned: slot cards with curve thumbnails, a header with the device, an EQ switch and a
   "Write to USER2" button, and a More menu for the rest.
 - Mice, keyboards and other non-audio USB devices are hidden from the device list ("Show all USB devices"
@@ -32,6 +41,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Device EQ found nothing in the 8.6.0-beta.1 exe (the device code wasn't bundled), and Read hung on the
   desktop app. Both fixed and tested on a FiiO KA15, BTR17 and SnowSky Melody.
 - A slot switch the device ignores is now reported instead of silently showing "EQ off".
+- Device EQ no longer "blinks" every 2 seconds: the background device scan greyed out every control and closed
+  open menus.
 
 ## [8.6.0-beta.1] - 2026-12-02
 

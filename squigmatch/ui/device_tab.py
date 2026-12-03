@@ -12,6 +12,7 @@ Protocols ported from devicePEQ by Jerome O'Flaherty (0BSD) and fiio-k13-control
 from __future__ import annotations
 
 import importlib.util
+import functools
 import json
 import os
 from datetime import datetime
@@ -31,14 +32,15 @@ from .. import dsp, squig
 from ..dsp import PEQFilter
 from ..hwpeq import discovery, service
 from ..hwpeq.driver import driver_for
-from ..hwpeq.model import DeviceError, DeviceTimeout, HwEq
+from ..hwpeq.model import DeviceError, DeviceTimeout, HwBand, HwEq
 from ..hwpeq.transport import HidapiTransport, packet_report
 from . import style, ui_settings
 from .eq_editor import EqGraph
 from .fit_dialog import EDITOR, WRITE, FitDialog
-from .widgets import Card, Segmented, StatTile, Switch, button, label
+from .widgets import Card, Segmented, StatTile, Switch, button, label, repolish
 
 CHANNEL = "device"
+SCAN_CHANNEL = "device-scan"  # the background device scan, apart from device operations
 FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "unsupported": "Unknown"}
 HID_MISSING = ("Device EQ needs the 'hidapi' package, which isn't installed. Install it with "
                "'py -m pip install hidapi' and restart SquigMatch. (The SquigMatch exe already includes it.)")
@@ -49,7 +51,9 @@ SHOW_ALL_KEY = "device_show_all_usb"
 LEFT_WIDTH = 372
 
 
+@functools.lru_cache(maxsize=1)
 def hid_installed() -> bool:
+    """Whether hidapi is importable. Looked up once: the search costs ~3 ms and _sync asks on every click."""
     return importlib.util.find_spec("hid") is not None
 
 
@@ -69,16 +73,28 @@ def names_path() -> Path:
     return Path(squig.CONFIG_DIR) / "device-slot-names.json"
 
 
+_names_cache: tuple | None = None   # (path, data): SquigMatch is the only writer, and save_slot_name clears it
+
+
 def load_slot_names() -> dict:
+    """The user's slot names, read from disk once (slot_name runs for every card on every redraw)."""
+    global _names_cache
+    path = str(names_path())   # follows SQUIGMATCH_HOME, so tests on another home folder get their own names
+    if _names_cache is not None and _names_cache[0] == path:
+        return _names_cache[1]
     try:
-        data = json.loads(names_path().read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    _names_cache = (path, data)
+    return data
 
 
 def save_slot_name(key: str, slot_id: int, name: str) -> None:
-    data = load_slot_names()
+    global _names_cache
+    data = json.loads(json.dumps(load_slot_names()))   # a copy: the cached dict stays as read
+    _names_cache = None
     names = data.setdefault(key, {})
     if name:
         names[str(slot_id)] = name
@@ -97,7 +113,22 @@ def eq_filters(eq: HwEq) -> list:
 
 
 def eq_curve(eq: HwEq) -> np.ndarray:
-    """The response of a device EQ on dsp.FREQ_GRID (flat when it has no usable band)."""
+    """The response of a device EQ on dsp.FREQ_GRID (flat when it has no usable band). Cached: HwEq is frozen, and
+    the same few slots are drawn again on every click."""
+    try:
+        return _eq_curve_cached(eq)
+    except TypeError:  # unhashable (shouldn't happen): compute it directly
+        return _eq_curve(eq)
+
+
+@functools.lru_cache(maxsize=64)
+def _eq_curve_cached(eq: HwEq) -> np.ndarray:
+    curve = _eq_curve(eq)
+    curve.setflags(write=False)   # shared between callers: nobody may change it
+    return curve
+
+
+def _eq_curve(eq: HwEq) -> np.ndarray:
     filters = eq_filters(eq)
     if not filters:
         return np.zeros_like(dsp.FREQ_GRID)
@@ -345,6 +376,18 @@ class SlotCard(QFrame):
             top.addWidget(self.activate_btn)
             v.addLayout(top)
 
+    def set_selected(self, selected: bool, active: bool) -> None:
+        """Update the selection look in place (cheap: no rebuild)."""
+        if bool(self.property("selected")) != selected:
+            self.setProperty("selected", selected)
+            repolish(self)
+        self.shown_chip.setVisible(selected)
+        if self.thumb is not None:
+            colour = style.GREEN if active else style.ACCENT if selected else style.TEXT_2
+            if self.thumb.colour != colour:
+                self.thumb.colour = colour
+                self.thumb.update()
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit(self.slot_id)
@@ -398,6 +441,10 @@ class DeviceTab(QWidget):
         self.active_slot: int | None = None
         self.clipboard: HwEq | None = None
         self.busy = False
+        self._scanning = False   # a background scan is running (it never sets busy)
+        self._known_cache = None  # (device key, known_slots) while the slot cards are up to date
+        self._undo: list = []     # [(device key, description, fn)] newest last: device actions that can be undone
+        self._dac: dict = {}      # the DAC settings as last read (an undo needs the old value)
         self._populating = False
         self._scanned = False
         self._hidden = 0                 # devices left out of the list as not audio
@@ -464,6 +511,12 @@ class DeviceTab(QWidget):
         for w in (self.device_combo, self.conn_lbl, self.refresh_btn, self.show_all_chk):
             row.addWidget(w)
         row.addStretch(1)
+        self.undo_btn = button("Undo", self.undo, None, "Nothing to undo yet")
+        self.restore_btn = button("Restore backup", self.restore, None,
+                                  "Write the backup taken before the last write back into its slot")
+        row.addWidget(self.undo_btn)
+        row.addWidget(self.restore_btn)
+        row.addSpacing(10)
         row.addWidget(label("EQ", "eqLabel"))
         self.eq_switch = Switch()
         self.eq_switch.setToolTip("Turn the device's EQ on or off")
@@ -487,6 +540,7 @@ class DeviceTab(QWidget):
         menu.addSeparator()
         self.act_read = self._action(menu, "Read again", self.read)
         self.act_restore = self._action(menu, "Restore last backup", self.restore)
+        self.act_reset = self._action(menu, "Reset slot to flat…", self.reset_slot)
         self.act_report = self._action(menu, "Copy device report", self.copy_report)
         self.more_btn.setMenu(menu)
         row.addWidget(self.write_btn)
@@ -640,19 +694,25 @@ class DeviceTab(QWidget):
     def _remember(self, info, slot_id, eq: HwEq, source: str) -> None:
         if info is None or slot_id is None or eq is None:
             return
+        self._known_cache = None
         try:
             service.remember_slot(info, slot_id, eq, source)
         except OSError:   # remembering is a convenience, never a reason to fail
             pass
 
-    @staticmethod
-    def _known(info) -> dict:
+    def _known(self, info) -> dict:
+        """What SquigMatch remembers about the device's slots; read from disk once per card rebuild."""
         if info is None:
             return {}
+        cached = self._known_cache
+        if cached is not None and cached[0] == info.key:
+            return cached[1]
         try:
-            return dict(service.known_slots(info))
+            got = dict(service.known_slots(info))
         except OSError:
-            return {}
+            got = {}
+        self._known_cache = (info.key, got)
+        return got
 
     def _slot_eq(self, info, slot_id):
         """(eq, subtitle) for what is known about a slot, or None."""
@@ -681,6 +741,11 @@ class DeviceTab(QWidget):
         self.device_combo.setEnabled(not self.busy and self.device_combo.count() > 0)
         self.act_read.setEnabled(ok)
         self.act_restore.setEnabled(ok)
+        self.restore_btn.setEnabled(ok)
+        self.act_reset.setEnabled(writable)
+        undo = self._undo_top(info)
+        self.undo_btn.setEnabled(ok and undo is not None)
+        self.undo_btn.setToolTip(f"Undo: {undo[1]}" if undo else "Nothing to undo yet")
         self.act_open.setEnabled(has_eq)
         self.act_copy.setEnabled(has_eq)
         self.act_paste.setEnabled(writable and self.clipboard is not None)
@@ -780,8 +845,17 @@ class DeviceTab(QWidget):
         self.hid_lbl.setVisible(False)
         if self.busy:
             return
-        self.busy = True
-        self._sync()
+        if quiet:
+            # The 2 s background poll: its own channel and flag, and no _sync(). Marking the tab busy greyed
+            # every control and closed any open menu or list every two seconds (the "blinking").
+            if self._scanning:
+                return
+            self._scanning = True
+            channel = SCAN_CHANNEL
+        else:
+            self.busy = True
+            self._sync()
+            channel = CHANNEL
         show_all = self.show_all
 
         def job(_report, _stop):
@@ -796,23 +870,34 @@ class DeviceTab(QWidget):
                 return ("error", plain_error(e))
 
         def finished(result):
-            self.busy = False
+            if quiet:
+                self._scanning = False
+                # Leave the screen alone while a menu, list or the device picker is open, or an operation runs:
+                # the next poll picks the change up.
+                if self.busy or QApplication.activePopupWidget() is not None:
+                    return
+            else:
+                self.busy = False
             kind, value = result
+            changed = False
             if kind == "ok":
-                self._scanned = True
+                was_scanned, self._scanned = self._scanned, True
                 self._hidden = value[1]
-                self._set_devices(value[0], quiet)
+                changed = self._set_devices(value[0], quiet) or not was_scanned
             elif not quiet:
                 self._fail(value)
-            self._sync()
+            if not quiet or changed:
+                self._sync()
 
         def crashed(msg):
+            if quiet:
+                self._scanning = False
+                return
             self.busy = False
-            if not quiet:
-                self._fail(msg)
+            self._fail(msg)
             self._sync()
 
-        self.runner.start(CHANNEL, job, finished, crashed)
+        self.runner.start(channel, job, finished, crashed)
 
     @staticmethod
     def _signature(entries):
@@ -838,13 +923,14 @@ class DeviceTab(QWidget):
             self.empty_page_text.setText(NO_DAC)
             self.empty_show_all_btn.setVisible(True)
 
-    def _set_devices(self, entries, quiet: bool) -> None:
+    def _set_devices(self, entries, quiet: bool) -> bool:
+        """Show a new device list. False (and nothing redrawn) when it's the same as before."""
         if self._signature(entries) == self._signature(self.entries):
             if not quiet:
                 self.status("No change: " + (f"{len(entries)} device(s) found." if entries else
                                               "no USB devices with a HID interface found."))
             self._update_empty()
-            return
+            return False
         prev = self.info().key if self.info() else None
         self.entries = list(entries)
         self._populating = True
@@ -877,6 +963,7 @@ class DeviceTab(QWidget):
             self._sync()
         else:
             self._select(row)
+        return True
 
     def _select(self, row: int) -> None:
         if self._populating:
@@ -940,6 +1027,7 @@ class DeviceTab(QWidget):
         if info is not None and r["slot"] is not None and r["slot"] != info.disabled_slot:
             self._remember(info, r["slot"], r["eq"], "read")
         self._fill_slots(follow_active=changed)
+        self._dac = dict(r.get("dac") or {})
         self._fill_dac(r["dac"])
         off = info is not None and info.disabled_slot is not None and self.active_slot == info.disabled_slot
         self.status("The device's EQ is off." if off else f"Read {len(self.current.bands)} bands from {info.model}.")
@@ -955,6 +1043,7 @@ class DeviceTab(QWidget):
             elif self.selected_id not in ids:
                 self.selected_id = next((s.id for s in slots if s.writable), ids[0] if ids else None)
         self.compare = [i for i in self.compare if i in ids]
+        self._known_cache = None   # a rebuild follows reads and writes: pick up what they remembered
         while self.slot_lay.count():
             item = self.slot_lay.takeAt(0)
             w = item.widget()
@@ -1025,8 +1114,15 @@ class DeviceTab(QWidget):
     def select_slot(self, slot_id: int) -> None:
         if slot_id == self.selected_id:
             return
-        self.selected_id = slot_id
-        self._fill_slots()
+        old, self.selected_id = self.selected_id, slot_id
+        for sid in (old, slot_id):
+            card = self.slot_cards.get(sid)
+            if card is not None:
+                card.set_selected(sid == slot_id, sid == self.active_slot)
+        if slot_id not in self.slot_cards:
+            self._fill_slots()
+        else:
+            self._show_selected()
         self._sync()
 
     def set_compare(self, slot_id: int, on: bool) -> None:
@@ -1170,23 +1266,32 @@ class DeviceTab(QWidget):
             self.dac_boxes[name] = box
         self.dac_row.addStretch(1)
 
-    def _set_dac(self, name: str, value) -> None:
-        self.status(f"Setting {DAC_LABELS.get(name, name)}…")
+    def _set_dac(self, name: str, value, record: bool = True) -> None:
+        what = DAC_LABELS.get(name, name)
+        self.status(f"Setting {what}…")
+        old = self._dac.get(name, {}).get("value") if isinstance(self._dac.get(name), dict) else self._dac.get(name)
 
         def work(drv):
             drv.set_dac_setting(name, value)
             return {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
 
-        self._run(work, lambda r: (self._read_done(r), self.status(f"{DAC_LABELS.get(name, name)} changed.")))
+        def done(r):
+            self._read_done(r)
+            self.status(f"{what} changed.")
+            if record and old is not None and old != value:
+                self._push_undo(f"set {what} back", lambda: self._set_dac(name, old, record=False))
+
+        self._run(work, done)
 
     # ------------------------------------------------------------------ slots
-    def activate(self, slot_id: int | None = None) -> None:
+    def activate(self, slot_id: int | None = None, record: bool = True) -> None:
         info = self.info()
         slot = info.slot(slot_id) if info is not None and slot_id is not None else self.selected_slot()
         if slot is None:
             return
         self.selected_id = slot.id
         self.status(f"Activating {slot.name}…")
+        prev = self.active_slot
 
         def work(drv):
             drv.select_slot(slot.id)
@@ -1196,7 +1301,26 @@ class DeviceTab(QWidget):
                                   f"{self.slot_label(drv.info, got)}.")
             return {"slot": got, "eq": drv.read_eq(), "dac": drv.dac_settings()}
 
-        self._run(work, self._read_done)
+        def done(r):
+            self._read_done(r)
+            if record and prev is not None and prev != slot.id:
+                self._push_undo(self._back_to_text(info, prev), lambda: self._go_back_to(prev))
+
+        self._run(work, done)
+
+    def _back_to_text(self, info, slot_id) -> str:
+        return "turn the EQ back off" if slot_id == info.disabled_slot else \
+            f"switch back to {self.slot_label(info, slot_id)}"
+
+    def _go_back_to(self, slot_id) -> None:
+        """Undo a slot change: re-select the slot that was playing (the "EQ off" slot included)."""
+        info = self.info()
+        if info is None:
+            return
+        if slot_id == info.disabled_slot:
+            self.set_enabled(False, record=False)
+        else:
+            self.activate(slot_id, record=False)
 
     def slot_label(self, info, slot_id: int) -> str:
         if slot_id == info.disabled_slot:
@@ -1208,14 +1332,20 @@ class DeviceTab(QWidget):
         if not self.busy:
             self.set_enabled(on)
 
-    def set_enabled(self, on: bool) -> None:
+    def set_enabled(self, on: bool, record: bool = True) -> None:
         self.status("Turning the EQ " + ("on…" if on else "off…"))
+        info, prev = self.info(), self.active_slot
 
         def work(drv):
             drv.set_enabled(on)
             return {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
 
-        self._run(work, self._read_done)
+        def done(r):
+            self._read_done(r)
+            if record and info is not None and prev is not None and prev != r["slot"]:
+                self._push_undo(self._back_to_text(info, prev), lambda: self._go_back_to(prev))
+
+        self._run(work, done)
 
     def rename(self, slot_id: int | None = None) -> None:
         info = self.info()
@@ -1348,9 +1478,14 @@ class DeviceTab(QWidget):
             res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())
             return res
 
+        prev = self.active_slot
+
         def done(r):
             self._remember(info, slot.id, fitted, "written")
             self._write_done(r)
+            name = self.slot_name(info, slot)
+            self._push_undo(f"put back what {name} held before the write",
+                            lambda: self.restore(confirm=False, then_slot=prev))
 
         self._run(work, done)
 
@@ -1364,20 +1499,28 @@ class DeviceTab(QWidget):
             self.status("Written, but the check found differences.")
             QMessageBox.warning(self, "Device EQ", msg)
 
-    def restore(self) -> None:
+    def restore(self, confirm: bool = True, then_slot: int | None = None) -> None:
+        """Write the latest backup back into its slot. `then_slot`: the slot to make active afterwards (an undo of a
+        write puts back the one that was playing before it)."""
         info = self.info()
         if info is None or not info.supported:
             return
-        answer = QMessageBox.question(self, "Restore backup",
-                                      f"Write the last backup of {info.model} back to the slot it came from?",
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                      QMessageBox.StandardButton.No)
-        if answer != QMessageBox.StandardButton.Yes:
-            return
+        if confirm:
+            answer = QMessageBox.question(self, "Restore backup",
+                                          f"Write the last backup of {info.model} back to the slot it came from?",
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         self.status("Restoring…")
 
         def work(drv):
             res = service.restore_last_backup(drv, info)
+            if then_slot is not None and then_slot != res.get("slot"):
+                if then_slot == info.disabled_slot:
+                    drv.set_enabled(False)
+                elif info.slot(then_slot) is not None:
+                    drv.select_slot(then_slot)
             res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())
             return res
 
@@ -1390,6 +1533,45 @@ class DeviceTab(QWidget):
                                     "values:\n- " + "\n- ".join(r["diffs"]))
 
         self._run(work, done)
+
+    # ------------------------------------------------------------------ undo / reset
+    def _push_undo(self, text: str, fn) -> None:
+        info = self.info()
+        if info is None:
+            return
+        self._undo.append((info.key, text, fn))
+        del self._undo[:-20]
+        self._sync()
+
+    def _undo_top(self, info):
+        if info is None:
+            return None
+        return next((u for u in reversed(self._undo) if u[0] == info.key), None)
+
+    def undo(self) -> None:
+        """Undo the last device action on this device (switching slots, EQ on/off, a DAC setting, a write)."""
+        info = self.info()
+        top = self._undo_top(info)
+        if top is None or self.busy:
+            return
+        self._undo.remove(top)
+        self.status(f"Undo: {top[1]}…")
+        top[2]()
+        self._sync()
+
+    def reset_slot(self) -> None:
+        """Write a flat EQ (no boost or cut) to the selected USER slot, after a confirmation. Undo puts it back."""
+        info, slot = self.info(), self.selected_slot()
+        if info is None or slot is None or not slot.writable or self.busy:
+            return
+        name = self.slot_name(info, slot)
+        answer = QMessageBox.question(self, "Reset slot", f"Make {name} flat (no EQ)? Its current EQ is backed up "
+                                      "first, and Undo puts it back.",
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._do_write(HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0), slot)
 
     # ------------------------------------------------------------------ report
     def device_report(self) -> str:

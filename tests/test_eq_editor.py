@@ -101,6 +101,107 @@ class EqEditorTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_add_remove_remember_and_gap_placement(self):
+        self._check("""
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication(sys.argv)
+            from squigmatch.ui.eq_editor import largest_gap_fc
+            from squigmatch.ui.main_window import MainWindow
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            assert largest_gap_fc([]) == 1000.0
+            assert 20 < largest_gap_fc([1000]) < 1000 and abs(largest_gap_fc([1000]) - 141.4) < 1.0   # widest side: 20..1000
+            # brand-new bands fill the widest gaps (0 dB, Q 1) instead of all landing at 1 kHz
+            for _ in range(5):
+                ed.add_band()
+            fcs = sorted(b.fc for b in ed.model.bands)
+            assert len(set(round(f) for f in fcs)) == 5, fcs
+            assert all(b.gain == 0.0 and b.q == 1.0 and b.type == "PK" for b in ed.model.bands)
+            for a, b in zip(fcs, fcs[1:]):
+                assert b / a > 1.2, fcs
+            # remove a tweaked band: Add band brings it back with the same values, as one undo step
+            ed.model.set_field(2, "gain", 5.5); ed.model.set_field(2, "q", 2.5); ed.model.set_field(2, "type", "HSC")
+            ed.model.set_field(2, "enabled", False)
+            gone = ed.model.bands[2]
+            gone = (gone.type, gone.fc, gone.gain, gone.q, gone.enabled)
+            ed.refresh()
+            n_undo = len(ed.model._undo)
+            ed.remove_band(2)
+            assert len(ed.model.bands) == 4 and len(ed.model._undo) == n_undo + 1
+            ed.add_band()
+            b = ed.model.bands[-1]
+            assert (b.type, b.fc, b.gain, b.q, b.enabled) == gone, (b, gone)
+            assert len(ed.model._undo) == n_undo + 2
+            ed.undo(); assert len(ed.model.bands) == 4
+            # two removed: the newest comes back first; one that now collides is skipped
+            ed.remove_band(0)
+            ed.remove_band(0)
+            assert len(ed.model.bands) == 2
+            ed.model.add(ed._removed[-1].fc * 1.05, "PK", 0.0, 1.0)         # within 1/6 octave of the newest
+            ed.refresh()
+            older = ed._removed[-2]
+            ed.add_band()
+            assert abs(ed.model.bands[-1].fc - older.fc) < 1e-9, (ed.model.bands, older)
+            print("OK")
+        """)
+
+    def test_reset_restore_and_band_reset(self):
+        self._check("""
+            from PyQt6.QtWidgets import QApplication, QMessageBox
+            app = QApplication(sys.argv)
+            asked = []
+            def question(*a, **k):
+                asked.append(a[1]); return QMessageBox.StandardButton.Yes
+            QMessageBox.question = staticmethod(question)
+            from squigmatch.manual_eq import ManualEq
+            from squigmatch.ui.main_window import MainWindow
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            assert not ed.restore_btn.isEnabled()                    # nothing differs at start
+            text = "Preamp: -4.00 dB\\nFilter 1: ON PK Fc 100 Hz Gain 3.00 dB Q 1.20\\nFilter 2: ON HS Fc 8000 Hz Gain -2.5 dB Q 0.70\\n"
+            from PyQt6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(text)
+            ed.paste()                                               # a load: this is what Restore brings back
+            loaded = ed.model.to_dict()
+            assert not ed.restore_btn.isEnabled()
+            ed.knob_value(0, "gain", 7.0); ed.end_edit() if ed._txn else None
+            ed.model.set_field(1, "fc", 5000); ed.model.add(900, "PK", 2.0, 1.0); ed.model.set_preamp(-1.0); ed.refresh()
+            assert ed.restore_btn.isEnabled()
+            n = len(ed.model._undo)
+            ed.restore_loaded()
+            assert ed.model.to_dict() == loaded and len(ed.model._undo) == n + 1
+            assert not ed.restore_btn.isEnabled()
+            ed.undo()
+            assert ed.model.bands[0].gain == 7.0 and len(ed.model.bands) == 3 and ed.restore_btn.isEnabled()
+
+            # per-band reset: gain 0 and Q 1, frequency and shape stay, one undo step
+            ed.model.set_field(1, "q", 4.0); ed.model.set_field(1, "gain", -5.0); ed.refresh()
+            fc, kind = ed.model.bands[1].fc, ed.model.bands[1].type
+            assert ed._cards[1].reset_btn.isEnabled()
+            n = len(ed.model._undo)
+            ed._cards[1].reset_btn.click()
+            b = ed.model.bands[1]
+            assert (b.gain, b.q, b.fc, b.type) == (0.0, 1.0, fc, kind) and len(ed.model._undo) == n + 1
+            assert not ed._cards[1].reset_btn.isEnabled()
+
+            # Reset (all bands) asks first and is one undo step; Cancel changes nothing
+            before = ed.model.to_dict()
+            QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.No)
+            ed.reset_btn.click()
+            assert ed.model.to_dict() == before
+            QMessageBox.question = staticmethod(question)
+            n = len(ed.model._undo)
+            ed.reset_btn.click()
+            assert asked and len(ed.model._undo) == n + 1
+            assert all(b.gain == 0.0 and b.q == 1.0 for b in ed.model.bands) and ed.model.preamp == 0.0
+            assert [b.fc for b in ed.model.bands] == [x["fc"] for x in before["bands"]]
+            ed.undo(); assert ed.model.to_dict() == before
+            # the buttons exist with tooltips and shortcuts in them
+            assert "Ctrl+Z" in ed.undo_btn.toolTip() and "Ctrl+Y" in ed.redo_btn.toolTip()
+            assert all(x.toolTip() for x in (ed.restore_btn, ed.reset_btn, ed._cards[0].reset_btn))
+            print("OK")
+        """)
+
     def test_load_from_fit_paste_export_and_persistence(self):
         self._check("""
             from PyQt6.QtGui import QGuiApplication
