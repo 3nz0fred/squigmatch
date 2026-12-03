@@ -33,7 +33,7 @@ MAJOR_HZ = [(20, "20"), (50, "50"), (100, "100"), (200, "200"), (500, "500"), (1
             (5000, "5k"), (10000, "10k"), (20000, "20k")]
 MINOR_HZ = [m * d for d in (10, 100, 1000) for m in (3, 4, 6, 7, 8, 9) if 20 <= m * d <= 20000]
 RANGES = [("Sub-bass", 20, 60), ("Bass", 60, 250), ("Low mids", 250, 500), ("Mids", 500, 2000),
-          ("Presence", 2000, 4000), ("Treble", 4000, 20000)]
+          ("Presence", 2000, 4000), ("Treble", 4000, 10000), ("Air", 10000, 20000)]
 
 def _legend() -> list:
     """legend key -> (label, colour) for the active theme (a function: the theme can change before the graph is built)."""

@@ -49,6 +49,34 @@ class Band:
     enabled: bool = True
 
 
+def q_for_octaves(octaves: float) -> float:
+    """The Q of a peak whose bandwidth is `octaves` wide (clamped to Q_RANGE): 1 octave -> 1.41."""
+    k = 2.0 ** max(1e-6, float(octaves))
+    return min(Q_RANGE[1], max(Q_RANGE[0], math.sqrt(k) / (k - 1.0)))
+
+
+def _round_sig(x: float, digits: int) -> float:
+    return float(f"{x:.{digits}g}")
+
+
+def spread_bands(n: int) -> list:
+    """n flat, enabled peaks spread evenly on a log scale across 20 Hz..20 kHz, low to high: the centres of n equal
+    log segments, rounded to 2 significant figures (3 when that would make two the same), each with the Q of a
+    filter one segment wide."""
+    n = int(n)
+    if n <= 0:
+        return []
+    lo, hi = math.log10(FC_RANGE[0]), math.log10(FC_RANGE[1])
+    seg = (hi - lo) / n
+    centres = [10.0 ** (lo + seg * (k + 0.5)) for k in range(n)]
+    for digits in (2, 3, 4, 6):
+        fcs = [_clamp(_round_sig(f, digits), FC_RANGE, "fc") for f in centres]
+        if len(set(fcs)) == n:
+            break
+    q = round(q_for_octaves(seg * math.log2(10.0)), 2)
+    return [Band("PK", fc, 0.0, q, True) for fc in fcs]
+
+
 def canonical_type(name) -> str:
     """'PEQ' -> 'PK', 'LSQ' -> 'LSC', 'hs' -> 'HSC'. Anything else raises ValueError."""
     key = str(name).strip().upper()
@@ -180,6 +208,20 @@ class ManualEq:
         """Append a band; returns its index. Raises ValueError when the EQ already has MAX_BANDS bands."""
         return self._edit(self._do_add, Band(type, fc, gain, q, enabled))
 
+    def insert_sorted(self, fc: float, type: str = "PK", gain: float = 0.0, q: float = 1.0,
+                      enabled: bool = True) -> int:
+        """Add a band just before the first band with a higher frequency (so a list ordered by frequency stays
+        ordered; the other bands keep their order). Returns its index. ValueError at MAX_BANDS bands."""
+        return self._edit(self._do_insert_sorted, Band(type, fc, gain, q, enabled))
+
+    def _do_insert_sorted(self, band: Band) -> int:
+        if len(self.bands) >= MAX_BANDS:
+            raise ValueError(f"a manual EQ holds at most {MAX_BANDS} bands")
+        band = _clean(band)
+        i = next((k for k, b in enumerate(self.bands) if b.fc > band.fc), len(self.bands))
+        self.bands.insert(i, band)
+        return i
+
     def remove(self, i) -> None:
         self._edit(self._do_remove, i)
 
@@ -249,6 +291,15 @@ class ManualEq:
 
     def _do_reset(self) -> None:
         self.bands = []
+        self.preamp = 0.0
+
+    def full_reset(self) -> None:
+        """Keep the number of bands but reset all of them: flat enabled peaks spread evenly across the audible range
+        (spread_bands), low to high, and the preamp to 0 dB. One undo step."""
+        self._edit(self._do_full_reset)
+
+    def _do_full_reset(self) -> None:
+        self.bands = spread_bands(len(self.bands))
         self.preamp = 0.0
 
     # ------------------------------------------------------------------ curves

@@ -194,6 +194,15 @@ class DownloadTests(unittest.TestCase):
 
 
 class RelaunchAndScriptTests(unittest.TestCase):
+    def test_relaunched_copy_unpacks_its_own_files(self):
+        # A restart (theme change) or update crashed with "No module named PyQt6.QtOpenGL": the new copy reused
+        # the old copy's unpacked folder, which is deleted as the old copy exits.
+        base = {"PATH": "x", "_PYI_APPLICATION_HOME_DIR": "C:\\t\\_MEI1"}
+        env = updates.independent_env(base)
+        self.assertEqual(env[updates.RESET_ENV], "1")
+        self.assertEqual(env["PATH"], "x")
+        self.assertNotIn(updates.RESET_ENV, base)
+
     def test_relaunch_for_each_way_of_running(self):
         self.assertEqual(updates._relaunch_for(True, r"C:\SquigMatch.exe", ["SquigMatch.exe", "--x"], ""),
                          (r"C:\SquigMatch.exe", ["--x"]))

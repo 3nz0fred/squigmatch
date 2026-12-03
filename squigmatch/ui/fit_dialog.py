@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 
 from .. import dsp
 from . import style
-from .graph import MAJOR_HZ, MINOR_HZ, X_MAX, X_MIN
+from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import button, label
 
 WRITE, EDITOR = "write", "editor"
@@ -139,6 +139,23 @@ class FitDialog(QDialog):
         step = lim / 2
         plot.getAxis("left").setTicks([[(t, f"{t:+.0f}" if t else "0") for t in (-lim, -step, 0.0, step, lim)]])
         plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)))
+        # frequency regions: every other one faintly lit, names along the top (same look as the main graph)
+        label_font = QFont(style.FONT)
+        label_font.setPixelSize(9)   # along the bottom edge: the legend owns the top right
+        for i, (name, f1, f2) in enumerate(RANGES):
+            if i % 2:
+                shade = pg.LinearRegionItem(values=(math.log10(f1), math.log10(f2)), movable=False,
+                                            brush=pg.mkBrush(255, 255, 255, 7), pen=pg.mkPen(None))
+                shade.setZValue(-10)
+                plot.addItem(shade, ignoreBounds=True)
+            if f1 > 20:
+                plot.addItem(pg.InfiniteLine(pos=math.log10(f1), angle=90,
+                                             pen=pg.mkPen(style.hexa(style.INK, 0.08), width=1,
+                                                          style=Qt.PenStyle.DotLine)), ignoreBounds=True)
+            t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 1.0))
+            t.setFont(label_font)
+            t.setPos(math.log10(math.sqrt(f1 * f2)), -lim * 0.97)
+            plot.addItem(t, ignoreBounds=True)
         ca, cb = pg.PlotCurveItem(x, a), pg.PlotCurveItem(x, b)
         plot.addItem(pg.FillBetweenItem(ca, cb, brush=pg.mkBrush(style.hexa(style.ORANGE, 0.28))))
         dashed = pg.mkPen(style.TEXT_2, width=2, style=Qt.PenStyle.DashLine)

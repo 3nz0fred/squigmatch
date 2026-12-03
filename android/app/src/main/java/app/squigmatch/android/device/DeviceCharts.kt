@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextMeasurer
+import app.squigmatch.android.chart.SOUND_REGIONS
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -51,6 +54,23 @@ private fun DrawScope.curvePath(freqs: List<Double>, db: List<Double>, left: Flo
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     return path
+}
+
+/** Alternate sound regions faintly shaded, dividers at the boundaries, and each name along the top if it fits. */
+private fun DrawScope.drawRegions(
+    measurer: TextMeasurer, label: TextStyle, tint: Color, grid: Color,
+    left: Float, top: Float, w: Float, h: Float,
+) {
+    SOUND_REGIONS.forEachIndexed { i, region ->
+        val x1 = xOf(region.lo.toDouble(), left, w)
+        val x2 = xOf(region.hi.toDouble(), left, w)
+        if (i % 2 == 1) drawRect(tint.copy(alpha = 0.06f), Offset(x1, top), Size(x2 - x1, h))
+        if (i > 0) drawLine(grid.copy(alpha = 0.15f), Offset(x1, top), Offset(x1, top + h), strokeWidth = 1.dp.toPx())
+        val m = measurer.measure(region.name, label)
+        if (m.size.width + 6.dp.toPx() <= x2 - x1) {
+            drawText(m, topLeft = Offset((x1 + x2) / 2f - m.size.width / 2f, top + 3.dp.toPx()))
+        }
+    }
 }
 
 private fun yLimit(lines: List<CurveLine>): Double {
@@ -95,6 +115,7 @@ fun DeviceChart(
                 drawText(m, topLeft = Offset(left - m.size.width - 4.dp.toPx(), y - m.size.height / 2f))
                 db += step
             }
+            drawRegions(measurer, label, axis, grid, left, top, w, h)
             for (hz in listOf(20.0, 100.0, 1000.0, 10000.0, 20000.0)) {
                 val x = xOf(hz, left, w)
                 if (hz != 20.0 && hz != 20000.0) drawLine(grid.copy(alpha = 0.35f), Offset(x, top), Offset(x, top + h), strokeWidth = 1.dp.toPx())

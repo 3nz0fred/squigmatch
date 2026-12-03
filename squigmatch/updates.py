@@ -236,6 +236,18 @@ def _relaunch_for(frozen: bool, executable: str, argv: list, main_spec_name: str
     return executable, [os.path.abspath(argv[0]), *args]
 
 
+RESET_ENV = "PYINSTALLER_RESET_ENVIRONMENT"
+
+
+def independent_env(base=None) -> dict:
+    """The environment for a new, independent copy of SquigMatch. Without RESET_ENV, a process started from
+    the one-file exe counts as a helper of this copy and reuses its unpacked files, which are deleted as this
+    copy exits: the new copy then dies on its next import (seen as 'No module named PyQt6.QtOpenGL')."""
+    env = dict(os.environ if base is None else base)
+    env[RESET_ENV] = "1"
+    return env
+
+
 def relaunch_command() -> tuple[str, list]:
     """The program and arguments that start this same SquigMatch again (exe, script or `python -m squigmatch`)."""
     main = sys.modules.get("__main__")
@@ -292,5 +304,5 @@ def start_replacement(target, new, relaunch: list, pid: int | None = None) -> Pa
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
         fh.write(replacement_script(target, new, os.getpid() if pid is None else pid, relaunch))
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-    subprocess.Popen(["cmd.exe", "/c", str(path)], creationflags=flags, close_fds=True)
+    subprocess.Popen(["cmd.exe", "/c", str(path)], creationflags=flags, close_fds=True, env=independent_env())
     return path

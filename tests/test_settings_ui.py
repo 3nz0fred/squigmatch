@@ -17,6 +17,8 @@ app = QApplication.instance() or QApplication(sys.argv)
 from squigmatch import updates, squig
 updates.fetch_releases = lambda timeout=15.0: []                       # never touch the network
 squig.build_index = lambda force_refresh=False, progress=None, max_workers=16, kind="iem": []
+from squigmatch import target_curves
+target_curves.build_index = lambda *a, **k: []  # no network
 from squigmatch.ui import style, ui_settings as us
 from squigmatch.ui.main_window import MainWindow
 from squigmatch.ui.settings_window import SettingsWindow

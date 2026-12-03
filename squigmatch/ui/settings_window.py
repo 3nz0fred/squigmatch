@@ -28,6 +28,7 @@ CHANNEL_KEYS = ("stable", "beta")
 def restart_app(main_window=None) -> None:
     """Start this same SquigMatch again, then close this copy (used after a theme change)."""
     program, args = updates.relaunch_command()
+    os.environ.update(updates.independent_env())  # startDetached passes this process's environment on
     QProcess.startDetached(program, args)
     if main_window is not None:
         main_window.close()

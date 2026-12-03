@@ -1,0 +1,148 @@
+"""Band colours of the manual EQ editor: gradients, the dark-to-light ramp, distinct colours, the scheme file."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from squigmatch import band_colours as bc
+
+
+class RampTests(unittest.TestCase):
+    def test_lightness_rises_with_frequency_rank(self):
+        for name, stops in bc.BUILTIN_SCHEMES.items():
+            for light in (False, True):
+                lo, hi = bc.L_RAMP_LIGHT if light else bc.L_RAMP_DARK
+                for n in (2, 5, 10, 12, 30):
+                    ls = [bc.lightness(c) for c in bc.gradient_colours(stops, n, light)]
+                    self.assertTrue(all(b > a for a, b in zip(ls, ls[1:])), (name, light, n, ls))
+                    self.assertAlmostEqual(ls[0], lo, delta=0.01)
+                    self.assertAlmostEqual(ls[-1], hi, delta=0.01)
+                for n in (60, 100):                    # tiny steps: monotonic within 8-bit rounding
+                    ls = [bc.lightness(c) for c in bc.gradient_colours(stops, n, light)]
+                    self.assertTrue(all(b > a - 0.004 for a, b in zip(ls, ls[1:])), (name, light, n))
+
+    def test_ramp_applies_to_any_colours_even_reversed(self):
+        # a light-to-dark custom gradient still comes out dark-to-light
+        cols = bc.gradient_colours(["#FFFFAA", "#220044"], 8)
+        ls = [bc.lightness(c) for c in cols]
+        self.assertEqual(ls, sorted(ls))
+
+    def test_distinct_colours_for_every_count(self):
+        for name, stops in list(bc.BUILTIN_SCHEMES.items()) + [("grey", ("#808080", "#808080"))]:
+            for light in (False, True):
+                for n in range(1, 101):
+                    cols = bc.gradient_colours(stops, n, light)
+                    self.assertEqual(len(cols), n)
+                    self.assertEqual(len(set(cols)), n, (name, light, n))
+                    self.assertTrue(all(c.startswith("#") and len(c) == 7 for c in cols))
+
+    def test_neighbours_differ_visibly_for_a_normal_band_count(self):
+        for name, stops in bc.BUILTIN_SCHEMES.items():
+            for light in (False, True):
+                for n in range(2, 13):
+                    cols = bc.gradient_colours(stops, n, light)
+                    gap = min(bc.delta_e(a, b) for a, b in zip(cols, cols[1:]))
+                    self.assertGreater(gap, 0.025, (name, light, n))
+
+    def test_custom_stops_shape_the_hues(self):
+        cols = bc.gradient_colours(["#FF0000", "#0000FF"], 3)
+        r0, _g0, b0 = bc.hex_to_rgb(cols[0])
+        r2, _g2, b2 = bc.hex_to_rgb(cols[-1])
+        self.assertGreater(r0, b0)                          # the low end is red
+        self.assertGreater(b2, r2)                          # the high end is blue
+        self.assertNotEqual(bc.gradient_colours(["#FF0000", "#0000FF"], 6),
+                            bc.gradient_colours(["#00FF00", "#FF00FF"], 6))
+
+    def test_one_band_and_zero_bands(self):
+        self.assertEqual(bc.gradient_colours(bc.BUILTIN_SCHEMES["Ocean"], 0), [])
+        (one,) = bc.gradient_colours(bc.BUILTIN_SCHEMES["Ocean"], 1)
+        self.assertAlmostEqual(bc.lightness(one), sum(bc.L_RAMP_DARK) / 2, delta=0.01)
+
+    def test_colours_by_rank_follow_frequency_not_list_order(self):
+        stops = bc.BUILTIN_SCHEMES["Sunset"]
+        ramp = bc.gradient_colours(stops, 4)
+        self.assertEqual(bc.colours_by_rank(stops, [8000, 50, 900, 120]), [ramp[3], ramp[0], ramp[2], ramp[1]])
+        self.assertEqual(bc.colours_by_rank(stops, [100, 100]), bc.gradient_colours(stops, 2))   # ties: list order
+
+    def test_contrast_against_the_graph_background(self):
+        dark_card, light_card = bc.lightness("#1C1C1E"), bc.lightness("#FFFFFF")
+        for stops in bc.BUILTIN_SCHEMES.values():
+            for c in bc.gradient_colours(stops, 12, False):
+                self.assertGreater(bc.lightness(c) - dark_card, 0.3)
+            for c in bc.gradient_colours(stops, 12, True):
+                self.assertGreater(light_card - bc.lightness(c), 0.2)
+
+    def test_badge_ink(self):
+        self.assertEqual(bc.ink_for("#FFFFFF"), bc.INK_DARK)
+        self.assertEqual(bc.ink_for("#000000"), bc.INK_LIGHT)
+
+    def test_bad_stops(self):
+        for bad in ([], ["#12345"], ["red", "blue"], "#FF0000", None, ["#000000"] * 6):
+            with self.assertRaises(ValueError):
+                bc.clean_stops(bad, bc.MIN_STOPS)
+        self.assertEqual(bc.clean_stops([" #abcdef", "#000000"]), ("#ABCDEF", "#000000"))
+
+
+class SchemeFileTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="sm-band-colours-"))
+        self.path = self.dir / "band-colours.json"
+
+    def test_missing_or_corrupt_file_gives_the_defaults(self):
+        self.assertEqual(bc.load_state(self.path), bc.default_state())
+        for junk in ("{not json", "[1, 2]", '"text"', json.dumps({"scheme": 5, "custom": ["x"], "saved": [1]})):
+            self.path.write_text(junk, encoding="utf-8")
+            self.assertEqual(bc.load_state(self.path), bc.default_state(), junk)
+        self.path.write_bytes(b"\xff\xfe\x00garbage")
+        self.assertEqual(bc.load_state(self.path), bc.default_state())
+
+    def test_round_trip_and_partly_bad_entries(self):
+        state = bc.default_state()
+        self.assertEqual(bc.save_scheme(state, "  My   blues ", ["#000080", "#00FFFF"]), "My blues")
+        bc.save_scheme(state, "Warm", ["#FF0000", "#FFFF00", "#FF8800"])
+        state["custom"] = ["#111111", "#EEEEEE"]
+        state["scheme"] = "Warm"
+        self.assertTrue(bc.save_state(state, self.path))
+        self.assertFalse((self.dir / "band-colours.json.tmp").exists())
+        loaded = bc.load_state(self.path)
+        self.assertEqual(loaded, state)
+        self.assertEqual(bc.stops_for(loaded), ("#FF0000", "#FFFF00", "#FF8800"))
+        self.assertEqual(bc.scheme_names(loaded)[-3:], ["My blues", "Warm", bc.CUSTOM])
+        # one bad saved scheme is dropped, the rest kept; an unknown current scheme falls back to the default
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        raw["saved"]["Broken"] = ["#GGGGGG", "#000000"]
+        raw["scheme"] = "Gone"
+        self.path.write_text(json.dumps(raw), encoding="utf-8")
+        loaded = bc.load_state(self.path)
+        self.assertNotIn("Broken", loaded["saved"])
+        self.assertIn("Warm", loaded["saved"])
+        self.assertEqual(loaded["scheme"], bc.DEFAULT_SCHEME)
+
+    def test_names_and_delete(self):
+        state = bc.default_state()
+        for bad in ("", "   ", "Spectrum", "custom"):
+            with self.assertRaises(ValueError):
+                bc.save_scheme(state, bad, ["#000000", "#FFFFFF"])
+        bc.save_scheme(state, "A", ["#000000", "#FFFFFF"])
+        bc.save_scheme(state, "A", ["#111111", "#FFFFFF"])          # same name replaces
+        self.assertEqual(state["saved"], {"A": ["#111111", "#FFFFFF"]})
+        self.assertEqual(state["scheme"], "A")
+        self.assertTrue(bc.delete_scheme(state, "A"))
+        self.assertFalse(bc.delete_scheme(state, "A"))
+        self.assertEqual(state["scheme"], bc.DEFAULT_SCHEME)
+
+    def test_stops_for_editing_are_two_to_five(self):
+        state = bc.default_state()
+        self.assertEqual(len(bc.stops_for_editing(state)), bc.MAX_STOPS)           # Spectrum has 10 stops
+        state["scheme"] = "Mono accent"
+        self.assertEqual(len(bc.stops_for_editing(state)), bc.MIN_STOPS)           # one stop, doubled
+        self.assertEqual(bc.stops_for_editing(state)[0], bc.BUILTIN_SCHEMES["Mono accent"][0])
+
+    def test_unwritable_folder_returns_false(self):
+        blocker = self.dir / "file"
+        blocker.write_text("x", encoding="utf-8")
+        self.assertFalse(bc.save_state(bc.default_state(), blocker / "sub" / "band-colours.json"))
+
+
+if __name__ == "__main__":
+    unittest.main()

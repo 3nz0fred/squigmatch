@@ -20,9 +20,11 @@ Equalizer APO exactly like a fitted one.
 
 ## Look (both apps; dark first, follows the app theme)
 * **Graph**: log 20 Hz–20 kHz, ±12 dB (grows to ±24 when a band needs it), faint grid, region names along the top.
-  The total EQ curve is a thick accent line. Each band is a **numbered circle in its band colour** (palette cycles:
-  red #FF6B6B, orange #FF9F43, yellow #FECA57, lime #A3E635, teal #34D399, cyan #22D3EE, blue #60A5FA,
-  indigo #818CF8, violet #C084FC, pink #F472B6). The **selected band** gets a halo and its own curve drawn and
+  The total EQ curve is a thick accent line. Each band is a **numbered circle in its band colour**. Colours
+  follow frequency order, not band number: they are sampled along the chosen scheme (Spectrum, Ocean, Sunset,
+  Aurora, Ember, Orchid, Mono accent, a custom 2–5 swatch gradient, or a saved scheme; the **Colours** dropdown in
+  the EQ curve header), then given a lightness ramp so low bands are darker and high bands lighter, and no two bands
+  share a colour. Schemes are kept in `band-colours.json`. The **selected band** gets a halo and its own curve drawn and
   shaded in its colour. Bypassed bands are drawn hollow/dim.
 * Optional overlays when a source/target pair is loaded: target, source and source + EQ (toggle).
 * **Interaction**: drag a node = frequency (x) and gain (y); wheel over a node (PC) / pinch on it (Android) = Q;
@@ -35,7 +37,10 @@ Equalizer APO exactly like a fitted one.
     value, small Frequency and Q knobs with values. Cards scroll horizontally.
   * **Faders**: vertical gain faders side by side, with frequency below each.
   * **Table**: #, shape, frequency, gain, Q, bypass, delete — all editable inline.
-  * Header shows "N bands · M enabled", **+ Add band**.
+  * Header shows "N bands · M enabled", **+ Add band**. A new band goes into its place by frequency; after
+    "Clear all bands", Add band brings the cleared bands back one at a time, lowest first, with their settings.
+* **Reset** keeps the number of bands but resets everything: flat peaks spread evenly 20 Hz–20 kHz with a matching
+  Q, preamp 0 dB (one undo step). Tools → "Zero all gains (keep frequencies)" is the gentler version.
 * **Preamp** row: slider (−30…0 dB) + value; a warning "Clipping risk — x.x dB over" when the curve + preamp > 0 dB,
   and an **Avoid clipping** button.
 * **Tools** menu: Undo, Redo, Load from fit, Flatten, Sort by frequency, Import file…, Paste from clipboard,

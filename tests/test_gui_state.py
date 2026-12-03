@@ -23,6 +23,8 @@ B2A = fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], rev="Alpha")
 B2Z = fake_entry("Moondrop Blessing 2", "Moondrop", ["Default"], rev="Zed")
 INDEX = sorted([P8, MK4, Z1R, B2A, B2Z], key=lambda e: e["label"].lower())
 squig.build_index = lambda force_refresh=False, progress=None, max_workers=16, kind="iem": INDEX if kind == "iem" else []
+from squigmatch import target_curves
+target_curves.build_index = lambda *a, **k: []  # no network
 SLOW = {}
 def fake_download(entry, variant=None, use_cache=True):
     variant = variant or entry["variants"][0]

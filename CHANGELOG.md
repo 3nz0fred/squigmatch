@@ -37,6 +37,15 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   outputs, or one connected output (say your DAC, while the speakers keep their own profile). Settings lists
   which profile each output uses, with Remove, and flags outputs where Equalizer APO isn't installed. With
   no per-output profiles, config.txt gets exactly the same block as before.
+- Target curves: a "Target curve" dropdown on the target card (IEMs and headphones) with the standard targets
+  (Harman, Diffuse/Free Field, ISO, KEMAR/5128 DF, Etymotic, IEF Neutral…) and reviewers' own curves (Super 22,
+  HBB's Bad Guy, Timmy, Precog and many more), collected from every squig.link site's target list. Fit to a
+  curve like to any IEM; curves can be starred, show in Quick pick and are saved in profiles.
+- EQ editor: band colour schemes (Spectrum, Ocean, Sunset, Aurora, Ember, Orchid, Mono accent), a custom
+  gradient from 2–5 swatches, and saved schemes. Colours follow frequency, low bands darker and high bands
+  lighter, and no two bands share a colour.
+- Graphs: an Air region (10–20 kHz) on every graph and in the range table; Treble is now 4–10 kHz. The fit
+  preview and Android's device charts show the regions too.
 
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
@@ -46,8 +55,13 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   "Write to USER2" button, and a More menu for the rest.
 - Mice, keyboards and other non-audio USB devices are hidden from the device list ("Show all USB devices"
   brings them back).
+- EQ editor: Reset now resets everything but the number of bands (flat peaks spread evenly across 20 Hz–20 kHz,
+  preamp 0 dB); "Zero all gains (keep frequencies)" in Tools is the old behaviour. New bands go into their place
+  by frequency, and after "Clear all bands", Add band brings the cleared bands back lowest first.
 
 ### Fixed
+- The exe crashed on restart after changing the theme ("No module named PyQt6.QtOpenGL"), and the in-app
+  update's relaunch had the same problem: the new copy reused the old copy's unpacked files as they were deleted.
 - Device EQ found nothing in the 8.6.0-beta.1 exe (the device code wasn't bundled), and Read hung on the
   desktop app. Both fixed and tested on a FiiO KA15, BTR17 and SnowSky Melody.
 - A slot switch the device ignores is now reported instead of silently showing "EQ off".

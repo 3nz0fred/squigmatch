@@ -4,7 +4,7 @@ import numpy as np
 
 from squigmatch import dsp, export
 from squigmatch.dsp import FREQ_GRID, PEQFilter
-from squigmatch.manual_eq import MAX_BANDS, MAX_UNDO, Band, ManualEq
+from squigmatch.manual_eq import MAX_BANDS, MAX_UNDO, Band, ManualEq, q_for_octaves, spread_bands
 
 APO_SAMPLE = """# Headphone EQ (Equalizer APO export)
 # Preamp is set so the peaks do not clip
@@ -401,6 +401,76 @@ class ExportTests(unittest.TestCase):
         d = eq.to_dict()
         self.assertEqual(set(d), {"preamp", "bands"})
         self.assertEqual(ManualEq.from_dict(d).to_dict(), d)
+
+
+class SortedInsertAndFullResetTests(unittest.TestCase):
+    def test_insert_sorted_keeps_frequency_order_and_is_one_undo_step(self):
+        eq = ManualEq()
+        for fc in (1000.0, 100.0, 10000.0, 300.0, 3000.0):
+            eq.insert_sorted(fc)
+        self.assertEqual([b.fc for b in eq.bands], [100.0, 300.0, 1000.0, 3000.0, 10000.0])
+        i = eq.insert_sorted(500.0, "LSC", 2.0, 0.7, False)
+        self.assertEqual(i, 2)
+        self.assertEqual(eq.bands[2], Band("LSC", 500.0, 2.0, 0.7, False))
+        self.assertTrue(eq.undo())
+        self.assertEqual([b.fc for b in eq.bands], [100.0, 300.0, 1000.0, 3000.0, 10000.0])
+
+    def test_insert_sorted_does_not_reorder_existing_bands(self):
+        eq = _three()                                   # 3000, 100, 8000
+        i = eq.insert_sorted(5000.0)
+        self.assertEqual(i, 2)                          # just before the first band with a higher frequency
+        self.assertEqual([b.fc for b in eq.bands], [3000.0, 100.0, 5000.0, 8000.0])
+        self.assertEqual(eq.insert_sorted(20000.0), 4)
+        self.assertEqual(eq.insert_sorted(1.0), 0)      # clamped to 20 Hz, first
+        self.assertEqual(eq.bands[0].fc, 20.0)
+
+    def test_insert_sorted_respects_the_band_limit(self):
+        eq = ManualEq([Band("PK", 100.0 * (k + 1), 0.0, 1.0) for k in range(MAX_BANDS)])
+        with self.assertRaises(ValueError):
+            eq.insert_sorted(1000.0)
+        self.assertEqual(len(eq.bands), MAX_BANDS)
+
+    def test_spread_bands(self):
+        self.assertEqual(spread_bands(0), [])
+        for n in range(1, MAX_BANDS + 1):
+            bands = spread_bands(n)
+            fcs = [b.fc for b in bands]
+            self.assertEqual(len(fcs), n)
+            self.assertEqual(fcs, sorted(set(fcs)))
+            self.assertTrue(all(b.type == "PK" and b.gain == 0.0 and b.enabled for b in bands))
+            self.assertTrue(all(20.0 <= f <= 20000.0 for f in fcs))
+            self.assertEqual(len({b.q for b in bands}), 1)
+            # centred: the first and last sit half a segment in from 20 Hz and 20 kHz
+            seg = 3.0 / n
+            self.assertAlmostEqual(np.log10(fcs[0]) - np.log10(20.0), seg / 2, delta=0.03)
+            self.assertAlmostEqual(np.log10(20000.0) - np.log10(fcs[-1]), seg / 2, delta=0.03)
+        self.assertEqual([b.fc for b in spread_bands(10)],
+                         [28.0, 56.0, 110.0, 220.0, 450.0, 890.0, 1800.0, 3600.0, 7100.0, 14000.0])
+        self.assertAlmostEqual(spread_bands(10)[0].q, 1.42, places=2)     # ~1 octave per band
+        self.assertEqual(spread_bands(1)[0].q, 0.1)                       # clamped to the Q range
+
+    def test_q_for_octaves(self):
+        self.assertAlmostEqual(q_for_octaves(1.0), 1.414, places=3)
+        self.assertAlmostEqual(q_for_octaves(1 / 3), 4.318, places=2)
+        self.assertEqual(q_for_octaves(20.0), 0.1)
+        self.assertEqual(q_for_octaves(0.001), 30.0)
+
+    def test_full_reset_keeps_the_count_and_resets_everything(self):
+        eq = _three()
+        eq.bypass(1)
+        eq.set_preamp(-4.0)
+        before = eq.to_dict()
+        n_undo = len(eq._undo)
+        eq.full_reset()
+        self.assertEqual(eq.bands, spread_bands(3))
+        self.assertEqual(eq.preamp, 0.0)
+        self.assertEqual(len(eq._undo), n_undo + 1)
+        self.assertTrue(eq.undo())
+        self.assertEqual(eq.to_dict(), before)
+        empty = ManualEq()
+        empty.full_reset()
+        self.assertEqual(empty.bands, [])
+        self.assertFalse(empty.can_undo)
 
 
 if __name__ == "__main__":

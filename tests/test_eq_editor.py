@@ -129,8 +129,9 @@ class EqEditorTests(unittest.TestCase):
             ed.remove_band(2)
             assert len(ed.model.bands) == 4 and len(ed.model._undo) == n_undo + 1
             ed.add_band()
-            b = ed.model.bands[-1]
+            b = ed.model.bands[ed.selected]                     # back in its frequency-sorted place, selected
             assert (b.type, b.fc, b.gain, b.q, b.enabled) == gone, (b, gone)
+            assert ed.selected == 2
             assert len(ed.model._undo) == n_undo + 2
             ed.undo(); assert len(ed.model.bands) == 4
             # two removed: the newest comes back first; one that now collides is skipped
@@ -141,7 +142,7 @@ class EqEditorTests(unittest.TestCase):
             ed.refresh()
             older = ed._removed[-2]
             ed.add_band()
-            assert abs(ed.model.bands[-1].fc - older.fc) < 1e-9, (ed.model.bands, older)
+            assert abs(ed.model.bands[ed.selected].fc - older.fc) < 1e-9, (ed.model.bands, older)
             print("OK")
         """)
 
@@ -184,7 +185,9 @@ class EqEditorTests(unittest.TestCase):
             assert (b.gain, b.q, b.fc, b.type) == (0.0, 1.0, fc, kind) and len(ed.model._undo) == n + 1
             assert not ed._cards[1].reset_btn.isEnabled()
 
-            # Reset (all bands) asks first and is one undo step; Cancel changes nothing
+            # Reset (all bands) asks first and is one undo step; Cancel changes nothing. It keeps the band count
+            # and resets everything: flat enabled peaks spread low to high, preamp 0 dB
+            ed.model.set_field(2, "enabled", False); ed.model.set_field(0, "type", "HSC"); ed.refresh()
             before = ed.model.to_dict()
             QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.No)
             ed.reset_btn.click()
@@ -193,12 +196,129 @@ class EqEditorTests(unittest.TestCase):
             n = len(ed.model._undo)
             ed.reset_btn.click()
             assert asked and len(ed.model._undo) == n + 1
+            from squigmatch.manual_eq import spread_bands
+            assert ed.model.bands == spread_bands(3) and ed.model.preamp == 0.0, ed.model.bands
+            assert all(b.gain == 0.0 and b.enabled and b.type == "PK" for b in ed.model.bands)
+            fcs = [b.fc for b in ed.model.bands]
+            assert fcs == sorted(fcs) and fcs[0] < 100 and fcs[-1] > 5000, fcs
+            assert "Reset 3 bands" in ed.status_lbl.text(), ed.status_lbl.text()
+            ed.undo(); assert ed.model.to_dict() == before
+
+            # the old gain/Q-only reset is a Tools item: frequencies and shapes stay
+            acts = {a.text(): a for a in ed.tools_btn.menu().actions() if a.text()}
+            n = len(ed.model._undo)
+            acts["Zero all gains (keep frequencies)"].trigger()
+            assert len(ed.model._undo) == n + 1
             assert all(b.gain == 0.0 and b.q == 1.0 for b in ed.model.bands) and ed.model.preamp == 0.0
             assert [b.fc for b in ed.model.bands] == [x["fc"] for x in before["bands"]]
+            assert [b.type for b in ed.model.bands] == [x["type"] for x in before["bands"]]
             ed.undo(); assert ed.model.to_dict() == before
             # the buttons exist with tooltips and shortcuts in them
             assert "Ctrl+Z" in ed.undo_btn.toolTip() and "Ctrl+Y" in ed.redo_btn.toolTip()
             assert all(x.toolTip() for x in (ed.restore_btn, ed.reset_btn, ed._cards[0].reset_btn))
+            print("OK")
+        """)
+
+    def test_sorted_add_and_clear_all_bring_back(self):
+        self._check("""
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication(sys.argv)
+            from squigmatch.ui.main_window import MainWindow
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            for fc, g in ((100, 1.0), (3000, 2.0), (500, -3.0)):    # the user's own (unsorted) order is kept
+                ed.model.add(fc, "PK", g, 1.0)
+            ed.refresh()
+            # double-click on the graph: inserted before the first higher band, and selected
+            ed._add_at(1000.0, 4.0)
+            assert [b.fc for b in ed.model.bands] == [100, 1000, 3000, 500], ed.model.bands
+            assert ed.selected == 1
+            ed.model.sort(); ed.refresh()
+            ed.add_band()                                            # a new band also lands in order
+            fcs = [b.fc for b in ed.model.bands]
+            assert fcs == sorted(fcs) and len(fcs) == 5 and ed.model.bands[ed.selected].gain == 0.0, fcs
+            assert len(ed._cards) == 5 and [c.fc_lbl.text() for c in ed._cards] == [f"{f:.0f}" for f in fcs]
+
+            # Clear all, then Add band brings the bands back one at a time, lowest first, in order, as they were
+            ed.model.set_field(3, "q", 3.0); ed.model.set_field(3, "type", "HSC"); ed.refresh()
+            old = [(b.type, b.fc, b.gain, b.q, b.enabled) for b in ed.model.bands]
+            n = len(ed.model._undo)
+            acts = {a.text(): a for a in ed.tools_btn.menu().actions() if a.text()}
+            acts["Clear all bands (no bands, preamp 0 dB)"].trigger()
+            assert ed.model.bands == [] and len(ed.model._undo) == n + 1 and "Cleared 5 bands" in ed.status_lbl.text()
+            got = []
+            for k in range(5):
+                ed.add_band()
+                b = ed.model.bands[ed.selected]
+                got.append((b.type, b.fc, b.gain, b.q, b.enabled))
+                fcs = [x.fc for x in ed.model.bands]
+                assert fcs == sorted(fcs), fcs
+            assert got == old, (got, old)                             # lowest first, with their old settings
+            assert [(b.type, b.fc, b.gain, b.q, b.enabled) for b in ed.model.bands] == old
+            ed.add_band()                                             # then brand-new bands again
+            assert len(ed.model.bands) == 6 and ed.model.bands[ed.selected].gain == 0.0
+            # Clear all is one undo step and the bands' colours follow the frequency order
+            acts["Clear all bands (no bands, preamp 0 dB)"].trigger(); ed.undo()
+            assert len(ed.model.bands) == 6
+            from squigmatch import band_colours as bc
+            cols = [ed.colour(i) for i in range(6)]
+            assert len(set(cols)) == 6
+            ls = [bc.lightness(c) for c in cols]
+            assert ls == sorted(ls), ls                              # sorted bands: darker to lighter
+            assert ed._cards[0].badge._colour == cols[0] and ed._faders[5].badge._colour == cols[5]
+            print("OK")
+        """)
+
+    def test_colour_schemes_picker_and_persistence(self):
+        self._check("""
+            from PyQt6.QtWidgets import QApplication, QInputDialog
+            app = QApplication(sys.argv)
+            from squigmatch import band_colours as bc
+            from squigmatch.ui.main_window import MainWindow
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            pk = ed.colour_picker
+            names = [pk.combo.itemData(i) for i in range(pk.combo.count()) if pk.combo.itemData(i)]
+            assert names[:len(bc.BUILTIN_SCHEMES)] == list(bc.BUILTIN_SCHEMES) and "__edit__" in names, names
+            assert pk.current_name() == bc.DEFAULT_SCHEME
+            for fc in (8000, 50, 900):                               # list order != frequency order
+                ed.model.add(fc, "PK", 1.0, 1.0)
+            ed.refresh()
+            cols = [ed.colour(i) for i in range(3)]
+            assert bc.lightness(cols[1]) < bc.lightness(cols[2]) < bc.lightness(cols[0]), cols   # by rank
+            # a scheme change recolours cards, faders, graph labels and the inspector badge
+            pk.choose("Ocean")
+            new = [ed.colour(i) for i in range(3)]
+            assert new != cols and new == bc.colours_by_rank(bc.BUILTIN_SCHEMES["Ocean"], [8000, 50, 900])
+            assert ed._cards[1].gain_knob.colour == new[1] and ed._faders[2].badge._colour == new[2]
+            assert ed.graph._label_state[0][2] == new[0]
+            # a drag that moves a band past another keeps colours until the drag ends
+            ed.begin_edit(); ed._drag_band(1, 20000.0, 0.0)
+            assert ed.colour(1) == new[1]
+            ed.end_edit()
+            assert ed.colour(1) == bc.colours_by_rank(bc.BUILTIN_SCHEMES["Ocean"], [8000, 20000, 900])[1]
+            # custom stops, then save them under a name; both persist
+            assert pk.set_custom(["#FF0000", "#0000FF", "#00FF00"])
+            assert pk.current_name() == bc.CUSTOM and pk.stops == ("#FF0000", "#0000FF", "#00FF00")
+            QInputDialog.getText = staticmethod(lambda *a, **k: ("Mine", True))
+            pk.save_current()
+            assert pk.current_name() == "Mine" and pk.combo.findData("Mine") >= 0
+            state = bc.load_state()
+            assert state["scheme"] == "Mine" and state["saved"]["Mine"] == ["#FF0000", "#0000FF", "#00FF00"]
+            w2 = MainWindow()
+            assert w2.eq_editor.colour_picker.current_name() == "Mine"
+            pk.delete("Mine")
+            assert pk.current_name() == bc.DEFAULT_SCHEME and pk.combo.findData("Mine") < 0
+            assert "Mine" not in bc.load_state()["saved"]
+            # the swatch dialog: 2..5 stops
+            from squigmatch.ui.band_colours import SwatchDialog
+            d = SwatchDialog(["#112233"])
+            assert len(d.stops) == 2 and not d.minus_btn.isEnabled()
+            for _ in range(5):
+                d._add_stop()
+            assert len(d.stops) == 5 and not d.plus_btn.isEnabled() and len(d.swatches) == 5
+            d.set_stop(4, "#abcdef"); assert d.stops[4] == "#ABCDEF" and d.swatches[4].colour == "#ABCDEF"
+            d._remove_stop(); assert len(d.swatches) == 4
             print("OK")
         """)
 

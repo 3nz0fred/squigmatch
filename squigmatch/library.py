@@ -26,6 +26,7 @@ class LibraryItem:
     file: str = ""                  # squig variant file stem
     path: str = ""                  # local measurement file
     variants: list = field(default_factory=list)  # all variants of the entry, for the variant dropdown
+    curve: str = ""                 # a target curve ("standard" / "reviewer"), not a measured IEM; file is "<name> Target.txt"
 
     @property
     def key(self) -> str:
@@ -38,7 +39,13 @@ class LibraryItem:
     def is_local(self) -> bool:
         return bool(self.path)
 
+    @property
+    def is_curve(self) -> bool:
+        return bool(self.curve)
+
     def display(self) -> str:
+        if self.curve:
+            return f"◎ {self.model}  —  {self.reviewer} target | {self.rig}"
         v = f" [{self.variant}]" if self.variant and self.variant.lower() != "default" else ""
         src = "local file" if self.path else f"{self.reviewer} | {self.rig}"
         return f"{self.model}{v}  —  {src}"

@@ -26,17 +26,19 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import __version__, dsp, export, presets, squig
+from .. import band_colours as bcol
 from ..dsp import FREQ_GRID
 from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, strongest_filters
 from . import style, ui_settings
+from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import Card, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
 from .workspace import push_profile, shield_icon
 
-# the band palette of docs/manual-eq.md (it cycles after ten bands)
-BAND_COLOURS = ("#FF6B6B", "#FF9F43", "#FECA57", "#A3E635", "#34D399", "#22D3EE", "#60A5FA", "#818CF8",
-                "#C084FC", "#F472B6")
-BADGE_INK = "#16161A"      # digits on the pastel band colours (readable in every theme)
+# the original band palette of docs/manual-eq.md (the "Spectrum" scheme's stops). The editor colours bands by
+# frequency rank with the chosen scheme (squigmatch.band_colours); band_colour(i) is the plain fallback.
+BAND_COLOURS = bcol.BUILTIN_SCHEMES[bcol.DEFAULT_SCHEME]
+BADGE_INK = bcol.INK_DARK  # dark digits; ink_for() picks white on the darker band colours
 SHAPES = (("PK", "Peak"), ("LSC", "Low shelf"), ("HSC", "High shelf"))
 SHAPE_NAME = dict(SHAPES)
 GRID = np.geomspace(FC_RANGE[0], FC_RANGE[1], 256)   # the curve grid used while editing (fast during drags)
@@ -44,15 +46,25 @@ HIT_PX = 12          # a node is grabbed within this many pixels
 SELECT_WHEEL_PX = 40  # the wheel changes Q of the selected band within this distance
 Q_PER_NOTCH = 1.05
 MAX_BANDS_TEXT = f"A manual EQ holds at most {MAX_BANDS} bands."
-ADD_TEXT = ("Add a band: brings back the band you removed last, or else a new one at 0 dB in the widest empty "
-            "stretch of the frequency axis")
+ADD_TEXT = ("Add a band: brings back the band you removed last (after Clear all: the cleared bands, lowest "
+            "first), or else a new one at 0 dB in the widest empty stretch of the frequency axis. Bands are kept "
+            "in frequency order.")
+RESET_TEXT = ("Reset every band but keep how many there are: flat peaks (0 dB) spread evenly from 20 Hz to 20 kHz, "
+              "low to high, with a matching Q; preamp 0 dB (asks first, one undo step)")
 CARD_MIN_W, CARD_MAX_W = 176, 252      # a Knobs card (shadow margins included)
 FADER_MIN_W, FADER_MAX_W = 72, 180
 COLLIDE_OCTAVES = 1.0 / 6.0            # a brought-back band is skipped when it would sit this close to another
+REMEMBER_REMOVED = max(24, 2 * MAX_BANDS)   # removed bands "Add band" can bring back
 
 
 def band_colour(i: int) -> str:
     return BAND_COLOURS[i % len(BAND_COLOURS)]
+
+
+@lru_cache(maxsize=512)
+def ink_for(colour: str) -> str:
+    """The digit colour on a band colour (dark on light colours, white on dark ones)."""
+    return bcol.ink_for(colour)
 
 
 def _qcolour(hex_colour: str, alpha: float = 1.0) -> QColor:
@@ -246,8 +258,10 @@ class EqGraph(QWidget):
         for t, lx in self._regions:
             t.setPos(lx + 0.012, lim - 0.5)
 
-    def redraw(self, model, selected: int, pair: dict | None) -> None:
+    def redraw(self, model, selected: int, pair: dict | None, colours=None) -> None:
         bands = model.bands
+        if colours is None or len(colours) != len(bands):
+            colours = [band_colour(i) for i in range(len(bands))]
         total = model.response_db(GRID)
         peak = float(np.max(np.abs(total))) if total.size else 0.0
         m = max([peak] + [abs(b.gain) for b in bands])
@@ -258,7 +272,7 @@ class EqGraph(QWidget):
         self._selected = selected if 0 <= selected < len(bands) else -1
         if self._selected >= 0:
             b = bands[self._selected]
-            c = band_colour(self._selected)
+            c = colours[self._selected]
             self.sel_curve.setData(GRID, model.band_response_db(self._selected, GRID))
             if c != self._sel_colour:                # pens and brushes only when the band colour changes
                 self._sel_colour = c
@@ -274,7 +288,7 @@ class EqGraph(QWidget):
         xs, ys, sizes, brushes, pens = [], [], [], [], []
         self._nodes = []
         for i, b in enumerate(bands):
-            c = band_colour(i)
+            c = colours[i]
             lx = math.log10(b.fc)
             self._nodes.append((i, lx, b.gain))
             xs.append(lx)
@@ -283,7 +297,7 @@ class EqGraph(QWidget):
             brushes.append(_node_brush(style.BG if not b.enabled else c))
             pens.append(_node_pen(c, 2.5 if i == self._selected else 1.8))
         self.nodes.setData(x=xs, y=ys, size=sizes, brush=brushes, pen=pens)
-        self._sync_labels(bands)
+        self._sync_labels(bands, colours)
 
         for key, item in self.pair_items.items():
             if pair and key in pair:
@@ -292,7 +306,7 @@ class EqGraph(QWidget):
             else:
                 item.setVisible(False)
 
-    def _sync_labels(self, bands) -> None:
+    def _sync_labels(self, bands, colours) -> None:
         while len(self._labels) < len(bands):
             t = pg.TextItem("", anchor=(0.5, 0.5))
             t.textItem.setFont(self._label_font)
@@ -304,14 +318,15 @@ class EqGraph(QWidget):
             self.plot.removeItem(self._labels.pop())
             self._label_state.pop()
         for i, (b, t) in enumerate(zip(bands, self._labels)):
-            state = (i, b.enabled, b.fc, b.gain)
+            c = colours[i]
+            state = (i, b.enabled, c, b.fc, b.gain)
             old = self._label_state[i]
             if old == state:
                 continue
             self._label_state[i] = state
-            if old is None or old[:2] != state[:2]:      # the text and colour only change with the number / bypass
+            if old is None or old[:3] != state[:3]:      # the text and colour only change with number / bypass / colour
                 t.setText(str(i + 1))
-                t.setColor(band_colour(i) if not b.enabled else BADGE_INK)
+                t.setColor(c if not b.enabled else ink_for(c))
             t.setPos(math.log10(b.fc), b.gain)
 
     # ------------------------------------------------------------------ hit tests
@@ -619,7 +634,7 @@ class Badge(QWidget):
             g.setColorAt(1.0, QColor(self._colour))
             p.setBrush(g)
             p.drawEllipse(r)
-            p.setPen(QColor(BADGE_INK))
+            p.setPen(QColor(ink_for(self._colour)))
         else:
             p.setPen(QPen(_qcolour(style.INK, 0.2), 1.0))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -687,6 +702,7 @@ class BandCard(RaisedFrame):
         super().__init__(14)
         self.setObjectName("bandCard")
         self.index = index
+        self._editor = editor
         self._key = None
         self._last = {}
         pad = self.PAD + 9
@@ -742,7 +758,7 @@ class BandCard(RaisedFrame):
         v.addLayout(small)
 
     def _knob(self, editor, name, limits, default, size, log):
-        knob = Knob(limits[0], limits[1], default, band_colour(self.index), size, log=log)
+        knob = Knob(limits[0], limits[1], default, editor.colour(self.index), size, log=log)
         knob.on_begin = editor.begin_edit
         knob.on_value = lambda val, n=name: editor.knob_value(self.index, n, val)
         knob.on_end = editor.end_edit
@@ -753,12 +769,12 @@ class BandCard(RaisedFrame):
             self._last[id(lbl)] = text
             lbl.setText(text)
 
-    def update_from(self, i: int, b, selected: bool) -> None:
-        key = (i, b.type, b.fc, b.gain, b.q, b.enabled, selected)
+    def update_from(self, i: int, b, selected: bool, colour: str | None = None) -> None:
+        colour = colour or band_colour(i)
+        key = (i, b.type, b.fc, b.gain, b.q, b.enabled, selected, colour)
         if key == self._key:
             return
         old, self._key = self._key, key
-        colour = band_colour(i)
         self.index = i
         self.set_accent(colour if selected else None)
         self.badge.set_state(str(i + 1), colour)
@@ -810,13 +826,13 @@ class FaderColumn(RaisedFrame):
         """Dict-style access to the parts (frame, slider, gain, fc), as the Faders view once kept them."""
         return {"frame": self, "slider": self.slider, "gain": self.gain, "fc": self.fc}[name]
 
-    def update_from(self, i: int, b, selected: bool) -> None:
-        key = (i, b.gain, b.fc, selected)
+    def update_from(self, i: int, b, selected: bool, colour: str | None = None) -> None:
+        colour = colour or band_colour(i)
+        key = (i, b.gain, b.fc, selected, colour)
         if key == self._key:
             return
         self._key = key
         self.index = i
-        colour = band_colour(i)
         self.set_accent(colour if selected else None)
         self.badge.set_state(str(i + 1), colour)
         value = int(round(b.gain * 10))
@@ -863,6 +879,8 @@ class EqEditor(QWidget):
         self._removed: list = []                   # bands taken out this session, newest last ("Add band" brings them back)
         self._loaded = self._snapshot()            # the EQ as last loaded (start, preset, fit, device, file): Restore
         self._last_counts = None
+        self._colours: list[str] = []              # one per band, by frequency rank (see _update_colours)
+        self._colour_key = None
         self._build()
         self.refresh()
 
@@ -871,6 +889,32 @@ class EqEditor(QWidget):
 
     def _differs_from_loaded(self) -> bool:
         return self.model.preamp != self._loaded[0] or self.model.bands != self._loaded[1]
+
+    def colour(self, i: int) -> str:
+        """Band i's colour in the chosen scheme (by frequency rank)."""
+        return self._colours[i] if 0 <= i < len(self._colours) else band_colour(i)
+
+    def _update_colours(self, live: bool = False) -> None:
+        """Recompute the band colours, only when the band count, the frequency order or the scheme changed. While
+        dragging (`live`) only a change of count does it: a band passing another swaps colours when the drag ends."""
+        bands = self.model.bands
+        if live and len(self._colours) == len(bands):
+            return
+        order = tuple(sorted(range(len(bands)), key=lambda k: (bands[k].fc, k)))
+        key = (order, self.colour_picker.stops if hasattr(self, "colour_picker") else None, style.THEME)
+        if key == self._colour_key:
+            return
+        self._colour_key = key
+        stops = key[1] or bcol.BUILTIN_SCHEMES[bcol.DEFAULT_SCHEME]
+        ramp = bcol.gradient_colours(stops, len(bands), style.THEME == "light")
+        colours = [""] * len(bands)
+        for rank, k in enumerate(order):
+            colours[k] = ramp[rank]
+        self._colours = colours
+
+    def _scheme_changed(self) -> None:
+        self.refresh()
+        self._status(f"Band colours: {self.colour_picker.current_name()}.")
 
     def _live_interval(self) -> int:
         """Milliseconds between heavy redraws while dragging: one screen frame (4 ms on a 240 Hz monitor)."""
@@ -920,6 +964,10 @@ class EqEditor(QWidget):
         self.pair_chk.setToolTip("Draw the target and the source + this EQ, from the IEM or headphone tab "
                                  "(when both a source and a target are loaded there)")
         self.pair_chk.toggled.connect(lambda _on=False: self.refresh())
+        self.colour_picker = ColourSchemePicker()
+        self.colour_picker.changed.connect(self._scheme_changed)
+        graph_card.header.addWidget(self.colour_picker)
+        graph_card.header.addSpacing(10)
         graph_card.header.addWidget(self.pair_chk)
         self.graph = EqGraph()
         self.graph.band_selected.connect(self.select)
@@ -955,8 +1003,7 @@ class EqEditor(QWidget):
         self.restore_btn = button("Restore", self.restore_loaded, None,
                                   "Bring back the EQ as it was when it was last loaded (start-up, a preset, a fit, "
                                   "the device or a file). One undo step. Disabled while nothing differs.")
-        self.reset_btn = button("Reset", self.reset_all, None,
-                                "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB (asks first, one undo step)")
+        self.reset_btn = button("Reset", self.reset_all, None, RESET_TEXT)
         for b in (self.undo_btn, self.redo_btn, self.restore_btn, self.reset_btn):
             b.setMinimumHeight(32)
             row.addWidget(b)
@@ -991,8 +1038,9 @@ class EqEditor(QWidget):
     def _tools_menu(self) -> QMenu:
         m = QMenu(self)
         m.addAction("Flatten (all gains to 0 dB)", lambda _c=False: self._do(self.model.flatten))
+        m.addAction("Zero all gains (keep frequencies)", lambda _c=False: self.zero_gains())
         m.addAction("Sort by frequency", lambda _c=False: self._do(self.model.sort))
-        m.addAction("Clear all bands (no bands, preamp 0 dB)", lambda _c=False: self._do(self.model.reset))
+        m.addAction("Clear all bands (no bands, preamp 0 dB)", lambda _c=False: self.clear_all())
         m.addSeparator()
         m.addAction("Save as preset…", lambda _c=False: self.save_as_preset())
         m.addSeparator()
@@ -1148,6 +1196,7 @@ class EqEditor(QWidget):
         expensive ones (graph, clipping search, audio) to one per frame; a non-live refresh does it all now."""
         self._busy += 1
         try:
+            self._update_colours(live)
             self._clamp_selection()
             self._refresh_inspector()
             self._refresh_views(live)
@@ -1175,7 +1224,7 @@ class EqEditor(QWidget):
         clipping search is skipped (the preamp readout catches up when the drag ends) and audio is coalesced."""
         self._busy += 1
         try:
-            self.graph.redraw(self.model, self.selected, self._pair_curves())
+            self.graph.redraw(self.model, self.selected, self._pair_curves(), self._colours)
             self._refresh_preamp(search=not live)
         finally:
             self._busy -= 1
@@ -1214,7 +1263,7 @@ class EqEditor(QWidget):
             self.badge.set_state("–", None)
             return
         b = bands[self.selected]
-        self.badge.set_state(str(self.selected + 1), band_colour(self.selected))
+        self.badge.set_state(str(self.selected + 1), self.colour(self.selected))
         shape = next(n for n, (c, _s) in enumerate(SHAPES) if c == b.type)
         if self.shape_combo.currentIndex() != shape:
             self.shape_combo.setCurrentIndex(shape)
@@ -1231,8 +1280,9 @@ class EqEditor(QWidget):
             self._rebuild_views()
         for i, b in enumerate(self.model.bands):
             sel = i == self.selected
-            self._cards[i].update_from(i, b, sel)
-            self._faders[i].update_from(i, b, sel)
+            c = self.colour(i)
+            self._cards[i].update_from(i, b, sel, c)
+            self._faders[i].update_from(i, b, sel, c)
         if not live:
             self._update_table()
         enabled = sum(1 for b in self.model.bands if b.enabled)
@@ -1305,7 +1355,7 @@ class EqEditor(QWidget):
             bypass = holder.findChild(QCheckBox)
             if bypass.isChecked() != (not b.enabled):
                 bypass.setChecked(not b.enabled)
-            self.table.item(r, 0).setBackground(_qcolour(band_colour(r), 0.18)
+            self.table.item(r, 0).setBackground(_qcolour(self.colour(r), 0.18)
                                                 if r == self.selected else QColor(0, 0, 0, 0))
 
     def _refresh_preamp(self, search: bool = True) -> None:
@@ -1394,7 +1444,7 @@ class EqEditor(QWidget):
             self._status(MAX_BANDS_TEXT)
             return
         fc, kind, gain, q, enabled, brought_back = self._next_band()
-        i = self._do(self.model.add, fc, kind, gain, q, enabled)
+        i = self._do(self.model.insert_sorted, fc, kind, gain, q, enabled)
         if i is not None:
             self.select(i)
             if brought_back:
@@ -1415,14 +1465,14 @@ class EqEditor(QWidget):
         if len(self.model.bands) >= MAX_BANDS:
             self._status(MAX_BANDS_TEXT)
             return
-        i = self._do(self.model.add, fc, "PK", gain, 1.0)
+        i = self._do(self.model.insert_sorted, fc, "PK", gain, 1.0)
         if i is not None:
             self.select(i)
 
     def remove_band(self, i: int) -> None:
         if 0 <= i < len(self.model.bands):
             self._removed.append(replace(self.model.bands[i]))     # remembered for the next "Add band"
-            del self._removed[:-24]
+            del self._removed[:-REMEMBER_REMOVED]
         self._do(self.model.remove, i)
         self.selected = min(i, len(self.model.bands) - 1)
         self.refresh()
@@ -1579,11 +1629,30 @@ class EqEditor(QWidget):
         self._status("Restored the EQ as it was when you loaded it. Undo brings your edits back.")
 
     def reset_all(self) -> None:
-        """Every band to 0 dB with Q 1.0, preamp 0 dB (after asking; one undo step)."""
+        """The full reset: the same number of bands, all reset (flat peaks spread evenly across 20 Hz..20 kHz, low
+        to high, with a matching Q; see ManualEq.full_reset), preamp 0 dB. Asks first; one undo step."""
+        n = len(self.model.bands)
+        if not n and self.model.preamp == 0.0:
+            return
+        answer = QMessageBox.question(
+            self, "Reset the EQ", f"Reset all {n} band{'s' if n != 1 else ''}? They stay, but each becomes a flat "
+            "peak (0 dB, on), spread evenly from 20 Hz to 20 kHz with a matching width, and the preamp goes to "
+            "0 dB. You can undo this.")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._do(self.model.full_reset)
+        self.selected = 0 if self.model.bands else -1
+        self.refresh()
+        q = f", Q {self.model.bands[0].q:.2f}" if self.model.bands else ""
+        self._status(f"Reset {n} band{'s' if n != 1 else ''}: flat peaks spread from 20 Hz to 20 kHz{q}, "
+                     "preamp 0 dB. Undo brings your settings back.")
+
+    def zero_gains(self) -> None:
+        """Every band to 0 dB with Q 1.0, preamp 0 dB; frequencies and shapes stay (after asking; one undo step)."""
         if not self.model.bands and self.model.preamp == 0.0:
             return
         answer = QMessageBox.question(
-            self, "Reset the EQ", "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? "
+            self, "Zero all gains", "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? "
             "Frequencies and shapes stay. You can undo this.")
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -1596,6 +1665,19 @@ class EqEditor(QWidget):
         finally:
             self.end_edit()
         self._status("Reset every band to 0 dB, Q 1.0 and the preamp to 0 dB.")
+
+    def clear_all(self) -> None:
+        """No bands, preamp 0 dB (one undo step). The cleared bands are remembered so that "Add band" brings them
+        back one at a time, lowest frequency first, each in its place."""
+        bands = self.model.bands
+        if bands:
+            self._removed.extend(replace(b) for b in sorted(bands, key=lambda b: b.fc, reverse=True))
+            del self._removed[:-REMEMBER_REMOVED]
+        n = len(bands)
+        self._do(self.model.reset)
+        if n:
+            self._status(f"Cleared {n} band{'s' if n != 1 else ''}. “Add band” brings them back one at a time, "
+                         "lowest first; Undo brings them all back.")
 
     def reset_band(self, i: int) -> None:
         """One band back to 0 dB and Q 1.0 (frequency, shape and bypass stay): one undo step."""

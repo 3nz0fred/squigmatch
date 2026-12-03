@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import threading
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -21,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
 from . import style
 from .graph import ResponseGraph
@@ -34,7 +36,8 @@ ACOUSTIC_RANGES = [
     ("Low mids", 250.0, 500.0),
     ("Mids", 500.0, 2000.0),
     ("Presence", 2000.0, 4000.0),
-    ("Treble", 4000.0, 20000.0),
+    ("Treble", 4000.0, 10000.0),
+    ("Air", 10000.0, 20000.0),
 ]
 TRUSTED_MAX_HZ = 8000.0
 MAX_BANDS = 100
@@ -365,6 +368,11 @@ class Workspace(QWidget):
         self.index: list[dict] = []
         self.label_to_entry: dict[str, dict] = {}
         self._index_started = False
+        self.curves: list[dict] = []              # target curves (standard and reviewer) from the squig sites
+        self.curves_loaded = False
+        # (curve entry, its Measurement) while the target is a target curve. It stops counting as soon as the
+        # target stack is anything else, so every other way of loading a target returns to normal by itself.
+        self._target_curve: tuple[dict, measurements.Measurement] | None = None
         self.stacks: dict[str, list] = {s: [] for s in SIDES}
         # Bumped whenever a side's measurements change. Downloads and fits remember the numbers they started
         # with, so a result that arrives after the user moved on is dropped instead of applied to the wrong pair.
@@ -431,6 +439,9 @@ class Workspace(QWidget):
                          "agree": self.agree_chk.isChecked()},
             "prefs": {k: s.value() for k, s in self.pref_spins.items()},
             "layered": self.layer_chk.isChecked(),
+            # The chosen target curve (None when the target is an IEM, which a profile doesn't store).
+            "target_curve": ({k: c.get(k, "") for k in ("name", "reviewer", "rig", "base_url", "url")}
+                             if (c := self.target_curve()) is not None else None),
         }
 
     def apply_snapshot(self, snap: dict) -> None:
@@ -469,6 +480,15 @@ class Workspace(QWidget):
             quietly(self.layer_chk, lambda: self.layer_chk.setChecked(bool(snap["layered"])))
         self._on_prefs_changed()                        # also refreshes the graph and the metrics
         self._refresh()
+        saved = snap.get("target_curve")
+        if isinstance(saved, dict) and saved.get("name"):  # profiles from before target curves have none
+            fields = {k: saved.get(k, "") for k in ("name", "reviewer", "rig", "base_url", "url")}
+            if not all(isinstance(v, str) for v in fields.values()):
+                raise ValueError("the saved target curve is damaged")
+            current = self.target_curve()
+            if current is None or target_curves.curve_key(current["name"]) != target_curves.curve_key(fields["name"]) \
+                    or current.get("rig") != fields["rig"]:
+                self.load_curve(self._resolve_curve(**fields))
 
     def list_title(self, name: str) -> str:
         return f"My {self.noun_plural}" if name == library.OWNED else "Favourites"
@@ -582,6 +602,8 @@ class Workspace(QWidget):
             line.addWidget(edit, stretch=1)
             line.addWidget(combo)
             card.add(line)
+            if side == "target":
+                card.add(self._build_curve_picker())
 
             acts = QHBoxLayout()
             acts.setSpacing(6)
@@ -603,6 +625,37 @@ class Workspace(QWidget):
                 swap = _button("⇄", self._swap, "round", "Swap source and target")
                 row.addWidget(swap, alignment=Qt.AlignmentFlag.AlignVCenter)
         return row
+
+    def _build_curve_picker(self):
+        """The target card's second dropdown: tune to a standard target or a reviewer's own curve."""
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        lbl = label("Target curve", "secondary")
+        combo = QComboBox()
+        combo.setEditable(True)                          # type to search: the list runs to a few hundred
+        combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        combo.setMaxVisibleItems(20)
+        combo.setMinimumContentsLength(18)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.lineEdit().setPlaceholderText("Standard or reviewer target (Harman, Super 22, Bad Guy…)")
+        combo.setToolTip(f"Use a target curve instead of a target {self.noun}: standard references (Harman, "
+                         "diffuse field, Etymotic…) and reviewers' own preference curves, from the squig.link sites")
+        comp = QCompleter(combo)
+        comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        comp.setFilterMode(Qt.MatchFlag.MatchContains)
+        comp.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        comp.setMaxVisibleItems(15)
+        comp.setModel(QStringListModel([], comp))
+        combo.setCompleter(comp)
+        comp.activated.connect(self._on_curve_text)
+        combo.activated.connect(self._on_curve_index)
+        combo.lineEdit().returnPressed.connect(lambda: self._on_curve_text(combo.currentText()))
+        self.curve_combo, self.curve_completer = combo, comp
+        self._curve_by_label: dict[str, dict] = {}
+        line.addWidget(lbl)
+        line.addWidget(combo, stretch=1)
+        self._fill_curve_combo()
+        return line
 
     def _build_toolbar(self):
         bar = QHBoxLayout()
@@ -941,6 +994,123 @@ class Workspace(QWidget):
         self.status_lbl.setText(f"Indexing squig.link {self.noun_plural}...")
         self.runner.start("index", lambda report, _stop: squig.build_index(force, progress=report, kind=self.kind),
                           self._on_index, self._fail("Indexing failed"), self.status_lbl.setText)
+        if not self.curves:
+            self.curves_loaded = False
+            self._fill_curve_combo()
+        # build_index never raises; offline it returns [] and the dropdown says so
+        self.runner.start("curves", lambda _r, _s: target_curves.build_index(self.kind, force_refresh=force),
+                          self._on_curves, lambda _msg: self._on_curves([]))
+
+    def _on_curves(self, curves):
+        self.curves = list(curves or [])
+        self.curves_loaded = True
+        self._fill_curve_combo()
+
+    # ------------------------------------------------------------------ target curves
+    def _fill_curve_combo(self):
+        combo = self.curve_combo
+        current = self.target_curve()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("", None)                          # nothing chosen: shows the placeholder
+        self._curve_by_label = {}
+        groups = target_curves.by_category(self.curves)
+        for cat in (target_curves.STANDARD, target_curves.REVIEWER):
+            if not groups[cat]:
+                continue
+            combo.addItem(f"— {target_curves.CATEGORY_TITLE[cat]} ({len(groups[cat])}) —", None)
+            combo.model().item(combo.count() - 1).setEnabled(False)
+            for c in groups[cat]:
+                combo.addItem(c["label"], c)
+                others = [s["reviewer"] for s in c.get("sources", [])[1:]]
+                tip = f"{c['name']} — {target_curves.CATEGORY_TITLE[cat][:-1].lower()} from {c['reviewer']} " \
+                      f"({c['rig']} rig)" + (f"; also offered by {', '.join(others[:8])}"
+                                             + ("…" if len(others) > 8 else "") if others else "")
+                combo.setItemData(combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+                self._curve_by_label[c["label"]] = c
+        if not self.curves:
+            text = "Loading target curves…" if not self.curves_loaded else "No target curves available (offline?)"
+            combo.addItem(text, None)
+            combo.model().item(combo.count() - 1).setEnabled(False)
+        self.curve_completer.model().setStringList(list(self._curve_by_label))
+        self._select_curve_in_combo(current, force=True)
+        combo.blockSignals(False)
+
+    def _select_curve_in_combo(self, curve, force=False):
+        """Show the current target curve in the dropdown (or nothing). Only when that changed, so a refresh
+        doesn't wipe a search being typed."""
+        key = (target_curves.curve_key(curve["name"]), curve.get("rig"), curve.get("reviewer")) if curve else None
+        if not force and key == getattr(self, "_curve_combo_key", "unset"):
+            return
+        self._curve_combo_key = key
+        combo = self.curve_combo
+        combo.blockSignals(True)
+        idx = 0
+        if curve is not None:
+            key = (target_curves.curve_key(curve["name"]), curve.get("rig"))
+            for i in range(1, combo.count()):
+                c = combo.itemData(i)
+                if isinstance(c, dict) and (target_curves.curve_key(c["name"]), c.get("rig")) == key:
+                    idx = i
+                    break
+        combo.setCurrentIndex(idx)
+        if idx == 0:
+            combo.setEditText(f"◎ {curve['name']}  ·  {curve['reviewer']} | {curve['rig']}" if curve else "")
+        combo.blockSignals(False)
+
+    def _on_curve_index(self, idx):
+        c = self.curve_combo.itemData(idx)
+        if isinstance(c, dict):
+            self.load_curve(c)
+
+    def _on_curve_text(self, text):
+        c = self._curve_by_label.get(str(text).strip())
+        if c is None:
+            hits = [c for label_, c in self._curve_by_label.items()
+                    if all(t in label_.lower() for t in str(text).lower().split())] if str(text).strip() else []
+            c = hits[0] if hits else None
+        if c is None:
+            self.status_lbl.setText(f"No target curve matches '{text}'." if self.curves else
+                                    "No target curves are available (offline?). Re-index to try again.")
+            return
+        self.load_curve(c)
+
+    def target_curve(self) -> dict | None:
+        """The target curve entry when the target is a target curve, else None."""
+        tc, st = self._target_curve, self.stacks["target"]
+        if tc is not None and len(st) == 1 and st[0] is tc[1]:
+            return dict(tc[0], reviewer=tc[1].reviewer, rig=tc[1].rig, base_url=tc[1].base_url,
+                        url=tc[1].base_url + urllib.parse.quote(tc[1].file))
+        return None
+
+    def _resolve_curve(self, name, reviewer="", rig="", base_url="", url=""):
+        """The index entry for a saved curve (fresh fallbacks), or one rebuilt from what was saved."""
+        return (target_curves.find_curve(self.curves, name, rig or None, base_url or None)
+                or target_curves.curve_from_saved(name, reviewer, rig, base_url, self.kind, url))
+
+    def load_curve(self, curve: dict, side="target"):
+        """Make a target curve the target (a single-channel response, like an imported file)."""
+        if side != "target":
+            self.status_lbl.setText(f"A target curve can only be the target — load a {self.noun} as the source.")
+            return
+        self.status_lbl.setText(f"Downloading target curve {curve['name']} — {curve['reviewer']}...")
+
+        def done(m):
+            self.entries["target"] = None
+            self._fill_variants("target", None, 0)
+            self._target_curve = (curve, m)
+            self.search["target"].setText(self._curve_text(m))
+            self._add_measurements("target", [m], True)
+
+        def failed(msg):
+            self._select_curve_in_combo(self.target_curve(), force=True)  # show what the target really is
+            self._fail("Target curve download failed")(msg)
+
+        self.runner.start("target", lambda _r, _s: target_curves.download_curve(curve), done, failed)
+
+    @staticmethod
+    def _curve_text(m) -> str:
+        return f"◎ {m.model}  ·  {m.reviewer} target"
 
     def _on_index(self, entries):
         self.index = entries
@@ -966,6 +1136,11 @@ class Workspace(QWidget):
         return hits[0] if hits else None
 
     def _choose(self, side, text):
+        if side == "target" and self.target_curve() is not None and text.strip() == self.search[side].text().strip() \
+                and text.strip().startswith("◎"):
+            self.status_lbl.setText(f"The target is the target curve {self.stacks['target'][0].model}. "
+                                    f"Search for a {self.noun} to use one instead.")
+            return
         entry = self._resolve(text)
         if entry is None:
             self.status_lbl.setText(f"No {self.noun} matches '{text}'." if self.index else "Index still loading...")
@@ -988,6 +1163,13 @@ class Workspace(QWidget):
 
     def load_item(self, side, item: library.LibraryItem):
         """Quick-select from My IEMs / Favourites / the library window."""
+        if item.is_curve:
+            if side != "target":
+                self.load_curve({}, side)                # says why not
+                return
+            self.load_curve(self._resolve_curve(item.model, item.reviewer, item.rig, item.base_url,
+                                                item.base_url + urllib.parse.quote(item.file) if item.file else ""))
+            return
         if item.is_local:
             self.entries[side] = None
             self.search[side].setText(item.display())
@@ -1077,7 +1259,7 @@ class Workspace(QWidget):
             QMessageBox.critical(self, "Import failed", str(e))
             return
         replace_stack = True
-        if self.stacks[side]:
+        if self.stacks[side] and not (side == "target" and self.target_curve() is not None):
             ans = QMessageBox.question(self, "Import", f"Replace the current {side}, or add this file to the {side} average?",
                                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
             if ans == QMessageBox.StandardButton.Cancel:
@@ -1097,8 +1279,10 @@ class Workspace(QWidget):
         return ("squig", m.base_url, m.file) if m.base_url and m.file else None
 
     def _add_measurements(self, side, ms, replace_stack):
+        notes, replaced_curve = [], False
+        if not replace_stack and side == "target" and self.target_curve() is not None:
+            replace_stack = replaced_curve = True        # a target curve isn't averaged with measurements
         stack = [] if replace_stack else list(self.stacks[side])
-        notes = []
         for m in ms:
             rigs_in = {x.rig for x in stack} - {"unknown"}
             if rigs_in and m.rig != "unknown" and m.rig not in rigs_in:
@@ -1115,6 +1299,8 @@ class Workspace(QWidget):
             return
         self.stacks[side] = stack
         status = f"{side.title()}: {ms[0].label}" + (f" (+{len(ms) - 1} more)" if len(ms) > 1 else "")
+        if replaced_curve:
+            status += " (it replaces the target curve: a curve isn't averaged with measurements)"
         self.status_lbl.setText(status + self._measurements_changed(side))
         self._refresh()
 
@@ -1138,6 +1324,10 @@ class Workspace(QWidget):
             self._refresh()
 
     def _swap(self):
+        if self.target_curve() is not None:
+            self.status_lbl.setText(f"Not swapped: the target is a target curve, which can't be the source "
+                                    f"(there is no {self.noun} to EQ).")
+            return
         a, b = SIDES
         self.stacks[a], self.stacks[b] = self.stacks[b], self.stacks[a]
         self.entries[a], self.entries[b] = self.entries[b], self.entries[a]
@@ -1158,6 +1348,10 @@ class Workspace(QWidget):
         m = st[0]
         if m.source_path:
             return library.item_from_measurement(m, self.kind)
+        if side == "target" and (curve := self.target_curve()) is not None:
+            return library.LibraryItem(kind=self.kind, model=m.model, short=m.model, reviewer=m.reviewer, rig=m.rig,
+                                       base_url=m.base_url, file=m.file,
+                                       curve=curve.get("category") or target_curves.classify(m.model))
         entry = self.entries[side]
         if entry is not None and entry["model"] != m.model:
             entry = None
@@ -1170,6 +1364,9 @@ class Workspace(QWidget):
         item = self.current_item(side)
         if item is None:
             self.status_lbl.setText(f"Load a {side} {self.noun} first.")
+            return
+        if item.is_curve and name == library.OWNED:
+            self.status_lbl.setText(f"A target curve can be a favourite (☆), not one of {self.list_title(name)}.")
             return
         now_in = self.library.toggle(self.kind, name, item)
         self.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
@@ -1185,7 +1382,7 @@ class Workspace(QWidget):
             combo.addItem("⚡ Quick pick…", None)
             order = (library.OWNED, library.FAVOURITES) if side == "source" else (library.FAVOURITES, library.OWNED)
             for name in order:
-                items = self.library.get(self.kind, name)
+                items = [i for i in self.library.get(self.kind, name) if side == "target" or not i.is_curve]
                 if not items:
                     continue
                 combo.addItem(f"— {self.list_title(name)} —", None)
@@ -1212,8 +1409,8 @@ class Workspace(QWidget):
             self.mine_btn[side].setProperty("on", mine)
             repolish(self.fav_btn[side])
             repolish(self.mine_btn[side])
-            for b in (self.fav_btn[side], self.mine_btn[side]):
-                b.setEnabled(item is not None)
+            self.fav_btn[side].setEnabled(item is not None)
+            self.mine_btn[side].setEnabled(item is not None and not item.is_curve)
 
     def _on_quick_pick(self, side, idx):
         item = self.quick[side].itemData(idx)
@@ -1308,6 +1505,10 @@ class Workspace(QWidget):
             s = self.summaries[side]
             self.rig_lbl[side].setText((f"{s.rig} rig" + (f" · {s.n} reviewers" if s.n > 1 else "")) if s else "")
             self.rig_lbl[side].setVisible(s is not None)
+        curve = self.target_curve()
+        if curve is not None:
+            self.rig_lbl["target"].setText(f"target curve · {curve['rig']} rig")
+        self._select_curve_in_combo(curve)
         c = self._curves_now()
         self._last = c
         self.rig_warn.setText(c["warn"])
@@ -1630,6 +1831,8 @@ class Workspace(QWidget):
             if not st:
                 return side.title()
             m = st[0]
+            if side == "target" and self.target_curve() is not None:
+                return f"{m.model} target curve ({m.reviewer}, {m.rig})"
             base = m.model + (f" [{m.variant}]" if m.variant and m.variant != squig.DEFAULT_VARIANT else "")
             return base if len(st) == 1 else f"{base} ({len(st)}-reviewer median)"
         return name("source"), name("target")
