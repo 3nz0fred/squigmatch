@@ -418,3 +418,51 @@ class EqEditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GrabSliderTests(unittest.TestCase):
+    def test_fader_grabs_anywhere_fine_drag_and_double_click(self):
+        r = _run_qt_script(HEADER + textwrap.dedent("""
+            from PyQt6.QtCore import QPoint, QPointF, Qt
+            from PyQt6.QtTest import QTest
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication(sys.argv)
+            from squigmatch.ui.main_window import MainWindow
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            ed.add_band(); ed._show_view(1); app.processEvents()
+            s = ed._faders[0]["slider"]
+            s.resize(48, 240); app.processEvents()
+            assert s.value() == 0
+            steps = len(ed.model._undo)
+            # a press near the top (nowhere near the 0 dB handle in the middle) jumps there, a drag follows
+            QTest.mousePress(s, Qt.MouseButton.LeftButton, pos=QPoint(40, 12))
+            top = ed.model.bands[0].gain
+            assert top > 10, top
+            QTest.mouseMove(s, QPoint(5, 60))
+            QTest.mouseRelease(s, Qt.MouseButton.LeftButton, pos=QPoint(5, 60))
+            mid = ed.model.bands[0].gain
+            assert 0 < mid < top, (mid, top)
+            assert len(ed.model._undo) == steps + 1, "press + drag + release is one undo step"
+            # Shift drag moves a tenth as far
+            from PyQt6.QtGui import QMouseEvent
+            from PyQt6.QtCore import QEvent
+            def move(y, mods):
+                p = QPointF(20, y)
+                app.sendEvent(s, QMouseEvent(QEvent.Type.MouseMove, p, s.mapToGlobal(p), Qt.MouseButton.NoButton,
+                                             Qt.MouseButton.LeftButton, mods))
+            QTest.mousePress(s, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, QPoint(20, 60))
+            move(60, Qt.KeyboardModifier.ShiftModifier)
+            g1 = ed.model.bands[0].gain
+            move(160, Qt.KeyboardModifier.ShiftModifier)
+            fine = g1 - ed.model.bands[0].gain
+            QTest.mouseRelease(s, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, QPoint(20, 160))
+            coarse_per_100px = 2 * 30.0 * 100 / 240           # roughly, for the full ±30 dB over ~240 px
+            assert 0 < fine < coarse_per_100px / 4, (fine, coarse_per_100px)
+            # double-click puts it back to 0 dB
+            QTest.mouseDClick(s, Qt.MouseButton.LeftButton, pos=QPoint(20, 30))
+            assert ed.model.bands[0].gain == 0.0, ed.model.bands[0].gain
+            print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])

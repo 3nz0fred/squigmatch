@@ -87,6 +87,14 @@ def band_data(idx: int, band: HwBand) -> bytes:
     return bytes([idx]) + encode_gain(gain) + encode_freq(band.fc) + encode_q(band.q) + bytes([TYPE_CODES[band.type]])
 
 
+GRAPHIC_FREQS = (31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+
+
+def flat_band(idx: int) -> HwBand:
+    """A 0 dB peak used to fill a fixed-count device's unused bands (spread like a 10-band graphic EQ)."""
+    return HwBand("PK", GRAPHIC_FREQS[idx % len(GRAPHIC_FREQS)], 0.0, 1.0)
+
+
 def band_packet(idx: int, band: HwBand) -> bytes:
     return set_packet(CMD_BAND, band_data(idx, band))
 
@@ -302,6 +310,15 @@ class FiioDriver(Driver):
         if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
             raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
 
+    def _kept_count(self) -> int | None:
+        """How many bands the device says it holds now, or None if it doesn't answer."""
+        try:
+            self._drain()
+            self._get(CMD_COUNT)
+            return self._need(self._await(CMD_COUNT, "band count"), 1, "band count")[0]
+        except (DeviceTimeout, DeviceProtocolError):
+            return None
+
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
         bands = list(eq.bands) or [HwBand("PK", 1000.0, 0.0, 1.0)]  # a device always keeps at least one band
@@ -310,6 +327,11 @@ class FiioDriver(Driver):
         self._set(CMD_PREGAIN, encode_gain(eq.pregain))
         self._set(CMD_COUNT, bytes([len(bands)]))
         self._sleep(WAIT_BANDS)
+        # Some models (the KA15) keep a fixed number of bands and ignore the count. Bands past the ones written
+        # would keep their old boosts and cuts, so they are written flat: the EQ sounds exactly as asked.
+        kept = self._kept_count()
+        if kept is not None and len(bands) < kept <= self.info.profile.max_bands:
+            packets += [band_packet(i, flat_band(i)) for i in range(len(bands), kept)]
         for pkt in packets:
             self.transport.write(self._rid, pkt)
         self._sleep(WAIT_BANDS)

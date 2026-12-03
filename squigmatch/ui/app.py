@@ -22,16 +22,66 @@ def main(argv=None) -> int:
             pass
     from PyQt6.QtWidgets import QApplication
     from .icon import app_icon
-    from .main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("SquigMatch")
     app.setWindowIcon(app_icon())
-    win = MainWindow()
     if report_path is not None:
-        return _self_test(app, win, report_path)
-    win.show()
+        _close_splash()
+        from .main_window import MainWindow
+        return _self_test(app, MainWindow(), report_path)
+    win = _start_with_loading_window(app)
     return app.exec()
+
+
+def _close_splash() -> None:
+    """Close the exe's unpacking splash (PyInstaller's pyi_splash), if there is one."""
+    try:
+        import pyi_splash  # only exists inside an exe built with --splash
+        pyi_splash.close()
+    except Exception:  # noqa: BLE001 - not frozen, no splash, or already closed
+        pass
+
+
+def _start_with_loading_window(app, index_wait_s: float = 12.0):
+    """Show the loading window (taking over from the exe's splash), build the main window while ticking the
+    checklist, wait a little for the IEM database, then open the main window as the loading window fades."""
+    import time
+
+    from .. import __version__
+    from . import loading
+
+    loader = loading.LoadingWindow(__version__, loading.peek_theme())
+    loader.centre_on_screen()
+    loader.show()
+    loader.pump(40)
+    _close_splash()                       # the loading window is up at the same place: hand over
+    loader.done("start")
+    loader.begin("engine")
+    loader.pump(160)                      # let its line fade in before the imports hold the thread
+    from .main_window import MainWindow   # numpy, scipy, sound device, pyqtgraph: the slow imports
+    win = MainWindow(progress=loader.step)
+    loader.step("index")
+    ws = win.workspaces.get("iem")
+    deadline = time.monotonic() + index_wait_s
+    while ws is not None and ws.runner.is_running("index") and time.monotonic() < deadline:
+        loader.pump(30)                   # offline or a slow first download: carry on, it finishes in the tab
+    loader.finish(win)
+    _warm_up_later()
+    return win
+
+
+def _warm_up_later() -> None:
+    """Import what playback needs in the background once the window is open, so pressing Play isn't slow."""
+    import threading
+
+    def run():
+        try:
+            from .. import audio
+            audio.load_signal()
+        except Exception:  # noqa: BLE001 - Play imports it again and reports any real problem
+            pass
+    threading.Thread(target=run, name="warm-up", daemon=True).start()
 
 
 def _device_families() -> list:

@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel,
-    QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTableWidget,
+    QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -32,7 +32,7 @@ from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, 
 from . import style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
-from .widgets import Card, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
+from .widgets import Card, GrabSlider, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
 from .workspace import push_profile, shield_icon
 
 # the original band palette of docs/manual-eq.md (the "Spectrum" scheme's stops). The editor colours bands by
@@ -810,14 +810,17 @@ class FaderColumn(RaisedFrame):
         self.gain = label("", "secondary")
         self.gain.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(self.gain)
-        self.slider = QSlider(Qt.Orientation.Vertical)
+        self.slider = GrabSlider(Qt.Orientation.Vertical)   # press anywhere on the column, no need to hit the handle
         self.slider.setRange(int(GAIN_RANGE[0] * 10), int(GAIN_RANGE[1] * 10))
         self.slider.setPageStep(10)
         self.slider.setMinimumHeight(180)
+        self.slider.setMinimumWidth(48)
+        self.slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.slider.setToolTip("Drag anywhere on the fader. Shift = fine, double-click = 0 dB")
         self.slider.valueChanged.connect(lambda val: editor._fader_moved(self.index, val))
         self.slider.sliderPressed.connect(editor.begin_edit)
         self.slider.sliderReleased.connect(editor.end_edit)
-        v.addWidget(self.slider, stretch=1, alignment=Qt.AlignmentFlag.AlignHCenter)
+        v.addWidget(self.slider, stretch=1)   # the full column width takes presses
         self.fc = label("", "caption")
         self.fc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(self.fc)
@@ -835,6 +838,7 @@ class FaderColumn(RaisedFrame):
         self.index = i
         self.set_accent(colour if selected else None)
         self.badge.set_state(str(i + 1), colour)
+        self.slider.set_colour(colour)
         value = int(round(b.gain * 10))
         if self.slider.value() != value:
             self.slider.setValue(value)
@@ -1170,7 +1174,8 @@ class EqEditor(QWidget):
         card = Card("Preamp", "")
         row = QHBoxLayout()
         row.setSpacing(12)
-        self.preamp_slider = QSlider(Qt.Orientation.Horizontal)
+        self.preamp_slider = GrabSlider(Qt.Orientation.Horizontal)
+        self.preamp_slider.setToolTip("Drag anywhere on the slider. Shift = fine, double-click = 0 dB")
         self.preamp_slider.setRange(int(PREAMP_RANGE[0] * 10), int(PREAMP_RANGE[1] * 10))
         self.preamp_slider.setPageStep(10)
         self.preamp_slider.valueChanged.connect(self._preamp_moved)

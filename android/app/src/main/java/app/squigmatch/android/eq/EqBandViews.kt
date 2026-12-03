@@ -571,11 +571,18 @@ private fun FaderStrip(index: Int, band: EqBand, vm: EqEditorViewModel) {
         var heightPx by remember { mutableStateOf(1f) }
         Canvas(
             Modifier
-                .width(40.dp)
+                .fillMaxWidth()          // the whole strip takes touches, not just the thin track
                 .height(height)
                 .onFaderSize { heightPx = it }
                 .pointerInput(index) {
-                    detectTapGestures(onDoubleTap = { vm.edit(index) { it.copy(gain = 0.0) } })
+                    detectTapGestures(
+                        onTap = { pos ->      // a tap anywhere on the strip moves the thumb there
+                            vm.beginEdit()
+                            vm.edit(index) { it.copy(gain = gainAtRow(pos.y, heightPx)) }
+                            vm.endEdit()
+                        },
+                        onDoubleTap = { vm.edit(index) { it.copy(gain = 0.0) } },
+                    )
                 }
                 .pointerInput(index) {
                     detectDragGestures(

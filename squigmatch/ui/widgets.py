@@ -4,7 +4,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
     QVBoxLayout, QWidget,
 )
 
@@ -226,6 +226,140 @@ def alpha(colour, a: float) -> QColor:
     c = QColor(colour)
     c.setAlphaF(max(0.0, min(1.0, a)))
     return c
+
+
+class GrabSlider(QSlider):
+    """A fader that does not need the handle hit exactly. It is drawn by hand: a centred track, a bar in its colour
+    from `home` (0 dB) to the value, a 0 mark and a large round thumb. Pressing anywhere on it moves the thumb to the
+    pointer and the drag carries on from there; holding Shift moves at a tenth of the speed for fine changes (and a
+    Shift press does not jump); a double-click puts it back to `home`. Each press .. release is one sliderPressed ..
+    sliderReleased pair, so the caller's undo step and live redraw work as with a normal handle drag."""
+
+    FINE = 0.1
+    THUMB = 10          # thumb radius, px
+    TRACK = 6           # track thickness, px
+
+    def __init__(self, orientation, parent=None, home: int = 0):
+        super().__init__(orientation, parent)
+        self.home = home
+        self._colour = None          # None = the theme accent
+        self._anchor = None          # (pointer position along the track, value) when a Shift fine-drag began
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if orientation == Qt.Orientation.Vertical:
+            self.setMinimumWidth(2 * self.THUMB + 8)
+        else:
+            self.setMinimumHeight(2 * self.THUMB + 8)
+
+    def set_colour(self, colour) -> None:
+        if colour != self._colour:
+            self._colour = colour
+            self.update()
+
+    # ---- geometry: the thumb centre travels from `start` to `start + length` along the track
+    def _vertical(self) -> bool:
+        return self.orientation() == Qt.Orientation.Vertical
+
+    def _along(self, pos) -> float:
+        return pos.y() if self._vertical() else pos.x()
+
+    def _span(self) -> tuple[float, float]:
+        extent = self.height() if self._vertical() else self.width()
+        m = self.THUMB + 2
+        return float(m), max(1.0, extent - 2.0 * m)
+
+    def _pos_of(self, value: int) -> float:
+        start, length = self._span()
+        lo, hi = self.minimum(), self.maximum()
+        f = 0.0 if hi == lo else (value - lo) / (hi - lo)
+        return start + (1.0 - f if self._vertical() else f) * length     # vertical: the top is the maximum
+
+    def value_at(self, pos) -> int:
+        start, length = self._span()
+        f = min(1.0, max(0.0, (self._along(pos) - start) / length))
+        if self._vertical():
+            f = 1.0 - f
+        return int(round(self.minimum() + f * (self.maximum() - self.minimum())))
+
+    # ---- painting
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        colour = QColor(self._colour or style.ACCENT)
+        if not self.isEnabled():
+            colour.setAlphaF(0.35)
+        vert = self._vertical()
+        mid = (self.width() if vert else self.height()) / 2.0
+        start, length = self._span()
+
+        def pt(a: float) -> QPointF:
+            return QPointF(mid, a) if vert else QPointF(a, mid)
+
+        pen = QPen(QColor(style.FILL_PRESSED), self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(pt(start), pt(start + length))
+        home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
+        p.setPen(QPen(QColor(style.TEXT_3), 1.5))
+        tick = self.THUMB + 4
+        if vert:
+            p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))
+        else:
+            p.drawLine(QPointF(home, mid - tick), QPointF(home, mid + tick))
+        at = self._pos_of(self.value())
+        p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(pt(home), pt(at))
+        r = self.THUMB + (2 if self.isSliderDown() else 0)
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1.0))
+        p.setBrush(colour)
+        p.drawEllipse(pt(at), r, r)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 200))
+        p.drawEllipse(pt(at), 3.0, 3.0)
+        p.end()
+
+    # ---- mouse
+    def _follow(self, ev) -> None:
+        if ev.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            if self._anchor is None:
+                self._anchor = (self._along(ev.position()), self.value())
+            start_pos, start_val = self._anchor
+            _, length = self._span()
+            per_px = (self.maximum() - self.minimum()) / length
+            sign = -1 if self._vertical() else 1
+            self.setValue(int(round(start_val + sign * (self._along(ev.position()) - start_pos) * per_px * self.FINE)))
+        else:
+            self._anchor = None
+            self.setValue(self.value_at(ev.position()))
+
+    def mousePressEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(ev)
+        self._anchor = None
+        self.setSliderDown(True)          # emits sliderPressed: the caller opens its undo step
+        self._follow(ev)
+        self.update()
+        ev.accept()
+
+    def mouseMoveEvent(self, ev):
+        if not self.isSliderDown():
+            return super().mouseMoveEvent(ev)
+        self._follow(ev)
+        ev.accept()
+
+    def mouseReleaseEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton or not self.isSliderDown():
+            return super().mouseReleaseEvent(ev)
+        self._anchor = None
+        self.setSliderDown(False)         # emits sliderReleased: the caller closes its undo step
+        self.update()
+        ev.accept()
+
+    def mouseDoubleClickEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return super().mouseDoubleClickEvent(ev)
+        self.setSliderDown(True)
+        self.setValue(max(self.minimum(), min(self.maximum(), self.home)))
+        self.setSliderDown(False)
+        ev.accept()
 
 
 class RaisedFrame(QFrame):

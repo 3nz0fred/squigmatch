@@ -319,7 +319,10 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
     def tol(step):
         return step if step > 0 else 1e-6
 
-    if len(wanted.bands) != len(got.bands):
+    extra = got.bands[len(wanted.bands):]
+    # a model with a fixed band count keeps the rest of its bands, written flat: they change nothing
+    padded = len(got.bands) > len(wanted.bands) and all(abs(b.gain) <= tol(p.gain_step) / 2 for b in extra)
+    if len(wanted.bands) != len(got.bands) and not padded:
         diffs.append(f"band count: wrote {len(wanted.bands)}, device has {len(got.bands)}")
     for i, (w, g) in enumerate(zip(wanted.bands, got.bands), 1):
         wgain = w.gain if w.enabled else 0.0

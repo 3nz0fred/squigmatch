@@ -10,7 +10,6 @@ from __future__ import annotations
 from fractions import Fraction
 
 import numpy as np
-from scipy.signal import resample_poly, sosfilt, welch
 
 from . import dsp
 
@@ -23,6 +22,19 @@ except Exception as e:  # noqa: BLE001 - missing package, missing PortAudio libr
     sd = sf = None
     AUDIO_AVAILABLE = False
     AUDIO_ERROR = f"{type(e).__name__}: {e}"
+
+sosfilt = None   # scipy.signal.sosfilt, set by load_signal(): scipy.signal takes over a second to import
+
+
+def load_signal():
+    """Import scipy.signal's filter on demand (never inside the audio callback). The main window calls this in
+    the background after start-up, and start() calls it before the stream opens."""
+    global sosfilt
+    if sosfilt is None:
+        from scipy.signal import sosfilt as _sosfilt
+        sosfilt = _sosfilt
+    return sosfilt
+
 
 SOURCES = ("pink_noise", "bass_transient", "harmonic_pad", "sine_sweep", "custom_file")
 _IDENTITY_SOS = np.array([[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
@@ -143,6 +155,7 @@ class AudioEngine:
         """The signal's power in each band of the analysis grid (cached per source)."""
         if name not in self._band_power:
             buf = self.buffer_for(name).astype(np.float64)
+            from scipy.signal import welch   # loaded on first use: scipy.signal is slow to import
             freqs, psd = welch(buf, fs=self.fs, nperseg=min(len(buf), 32768), axis=0)
             self._band_power[name] = dsp.grid_band_power(freqs, psd.sum(axis=1))
         return self._band_power[name]
@@ -177,6 +190,7 @@ class AudioEngine:
         data = np.column_stack([data[:, 0], data[:, 0]]) if data.shape[1] == 1 else data[:, :2]
         if sr != self.fs:
             ratio = Fraction(self.fs, int(sr)).limit_denominator(1000)
+            from scipy.signal import resample_poly
             data = resample_poly(data, ratio.numerator, ratio.denominator, axis=0).astype(np.float32)
         self.custom_audio = data
         self._band_power.pop("custom_file", None)
@@ -238,7 +252,8 @@ class AudioEngine:
 
         x = self._x[:frames]
         self._pos = self._read(buf, self._pos, frames, x)
-        y, self._zi = sosfilt(sos, x, axis=0, zi=self._zi)
+        filt = sosfilt or load_signal()   # start() loads it first; this only covers direct callers (tests)
+        y, self._zi = filt(sos, x, axis=0, zi=self._zi)
         out = self._mix(x, y, cfg)
 
         if self._fade_left > 0:
@@ -247,7 +262,7 @@ class AudioEngine:
                 osos, ozi, obuf, opos = self._fade_old
                 xo = self._xo[:n]
                 opos = self._read(obuf, opos, n, xo)
-                yo, ozi = sosfilt(osos, xo, axis=0, zi=ozi)
+                yo, ozi = filt(osos, xo, axis=0, zi=ozi)
                 self._fade_old = (osos, ozi, obuf, opos)
                 old = self._mix(xo, yo, self._fade_cfg)
             else:
@@ -271,6 +286,7 @@ class AudioEngine:
         if not self.available:
             raise RuntimeError(f"Audio playback unavailable: {AUDIO_ERROR}")
         if self.stream is None:
+            load_signal()
             self.buffer_for(self.source)
             self._zi = None
             self.stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,

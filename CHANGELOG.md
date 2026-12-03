@@ -46,6 +46,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   lighter, and no two bands share a colour.
 - Graphs: an Air region (10–20 kHz) on every graph and in the range table; Treble is now 4–10 kHz. The fit
   preview and Android's device charts show the regions too.
+- A loading screen while the app starts: the exe shows it straight away while it unpacks, then a progress bar
+  and a checklist tick off each part as it loads, and it fades away when the main window is ready.
 
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
@@ -58,8 +60,15 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - EQ editor: Reset now resets everything but the number of bands (flat peaks spread evenly across 20 Hz–20 kHz,
   preamp 0 dB); "Zero all gains (keep frequencies)" in Tools is the old behaviour. New bands go into their place
   by frequency, and after "Clear all bands", Add band brings the cleared bands back lowest first.
+- EQ editor: faders (and the preamp slider) no longer need the handle hit exactly. Press anywhere on a fader's
+  column and it jumps there and follows the drag; Shift drags finely; double-click goes back to 0 dB. They're
+  drawn in the band's colour from 0 dB. On Android a tap anywhere on a fader strip sets it too.
+- Start-up is a little quicker: the audio filter library now loads in the background after the window opens.
 
 ### Fixed
+- Device EQ on the FiiO KA15 (and other models that always keep 10 bands): writing fewer bands, including
+  "Reset slot to flat", left the remaining bands with their old boosts and cuts and failed with "band count:
+  wrote 1, device has 10". The unused bands are now written flat, so the slot really is what you asked for.
 - The exe crashed on restart after changing the theme ("No module named PyQt6.QtOpenGL"), and the in-app
   update's relaunch had the same problem: the new copy reused the old copy's unpacked files as they were deleted.
 - Device EQ found nothing in the 8.6.0-beta.1 exe (the device code wasn't bundled), and Read hung on the

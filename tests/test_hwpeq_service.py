@@ -158,6 +158,25 @@ def test_verify_notices_wrong_band_count_and_pregain():
     assert any("band count" in x for x in diffs) and any("pre-gain" in x for x in diffs)
 
 
+def test_fixed_count_device_reset_is_really_flat():
+    """The KA15 keeps 10 bands whatever count is sent. Resetting a slot to one flat band used to leave bands 2-10
+    with their old boosts and cuts and fail verification ("wrote 1, device has 10")."""
+    old = [HwBand("PK", 100.0 * (i + 1), 3.0 - i, 1.0) for i in range(10)]
+    d, sim = driver(bands=old, fixed_count=10)
+    result = service.write_with_backup(d, KA15, HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0), 7)
+    assert result["verified"] is True and result["diffs"] == []
+    assert len(sim.saved[7].bands) == 10 and all(b.gain == 0.0 for b in sim.saved[7].bands)
+    d2, sim2 = driver(bands=old, fixed_count=10)
+    assert service.write_with_backup(d2, KA15, NEW, 7)["verified"] is True   # fewer bands than the device keeps
+    assert sim2.saved[7].bands[:2] == NEW.bands and all(b.gain == 0.0 for b in sim2.saved[7].bands[2:])
+
+
+def test_extra_bands_that_still_boost_are_reported():
+    d, sim = driver(fixed_count=10)
+    sim.tamper = lambda eq: HwEq(eq.bands[:2] + (HwBand("PK", 4000.0, 5.0, 1.0),) * 8, eq.pregain)
+    assert any("band count" in x for x in service.write_with_backup(d, KA15, NEW, 7)["diffs"])
+
+
 def test_disabled_band_verifies_as_zero_gain():
     eq = HwEq((HwBand("PK", 200.0, 5.0, 1.0, enabled=False),), 0.0)
     d, sim = driver()

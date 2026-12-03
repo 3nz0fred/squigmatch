@@ -234,6 +234,14 @@ def test_empty_eq_writes_one_flat_band():
     assert sim.saved[7].bands == (HwBand("PK", 1000.0, 0.0, 1.0),)
 
 
+def test_fixed_count_device_gets_flat_bands_after_the_written_ones():
+    d, tr, sim, _ = make(bands=[HwBand("PK", 500.0, 6.0, 2.0)] * 10, fixed_count=10)
+    d.write_eq(EQ, 7)
+    saved = sim.saved[7].bands
+    assert saved[:3] == EQ.bands and len(saved) == 10
+    assert all(b.gain == 0.0 and b.type == "PK" for b in saved[3:])
+
+
 def test_select_slot_and_enable_toggle():
     d, tr, sim, _ = make(active=8)
     d.set_enabled(False)

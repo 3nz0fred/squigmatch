@@ -35,7 +35,9 @@ Equalizer APO exactly like a fitted one.
 * **Band controls** panel with three views:
   * **Knobs**: one card per band — number badge in its colour, Bypass, Shape dropdown, a large Gain knob with its
     value, small Frequency and Q knobs with values. Cards scroll horizontally.
-  * **Faders**: vertical gain faders side by side, with frequency below each.
+  * **Faders**: vertical gain faders side by side, with frequency below each. Each is drawn in its band colour
+    from 0 dB with a large thumb; press anywhere on the column to jump there and drag (Shift = fine, double-click
+    = 0 dB; Android: tap or drag anywhere on the strip).
   * **Table**: #, shape, frequency, gain, Q, bypass, delete — all editable inline.
   * Header shows "N bands · M enabled", **+ Add band**. A new band goes into its place by frequency; after
     "Clear all bands", Add band brings the cleared bands back one at a time, lowest first, with their settings.

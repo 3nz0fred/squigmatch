@@ -24,11 +24,14 @@ def _quiet_update_check(channel, asset):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, progress=None):
+        """`progress(step)` (optional) is told as each part of start-up begins, for the loading window."""
         super().__init__()
+        progress = progress or (lambda _step: None)
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
         style.apply(QApplication.instance(), ui_settings.load_theme())   # before any widget is built
+        progress("settings")
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
@@ -39,11 +42,13 @@ class MainWindow(QMainWindow):
         self.tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # paint the theme's window colour
         self.setCentralWidget(self.tabs)
         self.workspaces: dict[str, Workspace] = {}
+        progress("workspaces")
         for kind, title in ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones")):
             ws = Workspace(kind, self.audio, self.devices, self.library, is_current=lambda k=kind: self.current_kind() == k)
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
+        progress("editor")
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
         self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
