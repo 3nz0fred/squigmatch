@@ -19,6 +19,7 @@ from squigmatch.hwpeq.model import HwBand, HwEq
 from tests.hwpeq_sim import SimFiio, candidate
 from squigmatch.ui.main_window import MainWindow
 from squigmatch.ui.device_tab import DeviceTab
+from squigmatch.ui.fit_dialog import FitDialog
 
 def wait_for(cond, secs=20):
     end = time.time() + secs
@@ -34,6 +35,7 @@ def idle(tab):
 
 KA15 = candidate()
 UNKNOWN = candidate(vid=0x1234, pid=0x5678, product="Mystery Dongle")
+RECEIVER = candidate(vid=0x046D, pid=0xC52B, product="USB Receiver")
 BANDS = [HwBand("PK", 100.0, 3.0, 1.0), HwBand("PK", 1000.0, -2.0, 1.0)]
 
 def make(discover_result, sim=None, **kw):
@@ -48,8 +50,18 @@ def entry(c):
 
 def loaded(tab):
     tab.refresh()
-    wait_for(lambda: tab.dev_list.count() > 0)
+    wait_for(lambda: tab.device_combo.count() > 0)
     wait_for(lambda: tab.current is not None and not tab.busy)
+
+def auto_fit_dialog(action="write"):
+    # Make every FitDialog answer by itself; returns the list of plans it was shown.
+    seen = []
+    def fake_exec(self):
+        seen.append(self.plan)
+        {"write": self.write_btn, "editor": self.editor_btn, "cancel": self.cancel_btn}[action].click()
+        return 1
+    FitDialog.exec = fake_exec
+    return seen
 """
 
 
@@ -63,17 +75,22 @@ class DeviceTabTests(unittest.TestCase):
         self._check("""
             w, tab, sim = make([entry(KA15)])
             loaded(tab)
-            assert tab.dev_list.count() == 1 and "FiiO KA15" in tab.dev_list.item(0).text()
+            assert tab.device_combo.count() == 1 and "FiiO KA15" in tab.device_combo.itemText(0)
+            assert "Connected" in tab.conn_lbl.text()
             assert tab.bands_tbl.rowCount() == 2
             assert tab.bands_tbl.item(0, 2).text() == "100 Hz" and tab.bands_tbl.item(1, 3).text() == "-2.0 dB"
-            assert any("active" in tab.slot_list.item(i).text() for i in range(tab.slot_list.count()))
+            active = [c for c in tab.slot_cards.values() if not c.active_chip.isHidden()]
+            assert len(active) == 1 and active[0].slot_id == tab.active_slot
+            assert tab.eq_switch.isChecked()
+            assert "2 bands" in active[0].meta_lbl.text() and "3.0" in active[0].meta_lbl.text()
+            assert tab.eq_card.title_lbl.text().startswith("Slot 01") and tab.write_btn.text() == "Write to USER1"
             assert "Device EQ" in [w.tabs.tabText(i) for i in range(w.tabs.count())]
             rep = tab.device_report()
             assert "FiiO KA15" in rep and "2972:0104" in rep.upper(), rep
             print("OK")
         """)
 
-    def test_write_editor_to_slot_after_confirm(self):
+    def test_write_editor_to_slot_after_fit_preview(self):
         self._check("""
             w, tab, sim = make([entry(KA15)])
             loaded(tab)
@@ -81,11 +98,8 @@ class DeviceTabTests(unittest.TestCase):
             ed.model.reset()
             ed.model.add(2000.0, "PK", 4.0, 1.5)
             asked = []
-            def yes(parent, title, text, *a, **k):
-                asked.append(text)
-                return QMessageBox.StandardButton.Yes
-            QMessageBox.question = staticmethod(yes)
             QMessageBox.warning = staticmethod(lambda *a, **k: asked.append("WARN " + str(a[2])))
+            plans = auto_fit_dialog("write")
             calls = []
             from squigmatch.hwpeq import service
             real = service.write_with_backup
@@ -93,23 +107,100 @@ class DeviceTabTests(unittest.TestCase):
                 calls.append((info.model, eq, slot))
                 return real(drv, info, eq, slot)
             service.write_with_backup = spy
-            tab.slot_list.setCurrentRow(0)
+            preset = next(s for s in tab.info().slots if not s.writable)
+            tab.select_slot(preset.id)
+            assert not tab.write_btn.isEnabled() and "built-in" in tab.write_btn.toolTip()
             tab.write_editor(); app.processEvents()
-            assert "read-only" in tab.status_lbl.text() and not asked, tab.status_lbl.text()
-            tab.slot_list.setCurrentRow([s.writable for s in tab.info().slots].index(True))
-            slot = tab.selected_slot()
+            assert "read-only" in tab.status_lbl.text() and not plans, tab.status_lbl.text()
+            slot = next(s for s in tab.info().slots if s.writable)
+            tab.select_slot(slot.id)
+            assert tab.write_btn.isEnabled() and tab.write_btn.text() == "Write to " + slot.name
             tab.write_editor()
             wait_for(lambda: len(calls) == 1 and not tab.busy)
-            assert "FiiO KA15" in asked[0] and slot.name in asked[0], asked
+            assert len(plans) == 1 and plans[0].exact, plans
             model, eq, sid = calls[0]
             assert sid == slot.id and [(b.fc, b.gain) for b in eq.bands] == [(2000.0, 4.0)], eq
             assert not any(a.startswith("WARN") for a in asked), asked
             assert "checked" in tab.status_lbl.text(), tab.status_lbl.text()
             assert tab.bands_tbl.rowCount() == 1 and tab.bands_tbl.item(0, 2).text() == "2000 Hz"
-            QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.No)
+            auto_fit_dialog("cancel")
             tab.write_editor()
-            app.processEvents()
-            assert len(calls) == 1 and tab.status_lbl.text() == "Nothing was written."
+            wait_for(lambda: not tab.busy and tab.status_lbl.text() == "Nothing was written.")
+            assert len(calls) == 1
+            print("OK")
+        """)
+
+    def test_fit_dialog_for_a_14_band_editor_eq_on_the_ka15(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            ed = w.eq_editor
+            ed.model.reset()
+            for i in range(12):
+                ed.model.add(60.0 * 1.45 ** i, "PK", 3.0 if i % 2 else -2.5, 2.0)
+            plans = auto_fit_dialog("write")
+            written = []
+            from squigmatch.hwpeq import service
+            real = service.write_with_backup
+            service.write_with_backup = lambda drv, info, eq, slot: (written.append(eq), real(drv, info, eq, slot))[1]
+            tab.select_slot(next(s.id for s in tab.info().slots if s.writable))
+            tab.write_editor()
+            wait_for(lambda: len(plans) == 1)
+            wait_for(lambda: len(written) == 1 and not tab.busy)
+            plan = plans[0]
+            assert len(plan.device.bands) <= tab.info().profile.max_bands < 12
+            assert not plan.exact and plan.reasons
+            assert written[0] == plan.device
+            dlg = FitDialog(plan, tab.info(), "USER1")
+            assert dlg.heading.text().startswith("Fitted to the FiiO KA15") and dlg.windowTitle() == "Write to USER1"
+            assert dlg.table.rowCount() == len(plan.device.bands) and not dlg.reasons_lbl.isHidden()
+            assert "dB" in dlg.summary.text() and dlg.write_btn.text() == "Write to USER1"
+            dlg.editor_btn.click()
+            assert dlg.choice == "editor"
+            # "Open device version in EQ editor" loads it into the editor and writes nothing
+            auto_fit_dialog("editor")
+            before = len(written)
+            tab.write_editor()
+            wait_for(lambda: not tab.busy and "Nothing was written" in tab.status_lbl.text())
+            assert len(written) == before
+            assert len(w.eq_editor.model.bands) == len(plan.device.bands)
+            print("OK")
+        """)
+
+    def test_clicking_a_slot_shows_its_remembered_eq_and_compare_overlays_it(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            users = [s for s in tab.info().slots if s.writable]
+            a, b = users[0], users[1]
+            assert tab.active_slot == a.id and tab.selected_id == a.id
+            # slot b was never seen: empty graph, a message and a button
+            tab.select_slot(b.id)
+            assert tab.bands_tbl.rowCount() == 0 and not tab.empty_overlay.isHidden()
+            assert "Not read yet" in tab.eq_card.caption_lbl.text()
+            assert not tab.read_slot_btn.isHidden() and tab.eq_card.title_lbl.text() == "Slot 02 · USER2"
+            # something is remembered for it: it shows
+            from squigmatch.hwpeq import service
+            eq = HwEq((HwBand("PK", 3000.0, 4.0, 1.0), HwBand("PK", 200.0, -2.0, 1.0), HwBand("PK", 9000.0, 1.0, 2.0)),
+                      -2.0)
+            service.remember_slot(tab.info(), b.id, eq, "written")
+            tab.select_slot(a.id); tab.select_slot(b.id)
+            assert tab.empty_overlay.isHidden() and tab.bands_tbl.rowCount() == 3
+            assert "Remembered from your write" in tab.eq_card.caption_lbl.text()
+            assert tab.tile_bands.value.text() == "3" and "-2.0" in tab.tile_pre.value.text()
+            assert tab.slot_cards[b.id].meta_lbl.text().startswith("3 bands")
+            assert not tab.slot_cards[b.id].shown_chip.isHidden() and tab.slot_cards[a.id].shown_chip.isHidden()
+            # the active slot is drawn dashed behind it; comparing it doesn't draw (or list) it a second time
+            visible = lambda: [i for i in tab._over_items if i.isVisible()]
+            assert len(visible()) == 1
+            tab.slot_cards[a.id].compare_btn.click()
+            assert tab.compare == [a.id] and len(visible()) == 1
+            assert tab.legend_row.count() == 3  # shown slot, active (dashed), stretch
+            tab.slot_cards[a.id].compare_btn.click()
+            assert tab.compare == [] and len(visible()) == 1
+            # activating reads the device and the slot becomes the live one
+            tab.activate(b.id); idle(tab)
+            assert tab.active_slot == b.id and not tab.slot_cards[b.id].active_chip.isHidden()
             print("OK")
         """)
 
@@ -119,32 +210,74 @@ class DeviceTabTests(unittest.TestCase):
             loaded(tab)
             QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
             QMessageBox.warning = staticmethod(lambda *a, **k: None)
+            auto_fit_dialog("write")
             tab.copy_eq()
             assert tab.clipboard is not None and len(tab.clipboard.bands) == 2
+            assert tab.slot_cards[tab.active_slot].paste_btn.isEnabled()
             tab.open_in_editor()
             assert [b.fc for b in w.eq_editor.model.bands] == [100.0, 1000.0]
             ed = w.eq_editor
             ed.model.reset()
             ed.model.add(500.0, "PK", 3.0, 1.0)
-            tab.write_editor(); idle(tab)
-            assert tab.bands_tbl.rowCount() == 1
-            tab.paste_eq(); idle(tab)
-            assert tab.bands_tbl.rowCount() == 2 and "checked" in tab.status_lbl.text(), tab.status_lbl.text()
+            tab.write_editor(); wait_for(lambda: tab.bands_tbl.rowCount() == 1 and not tab.busy)
+            tab.paste_eq(); wait_for(lambda: tab.bands_tbl.rowCount() == 2 and not tab.busy)
+            assert "checked" in tab.status_lbl.text(), tab.status_lbl.text()
             tab.restore(); idle(tab)
             assert tab.bands_tbl.rowCount() == 1 and "Restored" in tab.status_lbl.text(), tab.status_lbl.text()
+            print("OK")
+        """)
+
+    def test_eq_switch_turns_the_device_eq_off_and_on(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            assert tab.eq_switch.isChecked() and tab.eq_switch.isEnabled()
+            tab.eq_switch.setChecked(False)
+            wait_for(lambda: not tab.busy and "off" in tab.status_lbl.text())
+            assert tab.active_slot == tab.info().disabled_slot and not tab.eq_switch.isChecked()
+            tab.eq_switch.setChecked(True)
+            wait_for(lambda: not tab.busy and tab.active_slot != tab.info().disabled_slot)
+            assert tab.eq_switch.isChecked()
             print("OK")
         """)
 
     def test_unsupported_device_shows_reason(self):
         self._check("""
             w, tab, sim = make([entry(UNKNOWN)])
-            tab.refresh()
-            wait_for(lambda: tab.dev_list.count() > 0)
-            text = tab.dev_list.item(0).text()
-            assert "not supported" in text and "1234:5678" in text, text
-            assert "Not supported" in tab.reason_lbl.text()
-            assert not tab.write_editor_btn.isEnabled() and not tab.read_btn.isEnabled()
+            tab.show_all_chk.setChecked(True)
+            wait_for(lambda: tab.device_combo.count() > 0)
+            wait_for(lambda: not tab.busy)
+            text = tab.device_combo.itemText(0)
+            tip = tab.device_combo.itemData(0, 3)
+            assert "not supported" in text and "1234:5678" in tip and "Not supported" in tip, (text, tip)
+            assert "Not supported" in tab.conn_lbl.text()
+            assert not tab.write_btn.isEnabled() and not tab.act_read.isEnabled()
             assert tab.current is None
+            print("OK")
+        """)
+
+    def test_non_audio_usb_devices_are_hidden_unless_show_all(self):
+        self._check("""
+            found = [entry(KA15), entry(RECEIVER)]
+            w, tab, sim = make(found)
+            loaded(tab)
+            assert tab.device_combo.count() == 1 and not tab.show_all_chk.isChecked()
+            tab.show_all_chk.setChecked(True)
+            wait_for(lambda: tab.device_combo.count() == 2)
+            assert "USB Receiver" in tab.device_combo.itemText(1) or "Unknown" in tab.device_combo.itemText(1)
+            from squigmatch.ui import ui_settings
+            assert ui_settings.load_ui().get("device_show_all_usb") is True
+            tab.show_all_chk.setChecked(False)
+            wait_for(lambda: tab.device_combo.count() == 1)
+            # nothing audio at all: an empty state that offers to show everything
+            w2, tab2, _ = make([entry(RECEIVER)])
+            tab2.show_all_chk.blockSignals(True); tab2.show_all_chk.setChecked(False); tab2.show_all_chk.blockSignals(False)
+            tab2.show_all = False
+            tab2.refresh()
+            wait_for(lambda: tab2._scanned and not tab2.busy)
+            assert tab2.body.currentIndex() == 1 and tab2.device_combo.count() == 0
+            assert "No USB DAC with a built-in EQ found" in tab2.empty_page_title.text()
+            assert "show all USB devices" in tab2.empty_page_text.text() and not tab2.empty_show_all_btn.isHidden()
             print("OK")
         """)
 
@@ -153,7 +286,7 @@ class DeviceTabTests(unittest.TestCase):
             w, tab, sim = make([entry(KA15)], hid_available=lambda: False)
             tab.refresh(); app.processEvents()
             assert "hidapi" in tab.status_lbl.text() and not tab.hid_lbl.isHidden()
-            assert tab.dev_list.count() == 0 and not tab.refresh_btn.isEnabled()
+            assert tab.device_combo.count() == 0 and not tab.refresh_btn.isEnabled()
             shown = []
             QMessageBox.warning = staticmethod(lambda *a, **k: shown.append(a[2]))
             silent = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: [entry(KA15)],
@@ -170,11 +303,18 @@ class DeviceTabTests(unittest.TestCase):
             w, tab, sim = make([entry(KA15)])
             loaded(tab)
             QInputDialog.getText = staticmethod(lambda *a, **k: ("Jazz", True))
-            tab.slot_list.setCurrentRow(1)
+            second = [s for s in tab.info().slots if s.writable][1]
+            tab.select_slot(second.id)
             tab.rename()
-            assert "Jazz" in tab.slot_list.item(1).text()
+            assert tab.slot_cards[second.id].name_lbl.text() == "Jazz"
+            assert tab.eq_card.title_lbl.text() == "Slot 02 · Jazz" and tab.write_btn.text() == "Write to Jazz"
             from squigmatch.ui import device_tab as dt
             assert dt.load_slot_names()[tab.info().key]
+            # the small pencil on another card renames that card
+            QInputDialog.getText = staticmethod(lambda *a, **k: ("Rock", True))
+            first = [s for s in tab.info().slots if s.writable][0]
+            tab.slot_cards[first.id].pencil.click()
+            assert tab.slot_cards[first.id].name_lbl.text() == "Rock"
             print("OK")
         """)
 

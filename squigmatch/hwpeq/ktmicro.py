@@ -163,7 +163,7 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     if m is None:
         return None
     if m.blocked:
-        return unsupported(c, m.name, m.blocked)
+        return unsupported(c, m.name, m.blocked, audio=True)
     return _info(c, m)
 
 

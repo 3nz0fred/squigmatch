@@ -209,7 +209,7 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
         return None
     up = c.product.upper()
     if any(_has_word(up, t) for t in BT_ONLY_TOKENS):
-        return unsupported(c, c.product, BT_ONLY_NOTE)
+        return unsupported(c, c.product, BT_ONLY_NOTE, audio=True)
     m = _find_model(c)
     return _info(c, m) if m else None
 

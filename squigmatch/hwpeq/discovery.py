@@ -55,3 +55,44 @@ def list_desktop() -> list:
     except OSError:
         return []
     return pick_interfaces(found, identify)
+
+
+# ---------------------------------------------------------------------------------------------- audio or not
+AUDIO_WORDS = ("DAC", "AUDIO", "HIFI", "HI-FI", "AMP", "HEADPHONE", "HEADSET", "DSP", "SOUND", "USB-C", "CX3199",
+               "ES9", "CS431", "AK44", "TYPE-C")
+NOT_AUDIO_WORDS = ("RECEIVER", "KEYBOARD", "MOUSE", "GAMEPAD", "CONTROLLER", "TOUCHPAD", "TRACKPAD", "PEN",
+                   "FINGERPRINT")
+
+
+def audio_output_names() -> list[str]:
+    """Names of the audio output devices the OS reports; [] if sounddevice is missing or fails. Never raises."""
+    try:
+        import sounddevice
+        return [str(d.get("name", "")) for d in sounddevice.query_devices() if d.get("max_output_channels", 0) > 0]
+    except Exception:
+        return []
+
+
+def _words(text: str) -> list[str]:
+    import re
+    return [w for w in re.split(r"[^A-Z0-9-]+", text.upper()) if w]
+
+
+def looks_like_audio(c: UsbCandidate, info, output_names=()) -> bool:
+    """Is this probably a DAC/dongle/headphone amp, rather than a mouse or keyboard receiver? Used to hide the
+    rest of the HID list by default."""
+    if info.family != "unsupported":
+        return True
+    if info.params.get("audio"):
+        return True
+    product = (c.product or "").upper()
+    words = _words(product)
+    if any(w in NOT_AUDIO_WORDS for w in words):
+        return False
+    if len(product.strip()) >= 3:
+        p = product.strip()
+        for n in output_names:
+            n = str(n).upper()
+            if p in n or (len(n.strip()) >= 3 and n.strip() in p):
+                return True
+    return any(w == a or w.startswith(a) for w in words for a in AUDIO_WORDS)

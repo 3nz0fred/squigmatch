@@ -34,11 +34,13 @@ def family_module(family: str):
     return next((m for m in families() if m.FAMILY == family), None)
 
 
-def unsupported(c: UsbCandidate, model: str, note: str) -> DeviceInfo:
-    """A device we list but won't touch, with the reason to show."""
+def unsupported(c: UsbCandidate, model: str, note: str, audio: bool = False) -> DeviceInfo:
+    """A device we list but won't touch, with the reason to show. audio=True marks a known audio device we can't
+    drive (discovery.looks_like_audio keeps those in the list)."""
     return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family="unsupported", model=model, profile=DeviceProfile(model, max_bands=0), types=(),
-                      slots=(), disabled_slot=None, pregain_range=(0.0, 0.0), note=note)
+                      slots=(), disabled_slot=None, pregain_range=(0.0, 0.0), note=note,
+                      params={"audio": True} if audio else {})
 
 
 def identify(c: UsbCandidate) -> DeviceInfo:
@@ -49,14 +51,14 @@ def identify(c: UsbCandidate) -> DeviceInfo:
             return info
     name = c.product or "USB device"
     if c.vid == TOPPING_VID and "FOSI" not in c.product.upper():
-        return unsupported(c, name, "Topping models like this have no PEQ.")
+        return unsupported(c, name, "Topping models like this have no PEQ.", audio=True)
     if "QUDELIX" in c.product.upper():
-        return unsupported(c, name, "The Qudelix 5K needs Bluetooth LE for EQ, which isn't supported.")
+        return unsupported(c, name, "The Qudelix 5K needs Bluetooth LE for EQ, which isn't supported.", audio=True)
     if "CX3199" in c.product.upper():
         return unsupported(c, name, "This dongle uses a Conexant CX3199x chip. The only known Conexant EQ protocol "
-                                    "is Moondrop's, which is write-only, so this one isn't supported.")
+                                    "is Moondrop's, which is write-only, so this one isn't supported.", audio=True)
     if (c.vid, c.pid) in CONEXANT_MOONDROP:
         return unsupported(c, name, "This chip's EQ is write-only, so what was written can't be read back to "
-                                    "verify it.")
+                                    "verify it.", audio=True)
     return unsupported(c, name, f"{c.vid:04X}:{c.pid:04X} isn't in the list yet. Please report it so it can "
                                 "be looked at.")

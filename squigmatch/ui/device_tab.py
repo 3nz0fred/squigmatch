@@ -4,6 +4,9 @@ All device I/O runs on the TaskRunner channel "device", one operation at a time 
 2 s poll, from superseding a running one). The safety rules (fit, back up, verify) live in hwpeq.service; this tab
 only asks for confirmation and shows the outcome in plain words.
 
+Most devices can only read the active slot, so SquigMatch remembers what it last saw in each slot
+(service.remember_slot / known_slots) and shows that when a slot card is clicked.
+
 Protocols ported from devicePEQ by Jerome O'Flaherty (0BSD) and fiio-k13-control by SmookeyDev (MIT).
 """
 from __future__ import annotations
@@ -11,30 +14,39 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, Qt
+import numpy as np
+import pyqtgraph as pg
+from PyQt6.QtCore import QPointF, QRectF, QSize, QTimer, Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QInputDialog, QListWidget,
-    QListWidgetItem, QMenu, QMessageBox, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QApplication, QComboBox, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import squig
+from .. import dsp, squig
 from ..dsp import PEQFilter
 from ..hwpeq import discovery, service
 from ..hwpeq.driver import driver_for
 from ..hwpeq.model import DeviceError, DeviceTimeout, HwEq
 from ..hwpeq.transport import HidapiTransport, packet_report
+from . import style, ui_settings
 from .eq_editor import EqGraph
-from .widgets import Card, Segmented, StatTile, button, label
+from .fit_dialog import EDITOR, WRITE, FitDialog
+from .widgets import Card, Segmented, StatTile, Switch, button, label
 
 CHANNEL = "device"
 FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "unsupported": "Unknown"}
 HID_MISSING = ("Device EQ needs the 'hidapi' package, which isn't installed. Install it with "
                "'py -m pip install hidapi' and restart SquigMatch. (The SquigMatch exe already includes it.)")
+NO_DAC = "No USB DAC with a built-in EQ found. Plug one in, or show all USB devices."
 DAC_LABELS = {"filter": "DAC filter", "gain_mode": "Gain mode"}
 DAC_OPTIONS = {"filter": [(i, f"Filter {i}") for i in range(1, 6)], "gain_mode": [(0, "Mode 0"), (1, "Mode 1")]}
+SHOW_ALL_KEY = "device_show_all_usb"
+LEFT_WIDTH = 372
 
 
 def hid_installed() -> bool:
@@ -79,6 +91,294 @@ def save_slot_name(key: str, slot_id: int, name: str) -> None:
     os.replace(tmp, path)
 
 
+# ---------------------------------------------------------------------------------------- small helpers
+def eq_filters(eq: HwEq) -> list:
+    return [PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+
+
+def eq_curve(eq: HwEq) -> np.ndarray:
+    """The response of a device EQ on dsp.FREQ_GRID (flat when it has no usable band)."""
+    filters = eq_filters(eq)
+    if not filters:
+        return np.zeros_like(dsp.FREQ_GRID)
+    try:
+        return np.asarray(dsp.cascade_db(filters), dtype=float)
+    except Exception:  # noqa: BLE001 - a band type the cascade doesn't know must not break the tab
+        return np.zeros_like(dsp.FREQ_GRID)
+
+
+def db_text(v: float) -> str:
+    return f"{v:+.1f} dB".replace("-", "−")
+
+
+def meta_text(eq: HwEq | None) -> str:
+    if eq is None:
+        return "not read yet"
+    n = len(eq.bands)
+    return f"{n} band{'s' if n != 1 else ''} · {db_text(eq.pregain)}"
+
+
+def stamp_text(iso: str) -> str:
+    try:
+        t = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return ""
+    return t.strftime("%H:%M") if t.date() == datetime.now().date() else t.strftime("%d %b %H:%M")
+
+
+def compare_colours() -> list:
+    return [style.TEAL, style.ORANGE, style.PURPLE, style.PINK, style.YELLOW, style.INDIGO]
+
+
+def make_icon(kind: str, colour: str, size: int = 18) -> QIcon:
+    """Tiny line icons ('refresh', 'pencil') so no font has to provide the glyphs."""
+    scale = 3
+    pm = QPixmap(size * scale, size * scale)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(colour), 1.5 * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    s = size * scale
+    if kind == "refresh":
+        r = QRectF(s * 0.2, s * 0.2, s * 0.6, s * 0.6)
+        p.drawArc(r, 40 * 16, 280 * 16)
+        # arrow head at the arc's start (upper right)
+        tip = QPointF(s * 0.5 + s * 0.3 * 0.766, s * 0.5 - s * 0.3 * 0.643)
+        p.drawLine(tip, QPointF(tip.x() + s * 0.02, tip.y() - s * 0.17))
+        p.drawLine(tip, QPointF(tip.x() - s * 0.17, tip.y() - s * 0.03))
+    else:
+        path = QPainterPath()
+        path.moveTo(s * 0.24, s * 0.76)
+        path.lineTo(s * 0.30, s * 0.56)
+        path.lineTo(s * 0.62, s * 0.24)
+        path.lineTo(s * 0.76, s * 0.38)
+        path.lineTo(s * 0.44, s * 0.70)
+        path.closeSubpath()
+        p.drawPath(path)
+    p.end()
+    return QIcon(pm)
+
+
+def _qss() -> str:
+    c = style
+    return f"""
+QFrame#slotCard {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: 12px; }}
+QFrame#slotCard:hover {{ border: 1px solid {c.SEPARATOR}; }}
+QFrame#slotCard[selected="true"] {{ background: {style.rgba(c.ACCENT, 0.09)}; border: 1px solid {c.ACCENT}; }}
+QFrame#slotCard[readonly="true"] {{ background: transparent; }}
+QFrame#slotCard[readonly="true"][selected="true"] {{ background: {style.rgba(c.ACCENT, 0.09)}; }}
+QLabel#slotBadge {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 6px; padding: 2px 6px; font-size: 11px;
+    font-weight: 700; font-family: '{c.FONT_MONO}', Consolas, monospace; }}
+QLabel#slotBadge[active="true"] {{ background: {style.rgba(c.ACCENT, 0.22)}; color: {c.ACCENT_HOVER}; }}
+QLabel#slotName {{ font-size: 14px; font-weight: 600; }}
+QLabel#slotMeta {{ color: {c.TEXT_3}; font-size: 12px; }}
+QLabel#chipActive {{ background: {c.ACCENT}; color: white; border-radius: 8px; padding: 1px 8px; font-size: 10px;
+    font-weight: 700; }}
+QLabel#chipShown {{ border: 1px solid {style.rgba(c.ACCENT, 0.7)}; color: {c.ACCENT_HOVER}; border-radius: 8px;
+    padding: 0 7px; font-size: 10px; font-weight: 700; }}
+QPushButton#linkBtn {{ background: transparent; color: {c.TEXT_2}; font-size: 11px; font-weight: 700;
+    padding: 3px 8px; border-radius: 6px; }}
+QPushButton#linkBtn:hover {{ background: {c.FILL}; color: {c.TEXT}; }}
+QPushButton#linkBtn:checked {{ background: {style.rgba(c.ACCENT, 0.18)}; color: {c.ACCENT_HOVER}; }}
+QPushButton#linkBtn:disabled {{ background: transparent; color: {style.rgba(c.TEXT_3, 0.6)}; }}
+QToolButton#iconBtn {{ background: {c.FILL}; border-radius: 8px; padding: 6px; }}
+QToolButton#iconBtn:hover {{ background: {c.FILL_HOVER}; }}
+QToolButton#tinyIcon {{ background: transparent; border-radius: 6px; padding: 2px; }}
+QToolButton#tinyIcon:hover {{ background: {c.FILL}; }}
+QToolButton#moreBtn {{ padding: 9px 14px; font-weight: 600; border-radius: 10px; }}
+QToolButton#moreBtn::menu-indicator {{ image: none; width: 0; }}
+QToolButton#sectionToggle {{ background: transparent; color: {c.TEXT_2}; font-weight: 600; padding: 4px 2px; }}
+QToolButton#sectionToggle:hover {{ color: {c.TEXT}; background: transparent; }}
+QLabel#connPill {{ background: {c.FILL}; color: {c.TEXT_3}; border-radius: 11px; padding: 3px 10px; font-size: 12px;
+    font-weight: 600; }}
+QLabel#connPill[state="ok"] {{ background: {style.rgba(c.GREEN, 0.16)}; color: {c.GREEN}; }}
+QLabel#connPill[state="warn"] {{ background: {style.rgba(c.ORANGE, 0.16)}; color: {c.ORANGE}; }}
+QFrame#legendChip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 12px; }}
+QLabel#legendText {{ font-size: 12px; }}
+QPushButton#legendX {{ background: transparent; color: {c.TEXT_3}; padding: 0 5px; font-size: 11px;
+    font-weight: 700; border-radius: 8px; }}
+QPushButton#legendX:hover {{ color: {c.TEXT}; background: {c.FILL}; }}
+QPushButton#showAll {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 13px;
+    padding: 4px 12px; color: {c.TEXT_2}; font-size: 12px; font-weight: 500; }}
+QPushButton#showAll:hover {{ border: 1px solid {c.TEXT_3}; }}
+QPushButton#showAll:checked {{ background: {style.rgba(c.ACCENT, 0.16)}; border: 1px solid {style.rgba(c.ACCENT, 0.5)};
+    color: {c.ACCENT_HOVER}; }}
+QLabel#eqLabel {{ color: {c.TEXT_2}; font-weight: 700; font-size: 12px; }}
+QLabel#bigHeading {{ font-family: '{c.FONT_DISPLAY}', '{c.FONT}', 'Segoe UI'; font-size: 17px; font-weight: 700; }}
+QLabel#emptyTitle {{ font-size: 15px; font-weight: 600; }}
+QWidget#slotScrollBody {{ background: transparent; }}
+"""
+
+
+# ---------------------------------------------------------------------------------------- slot widgets
+class SlotThumb(QWidget):
+    """The slot's curve in miniature, or a dashed line while nothing is known about it."""
+
+    def __init__(self, curve: np.ndarray | None, colour: str, parent=None):
+        super().__init__(parent)
+        self.curve, self.colour = curve, colour
+        self.setFixedSize(112, 30)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        mid = h / 2
+        base = QColor(style.INK)
+        base.setAlphaF(0.14)
+        if self.curve is None:
+            pen = QPen(QColor(style.TEXT_3), 1.2, Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(2, mid), QPointF(w - 2, mid))
+            p.end()
+            return
+        p.setPen(QPen(base, 1))
+        p.drawLine(QPointF(0, mid), QPointF(w, mid))
+        lim = max(6.0, float(np.max(np.abs(self.curve))) * 1.1)
+        n = len(self.curve)
+        xs = np.linspace(0, n - 1, int(w / 2)).astype(int)
+        path = QPainterPath()
+        for i, k in enumerate(xs):
+            y = mid - float(self.curve[k]) / lim * (mid - 3)
+            x = i * (w - 1) / max(len(xs) - 1, 1)
+            if i == 0:
+                path.moveTo(x, y)
+            else:
+                path.lineTo(x, y)
+        pen = QPen(QColor(self.colour), 1.7)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawPath(path)
+        p.end()
+
+
+class SlotCard(QFrame):
+    """One slot: number badge, name, ACTIVE / SHOWN chips, a thumbnail of its curve and COMPARE / ACTIVATE / PASTE."""
+
+    clicked = pyqtSignal(int)
+    compare_toggled = pyqtSignal(int, bool)
+    activate_clicked = pyqtSignal(int)
+    paste_clicked = pyqtSignal(int)
+    rename_requested = pyqtSignal(int)
+
+    def __init__(self, slot_id: int, number: str, name: str, eq: HwEq | None, *, active: bool, selected: bool,
+                 compared: bool, writable: bool, can_activate: bool, can_paste: bool, parent=None):
+        super().__init__(parent)
+        self.slot_id = slot_id
+        self.setObjectName("slotCard")
+        self.setProperty("selected", selected)
+        self.setProperty("readonly", not writable)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        v = QVBoxLayout(self)
+        v.setSpacing(5)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.badge = label(number, "slotBadge")
+        self.badge.setProperty("active", active)
+        self.name_lbl = label(name, "slotName")
+        self.shown_chip = label("SHOWN", "chipShown")
+        self.shown_chip.setVisible(selected)
+        self.active_chip = label("ACTIVE", "chipActive")
+        self.active_chip.setVisible(active)
+        self.activate_btn = QPushButton("ACTIVATE")
+        self.activate_btn.setObjectName("linkBtn")
+        self.activate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.activate_btn.setToolTip("Make this slot the one that plays")
+        self.activate_btn.setEnabled(can_activate)
+        self.activate_btn.clicked.connect(lambda _c=False: self.activate_clicked.emit(self.slot_id))
+        self.compare_btn = self.paste_btn = self.pencil = self.thumb = self.meta_lbl = None
+        if writable:
+            self.pencil = QToolButton()
+            self.pencil.setObjectName("tinyIcon")
+            self.pencil.setIcon(make_icon("pencil", style.TEXT_3, 14))
+            self.pencil.setIconSize(QSize(14, 14))
+            self.pencil.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.pencil.setToolTip("Rename (kept on this computer only: most devices can't store names)")
+            self.pencil.clicked.connect(lambda _c=False: self.rename_requested.emit(self.slot_id))
+            top.addWidget(self.badge)
+            top.addWidget(self.name_lbl)
+            top.addWidget(self.pencil)
+            top.addStretch(1)
+            top.addWidget(self.shown_chip)
+            top.addWidget(self.active_chip)
+            v.setContentsMargins(12, 10, 12, 8)
+            v.addLayout(top)
+            mid = QHBoxLayout()
+            mid.setSpacing(10)
+            colour = style.GREEN if active else style.ACCENT if selected else style.TEXT_2
+            self.thumb = SlotThumb(eq_curve(eq) if eq is not None else None, colour)
+            self.meta_lbl = label(meta_text(eq), "slotMeta")
+            mid.addWidget(self.thumb)
+            mid.addWidget(self.meta_lbl)
+            mid.addStretch(1)
+            v.addLayout(mid)
+            btns = QHBoxLayout()
+            btns.setSpacing(2)
+            self.compare_btn = QPushButton("COMPARE")
+            self.compare_btn.setObjectName("linkBtn")
+            self.compare_btn.setCheckable(True)
+            self.compare_btn.setChecked(compared)
+            self.compare_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.compare_btn.setToolTip("Draw this slot's EQ over the graph")
+            self.compare_btn.toggled.connect(lambda on: self.compare_toggled.emit(self.slot_id, on))
+            self.paste_btn = QPushButton("PASTE")
+            self.paste_btn.setObjectName("linkBtn")
+            self.paste_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.paste_btn.setToolTip("Write the copied EQ to this slot")
+            self.paste_btn.setEnabled(can_paste)
+            self.paste_btn.clicked.connect(lambda _c=False: self.paste_clicked.emit(self.slot_id))
+            btns.addWidget(self.compare_btn)
+            btns.addWidget(self.activate_btn)
+            btns.addWidget(self.paste_btn)
+            btns.addStretch(1)
+            v.addLayout(btns)
+        else:   # a compact, read-only factory preset
+            v.setContentsMargins(12, 5, 8, 5)
+            top.addWidget(self.name_lbl)
+            top.addStretch(1)
+            top.addWidget(self.shown_chip)
+            top.addWidget(self.active_chip)
+            top.addWidget(self.activate_btn)
+            v.addLayout(top)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit(self.slot_id)
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self.pencil is not None:
+            self.rename_requested.emit(self.slot_id)
+
+
+class LegendChip(QFrame):
+    """A coloured entry of the graph legend; `removed` fires from its x (compared slots only)."""
+
+    removed = pyqtSignal()
+
+    def __init__(self, text: str, colour: str, dashed: bool = False, removable: bool = False, parent=None):
+        super().__init__(parent)
+        self.setObjectName("legendChip")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(9, 2, 4 if removable else 9, 2)
+        row.setSpacing(6)
+        mark = QLabel("- -" if dashed else "●")
+        mark.setStyleSheet(f"color: {colour}; font-weight: 700; font-size: {11 if dashed else 10}px;")
+        row.addWidget(mark)
+        row.addWidget(label(text, "legendText"))
+        if removable:
+            x = QPushButton("HIDE")
+            x.setObjectName("legendX")
+            x.setCursor(Qt.CursorShape.PointingHandCursor)
+            x.setToolTip("Stop comparing this slot")
+            x.clicked.connect(lambda _c=False: self.removed.emit())
+            row.addWidget(x)
+
+
 class DeviceTab(QWidget):
     def __init__(self, eq_editor, workspaces: dict, open_editor=None, discover=None, open_transport=None,
                  hid_available=None, poll_ms: int = 2000, parent=None):
@@ -99,64 +399,172 @@ class DeviceTab(QWidget):
         self.clipboard: HwEq | None = None
         self.busy = False
         self._populating = False
+        self._scanned = False
+        self._hidden = 0                 # devices left out of the list as not audio
         self._packets: dict[str, str] = {}
         self._live = None   # (key, transport) of the operation in progress
+        self.selected_id: int | None = None
+        self.compare: list[int] = []     # slot ids drawn over the graph
+        self.slot_cards: dict[int, SlotCard] = {}
+        self._read_at = ""
+        self._over_items: list = []
+        self.show_all = bool(ui_settings.load_ui().get(SHOW_ALL_KEY, False))
+        self.setStyleSheet(_qss())
         self._build()
         self.hid_lbl.setVisible(not self._hid_available())
         self.timer = QTimer(self)
         self.timer.setInterval(poll_ms)
         self.timer.timeout.connect(self._poll)
+        self._update_empty()
         self._sync()
 
     # ------------------------------------------------------------------ layout
     def _build(self):
-        root = QHBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 16)
-        root.setSpacing(14)
-
-        left = QVBoxLayout()
-        left.setSpacing(12)
-        dev_card = Card("Devices", "USB DACs and dongles with a built-in EQ")
-        self.refresh_btn = button("Refresh", self.refresh, None, "Look for devices now")
-        dev_card.header.addWidget(self.refresh_btn)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 16, 14)
+        root.setSpacing(12)
+        root.addWidget(self._build_header())
         self.hid_lbl = label(HID_MISSING, "caption", wrap=True)
-        dev_card.add(self.hid_lbl)
-        self.dev_list = QListWidget()
-        self.dev_list.setMinimumHeight(120)
-        self.dev_list.currentRowChanged.connect(self._select)
-        dev_card.add(self.dev_list, 1)
-        self.reason_lbl = label("", "caption", wrap=True)
-        dev_card.add(self.reason_lbl)
-        left.addWidget(dev_card, 2)
+        root.addWidget(self.hid_lbl)
 
-        slot_card = Card("Slots", "The active one is marked")
-        self.slot_list = QListWidget()
-        self.slot_list.currentRowChanged.connect(lambda _r: self._sync())
-        slot_card.add(self.slot_list, 1)
+        self.body = QStackedWidget()
+        content = QWidget()
+        cols = QHBoxLayout(content)
+        cols.setContentsMargins(0, 0, 0, 0)
+        cols.setSpacing(14)
+        cols.addWidget(self._build_left())
+        cols.addLayout(self._build_right(), 1)
+        self.body.addWidget(content)
+        self.body.addWidget(self._build_empty())
+        root.addWidget(self.body, 1)
+
+    def _build_header(self) -> Card:
+        card = Card()
         row = QHBoxLayout()
-        row.setSpacing(8)
-        self.activate_btn = button("Activate", self.activate, None, "Make the selected slot the one that plays")
-        self.rename_btn = button("Rename…", self.rename, None,
-                                 "Names are kept on this computer only: most devices can't store them")
-        self.on_btn = button("EQ on", lambda: self.set_enabled(True), None, "Turn the device's EQ on")
-        self.off_btn = button("EQ off", lambda: self.set_enabled(False), None, "Turn the device's EQ off")
-        for b in (self.activate_btn, self.rename_btn, self.on_btn, self.off_btn):
-            row.addWidget(b)
-        slot_card.add(row)
-        left.addWidget(slot_card, 2)
-        root.addLayout(left, 2)
+        row.setSpacing(10)
+        self.device_combo = QComboBox()
+        self.device_combo.setMinimumWidth(230)
+        self.device_combo.setMinimumHeight(24)
+        self.device_combo.currentIndexChanged.connect(self._select)
+        self.conn_lbl = label("", "connPill")
+        self.refresh_btn = QToolButton()
+        self.refresh_btn.setObjectName("iconBtn")
+        self.refresh_btn.setIcon(make_icon("refresh", style.TEXT_2, 18))
+        self.refresh_btn.setIconSize(QSize(18, 18))
+        self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_btn.setToolTip("Look for devices now")
+        self.refresh_btn.clicked.connect(lambda _c=False: self.refresh())
+        self.show_all_chk = QPushButton("Show all USB devices")
+        self.show_all_chk.setObjectName("showAll")
+        self.show_all_chk.setCheckable(True)
+        self.show_all_chk.setChecked(self.show_all)
+        self.show_all_chk.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.show_all_chk.setToolTip("Also list USB devices that don't look like a DAC or headset")
+        self.show_all_chk.toggled.connect(self._set_show_all)
+        for w in (self.device_combo, self.conn_lbl, self.refresh_btn, self.show_all_chk):
+            row.addWidget(w)
+        row.addStretch(1)
+        row.addWidget(label("EQ", "eqLabel"))
+        self.eq_switch = Switch()
+        self.eq_switch.setToolTip("Turn the device's EQ on or off")
+        self.eq_switch.toggled.connect(self._eq_switch_toggled)
+        row.addWidget(self.eq_switch)
+        row.addSpacing(6)
+        self.write_btn = button("Write to slot", self.write_editor, "start",
+                                "Fit the EQ editor's EQ to this device and write it to the selected slot")
+        self.more_btn = QToolButton()
+        self.more_btn.setObjectName("moreBtn")
+        self.more_btn.setText("More ▾")
+        self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.more_btn)
+        self.act_fit_iem = self._action(menu, "Write last IEM fit", lambda: self.write_fit(squig.KIND_IEM))
+        self.act_fit_hp = self._action(menu, "Write last headphone fit", lambda: self.write_fit(squig.KIND_HEADPHONE))
+        menu.addSeparator()
+        self.act_copy = self._action(menu, "Copy EQ", self.copy_eq)
+        self.act_paste = self._action(menu, "Paste EQ to slot", self.paste_eq)
+        self.act_open = self._action(menu, "Open in EQ editor", self.open_in_editor)
+        menu.addSeparator()
+        self.act_read = self._action(menu, "Read again", self.read)
+        self.act_restore = self._action(menu, "Restore last backup", self.restore)
+        self.act_report = self._action(menu, "Copy device report", self.copy_report)
+        self.more_btn.setMenu(menu)
+        row.addWidget(self.write_btn)
+        row.addWidget(self.more_btn)
+        card.add(row)
+        card.body.setContentsMargins(14, 10, 14, 10)
+        return card
 
+    @staticmethod
+    def _action(menu: QMenu, text: str, slot) -> QAction:
+        act = menu.addAction(text)
+        act.triggered.connect(lambda _c=False: slot())
+        return act
+
+    def _build_left(self) -> QWidget:
+        wrap = QWidget()
+        wrap.setFixedWidth(LEFT_WIDTH)
+        col = QVBoxLayout(wrap)
+        col.setContentsMargins(2, 6, 0, 0)
+        col.setSpacing(3)
+        col.addWidget(label("Your slots", "bigHeading"))
+        col.addWidget(label("Click a slot to see its EQ. The device only lets SquigMatch read the active one, so "
+                            "the others show what was last seen.", "caption", wrap=True))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.viewport().setAutoFillBackground(False)
+        self.slot_body = QWidget()
+        self.slot_body.setObjectName("slotScrollBody")
+        self.slot_lay = QVBoxLayout(self.slot_body)
+        self.slot_lay.setContentsMargins(0, 8, 6, 8)
+        self.slot_lay.setSpacing(8)
+        scroll.setWidget(self.slot_body)
+        self.slot_scroll = scroll
+        col.addWidget(scroll, 1)
+        return wrap
+
+    def _build_right(self) -> QVBoxLayout:
         right = QVBoxLayout()
         right.setSpacing(12)
-        self.eq_card = Card("Current EQ", "As stored on the device")
+        self.eq_card = Card("Slot", "")
         self.view_seg = Segmented(["Curve", "Bands"])
         self.view_seg.setFixedWidth(170)
         self.view_seg.set_current(0)
         self.view_seg.clicked.connect(lambda i: self.views.setCurrentIndex(i))
         self.eq_card.header.addWidget(self.view_seg)
+        self.legend_box = QWidget()
+        self.legend_row = QHBoxLayout(self.legend_box)
+        self.legend_row.setContentsMargins(0, 0, 0, 0)
+        self.legend_row.setSpacing(6)
+        self.eq_card.add(self.legend_box)
+
         self.views = QStackedWidget()
+        graph_wrap = QWidget()
+        stack = QStackedLayout(graph_wrap)
+        stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
         self.graph = EqGraph()   # read-only here: nothing connects to its edit signals
-        self.views.addWidget(self.graph)
+        stack.addWidget(self.graph)
+        self.empty_overlay = QWidget()
+        ov = QVBoxLayout(self.empty_overlay)
+        ov.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ov.setSpacing(6)
+        self.empty_title = label("", "emptyTitle")
+        self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_text = label("", "caption", wrap=True)
+        self.empty_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_text.setMaximumWidth(380)
+        self.read_slot_btn = button("Activate and read", self.activate, "primary",
+                                    "Switch the device to this slot and read its EQ")
+        ov.addWidget(self.empty_title, 0, Qt.AlignmentFlag.AlignCenter)
+        ov.addWidget(self.empty_text, 0, Qt.AlignmentFlag.AlignCenter)
+        ov.addSpacing(6)
+        ov.addWidget(self.read_slot_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        stack.addWidget(self.empty_overlay)
+        stack.setCurrentIndex(1)
+        self.empty_overlay.raise_()
+        self.views.addWidget(graph_wrap)
         self.bands_tbl = QTableWidget(0, 6)
         self.bands_tbl.setHorizontalHeaderLabels(["#", "Type", "Frequency", "Gain", "Q", "On"])
         self.bands_tbl.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -175,39 +583,6 @@ class DeviceTab(QWidget):
         self.eq_card.add(tiles)
         right.addWidget(self.eq_card, 1)
 
-        act = Card("Actions")
-        r1 = QHBoxLayout()
-        r1.setSpacing(8)
-        self.read_btn = button("Read", self.read, None, "Read the active slot again")
-        self.open_btn = button("Open in EQ editor", self.open_in_editor, None, "Load this EQ as the manual EQ")
-        self.write_editor_btn = button("Write EQ editor → slot", self.write_editor, "primary",
-                                       "Fit the EQ editor's EQ to this device and write it to the selected slot")
-        self.fit_btn = QToolButton()
-        self.fit_btn.setText("Write last fit → slot  ▾")
-        self.fit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fit_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.fit_btn)
-        menu.addAction("IEMs fit", lambda _c=False: self.write_fit(squig.KIND_IEM))
-        menu.addAction("Headphones fit", lambda _c=False: self.write_fit(squig.KIND_HEADPHONE))
-        self.fit_btn.setMenu(menu)
-        for w in (self.read_btn, self.open_btn, self.write_editor_btn, self.fit_btn):
-            r1.addWidget(w)
-        r1.addStretch(1)
-        act.add(r1)
-        r2 = QHBoxLayout()
-        r2.setSpacing(8)
-        self.copy_btn = button("Copy EQ", self.copy_eq, None, "Remember this EQ so it can be pasted into a slot")
-        self.paste_btn = button("Paste → slot", self.paste_eq, None, "Write the copied EQ to the selected slot")
-        self.restore_btn = button("Restore last backup", self.restore, None,
-                                  "Write back what was in the slot before the last write")
-        self.report_btn = button("Copy device report", self.copy_report, None,
-                                 "Copies VID/PID, interfaces and the last packets, for bug reports")
-        for w in (self.copy_btn, self.paste_btn, self.restore_btn, self.report_btn):
-            r2.addWidget(w)
-        r2.addStretch(1)
-        act.add(r2)
-        right.addWidget(act)
-
         self.dac_card = Card("DAC settings", "Stored in the device")
         self.dac_row = QHBoxLayout()
         self.dac_card.add(self.dac_row)
@@ -217,29 +592,82 @@ class DeviceTab(QWidget):
 
         self.status_lbl = label("", "caption", wrap=True)
         right.addWidget(self.status_lbl)
-        root.addLayout(right, 3)
+        return right
+
+    def _build_empty(self) -> QWidget:
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.setSpacing(8)
+        self.empty_page_title = label("", "emptyTitle")
+        self.empty_page_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_page_text = label("", "caption", wrap=True)
+        self.empty_page_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_page_text.setMaximumWidth(460)
+        self.empty_show_all_btn = button("Show all USB devices", lambda: self.show_all_chk.setChecked(True), "tinted")
+        v.addWidget(self.empty_page_title, 0, Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(self.empty_page_text, 0, Qt.AlignmentFlag.AlignCenter)
+        v.addSpacing(6)
+        v.addWidget(self.empty_show_all_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        return page
 
     # ------------------------------------------------------------------ helpers
     def status(self, text: str) -> None:
         self.status_lbl.setText(text)
 
     def info(self):
-        row = self.dev_list.currentRow()
+        row = self.device_combo.currentIndex()
         return self.entries[row][1] if 0 <= row < len(self.entries) else None
 
     def candidate(self):
-        row = self.dev_list.currentRow()
+        row = self.device_combo.currentIndex()
         return self.entries[row][0] if 0 <= row < len(self.entries) else None
 
     def selected_slot(self):
-        row = self.slot_list.currentRow()
         info = self.info()
-        if info is None or not 0 <= row < len(info.slots):
+        if info is None or self.selected_id is None:
             return None
-        return info.slots[row]
+        return info.slot(self.selected_id)
 
     def slot_name(self, info, slot) -> str:
         return load_slot_names().get(info.key, {}).get(str(slot.id)) or slot.name
+
+    def slot_number(self, info, slot) -> str:
+        users = [s for s in info.slots if s.writable]
+        return f"{users.index(slot) + 1:02d}" if slot in users else ""
+
+    # ---- remembered slots
+    def _remember(self, info, slot_id, eq: HwEq, source: str) -> None:
+        if info is None or slot_id is None or eq is None:
+            return
+        try:
+            service.remember_slot(info, slot_id, eq, source)
+        except OSError:   # remembering is a convenience, never a reason to fail
+            pass
+
+    @staticmethod
+    def _known(info) -> dict:
+        if info is None:
+            return {}
+        try:
+            return dict(service.known_slots(info))
+        except OSError:
+            return {}
+
+    def _slot_eq(self, info, slot_id):
+        """(eq, subtitle) for what is known about a slot, or None."""
+        if info is None or slot_id is None:
+            return None
+        if slot_id == self.active_slot and self.current is not None:
+            return self.current, "Active" + (f" · read {self._read_at}" if self._read_at else "")
+        got = self._known(info).get(slot_id)
+        if not got:
+            return None
+        eq, iso, source = got
+        when = stamp_text(iso)
+        text = {"written": f"Remembered from your write at {when}",
+                "restored": f"Remembered from your restore at {when}"}.get(source, f"Last read at {when}")
+        return eq, text
 
     def _sync(self):
         """Enable only what makes sense now."""
@@ -249,20 +677,41 @@ class DeviceTab(QWidget):
         writable = ok and slot is not None and slot.writable
         has_eq = ok and self.current is not None
         self.refresh_btn.setEnabled(not self.busy and self._hid_available())
-        self.read_btn.setEnabled(ok)
-        self.activate_btn.setEnabled(ok and slot is not None)
-        self.rename_btn.setEnabled(info is not None and info.supported and slot is not None)
-        self.on_btn.setEnabled(ok)
-        self.off_btn.setEnabled(ok)
-        self.open_btn.setEnabled(has_eq)
-        self.copy_btn.setEnabled(has_eq)
-        self.paste_btn.setEnabled(writable and self.clipboard is not None)
-        self.write_editor_btn.setEnabled(writable)
-        self.fit_btn.setEnabled(writable)
-        self.restore_btn.setEnabled(ok)
-        self.report_btn.setEnabled(info is not None)
+        self.show_all_chk.setEnabled(not self.busy)
+        self.device_combo.setEnabled(not self.busy and self.device_combo.count() > 0)
+        self.act_read.setEnabled(ok)
+        self.act_restore.setEnabled(ok)
+        self.act_open.setEnabled(has_eq)
+        self.act_copy.setEnabled(has_eq)
+        self.act_paste.setEnabled(writable and self.clipboard is not None)
+        self.act_fit_iem.setEnabled(writable)
+        self.act_fit_hp.setEnabled(writable)
+        self.act_report.setEnabled(info is not None)
+        self.more_btn.setEnabled(info is not None)
+        self.write_btn.setEnabled(writable)
+        name = self.slot_name(info, slot) if info is not None and slot is not None else "slot"
+        self.write_btn.setText(f"Write to {name}")
+        if info is not None and info.supported and slot is not None and not slot.writable:
+            self.write_btn.setToolTip(f"{name} is a built-in preset and can't be overwritten. Pick a USER slot.")
+        else:
+            self.write_btn.setToolTip("Fit the EQ editor's EQ to this device and write it to the selected slot")
+        on = (self.active_slot is not None and not (info is not None and info.disabled_slot is not None
+                                                    and self.active_slot == info.disabled_slot))
+        self.eq_switch.blockSignals(True)
+        self.eq_switch.setChecked(on)
+        self.eq_switch.blockSignals(False)
+        self.eq_switch.setEnabled(ok and self.active_slot is not None)
         for box in self.dac_boxes.values():
             box.setEnabled(ok)
+        self._update_cards_enabled()
+
+    def _update_cards_enabled(self):
+        info = self.info()
+        ok = info is not None and info.supported and not self.busy
+        for sid, card in self.slot_cards.items():
+            card.activate_btn.setEnabled(ok)
+            if card.paste_btn is not None:
+                card.paste_btn.setEnabled(ok and self.clipboard is not None)
 
     def _run(self, work, done) -> None:
         """Run work(driver) on the device channel; done(result) in the GUI thread. Errors are shown, not raised."""
@@ -314,10 +763,18 @@ class DeviceTab(QWidget):
         if self.isVisible() and not self.busy:
             self._scan(quiet=True)
 
+    def _set_show_all(self, on: bool) -> None:
+        self.show_all = bool(on)
+        data = ui_settings.load_ui()
+        data[SHOW_ALL_KEY] = self.show_all
+        ui_settings.save_ui(data)
+        self._scan(quiet=True)
+
     def _scan(self, quiet: bool) -> None:
         if not self._hid_available():
             self.hid_lbl.setVisible(True)
             self.status(HID_MISSING)
+            self._update_empty()
             self._sync()
             return
         self.hid_lbl.setVisible(False)
@@ -325,10 +782,16 @@ class DeviceTab(QWidget):
             return
         self.busy = True
         self._sync()
+        show_all = self.show_all
 
         def job(_report, _stop):
             try:
-                return ("ok", list(self._discover()))
+                found = list(self._discover())
+                if show_all:
+                    return ("ok", (found, 0))
+                names = discovery.audio_output_names()
+                kept = [(c, i) for c, i in found if discovery.looks_like_audio(c, i, names)]
+                return ("ok", (kept, len(found) - len(kept)))
             except Exception as e:  # noqa: BLE001 - a scan must never break the tab
                 return ("error", plain_error(e))
 
@@ -336,7 +799,9 @@ class DeviceTab(QWidget):
             self.busy = False
             kind, value = result
             if kind == "ok":
-                self._set_devices(value, quiet)
+                self._scanned = True
+                self._hidden = value[1]
+                self._set_devices(value[0], quiet)
             elif not quiet:
                 self._fail(value)
             self._sync()
@@ -353,23 +818,48 @@ class DeviceTab(QWidget):
     def _signature(entries):
         return [(i.key, i.family, i.model) for _c, i in entries]
 
+    def _update_empty(self) -> None:
+        if self.entries:
+            self.body.setCurrentIndex(0)
+            return
+        self.body.setCurrentIndex(1)
+        self.empty_show_all_btn.setVisible(False)
+        if not self._hid_available():
+            self.empty_page_title.setText("Device EQ isn't available")
+            self.empty_page_text.setText(HID_MISSING)
+        elif not self._scanned:
+            self.empty_page_title.setText("Looking for devices…")
+            self.empty_page_text.setText("")
+        elif self.show_all:
+            self.empty_page_title.setText("No USB devices found")
+            self.empty_page_text.setText("Plug one in; this page updates by itself.")
+        else:
+            self.empty_page_title.setText("No USB DAC with a built-in EQ found")
+            self.empty_page_text.setText(NO_DAC)
+            self.empty_show_all_btn.setVisible(True)
+
     def _set_devices(self, entries, quiet: bool) -> None:
         if self._signature(entries) == self._signature(self.entries):
             if not quiet:
                 self.status("No change: " + (f"{len(entries)} device(s) found." if entries else
                                               "no USB devices with a HID interface found."))
+            self._update_empty()
             return
         prev = self.info().key if self.info() else None
         self.entries = list(entries)
         self._populating = True
-        self.dev_list.clear()
+        self.device_combo.clear()
         for _c, info in self.entries:
             fam = FAMILY_NAMES.get(info.family, info.family)
-            text = f"{info.model}   ·   {fam}   ·   " + ("supported" if info.supported else
-                                                          f"not supported: {info.note}")
-            item = QListWidgetItem(text)
-            item.setToolTip(f"{info.vid:04X}:{info.pid:04X}  {info.product}")
-            self.dev_list.addItem(item)
+            if info.supported:
+                self.device_combo.addItem(info.model)
+                tip = f"{info.vid:04X}:{info.pid:04X}  {info.product}  ({fam})"
+            else:
+                self.device_combo.addItem(f"{info.model}  (not supported)")
+                self.device_combo.setItemData(self.device_combo.count() - 1, QColor(style.TEXT_3),
+                                              Qt.ItemDataRole.ForegroundRole)
+                tip = f"Not supported: {info.note}\n{info.vid:04X}:{info.pid:04X}  {info.product}"
+            self.device_combo.setItemData(self.device_combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         self._populating = False
         keys = [i.key for _c, i in self.entries]
         if prev in keys:
@@ -378,9 +868,13 @@ class DeviceTab(QWidget):
             row = next((n for n, (_c, i) in enumerate(self.entries) if i.supported), 0 if self.entries else -1)
         if not self.entries:
             self.status("No devices found. Plug one in; this list updates by itself.")
-        self.dev_list.setCurrentRow(row)
+        self._update_empty()
+        self._populating = True
+        self.device_combo.setCurrentIndex(row)
+        self._populating = False
         if row >= 0 and keys[row] == prev:
-            self._sync()   # same device still selected: keep what it shows
+            self._show_selected()   # same device still selected: keep what it shows
+            self._sync()
         else:
             self._select(row)
 
@@ -389,23 +883,42 @@ class DeviceTab(QWidget):
             return
         self.current = None
         self.active_slot = None
-        self._fill_slots()
-        self._show_eq(None)
+        self.selected_id = None
+        self.compare = []
+        self._read_at = ""
         self._fill_dac({})
         info = self.info()
+        self._fill_slots(follow_active=True)
+        self._update_conn(info)
         if info is None:
-            self.reason_lbl.setText("")
             self._sync()
             return
         if not info.supported:
-            self.reason_lbl.setText(f"Not supported: {info.note}")
             self.status(f"{info.model} can't be used: {info.note}")
             self._sync()
             return
-        self.reason_lbl.setText(f"{info.model}: {info.vid:04X}:{info.pid:04X}, {len(info.slots)} slot(s), up to "
-                                f"{info.profile.max_bands} bands.")
+        self.status(f"{info.model}: {info.vid:04X}:{info.pid:04X}, {len(info.slots)} slot(s), up to "
+                    f"{info.profile.max_bands} bands.")
         self._sync()
         self.read()
+
+    def _update_conn(self, info) -> None:
+        if info is None:
+            self.conn_lbl.setText("")
+            self.conn_lbl.setVisible(False)
+            return
+        self.conn_lbl.setVisible(True)
+        if info.supported:
+            self.conn_lbl.setText("● Connected")
+            self.conn_lbl.setProperty("state", "ok")
+            self.conn_lbl.setToolTip(f"{info.vid:04X}:{info.pid:04X}, {len(info.slots)} slot(s), up to "
+                                     f"{info.profile.max_bands} bands")
+        else:
+            self.conn_lbl.setText("● Not supported")
+            self.conn_lbl.setProperty("state", "warn")
+            self.conn_lbl.setToolTip(info.note)
+        self.conn_lbl.style().unpolish(self.conn_lbl)
+        self.conn_lbl.style().polish(self.conn_lbl)
 
     # ------------------------------------------------------------------ reading
     def read(self) -> None:
@@ -422,45 +935,217 @@ class DeviceTab(QWidget):
     def _read_done(self, r: dict) -> None:
         changed = r["slot"] != self.active_slot
         self.current, self.active_slot = r["eq"], r["slot"]
-        self._fill_slots(follow_active=changed)
-        self._show_eq(self.current)
-        self._fill_dac(r["dac"])
+        self._read_at = datetime.now().strftime("%H:%M")
         info = self.info()
+        if info is not None and r["slot"] is not None and r["slot"] != info.disabled_slot:
+            self._remember(info, r["slot"], r["eq"], "read")
+        self._fill_slots(follow_active=changed)
+        self._fill_dac(r["dac"])
         off = info is not None and info.disabled_slot is not None and self.active_slot == info.disabled_slot
         self.status("The device's EQ is off." if off else f"Read {len(self.current.bands)} bands from {info.model}.")
 
+    # ------------------------------------------------------------------ slot cards
     def _fill_slots(self, follow_active: bool = False) -> None:
         info = self.info()
-        keep = self.slot_list.currentRow()
-        self.slot_list.blockSignals(True)
-        self.slot_list.clear()
-        for s in (info.slots if info else ()):
-            text = self.slot_name(info, s)
-            if s.id == self.active_slot:
-                text += "   ● active"
-            if not s.writable:
-                text += "   (read-only)"
-            self.slot_list.addItem(text)
-        row = keep if 0 <= keep < self.slot_list.count() and not follow_active else -1
-        if row < 0 and info is not None:
-            row = next((n for n, s in enumerate(info.slots) if s.id == self.active_slot), 0 if info.slots else -1)
-        self.slot_list.setCurrentRow(row)
-        self.slot_list.blockSignals(False)
+        slots = list(info.slots) if info is not None and info.supported else []
+        ids = [s.id for s in slots]
+        if self.selected_id not in ids or follow_active:
+            if self.active_slot in ids:
+                self.selected_id = self.active_slot
+            elif self.selected_id not in ids:
+                self.selected_id = next((s.id for s in slots if s.writable), ids[0] if ids else None)
+        self.compare = [i for i in self.compare if i in ids]
+        while self.slot_lay.count():
+            item = self.slot_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self.slot_cards = {}
+        known = self._known(info)
+        users = [s for s in slots if s.writable]
+        presets = [s for s in slots if not s.writable]
+        for s in users:
+            self._add_card(info, s, known)
+        if presets:
+            self._add_presets(info, presets, known)
+        self.slot_lay.addStretch(1)
+        self._show_selected()
 
-    def _show_eq(self, eq: HwEq | None) -> None:
-        bands = eq.bands if eq else ()
-        self.graph.redraw(service.to_manual_eq(eq) if eq else service.to_manual_eq(HwEq(())), -1, None)
+    def _card_eq(self, sid, known):
+        if sid == self.active_slot and self.current is not None:
+            return self.current
+        got = known.get(sid)
+        return got[0] if got else None
+
+    def _add_card(self, info, s, known, parent_lay=None) -> SlotCard:
+        writable = s.writable
+        ok = info.supported and not self.busy
+        card = SlotCard(s.id, self.slot_number(info, s), self.slot_name(info, s), self._card_eq(s.id, known),
+                        active=s.id == self.active_slot, selected=s.id == self.selected_id,
+                        compared=s.id in self.compare, writable=writable, can_activate=ok,
+                        can_paste=ok and self.clipboard is not None)
+        card.clicked.connect(self.select_slot)
+        card.compare_toggled.connect(self.set_compare)
+        card.activate_clicked.connect(self.activate)
+        card.paste_clicked.connect(self._paste_into)
+        card.rename_requested.connect(self.rename)
+        (self.slot_lay if parent_lay is None else parent_lay).addWidget(card)
+        self.slot_cards[s.id] = card
+        return card
+
+    def _add_presets(self, info, presets, known) -> None:
+        open_now = any(s.id == self.active_slot or s.id == self.selected_id for s in presets)
+        toggle = QToolButton()
+        toggle.setObjectName("sectionToggle")
+        toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        for s in presets:
+            self._add_card(info, s, known, lay)
+        box.setVisible(open_now)
+
+        def sync_text():
+            toggle.setText(("▾  " if box.isVisible() or box.isVisibleTo(self.slot_body) else "▸  ")
+                           + f"Built-in presets ({len(presets)})")
+
+        def flip():
+            box.setVisible(not box.isVisibleTo(self.slot_body))
+            sync_text()
+
+        toggle.clicked.connect(lambda _c=False: flip())
+        sync_text()
+        self.preset_toggle, self.preset_box = toggle, box
+        self.slot_lay.addWidget(toggle, 0, Qt.AlignmentFlag.AlignLeft)
+        self.slot_lay.addWidget(box)
+
+    def select_slot(self, slot_id: int) -> None:
+        if slot_id == self.selected_id:
+            return
+        self.selected_id = slot_id
+        self._fill_slots()
+        self._sync()
+
+    def set_compare(self, slot_id: int, on: bool) -> None:
+        if on and slot_id not in self.compare:
+            self.compare.append(slot_id)
+        elif not on and slot_id in self.compare:
+            self.compare.remove(slot_id)
+        card = self.slot_cards.get(slot_id)
+        if card is not None and card.compare_btn is not None and card.compare_btn.isChecked() != on:
+            card.compare_btn.blockSignals(True)
+            card.compare_btn.setChecked(on)
+            card.compare_btn.blockSignals(False)
+        self._show_selected()
+
+    # ------------------------------------------------------------------ the selected slot on the right
+    def _show_selected(self) -> None:
+        info = self.info()
+        slot = self.selected_slot()
+        known = self._slot_eq(info, slot.id) if slot is not None else None
+        eq = known[0] if known else None
+        # title and subtitle
+        if info is None:
+            self.eq_card.setTitle("Slot")
+            self.eq_card.caption_lbl.setVisible(False)
+        elif slot is None:
+            self.eq_card.setTitle(info.model)
+            self.eq_card.caption_lbl.setVisible(False)
+        else:
+            num = self.slot_number(info, slot)
+            name = self.slot_name(info, slot)
+            self.eq_card.setTitle(f"Slot {num} · {name}" if num else f"{name} · built-in preset")
+            sub = known[1] if known else ("Not read yet — activate it to read it from the device"
+                                          if info.supported else "")
+            self.eq_card.caption_lbl.setText(sub)
+            self.eq_card.caption_lbl.setVisible(bool(sub))
+        # empty overlay
+        unusable = info is None or not info.supported
+        show_empty = eq is None
+        self.empty_overlay.setVisible(show_empty)
+        if show_empty:
+            if info is None:
+                self.empty_title.setText("No device selected")
+                self.empty_text.setText("")
+            elif not info.supported:
+                self.empty_title.setText(f"{info.model} isn't supported")
+                self.empty_text.setText(info.note)
+            else:
+                self.empty_title.setText("This slot hasn't been read yet")
+                self.empty_text.setText("The device only lets SquigMatch read the slot that is active. Activate "
+                                        "this one to switch to it and read what it holds.")
+            self.read_slot_btn.setVisible(not unusable and slot is not None)
+        # the graph and the table
+        shown = eq if eq is not None else HwEq(())
+        manual = service.to_manual_eq(shown)
+        self.graph.redraw(manual, -1, None)
+        self._draw_overlays(info, slot)
+        bands = shown.bands
         self.bands_tbl.setRowCount(len(bands))
         for r, b in enumerate(bands):
             for c, text in enumerate((str(r + 1), b.type, f"{b.fc:.0f} Hz", f"{b.gain:+.1f} dB", f"{b.q:.2f}",
                                       "on" if b.enabled else "off")):
                 self.bands_tbl.setItem(r, c, QTableWidgetItem(text))
-        self.tile_pre.set(f"{eq.pregain:+.1f} dB" if eq else "–")
-        self.tile_bands.set(str(len(bands)) if eq else "–")
-        info = self.info()
-        slot = info.slot(self.active_slot) if info and self.active_slot is not None else None
-        self.tile_slot.set(self.slot_name(info, slot) if slot else ("–" if self.active_slot is None else
-                                                                    str(self.active_slot)))
+        self.tile_pre.set(f"{shown.pregain:+.1f} dB" if eq is not None else "–")
+        self.tile_bands.set(str(len(bands)) if eq is not None else "–")
+        act = info.slot(self.active_slot) if info and self.active_slot is not None else None
+        if act is not None:
+            self.tile_slot.set(self.slot_name(info, act))
+        elif info is not None and self.active_slot is not None and self.active_slot == info.disabled_slot:
+            self.tile_slot.set("EQ off")
+        else:
+            self.tile_slot.set("–" if self.active_slot is None else str(self.active_slot))
+
+    def _draw_overlays(self, info, slot) -> None:
+        """Compared slots as thin coloured curves, the active slot dashed while another one is shown."""
+        curves = []   # (ydata, colour, dashed, width)
+        legend = []
+        if info is not None and slot is not None:
+            legend.append(LegendChip(self.slot_name(info, slot), style.GREEN))
+            if self.active_slot is not None and self.active_slot != slot.id and self.current is not None:
+                act = info.slot(self.active_slot)
+                curves.append((eq_curve(self.current), style.TEXT_2, True, 1.8))
+                legend.append(LegendChip(f"{self.slot_name(info, act) if act else 'Active'} (active)",
+                                         style.TEXT_2, dashed=True))
+            palette = compare_colours()
+            ids = [s.id for s in info.slots]
+            for sid in self.compare:
+                if sid == slot.id or sid == self.active_slot:
+                    continue  # already drawn: the shown slot solid, the active one dashed
+                got = self._slot_eq(info, sid)
+                if got is None:
+                    continue
+                colour = palette[ids.index(sid) % len(palette)]
+                curves.append((eq_curve(got[0]), colour, False, 1.6))
+                chip = LegendChip(self.slot_name(info, info.slot(sid)), colour, removable=True)
+                chip.removed.connect(lambda sid=sid: self.set_compare(sid, False) or self._fill_slots())
+                legend.append(chip)
+        while len(self._over_items) < len(curves):
+            item = pg.PlotDataItem()
+            item.setZValue(2.5)
+            self.graph.plot.addItem(item)
+            self._over_items.append(item)
+        for i, item in enumerate(self._over_items):
+            if i < len(curves):
+                y, colour, dashed, width = curves[i]
+                pen = pg.mkPen(colour, width=width, style=Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine)
+                item.setData(dsp.FREQ_GRID, y)
+                item.setPen(pen)
+                item.setVisible(True)
+            else:
+                item.setVisible(False)
+        while self.legend_row.count():
+            w = self.legend_row.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        for chip in legend:
+            self.legend_row.addWidget(chip)
+        self.legend_row.addStretch(1)
+        self.legend_box.setVisible(len(legend) > 1)
 
     def _fill_dac(self, dac: dict) -> None:
         while self.dac_row.count():
@@ -495,10 +1180,12 @@ class DeviceTab(QWidget):
         self._run(work, lambda r: (self._read_done(r), self.status(f"{DAC_LABELS.get(name, name)} changed.")))
 
     # ------------------------------------------------------------------ slots
-    def activate(self) -> None:
-        slot = self.selected_slot()
+    def activate(self, slot_id: int | None = None) -> None:
+        info = self.info()
+        slot = info.slot(slot_id) if info is not None and slot_id is not None else self.selected_slot()
         if slot is None:
             return
+        self.selected_id = slot.id
         self.status(f"Activating {slot.name}…")
 
         def work(drv):
@@ -517,6 +1204,10 @@ class DeviceTab(QWidget):
         s = info.slot(slot_id)
         return self.slot_name(info, s) if s else f"slot {slot_id}"
 
+    def _eq_switch_toggled(self, on: bool) -> None:
+        if not self.busy:
+            self.set_enabled(on)
+
     def set_enabled(self, on: bool) -> None:
         self.status("Turning the EQ " + ("on…" if on else "off…"))
 
@@ -526,8 +1217,9 @@ class DeviceTab(QWidget):
 
         self._run(work, self._read_done)
 
-    def rename(self) -> None:
-        info, slot = self.info(), self.selected_slot()
+    def rename(self, slot_id: int | None = None) -> None:
+        info = self.info()
+        slot = info.slot(slot_id) if info is not None and slot_id is not None else self.selected_slot()
         if info is None or slot is None:
             return
         text, ok = QInputDialog.getText(self, "Rename slot", f"Name for {slot.name} on {info.model} "
@@ -537,30 +1229,43 @@ class DeviceTab(QWidget):
             return
         save_slot_name(info.key, slot.id, text.strip())
         self._fill_slots()
-        self._show_eq(self.current)
+        self._sync()
 
     # ------------------------------------------------------------------ EQ transfer
     def open_in_editor(self) -> None:
-        if self.current is None:
+        eq = self.current
+        known = self._slot_eq(self.info(), self.selected_id)
+        if known is not None:
+            eq = known[0]
+        if eq is None:
             return
-        dropped = [b for b in self.current.bands if b.type not in ("PK", "LSC", "HSC")]
-        self.eq_editor._replace(service.to_manual_eq(self.current))
+        dropped = [b for b in eq.bands if b.type not in ("PK", "LSC", "HSC")]
+        self.eq_editor._replace(service.to_manual_eq(eq))
         self.open_editor()
         extra = f" ({len(dropped)} low-pass/high-pass/other band(s) can't be edited there and were left out)" \
             if dropped else ""
         self.status("Opened the device's EQ in the EQ editor." + extra)
 
     def copy_eq(self) -> None:
-        if self.current is not None:
-            self.clipboard = self.current
-            self.status(f"Copied {len(self.current.bands)} bands. Select a slot and press Paste.")
+        eq = self.current
+        known = self._slot_eq(self.info(), self.selected_id)
+        if known is not None:
+            eq = known[0]
+        if eq is not None:
+            self.clipboard = eq
+            self.status(f"Copied {len(eq.bands)} bands. Select a slot and press Paste.")
             self._sync()
 
     def paste_eq(self) -> None:
         if self.clipboard is None:
             return
-        filters = [PEQFilter(b.type, b.fc, b.gain, b.q) for b in self.clipboard.bands if b.enabled]
+        filters = eq_filters(self.clipboard)
         self._write(filters, "the copied EQ")
+
+    def _paste_into(self, slot_id: int) -> None:
+        self.selected_id = slot_id
+        self._fill_slots()
+        self.paste_eq()
 
     def write_editor(self) -> None:
         self._write(self.eq_editor.model, "the EQ editor's EQ")
@@ -574,33 +1279,68 @@ class DeviceTab(QWidget):
             return
         self._write(list(filters), f"the last {name} fit")
 
-    def _write(self, eq, what: str) -> None:
-        """Fit `eq` (a ManualEq or a list of PEQFilters) to the device, confirm, then back up, write and verify."""
-        info, slot = self.info(), self.selected_slot()
+    @staticmethod
+    def _has_bands(eq) -> bool:
+        return bool(getattr(eq, "bands", eq))
+
+    def _write(self, eq, what: str, slot=None) -> None:
+        """Plan the fit of `eq` (a ManualEq or a list of PEQFilters) off the GUI thread, preview it, then write."""
+        info, slot = self.info(), slot or self.selected_slot()
         if info is None or not info.supported or slot is None or self.busy:
             return
         if not slot.writable:
             self.status(f"{self.slot_name(info, slot)} is read-only. Pick another slot.")
             return
-        try:
-            fitted, warnings = service.fit_for_device(eq, info)
-        except DeviceError as e:
-            self._fail(plain_error(e))
-            return
-        if not fitted.bands:
+        if not self._has_bands(eq):
             self.status("There is nothing to write: add a band first.")
             return
-        text = (f"Write {what} ({len(fitted.bands)} bands, pre-gain {fitted.pregain:+.1f} dB) to "
-                f"{info.model}, slot {self.slot_name(info, slot)}?\n\nThe slot's current EQ is backed up first, "
-                "and what the device stores is checked afterwards.")
-        if warnings:
-            text += "\n\nNote:\n- " + "\n- ".join(warnings)
-        answer = QMessageBox.question(self, "Write to device", text,
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                      QMessageBox.StandardButton.No)
-        if answer != QMessageBox.StandardButton.Yes:
-            self.status("Nothing was written.")
+        self.busy = True
+        self._sync()
+        self.status("Fitting to the device…")
+
+        def job(_report, should_stop):
+            try:
+                return ("ok", service.plan_fit(eq, info, should_stop))
+            except DeviceError as e:
+                return ("error", plain_error(e))
+
+        def finished(result):
+            self.busy = False
+            kind, value = result
+            self._sync()
+            if kind == "error":
+                self._fail(value)
+            else:
+                self._preview(value, slot, what)
+
+        def crashed(msg):
+            self.busy = False
+            self._fail(msg)
+            self._sync()
+
+        self.runner.start(CHANNEL, job, finished, crashed)
+
+    def _preview(self, plan, slot, what: str) -> None:
+        info = self.info()
+        if info is None:
             return
+        if not plan.device.bands:
+            self.status("There is nothing to write: add a band first.")
+            return
+        name = self.slot_name(info, slot)
+        dlg = FitDialog(plan, info, name, self)
+        dlg.exec()
+        if dlg.choice == EDITOR:
+            self.eq_editor._replace(service.to_manual_eq(plan.device))
+            self.open_editor()
+            self.status("Opened the device version in the EQ editor. Nothing was written.")
+        elif dlg.choice == WRITE:
+            self._do_write(plan.device, slot)
+        else:
+            self.status("Nothing was written.")
+
+    def _do_write(self, fitted: HwEq, slot) -> None:
+        info = self.info()
         self.status(f"Writing to {info.model}…")
 
         def work(drv):
@@ -608,7 +1348,11 @@ class DeviceTab(QWidget):
             res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())
             return res
 
-        self._run(work, self._write_done)
+        def done(r):
+            self._remember(info, slot.id, fitted, "written")
+            self._write_done(r)
+
+        self._run(work, done)
 
     def _write_done(self, r: dict) -> None:
         self._read_done(r)

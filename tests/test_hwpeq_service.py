@@ -255,3 +255,56 @@ def test_hidapi_transport_never_asks_for_an_endless_read(monkeypatch):
     tr = HidapiTransport(b"path")
     assert tr.read(0) is None and tr.read(1000) is None
     assert seen == [1, 1000]
+
+
+# ------------------------------------------------------------------ slot memory
+def test_slot_memory_round_trip(config_dir):
+    assert service.known_slots(KA15) == {}
+    service.remember_slot(KA15, 7, NEW, "read")
+    service.remember_slot(KA15, 8, HwEq(OLD, -1.0), "written")
+    got = service.known_slots(KA15)
+    assert set(got) == {7, 8}
+    eq, when, source = got[7]
+    assert eq == NEW and source == "read" and when[:2] == "20" and "T" in when
+    assert got[8][0] == HwEq(OLD, -1.0) and got[8][2] == "written"
+    assert not list((config_dir / "device-slots").glob("*.tmp"))
+    service.remember_slot(KA15, 7, HwEq((), 0.0), "restored")  # overwrites only that slot
+    assert service.known_slots(KA15)[7][2] == "restored" and 8 in service.known_slots(KA15)
+
+
+def test_slot_memory_is_per_device():
+    service.remember_slot(KA15, 7, NEW, "read")
+    assert service.known_slots(KA17) == {}
+
+
+def test_corrupt_slot_file_reads_as_empty_and_recovers(config_dir):
+    folder = config_dir / "device-slots"
+    folder.mkdir()
+    path = folder / "2972-0104-FiiO-KA15.json"
+    for junk in ("{not json", "[]", '{"slots": 5}', '{"slots": {"7": {"eq": 3}}}', ""):
+        path.write_text(junk, encoding="utf-8")
+        assert service.known_slots(KA15) == {}
+    service.remember_slot(KA15, 7, NEW, "read")
+    assert service.known_slots(KA15)[7][0] == NEW
+
+
+def test_write_with_backup_remembers_the_slot():
+    d, sim = driver(bands=list(OLD))
+    service.write_with_backup(d, KA15, NEW, 7)
+    eq, _, source = service.known_slots(KA15)[7]
+    assert eq == NEW and source == "written"
+
+
+def test_unverified_write_is_not_remembered():
+    d, sim = driver(bands=list(OLD))
+    sim.tamper = lambda eq: HwEq(eq.bands[:1], eq.pregain)
+    assert service.write_with_backup(d, KA15, NEW, 7)["verified"] is False
+    assert service.known_slots(KA15) == {}
+
+
+def test_restore_remembers_the_slot():
+    d, sim = driver(bands=list(OLD), pregain=-1.0)
+    service.write_with_backup(d, KA15, NEW, 7)
+    service.restore_last_backup(d, KA15)
+    eq, _, source = service.known_slots(KA15)[7]
+    assert eq == HwEq(OLD, -1.0) and source == "restored"
