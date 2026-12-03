@@ -281,3 +281,24 @@ def test_hidapi_transport_without_module_gives_plain_error(monkeypatch):
     monkeypatch.setitem(sys.modules, "hid", None)  # makes `import hid` raise ImportError
     with pytest.raises(DeviceError, match="hidapi"):
         HidapiTransport(b"path")
+
+
+def test_user_reported_devices_identify():
+    """Device reports from the user's own hardware (8.6.0-beta.1 showed all three as unsupported)."""
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    from squigmatch.hwpeq.registry import identify
+    cases = [(UsbCandidate(0x2972, 0x0104, "FIIO KA15", "FIIO", "", "p", 0, 0x000C), "FiiO KA15"),
+             (UsbCandidate(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "", "p", 0, 0x000C), "SnowSky Melody"),
+             (UsbCandidate(0x0A12, 0x4007, "RETRO NANO", "FiiO", "ABCDEF0123456789", "p", 2, 0xFFA0), "FiiO Retro Nano")]
+    for c, model in cases:
+        info = identify(c)
+        assert (info.family, info.model) == ("fiio", model)
+
+
+def test_families_are_imported_by_name():
+    """PyInstaller only bundles modules it can see imported; a computed importlib name hid every family."""
+    import inspect
+    from squigmatch.hwpeq import registry
+    src = inspect.getsource(registry)
+    assert "import_module" not in src
+    assert [m.FAMILY for m in registry.families()] == list(registry.FAMILY_MODULES)

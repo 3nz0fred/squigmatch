@@ -6,13 +6,12 @@ Each family module (fiio.py, walkplay.py, ktmicro.py ...) contributes its own en
     def match(candidate: UsbCandidate) -> DeviceInfo | None     # None = not mine
     DRIVER = <Driver subclass>
 
-To add a family, create the module and append its name to FAMILY_MODULES. Modules that don't exist yet are
-skipped, so the list can name them ahead of time. Families are tried in order; the first match wins.
+To add a family, create the module and add it to families(). The imports there are written out by name (not
+importlib with a computed name) so PyInstaller sees them and bundles every family; a dynamic import left them out
+of 8.6.0-beta.1's exe and every device showed as unsupported. Families are tried in order; the first match wins.
 Protocol tables ported from devicePEQ by Jerome O'Flaherty (0BSD).
 """
 from __future__ import annotations
-
-import importlib
 
 from ..devices import DeviceProfile
 from .discovery import UsbCandidate
@@ -23,23 +22,12 @@ FAMILY_MODULES = ("fiio", "walkplay", "ktmicro")
 TOPPING_VID = 0x152A
 CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
 
-_loaded: dict = {}
-
-
 def families() -> list:
-    """The family modules that exist, in FAMILY_MODULES order."""
-    out = []
-    for name in FAMILY_MODULES:
-        if name not in _loaded:
-            try:
-                _loaded[name] = importlib.import_module(f"{__package__}.{name}")
-            except ModuleNotFoundError as e:
-                if e.name != f"{__package__}.{name}":
-                    raise  # the module exists but one of its own imports is broken: don't hide that
-                _loaded[name] = None
-        if _loaded[name] is not None:
-            out.append(_loaded[name])
-    return out
+    """The family modules, in FAMILY_MODULES order. Imported here rather than at the top because each family
+    imports unsupported() from this module."""
+    from . import fiio, ktmicro, walkplay
+    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro}
+    return [by_name[n] for n in FAMILY_MODULES]
 
 
 def family_module(family: str):

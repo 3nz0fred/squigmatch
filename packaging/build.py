@@ -93,6 +93,7 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
     for m in EXCLUDES:
         cmd += ["--exclude-module", m]
     cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
+    cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
     cmd.append(str(ROOT / "packaging" / entry))
     t = time.perf_counter()
     print(f"\n=== PyInstaller: {name} ({'windowed' if windowed else 'console'}, {'onedir' if onedir else 'onefile'})", flush=True)

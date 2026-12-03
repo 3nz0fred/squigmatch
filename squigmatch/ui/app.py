@@ -34,6 +34,15 @@ def main(argv=None) -> int:
     return app.exec()
 
 
+def _device_families() -> list:
+    """The Device EQ families this build can load, so the smoke test catches a family PyInstaller left out."""
+    try:
+        from ..hwpeq import registry
+        return [m.FAMILY for m in registry.families()]
+    except Exception as e:  # report it rather than fail the whole self-test
+        return [f"error: {e}"]
+
+
 def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
     """`SquigMatch.exe --self-test report.json`: start up without showing a window, wait for the IEM index,
     write what was found as JSON and exit. packaging/smoke_test.py runs this on every built exe, because a
@@ -51,7 +60,8 @@ def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
         time.sleep(0.02)
     report = {"ok": bool(ws.index), "version": __version__, "iems": len(ws.index),
               "tabs": [win.tabs.tabText(i) for i in range(win.tabs.count())],
-              "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR}
+              "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR,
+              "device_families": _device_families()}
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(report, f)
     win.close()
