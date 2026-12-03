@@ -43,6 +43,8 @@ Equalizer APO exactly like a fitted one.
     "Clear all bands", Add band brings the cleared bands back one at a time, lowest first, with their settings.
 * **Reset** keeps the number of bands but resets everything: flat peaks spread evenly 20 Hz–20 kHz with a matching
   Q, preamp 0 dB (one undo step). Tools → "Zero all gains (keep frequencies)" is the gentler version.
+* **Restore** goes back to the EQ as it was last loaded (a fit, a preset or a device slot). Each band card also has a
+  reset button. A removed band comes back with its old settings when you add a band again.
 * **Preamp** row: slider (−30…0 dB) + value; a warning "Clipping risk — x.x dB over" when the curve + preamp > 0 dB,
   and an **Avoid clipping** button.
 * **Tools** menu: Undo, Redo, Load from fit, Flatten, Sort by frequency, Import file…, Paste from clipboard,
@@ -55,4 +57,5 @@ Equalizer APO exactly like a fitted one.
   Copy export the edited EQ. The curve maths runs in Kotlin (instant while dragging); import/export text goes
   through the Python bridge so both apps read and write identical files.
 
-Later phases reuse this editor: presets & library (phase 5), device USER slots and live sync (phase 6).
+The preset library (phase 5) and Device EQ (phase 6) use this editor: presets open in it, and device slots are read
+into it and written from it. The 3D knobs, full-width band cards and fast drag updates are from 9.0.0.

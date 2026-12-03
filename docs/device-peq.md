@@ -3,9 +3,9 @@
 SquigMatch reads and writes the parametric EQ that is stored *inside* USB DACs and dongles. A fit or a manual EQ
 can then play on any phone or computer the dongle is plugged into. Protocols come from
 [docs/device-protocols-research.md](device-protocols-research.md). They are ported from devicePEQ (0BSD) and
-fiio-k13-control (MIT); no vendor bundle is copied. Credit both projects in the README.
+fiio-k13-control (MIT); no vendor bundle is copied. Both projects are credited in the README and in THIRD_PARTY_NOTICES.md.
 
-## Scope of this release (8.6.0-beta.1)
+## Scope of this release (9.0.0)
 
 | Family | Devices (examples) | Read | Write | Slots | DAC settings |
 |---|---|---|---|---|---|
@@ -20,6 +20,28 @@ Not supported, with the reason shown in the app:
 - **Conexant:** write-only, so we can't read back what was written.
 
 Unknown dongles are listed with their USB VID:PID, so users can report them.
+
+## What you see on the PC and on Android (9.0.0)
+
+* **Every slot is read on connect.** When you plug a DAC in, or choose it while the Device EQ tab is open,
+  SquigMatch reads each slot in turn, then puts the playing slot back. The **refresh button** looks for devices
+  again and re-reads every slot.
+* **Slots a unit doesn't have are hidden.** The registry lists the slots a model can have (the SnowSky Melody's
+  lists USER1 to USER10), but a unit may have fewer (say three). A slot the device refuses to answer for is hidden.
+* **Slot cards.** Each slot shows a thumbnail of its curve. Click a slot to see its EQ on the graph and compare
+  slots. A device can only report the playing slot, so the others show what SquigMatch last read, wrote or
+  restored there.
+* **Fit preview before every write.** One graph shows your EQ and the device's version of it, how close they are
+  and, in plain words, what had to change. An EQ with more bands or filter types than the device can store is
+  re-fitted to the same curve within the device's limits, and kept as loud as the original.
+* **FiiO models with a fixed band count** (the KA15 always keeps 10 bands) are written padded with flat bands, so
+  fewer bands, including "Reset slot to flat", leave nothing of the old EQ behind.
+* **Undo** for the last device action (switching slots, EQ on/off, DAC settings, writes), a visible
+  **Restore backup** button and **Reset slot to flat**.
+* **Any device with an audio output** is listed, even if its name doesn't say "DAC". Mice, keyboards and other
+  non-audio USB devices are hidden ("Show all USB devices" brings them back).
+* On Android the same applies: the device is read slot by slot when attached or chosen, refresh re-reads every
+  slot, and slots the unit doesn't have are hidden.
 
 ## Safety rules (all families)
 

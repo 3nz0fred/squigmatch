@@ -55,6 +55,6 @@ tab), kind chips **All · IEMs · Headphones**, a list of results/presets (name,
 star). Right (PC) / below or a detail page (Android): name, author, **Curve | Bands** toggle (EQ curve with
 numbered nodes like the editor / a band table), stat tiles **Preamp · Filters · Fits 12 bands (Yes/No) · Source**,
 and buttons **Open in editor** (primary), **Save to My Library** (online) or Rename / Duplicate / Delete /
-Favourite (mine), **Write to USER slot** (disabled until device support: "Coming with device support").
+Favourite (mine), open it in the editor, then write it to a device slot from the Device EQ tab (see [device-peq.md](device-peq.md)).
 Footer credits: "Online presets from AutoEQ (MIT) and OPRA (CC BY-SA 4.0)" with links.
 Entry points: EQ editor (**Presets** button and **Save as preset…**), and the main window / top bar.
