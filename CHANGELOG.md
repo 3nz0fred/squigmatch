@@ -33,6 +33,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   USB devices hidden, 3D knobs, raised band cards in a full-width grid, re-added bands keep their
   settings, and Undo / Redo / Restore / Reset in the editor.
 
+- Equalizer APO: a different profile per output device. Push to Equalizer APO now asks "Use it for:" all
+  outputs, or one connected output (say your DAC, while the speakers keep their own profile). Settings lists
+  which profile each output uses, with Remove, and flags outputs where Equalizer APO isn't installed. With
+  no per-output profiles, config.txt gets exactly the same block as before.
+
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
 - EQ editor and Device EQ are much faster: a drag update went from about 64 ms to about 3 ms (smooth at

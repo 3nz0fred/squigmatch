@@ -15,11 +15,11 @@ from PyQt6.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, updates
+from .. import __version__, apo_outputs, export, updates
 from . import style, ui_settings
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, separator
-from .workspace import MAX_BANDS
+from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, write_assignments
 
 CHANNEL_LABELS = ("Stable", "Beta")
 CHANNEL_KEYS = ("stable", "beta")
@@ -64,6 +64,7 @@ class SettingsWindow(QDialog):
         col.addWidget(self._build_appearance())
         col.addWidget(self._build_defaults())
         col.addWidget(self._build_profiles())
+        col.addWidget(self._build_apo_outputs())
         col.addWidget(self._build_about())
         col.addStretch(1)
         scroll.setWidget(column)
@@ -159,6 +160,82 @@ class SettingsWindow(QDialog):
         card.add(self.profile_status)
         self._refresh_profiles()
         return card
+
+    def _build_apo_outputs(self):
+        card = Card("Equalizer APO outputs", "which profile each output device uses (set when you push a profile)")
+        self.apo_box = QVBoxLayout()
+        self.apo_box.setSpacing(6)
+        card.add(self.apo_box)
+        self.apo_status = label("", "caption", wrap=True)
+        card.add(self.apo_status)
+        self._refresh_apo()
+        return card
+
+    def _apo_state(self):
+        cfg_dir = find_apo_config_dir()
+        if cfg_dir is None:
+            return None, None, None
+        main_cfg = cfg_dir / export.APO_MAIN_CONFIG
+        try:
+            text = export.decode_config(main_cfg.read_bytes())[0] if main_cfg.exists() else ""
+        except OSError:
+            text = ""
+        return cfg_dir, current_assignments(text), apo_outputs.list_outputs()
+
+    def _refresh_apo(self) -> None:
+        while self.apo_box.count():
+            w = self.apo_box.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        cfg_dir, a, outputs = self._apo_state()
+        if cfg_dir is None:
+            self.apo_box.addWidget(label("Equalizer APO's config folder was not found.", "secondary"))
+            return
+        known = {o.guid: o for o in outputs}
+        rows = [(None, "All outputs" if not a["outputs"] else "All other outputs", a["default"])]
+        for o in apo_outputs.pickable(outputs, a):
+            rows.append((o.guid, o.label + ("" if o.active else " (not connected)"), None))
+        for guid, entry in a["outputs"].items():
+            if guid not in known:
+                rows.append((guid, entry["label"] + " (not connected)", None))
+        for guid, name, default_file in rows:
+            if guid is None:
+                value = default_file or "none"
+                removable = default_file is not None
+            elif guid in a["outputs"]:
+                value, removable = a["outputs"][guid]["file"], True
+            elif guid in known and known[guid].apo_installed is False:
+                value, removable = "Equalizer APO isn't installed on it", False
+            else:
+                value = "uses the all-outputs profile" if a["default"] else "none"
+                removable = False
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.addWidget(label(name, "secondary"), stretch=1)
+            h.addWidget(label(value, "caption"))
+            btn = QPushButton("Remove")
+            btn.setEnabled(removable)
+            btn.clicked.connect(lambda _c=False, g=guid: self._remove_apo(g))
+            h.addWidget(btn)
+            self.apo_box.addWidget(row)
+
+    def _remove_apo(self, guid) -> None:
+        cfg_dir, a, outputs = self._apo_state()
+        if cfg_dir is None:
+            return
+        new = apo_outputs.remove_assignment(a, guid)
+        try:
+            ok = write_assignments(self, self.apo_status.setText, new, cfg_dir, outputs)
+        except UnicodeEncodeError:
+            ok = False
+            self.apo_status.setText("config.txt's encoding can't hold the remaining profile names; nothing changed.")
+        except OSError as e:
+            ok = False
+            self.apo_status.setText(f"Could not update config.txt: {e}")
+        if ok:
+            self.apo_status.setText("Removed. Equalizer APO's config.txt was updated.")
+        self._refresh_apo()
 
     def _build_about(self):
         card = Card("About & updates")

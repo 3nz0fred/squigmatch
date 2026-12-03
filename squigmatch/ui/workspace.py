@@ -15,12 +15,12 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QComboBox, QCompleter, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
-    QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+    QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from ..dsp import FREQ_GRID, PEQFilter
 from . import style
 from .graph import ResponseGraph
@@ -116,11 +116,16 @@ def shield_icon(size=18) -> QIcon:
     return QIcon(pm)
 
 
+def find_apo_config_dir() -> Path | None:
+    """The Equalizer APO config folder at a known install location, without asking anything."""
+    return next((d for d in APO_CONFIG_DIRS if d.exists()), None)
+
+
 def apo_config_dir(parent) -> Path | None:
     """The Equalizer APO config folder: a known install location, or the folder the user picks."""
-    for d in APO_CONFIG_DIRS:
-        if d.exists():
-            return d
+    found = find_apo_config_dir()
+    if found is not None:
+        return found
     chosen = QFileDialog.getExistingDirectory(parent, "Select the Equalizer APO 'config' folder")
     return Path(chosen) if chosen else None
 
@@ -177,8 +182,98 @@ def write_protected(parent, status, files: dict, folder: Path) -> bool:
     return False
 
 
+APO_NO_APO_HINT = "Equalizer APO isn't installed on this output — run its Configurator"
+
+
+def output_choices(outputs, assignments) -> list[tuple[str, str, bool, str]]:
+    """The "Use it for:" entries as (text, key, connected, tooltip). key is "" for the default entry (all
+    outputs, or all the others once some output has its own profile) or an endpoint GUID."""
+    first = "All other outputs" if assignments.get("outputs") else "All outputs"
+    rows = [(first, "", True, "")]
+    for o in apo_outputs.pickable(outputs, assignments):
+        text, tip = o.label, ""
+        if not o.active:
+            text += " (not connected)"
+        if o.apo_installed is False:
+            text += f" ({APO_NO_APO_HINT})"
+            tip = APO_NO_APO_HINT
+        rows.append((text, o.guid, o.active, tip))
+    return rows
+
+
+def _push_dialog(parent, default_name: str, outputs, assignments):
+    """Profile name + where to use it. Returns (name, key) or None; key as in output_choices."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Push to Equalizer APO")
+    lay = QVBoxLayout(dlg)
+    lbl = QLabel("Profile name (saved as '<name>.txt' in Equalizer APO's config folder):")
+    lbl.setTextFormat(Qt.TextFormat.PlainText)  # '<name>' would otherwise be read as an HTML tag
+    lay.addWidget(lbl)
+    edit = QLineEdit(default_name)
+    lay.addWidget(edit)
+    lay.addWidget(QLabel("Use it for:"))
+    combo = QComboBox()
+    for text, key, connected, tip in output_choices(outputs, assignments):
+        combo.addItem(text, key)
+        i = combo.count() - 1
+        if not connected:
+            combo.setItemData(i, QColor("#8a8a8a"), Qt.ItemDataRole.ForegroundRole)
+        if tip:
+            combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+    lay.addWidget(combo)
+    hint = QLabel("Only connected outputs are listed: plug one in to give it its own profile.")
+    hint.setWordWrap(True)
+    hint.setObjectName("caption")
+    lay.addWidget(hint)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dlg.accept)
+    buttons.rejected.connect(dlg.reject)
+    lay.addWidget(buttons)
+    dlg.setMinimumWidth(460)
+    if dlg.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return edit.text(), combo.currentData()
+
+
+def current_assignments(old_cfg_text: str) -> dict:
+    """The saved assignments; for a config.txt SquigMatch wrote before per-output profiles existed (no saved
+    file), the single profile its block includes counts as the default. config.txt wins: once its block
+    has been removed by hand, the saved assignments no longer apply."""
+    if not export.apo_has_managed_include(old_cfg_text):
+        return {"default": None, "outputs": {}}
+    a = apo_outputs.load_assignments()
+    if a["default"] is None and not a["outputs"]:
+        a["default"] = export.apo_managed_default(old_cfg_text)
+    return a
+
+
+def write_assignments(parent, status, assignments: dict, cfg_dir: Path, outputs, extra_files=None) -> bool:
+    """Regenerate SquigMatch's block in config.txt for `assignments` and write it (plus `extra_files`) in one
+    write_protected call, then remember the assignments. Raises UnicodeEncodeError like apo_updated_config."""
+    main_cfg = cfg_dir / export.APO_MAIN_CONFIG
+    old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
+    new_cfg = export.apo_updated_config_assignments(
+        old_cfg, assignments["default"], apo_outputs.per_output_files(assignments), [o.guid for o in outputs])
+    files = dict(extra_files or {})
+    if new_cfg != old_cfg:
+        files[main_cfg] = new_cfg
+    if files and not write_protected(parent, status, files, cfg_dir):
+        return False
+    apo_outputs.save_assignments(assignments)
+    return True
+
+
+def _describe_active(assignments: dict, choice, filename: str, label: str) -> str:
+    if choice:
+        return f"Active in Equalizer APO for {label}: {filename}"
+    if assignments["outputs"]:
+        return f"Active in Equalizer APO for all other outputs: {filename}"
+    return f"Active in Equalizer APO: {filename}"
+
+
 def push_profile(parent, status, filters, preamp: float, header_for, default_name: str) -> bool:
-    """Save a profile in Equalizer APO's config folder and, if the user agrees, make it the active one.
+    """Save a profile in Equalizer APO's config folder and, if the user agrees, make it the active one
+    for all outputs or for one output device.
 
     Shared by the workspaces and the manual EQ editor. `header_for(stem)` gives the comment lines of the
     profile called `stem`; `status(text)` reports the outcome. Returns True when the profile file was written.
@@ -186,21 +281,30 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
     cfg_dir = apo_config_dir(parent)
     if cfg_dir is None:
         return False
-    name, ok = QInputDialog.getText(parent, "Push to Equalizer APO",
-                                    "Profile name (saved as '<name>.txt' in Equalizer APO's config folder):",
-                                    text=default_name)
-    if not ok:
+    main_cfg = cfg_dir / export.APO_MAIN_CONFIG
+    try:
+        old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
+    except OSError as e:
+        status(f"Not pushed: {e}")
+        QMessageBox.critical(parent, "Could not read config.txt", str(e))
         return False
+    assignments = current_assignments(export.decode_config(old_cfg)[0])
+    outputs = apo_outputs.list_outputs()
+    picked = _push_dialog(parent, default_name, outputs, assignments)
+    if picked is None:
+        return False
+    name, choice = picked
     stem = export.safe_filename(name)
     filename = f"{stem}.txt"
     target = cfg_dir / filename
-    main_cfg = cfg_dir / export.APO_MAIN_CONFIG
     if export.is_reserved_apo_name(stem):
         QMessageBox.warning(parent, "Choose another name",
                             f"{export.APO_MAIN_CONFIG} is Equalizer APO's own settings file, so a profile "
                             "can't be saved under that name. Nothing was changed.")
         status("Not pushed: choose a profile name other than 'config'.")
         return False
+    label = next((o.label for o in outputs if o.guid == choice), choice or "")
+    new_assign = apo_outputs.apply_choice(assignments, choice or None, filename, label)
     try:
         # Everything that can fail or needs an answer happens before the first byte is written.
         if target.exists() and not export.is_squigmatch_profile(target.read_bytes()):
@@ -209,9 +313,9 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
             if ans != QMessageBox.StandardButton.Yes:
                 status(f"Not pushed: {filename} was left as it is.")
                 return False
-        old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
         try:
-            new_cfg = export.apo_updated_config(old_cfg, filename)
+            export.apo_updated_config_assignments(old_cfg, new_assign["default"],
+                                                  apo_outputs.per_output_files(new_assign), [o.guid for o in outputs])
         except UnicodeEncodeError:
             QMessageBox.warning(parent, "Choose another name",
                                 f"{main_cfg} is saved in an encoding that can't hold some characters of "
@@ -224,20 +328,21 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
             ans = QMessageBox.question(
                 parent, "Activate in Equalizer APO?",
                 f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
-                "it. Let SquigMatch manage one marked block at the end of config.txt? Each push replaces that "
-                "block with the new profile, for every device and channel; nothing else in config.txt is changed.")
+                "it. Let SquigMatch manage one marked block at the end of config.txt? Each push updates that "
+                "block, which includes your profile for all outputs or for the output you picked (different "
+                "outputs can have different profiles); nothing else in config.txt is changed.")
             allowed = ans == QMessageBox.StandardButton.Yes
         # the profile as a text-mode write would store it (the platform's line endings)
         text = export.apo_text(filters, preamp, header_for(stem))
-        files = {target: text.replace("\n", os.linesep).encode("utf-8")}
-        if allowed and new_cfg != old_cfg:
-            files[main_cfg] = new_cfg
-        if not write_protected(parent, status, files, cfg_dir):
-            return False
-        if not allowed:
-            status(f"Wrote {target} — not active (config.txt unchanged).")
+        profile_files = {target: text.replace("\n", os.linesep).encode("utf-8")}
+        if allowed:
+            if not write_assignments(parent, status, new_assign, cfg_dir, outputs, profile_files):
+                return False
+            status(_describe_active(new_assign, choice, filename, label))
             return True
-        status(f"Active in Equalizer APO: {filename}")
+        if not write_protected(parent, status, profile_files, cfg_dir):
+            return False
+        status(f"Wrote {target} — not active (config.txt unchanged).")
         return True
     except OSError as e:
         status(f"Not pushed: {e}")

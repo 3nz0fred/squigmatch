@@ -274,7 +274,8 @@ class EqEditorTests(unittest.TestCase):
             apo.mkdir()
             (apo / "config.txt").write_bytes(b"Preamp: -2 dB\\r\\n")
             wsmod.APO_CONFIG_DIRS = (apo,)
-            QInputDialog.getText = staticmethod(lambda *a, **k: ("Editor test", True))
+            wsmod._push_dialog = lambda parent, default_name, outputs, assignments: ("Editor test", "")
+            wsmod.apo_outputs.list_outputs = lambda *a, **k: []
             QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
             QMessageBox.warning = staticmethod(lambda *a, **k: print("WARN", a[1], flush=True))
             QMessageBox.critical = staticmethod(lambda *a, **k: print("CRIT", a[1], flush=True))

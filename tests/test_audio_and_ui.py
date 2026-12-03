@@ -141,6 +141,8 @@ apo.mkdir()
 (apo / "config.txt").write_bytes(b"Preamp: -2 dB\r\n")
 from squigmatch.ui import workspace as wsmod
 wsmod.APO_CONFIG_DIRS = (apo,)
+wsmod._push_dialog = lambda parent, default_name, outputs, assignments: (NAMES.pop(0), "")  # "All outputs"
+wsmod.apo_outputs.list_outputs = lambda *a, **k: []
 from squigmatch.ui.main_window import MainWindow
 from squigmatch import library, measurements, dsp
 from squigmatch.dsp import PEQFilter
