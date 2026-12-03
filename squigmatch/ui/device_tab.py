@@ -100,6 +100,7 @@ class DeviceTab(QWidget):
         self.busy = False
         self._populating = False
         self._packets: dict[str, str] = {}
+        self._live = None   # (key, transport) of the operation in progress
         self._build()
         self.hid_lbl.setVisible(not self._hid_available())
         self.timer = QTimer(self)
@@ -275,10 +276,12 @@ class DeviceTab(QWidget):
             tr = None
             try:
                 tr = self._open(cand)
+                self._live = (info.key, tr)
                 return ("ok", work(driver_for(info, tr)))
             except (DeviceError, OSError) as e:
                 return ("error", plain_error(e))
             finally:
+                self._live = None
                 if tr is not None:
                     self._packets[info.key] = packet_report(tr)
                     tr.close()
@@ -644,7 +647,11 @@ class DeviceTab(QWidget):
                  f"Supported: {'yes' if info.supported else 'no'}" + (f" ({info.note})" if info.note else ""),
                  f"HID interface: {cand.interface}, usage page 0x{cand.usage_page:04X}",
                  f"Key: {info.key}", f"Active slot: {self.active_slot}", ""]
-        lines.append(self._packets.get(info.key) or "No packets recorded yet (press Read).")
+        live = self._live
+        if live is not None and live[0] == info.key:
+            lines.append("(still running)\n" + packet_report(live[1]))
+        else:
+            lines.append(self._packets.get(info.key) or "No packets recorded yet (press Read).")
         return "\n".join(lines)
 
     def copy_report(self) -> None:

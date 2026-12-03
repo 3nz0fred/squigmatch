@@ -106,7 +106,9 @@ class HidapiTransport(PacketLog):
             raise DeviceError("Writing to the device failed.")
 
     def read(self, timeout_ms: int):
-        data = self._dev.read(self.report_len, timeout_ms)
+        # hidapi treats a timeout of 0 as "wait forever", which hung every drain (read(0)) before the first
+        # request went out. 1 ms is the shortest real wait, the same as the Android transport.
+        data = self._dev.read(self.report_len, max(int(timeout_ms), 1))
         if not data:
             return None
         rid, payload = data[0], bytes(data[1:])

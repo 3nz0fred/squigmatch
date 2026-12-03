@@ -235,3 +235,23 @@ def test_pick_interfaces_prefers_vendor_page():
     picked = pick_interfaces(cands, identify)
     assert len(picked) == 2
     assert [c.usage_page for c, i in picked if i.family == "fiio"] == [0xFF00]
+
+
+def test_hidapi_transport_never_asks_for_an_endless_read(monkeypatch):
+    """hidapi reads with timeout 0 block forever; a drain's read(0) must become a short real timeout."""
+    import sys
+    import types
+    from squigmatch.hwpeq.transport import HidapiTransport
+    seen = []
+
+    class FakeDev:
+        def open_path(self, path): pass
+        def read(self, n, timeout_ms=0):
+            seen.append(timeout_ms)
+            return []
+        def close(self): pass
+
+    monkeypatch.setitem(sys.modules, "hid", types.SimpleNamespace(device=FakeDev))
+    tr = HidapiTransport(b"path")
+    assert tr.read(0) is None and tr.read(1000) is None
+    assert seen == [1, 1000]
