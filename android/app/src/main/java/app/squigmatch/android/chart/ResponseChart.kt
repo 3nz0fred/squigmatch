@@ -5,6 +5,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -29,7 +33,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -45,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 // ---- layout and style constants
 
@@ -60,6 +67,7 @@ private val Y_LABEL_GAP = 4.dp
 private const val BAND_ALPHA = 0.25f
 private const val AREA_ALPHA = 0.18f
 private const val ZERO_LINE_ALPHA = 0.8f
+private const val DIVIDER_ALPHA = 0.5f  // share of the grid colour used for sound-region dividers
 private val GRID_WIDTH = 1.dp
 private val TARGET_BAND_WIDTH = 8.dp
 private val TARGET_CORE_WIDTH = 1.5.dp
@@ -85,13 +93,22 @@ private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /**
  * The frequency-response chart: a response chart (target, source, source + EQ) above a shorter
- * "EQ & error" chart, both on one log frequency axis, drawn on a rounded surface.
+ * "EQ & error" chart, both on one log frequency axis, drawn on a rounded surface. The top of the response
+ * chart names the sound regions; alternate regions are shaded on both charts.
  *
  * Touching or dragging shows a cursor through both charts with the values at that frequency.
  * When [data] changes the curves animate from the old to the new shape (when sizes match).
  *
+ * Zoom is optional: [freqWindow] sets the visible frequency range (the whole axis when null). When
+ * [onZoomGesture] is given, two fingers pinch and pan the chart, reported as (anchor, pan, zoom) for
+ * [FreqWindow.transformed]; [onDoubleTap] is called on a double tap.
+ *
  * @param data the curves, or null to draw an empty surface.
  * @param hidden keys ([SeriesKey]) of curves not to draw.
+ * @param freqWindow the visible frequency range in Hz as (low, high), or null for 20 Hz to 20 kHz.
+ * @param onZoomGesture called with (anchor 0..1 across the plot, pan as a fraction of the plot width, zoom
+ *   factor) while two fingers move on the chart.
+ * @param onDoubleTap called when the chart is double-tapped.
  */
 @Composable
 fun ResponseChart(
@@ -99,6 +116,9 @@ fun ResponseChart(
     modifier: Modifier = Modifier,
     colors: ChartColors = ChartColors.fromScheme(),
     hidden: Set<String> = emptySet(),
+    freqWindow: Pair<Float, Float>? = null,
+    onZoomGesture: ((anchor: Float, pan: Float, zoom: Float) -> Unit)? = null,
+    onDoubleTap: (() -> Unit)? = null,
 ) {
     val painter = ChartPainter(
         colors = colors,
@@ -107,14 +127,20 @@ fun ResponseChart(
     )
     val transition = rememberChartTransition(data)
     val cursor = remember { mutableStateOf<Float?>(null) }
+    val touch = remember { TouchState() }
+    val zoomHandler = rememberUpdatedState(onZoomGesture)
+    val doubleTapHandler = rememberUpdatedState(onDoubleTap)
+    val window = freqWindow?.let { FreqWindow(it.first, it.second) } ?: FreqWindow.FULL
     Canvas(
         modifier
             .clip(RoundedCornerShape(CORNER_RADIUS))
             .background(colors.background)
-            .cursorGestures(cursor),
+            .onSizeChanged { touch.width = it.width.toFloat() }
+            .cursorGestures(cursor, touch, doubleTapHandler)
+            .then(if (onZoomGesture != null) Modifier.pinchGestures(touch, zoomHandler) else Modifier),
     ) {
         val shown = transition.current() ?: return@Canvas
-        with(painter) { drawChart(shown, hidden, cursor.value) }
+        with(painter) { drawChart(shown, hidden, cursor.value, window) }
     }
 }
 
@@ -147,28 +173,81 @@ private fun rememberChartTransition(data: ChartData?): ChartTransition {
 
 // ---- touch
 
+/** Pointer state shared by the reading cursor and the pinch gesture: whether two fingers are down, and the chart width. */
+private class TouchState {
+    var multi = false
+    var width = 1f
+}
+
 /**
- * The reading cursor: follows a sideways drag, or a press held on one spot (null when let go).
- * Vertical swipes are left alone, so the page still scrolls when a finger lands on the chart.
+ * The reading cursor: follows a sideways drag, or a press held on one spot (null when let go). Ignored while
+ * two fingers are down, so a pinch does not leave a cursor behind. Vertical swipes are left alone, so the page
+ * still scrolls when a finger lands on the chart. A double tap calls [doubleTap].
  */
-private fun Modifier.cursorGestures(cursor: MutableState<Float?>): Modifier = this
+private fun Modifier.cursorGestures(
+    cursor: MutableState<Float?>,
+    touch: TouchState,
+    doubleTap: State<(() -> Unit)?>,
+): Modifier = this
     .pointerInput(Unit) {
         detectHorizontalDragGestures(
-            onDragStart = { cursor.value = it.x },
+            onDragStart = { if (!touch.multi) cursor.value = it.x },
             onDragEnd = { cursor.value = null },
             onDragCancel = { cursor.value = null },
             onHorizontalDrag = { change, _ ->
-                cursor.value = change.position.x
+                if (!touch.multi) cursor.value = change.position.x
                 change.consume()
             },
         )
     }
     .pointerInput(Unit) {
-        detectTapGestures(onPress = {
-            cursor.value = it.x
-            tryAwaitRelease()
-            cursor.value = null
-        })
+        detectTapGestures(
+            onPress = {
+                if (!touch.multi) cursor.value = it.x
+                tryAwaitRelease()
+                cursor.value = null
+            },
+            onDoubleTap = { doubleTap.value?.invoke() },
+        )
+    }
+
+/**
+ * Two-finger pinch and pan: reports the zoom about the midpoint between the fingers, and the midpoint's
+ * movement, to [handler]. Consumes the two-finger movement so nothing else scrolls under it.
+ */
+private fun Modifier.pinchGestures(touch: TouchState, handler: State<((Float, Float, Float) -> Unit)?>): Modifier =
+    pointerInput(Unit) {
+        val marginLeft = MARGIN_LEFT.toPx()
+        val marginRight = MARGIN_RIGHT.toPx()
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var lastCentre = Offset.Zero
+            var lastSpread = 0f
+            var event: androidx.compose.ui.input.pointer.PointerEvent
+            do {
+                event = awaitPointerEvent()
+                val down = event.changes.filter { it.pressed }
+                touch.multi = down.size >= 2
+                if (touch.multi) {
+                    val centre = down.fold(Offset.Zero) { acc, c -> acc + c.position } / down.size.toFloat()
+                    var sum = 0f
+                    for (c in down) sum += (c.position - centre).getDistance()
+                    val spread = sum / down.size
+                    if (lastSpread > 0f && spread > 0f) {
+                        val plotWidth = max(1f, touch.width - marginLeft - marginRight)
+                        val anchor = (centre.x - marginLeft) / plotWidth
+                        val pan = (centre.x - lastCentre.x) / plotWidth
+                        handler.value?.invoke(anchor, pan, spread / lastSpread)
+                        down.forEach { it.consume() }
+                    }
+                    lastCentre = centre
+                    lastSpread = spread
+                } else {
+                    lastSpread = 0f
+                }
+            } while (event.changes.any { it.pressed })
+            touch.multi = false
+        }
     }
 
 // ---- drawing
@@ -183,16 +262,19 @@ private class ChartPainter(
     private val measurer: TextMeasurer,
     private val labelStyle: TextStyle,
 ) {
-    fun DrawScope.drawChart(full: ChartData, hidden: Set<String>, cursorX: Float?) {
+    fun DrawScope.drawChart(full: ChartData, hidden: Set<String>, cursorX: Float?, window: FreqWindow) {
         val visible = full.without(hidden)
-        val frames = frames(visible, full.hasLowerChart)
+        val frames = frames(visible, full.hasLowerChart, window)
+        inPlot(frames.response) { drawRegionBands(frames.response) }
+        frames.lower?.let { lower -> inPlot(lower) { drawRegionBands(lower) } }
         drawAxes(frames)
-        frames.lower?.let { drawLower(it, visible) }
-        drawResponse(frames.response, visible, full.hasTargetPreferences)
+        inPlot(frames.response) { drawResponse(frames.response, visible, full.hasTargetPreferences) }
+        frames.lower?.let { lower -> inPlot(lower) { drawLower(lower, visible) } }
+        drawRegionLabels(frames.response)
         if (cursorX != null && full.freqs.isNotEmpty()) drawCursor(frames, visible, cursorX)
     }
 
-    private fun DrawScope.frames(visible: ChartData, hasLower: Boolean): ChartFrames {
+    private fun DrawScope.frames(visible: ChartData, hasLower: Boolean, window: FreqWindow): ChartFrames {
         val width = size.width
         val left = MARGIN_LEFT.toPx()
         val right = MARGIN_RIGHT.toPx()
@@ -203,17 +285,24 @@ private class ChartPainter(
             width = width, height = split, offsetY = 0f, left = left, right = right,
             top = MARGIN_TOP.toPx(), bottom = if (hasLower) gap else labelBand,
             range = niceRange(listOf(visible.tgt, visible.tgtRaw, visible.src, visible.post)),
+            window = window,
         )
         val lower = if (hasLower) {
             PlotFrame(
                 width = width, height = size.height - split, offsetY = split, left = left, right = right,
                 top = gap, bottom = labelBand, range = symmetricRange(listOf(visible.eq, visible.err)),
+                window = window,
             )
         } else null
         return ChartFrames(response, lower)
     }
 
-    // -- axes
+    // -- axes and regions
+
+    /** Draws [block] clipped to the plot area of [frame], so zoomed-in curves stop at the edges. */
+    private inline fun DrawScope.inPlot(frame: PlotFrame, crossinline block: DrawScope.() -> Unit) {
+        clipRect(frame.plotLeft, frame.plotTop, frame.plotRight, frame.plotBottom) { block() }
+    }
 
     private fun DrawScope.drawAxes(frames: ChartFrames) {
         drawGrid(frames.response, yTicks(frames.response.range))
@@ -224,13 +313,18 @@ private class ChartPainter(
     private fun DrawScope.drawGrid(frame: PlotFrame, ticks: List<Float>) {
         val gridColor = colors.grid
         val width = GRID_WIDTH.toPx()
-        for ((freq, _) in X_TICKS) {
-            val x = frame.x(freq)
-            drawLine(gridColor, Offset(x, frame.plotTop), Offset(x, frame.plotBottom), width)
+        inPlot(frame) {
+            for ((freq, _) in X_TICKS) {
+                val x = frame.x(freq)
+                drawLine(gridColor, Offset(x, frame.plotTop), Offset(x, frame.plotBottom), width)
+            }
+            for (db in ticks) {
+                val y = frame.y(db)
+                drawLine(gridColor, Offset(frame.plotLeft, y), Offset(frame.plotRight, y), width)
+            }
         }
         for (db in ticks) {
             val y = frame.y(db)
-            drawLine(gridColor, Offset(frame.plotLeft, y), Offset(frame.plotRight, y), width)
             val label = measurer.measure(formatTick(db), labelStyle)
             val topLeft = Offset(
                 frame.plotLeft - Y_LABEL_GAP.toPx() - label.size.width,
@@ -240,13 +334,52 @@ private class ChartPainter(
         }
     }
 
+    /** Only the labels inside the visible window are drawn; the rest would pile up at the edges. */
     private fun DrawScope.drawFrequencyLabels(frame: PlotFrame) {
         val inset = Y_LABEL_GAP.toPx() / 2
         for ((freq, text) in X_TICKS) {
+            val fraction = frame.window.fraction(freq)
+            if (fraction < -EDGE_SLACK || fraction > 1f + EDGE_SLACK) continue
             val label = measurer.measure(text, labelStyle)
             val centred = frame.x(freq) - label.size.width / 2f
             val x = centred.coerceIn(inset, max(inset, size.width - label.size.width - inset))
             drawText(label, topLeft = Offset(x, frame.plotBottom + Y_LABEL_GAP.toPx()))
+        }
+    }
+
+    /** Alternate sound regions shaded, and a faint divider at each boundary. */
+    private fun DrawScope.drawRegionBands(frame: PlotFrame) {
+        SOUND_REGIONS.forEachIndexed { i, region ->
+            if (i % 2 == 1) {
+                val left = max(frame.x(region.lo), frame.plotLeft)
+                val right = min(frame.x(region.hi), frame.plotRight)
+                if (right > left) {
+                    drawRect(colors.regionTint, Offset(left, frame.plotTop), Size(right - left, frame.plotHeight))
+                }
+            }
+        }
+        val divider = colors.grid.copy(alpha = colors.grid.alpha * DIVIDER_ALPHA)
+        for (region in SOUND_REGIONS.drop(1)) {
+            val x = frame.x(region.lo)
+            drawLine(divider, Offset(x, frame.plotTop), Offset(x, frame.plotBottom), GRID_WIDTH.toPx())
+        }
+    }
+
+    /**
+     * The sound region names, centred (on the log scale) along the top of the response chart. A name is
+     * skipped when the visible part of its region is too narrow for it.
+     */
+    private fun DrawScope.drawRegionLabels(frame: PlotFrame) {
+        val pad = Y_LABEL_GAP.toPx()
+        for (region in SOUND_REGIONS) {
+            val left = max(frame.x(region.lo), frame.plotLeft)
+            val right = min(frame.x(region.hi), frame.plotRight)
+            val centre = frame.x(sqrt(region.lo * region.hi))
+            if (right <= left || centre < left || centre > right) continue
+            val label = measurer.measure(region.name, labelStyle)
+            if (label.size.width + 2 * pad > right - left) continue
+            val x = (centre - label.size.width / 2f).coerceIn(left, right - label.size.width)
+            drawText(label, topLeft = Offset(x, frame.plotTop + pad))
         }
     }
 
@@ -296,22 +429,22 @@ private class ChartPainter(
 
     private fun DrawScope.drawCursor(frames: ChartFrames, data: ChartData, cursorX: Float) {
         val response = frames.response
-        val fraction = (cursorX - response.plotLeft) / response.plotWidth
-        val index = nearestIndex(data.freqs, freqAtFraction(fraction))
+        val x = cursorX.coerceIn(response.plotLeft, response.plotRight)
+        val index = nearestIndex(data.freqs, response.freqAt(x))
         val freq = data.freqs[index]
-        val x = response.x(freq)
+        val lineX = response.x(freq)
         drawLine(
-            colors.cursor, Offset(x, response.plotTop), Offset(x, frames.bottomMost.plotBottom), GRID_WIDTH.toPx(),
+            colors.cursor, Offset(lineX, response.plotTop), Offset(lineX, frames.bottomMost.plotBottom), GRID_WIDTH.toPx(),
         )
         val readout = mutableListOf<Triple<ChartSeries, Float, Color>>()
         for (series in CHART_SERIES) {
             val value = data.curve(series.key)?.getOrNull(index)?.takeIf { it.isFinite() } ?: continue
             val onLower = series.key == SeriesKey.EQ || series.key == SeriesKey.ERROR
             val frame = if (onLower) frames.lower ?: continue else response
-            drawDot(Offset(x, frame.y(value)), CURSOR_DOT_RADIUS.toPx(), colors.forKey(series.key))
+            drawDot(Offset(lineX, frame.y(value)), CURSOR_DOT_RADIUS.toPx(), colors.forKey(series.key))
             readout += Triple(series, value, colors.forKey(series.key))
         }
-        drawReadout(freq, readout, x)
+        drawReadout(freq, readout, lineX)
     }
 
     private fun DrawScope.drawReadout(freq: Float, items: List<Triple<ChartSeries, Float, Color>>, anchorX: Float) {
@@ -338,20 +471,33 @@ private class ChartPainter(
         }
 }
 
+/** Slack, as a share of the window, before a frequency label is treated as off the chart. */
+private const val EDGE_SLACK = 1e-4f
+
 // ---- curve geometry helpers
 
 private fun lineStyle(width: Float, pathEffect: PathEffect? = null) =
     Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pathEffect)
 
-/** Pixel points of a curve, thinned to about one point per [PIXELS_PER_POINT]; non-finite values are skipped. */
+/**
+ * Pixel points of a curve within the frame's window, thinned to about one point per [PIXELS_PER_POINT];
+ * non-finite values are skipped. One sample either side of the window is kept so the line runs to the edge.
+ */
 private fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: FloatArray): List<Offset> {
     val n = min(freqs.size, values.size)
-    val stride = max(1, (n / (frame.plotWidth / PIXELS_PER_POINT.toPx())).toInt())
-    val points = ArrayList<Offset>(n / stride + 2)
-    var i = 0
-    while (i < n) {
-        if (values[i].isFinite()) points += Offset(frame.x(freqs[i]), frame.y(values[i]))
-        i = if (i == n - 1) n else min(i + stride, n - 1)
+    if (n == 0) return emptyList()
+    var first = 0
+    while (first < n - 1 && freqs[first + 1] < frame.window.lo) first++
+    var last = n - 1
+    while (last > first && freqs[last - 1] > frame.window.hi) last--
+    val stride = max(1, ((last - first + 1) / (frame.plotWidth / PIXELS_PER_POINT.toPx())).toInt())
+    val points = ArrayList<Offset>((last - first) / stride + 2)
+    var i = first
+    while (true) {
+        val k = min(i, last)
+        if (values[k].isFinite()) points += Offset(frame.x(freqs[k]), frame.y(values[k]))
+        if (k == last) break
+        i += stride
     }
     return points
 }
