@@ -59,7 +59,37 @@ class LoadingWindowTests(unittest.TestCase):
             from PyQt6.QtGui import QGuiApplication
             app = QGuiApplication(sys.argv)
             from squigmatch.ui import loading
-            img = loading.splash_image("1.2.3")
-            assert (img.width(), img.height()) == (loading.WIDTH, loading.HEIGHT)
+            img = loading.splash_image()
+            assert (img.width(), img.height()) == (loading.SPLASH_ICON, loading.SPLASH_ICON)
+            alphas = {img.pixelColor(x, y).alpha() for x in range(0, img.width(), 3) for y in range(img.height())}
+            assert alphas <= {0, 255}, "the Windows splash keys out transparency: no half-clear pixels"
             print("OK")
+        """)
+
+    def test_no_stray_windows_flash_while_building_and_visiting_tabs(self):
+        """A widget made visible before it has a parent opens as its own little window for a moment: the
+        flicker seen at start-up. Only the loading window and the main window may appear."""
+        self._check("""
+            from PyQt6.QtCore import QEvent, QObject, QTimer
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication(sys.argv)
+            shown = []
+            class Watch(QObject):
+                def eventFilter(self, o, e):
+                    if e.type() == QEvent.Type.Show and hasattr(o, "isWindow") and o.isWindow():
+                        shown.append(f"{type(o).__name__} {o.objectName()!r}")
+                    return False
+            watch = Watch(); app.installEventFilter(watch)
+            from squigmatch.ui import app as appmod
+            win = appmod._start_with_loading_window(app, index_wait_s=0.5)
+            for i in (1, 2, 3, 0):
+                QTimer.singleShot(300 + 300 * i, lambda i=i: win.tabs.setCurrentIndex(i))
+            def check():
+                app.removeEventFilter(watch)
+                stray = [s for s in shown if not s.startswith(("LoadingWindow", "MainWindow"))]
+                assert not stray, stray
+                print("OK")
+                app.quit()
+            QTimer.singleShot(1800, check)
+            app.exec()
         """)

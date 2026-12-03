@@ -167,6 +167,28 @@ class DeviceTabTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_connect_reads_every_slot_hides_missing_ones_and_refresh_reads_again(self):
+        self._check("""
+            melody = candidate(pid=0x0126, product="SNOWSKY Melody")
+            sim = SimFiio(active=161, bands=BANDS, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+            for sid in (0, 1, 2, 3, 4, 5, 6, 160, 162):
+                sim.saved[sid] = HwEq((HwBand("PK", 500.0 + sid, 1.0, 1.0),), 0.0)
+            w, tab, sim = make([entry(melody)], sim=sim)
+            loaded(tab)
+            users = [sid for sid, c in tab.slot_cards.items() if tab.info().slot(sid).writable]
+            assert sorted(users) == [160, 161, 162], users          # USER4-10 aren't on this unit: hidden
+            assert sim.active == 161 and tab.active_slot == 161
+            known = tab._known(tab.info())
+            assert {160, 161, 162} <= set(known) and known[162][0].bands[0].fc == 662.0
+            # the refresh button reads every slot again, even when the device list hasn't changed
+            sim.saved[160] = HwEq((HwBand("PK", 4321.0, 2.0, 1.0),), 0.0)
+            tab.refresh_btn.click()
+            wait_for(lambda: tab._known(tab.info()).get(160, (HwEq(()),))[0].bands[:1] == (HwBand("PK", 4321.0, 2.0, 1.0),))
+            idle(tab)
+            assert sim.active == 161
+            print("OK")
+        """)
+
     def test_clicking_a_slot_shows_its_remembered_eq_and_compare_overlays_it(self):
         self._check("""
             w, tab, sim = make([entry(KA15)])
@@ -174,11 +196,11 @@ class DeviceTabTests(unittest.TestCase):
             users = [s for s in tab.info().slots if s.writable]
             a, b = users[0], users[1]
             assert tab.active_slot == a.id and tab.selected_id == a.id
-            # slot b was never seen: empty graph, a message and a button
+            # connecting read every slot, so slot b shows what was read from it
             tab.select_slot(b.id)
-            assert tab.bands_tbl.rowCount() == 0 and not tab.empty_overlay.isHidden()
-            assert "Not read yet" in tab.eq_card.caption_lbl.text()
-            assert not tab.read_slot_btn.isHidden() and tab.eq_card.title_lbl.text() == "Slot 02 · USER2"
+            assert "Last read" in tab.eq_card.caption_lbl.text(), tab.eq_card.caption_lbl.text()
+            assert tab.eq_card.title_lbl.text() == "Slot 02 · USER2"
+            assert sim.active == a.id, "reading every slot put the playing one back"
             # something is remembered for it: it shows
             from squigmatch.hwpeq import service
             eq = HwEq((HwBand("PK", 3000.0, 4.0, 1.0), HwBand("PK", 200.0, -2.0, 1.0), HwBand("PK", 9000.0, 1.0, 2.0)),

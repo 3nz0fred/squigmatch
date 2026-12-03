@@ -57,3 +57,31 @@ def test_audio_output_names_never_raises(monkeypatch):
             raise OSError("no audio")
     monkeypatch.setitem(sys.modules, "sounddevice", Broken)
     assert discovery.audio_output_names() == []
+
+
+class FakeReg:
+    def __init__(self, endpoints):
+        self.endpoints = endpoints
+
+    def subkeys(self, path):
+        return list(self.endpoints)
+
+    def values(self, path):
+        guid = path.split("\\")[-2]
+        return {discovery.USB_PATH_PROP: self.endpoints[guid]} if self.endpoints.get(guid) else {}
+
+
+def test_dac_with_a_plain_name_is_found_by_its_windows_audio_output():
+    nk1 = UsbCandidate(0x3302, 0x3347, "NICEHCK NK1 MAX", "TTGK Technology Co.,Ltd", "", "p", 2, 0x000C)
+    assert not check(nk1)
+    reg = FakeReg({"{a}": r"{1}.USB\VID_3302&PID_3347&MI_00\7&2B3B&0&0000", "{b}": "", "{c}": "{2}.SWD\MMDEVAPI"})
+    ids = discovery.audio_usb_ids(reg)
+    assert ids == {(0x3302, 0x3347)}
+    assert looks_like_audio(nk1, identify(nk1), (), ids)
+
+
+def test_audio_usb_ids_never_raises():
+    class Broken:
+        def subkeys(self, path):
+            raise OSError("no registry")
+    assert discovery.audio_usb_ids(Broken()) == set()

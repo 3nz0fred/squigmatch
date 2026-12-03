@@ -14,7 +14,8 @@ def reply(cmd, data):
 
 
 class SimFiio:
-    def __init__(self, active=7, bands=None, pregain=0.0, out_of_order=False, on_write=None, fixed_count=None):
+    def __init__(self, active=7, bands=None, pregain=0.0, out_of_order=False, on_write=None, fixed_count=None,
+                 present=None):
         flat = [HwBand("PK", 1000.0, 0.0, 1.0)]
         self.saved = {active: HwEq(tuple(bands or flat), pregain)}
         self.active = active
@@ -24,6 +25,7 @@ class SimFiio:
         self.out_of_order = out_of_order
         self.on_write = on_write  # called with (cmd, is_set, data) before handling, for ordering tests
         self.tamper = None        # fn(HwEq) -> HwEq applied when saving, to fake a device that stores wrong values
+        self.present = present   # slot ids this unit really has (None = any); others answer 0xF0 like the Melody
         self.fixed_count = fixed_count   # like the KA15: always this many bands, the count command is ignored
         if fixed_count:
             self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * fixed_count)[:fixed_count]
@@ -65,6 +67,9 @@ class SimFiio:
             eq = HwEq(tuple(self.ram), self.pregain)
             self.saved[data[0]] = self.tamper(eq) if self.tamper else eq
         elif cmd == 0x16:
+            if self.present is not None and data[0] not in self.present:
+                self.active = 0xF0
+                return
             self.active = data[0]
             if data[0] in self.saved:
                 self.ram = list(self.saved[data[0]].bands)

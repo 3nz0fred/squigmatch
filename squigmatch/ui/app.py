@@ -55,11 +55,14 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     loader.centre_on_screen()
     loader.show()
     loader.pump(40)
-    _close_splash()                       # the loading window is up at the same place: hand over
+    _close_splash()                       # the loading window shows the same icon in the same place: hand over
+    loader.intro()                        # the icon glides into the header as the card fades in
     loader.done("start")
     loader.begin("engine")
-    loader.pump(160)                      # let its line fade in before the imports hold the thread
-    from .main_window import MainWindow   # numpy, scipy, sound device, pyqtgraph: the slow imports
+    import importlib                      # numpy, scipy, sound device, pyqtgraph: the slow imports, on a worker
+    loader.run(lambda: importlib.import_module("squigmatch.ui.main_window"))   # thread while the intro plays
+    from .main_window import MainWindow
+    loader.wait_intro()
     win = MainWindow(progress=loader.step)
     loader.step("index")
     ws = win.workspaces.get("iem")

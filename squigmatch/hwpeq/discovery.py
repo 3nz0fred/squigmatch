@@ -2,6 +2,7 @@
 hidapi."""
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 
@@ -73,15 +74,41 @@ def audio_output_names() -> list[str]:
         return []
 
 
+USB_PATH_PROP = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2"   # an audio endpoint's device path: "{1}.USB\VID_..."
+
+
+def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
+    """(VID, PID) of every USB device Windows has an audio output for, from the MMDevices registry. A DAC whose
+    name says nothing about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
+    import re
+    try:
+        from .. import apo_outputs
+        if reader is None:
+            if sys.platform != "win32":
+                return set()
+            reader = apo_outputs.WinRegistryReader()
+        ids = set()
+        for guid in reader.subkeys(apo_outputs.RENDER_KEY):
+            path = reader.values(rf"{apo_outputs.RENDER_KEY}\{guid}\Properties").get(USB_PATH_PROP)
+            m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(path or "").upper())
+            if m:
+                ids.add((int(m.group(1), 16), int(m.group(2), 16)))
+        return ids
+    except Exception:  # noqa: BLE001 - the list just falls back to the name checks
+        return set()
+
+
 def _words(text: str) -> list[str]:
     import re
     return [w for w in re.split(r"[^A-Z0-9-]+", text.upper()) if w]
 
 
-def looks_like_audio(c: UsbCandidate, info, output_names=()) -> bool:
+def looks_like_audio(c: UsbCandidate, info, output_names=(), audio_ids=()) -> bool:
     """Is this probably a DAC/dongle/headphone amp, rather than a mouse or keyboard receiver? Used to hide the
-    rest of the HID list by default."""
+    rest of the HID list by default. `audio_ids`: (VID, PID) pairs the OS has an audio output for."""
     if info.family != "unsupported":
+        return True
+    if (c.vid, c.pid) in audio_ids:
         return True
     if info.params.get("audio"):
         return True

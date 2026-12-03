@@ -235,28 +235,94 @@ def _slots_path(info: DeviceInfo) -> Path:
     return _config_dir() / "device-slots" / f"{safe_name(info.key)}.json"
 
 
-def _load_slots(info: DeviceInfo) -> dict:
+def _load_file(info: DeviceInfo) -> dict:
     try:
-        slots = json.loads(_slots_path(info).read_text(encoding="utf-8"))["slots"]
-        return {k: v for k, v in slots.items() if isinstance(v, dict)} if isinstance(slots, dict) else {}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        data = json.loads(_slots_path(info).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
         return {}
+
+
+def _load_slots(info: DeviceInfo) -> dict:
+    slots = _load_file(info).get("slots")
+    return {k: v for k, v in slots.items() if isinstance(v, dict)} if isinstance(slots, dict) else {}
+
+
+def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None = None) -> None:
+    """Write the slot-memory file, keeping whichever part (slots / missing) isn't given. Never raises."""
+    try:
+        old = _load_file(info)
+        data = {"version": 1, "device": info.key,
+                "slots": slots if slots is not None else _load_slots(info),
+                "missing": missing if missing is not None else old.get("missing", [])}
+        path = _slots_path(info)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def remember_slot(info: DeviceInfo, slot: int, eq: HwEq, source: str) -> None:
     """Note what `slot` held when last seen (source: "read" | "written" | "restored"). Devices like the FiiO can
     only read the active slot, so this is the only way to show the others. Never raises on a disk problem."""
+    data = _load_slots(info)
+    data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": datetime.now().isoformat(timespec="seconds"),
+                            "source": source}
+    _save_file(info, slots=data)
+
+
+def missing_slots(info: DeviceInfo) -> set[int]:
+    """Slots the device's model list names but this unit refused when asked for them (the SnowSky Melody lists
+    10 USER slots and has 3). Found by read_all_slots; hidden from the slot list."""
     try:
-        data = _load_slots(info)
-        data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": datetime.now().isoformat(timespec="seconds"),
-                                "source": source}
-        path = _slots_path(info)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps({"version": 1, "device": info.key, "slots": data}, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        pass
+        return {int(x) for x in _load_file(info).get("missing", [])}
+    except (TypeError, ValueError):
+        return set()
+
+
+def set_missing_slots(info: DeviceInfo, ids) -> None:
+    _save_file(info, missing=sorted({int(i) for i in ids}))
+
+
+def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
+    """Read every slot by selecting each in turn, then select the one that was playing again.
+
+    A slot is real when the device confirms it after being selected; one it refuses (the Melody answers an
+    unknown slot with 0xF0) is listed in "missing". Factory presets never change, so only those not in `known`
+    are read. Returns {"slot", "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing",
+    "dac"}."""
+    active = driver.read_slot()
+    real = [s for s in info.slots if s.id != info.disabled_slot]
+    if len(real) <= 1 or active is None:
+        # one slot (WalkPlay, KT Micro), or a device that can't say which slot plays: nothing to switch between,
+        # and selecting would have side effects (it turns a WalkPlay's EQ on), so just read what plays
+        eq = driver.read_eq()
+        eqs = {active: eq} if active is not None and active != info.disabled_slot else {}
+        return {"slot": active, "eq": eq, "eqs": eqs, "missing": [], "dac": driver.dac_settings()}
+    eqs, missing = {}, []
+    if active != info.disabled_slot:
+        eqs[active] = driver.read_eq()          # the playing slot first, without switching
+    todo = [s for s in real if s.id != active and (s.writable or s.id not in known)]
+    try:
+        for n, s in enumerate(todo, 1):
+            if report:
+                report(f"Reading {s.name} ({n} of {len(todo)})…")
+            driver.select_slot(s.id)
+            got = driver.read_slot()
+            if got is not None and got != s.id:
+                missing.append(s.id)
+                continue
+            eqs[s.id] = driver.read_eq()
+    finally:
+        if todo:
+            try:
+                driver.select_slot(active)   # put back what was playing, whatever happened above
+            except DeviceUnsupported:
+                driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
+    return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
+            "dac": driver.dac_settings()}
 
 
 def known_slots(info: DeviceInfo) -> dict[int, tuple[HwEq, str, str]]:

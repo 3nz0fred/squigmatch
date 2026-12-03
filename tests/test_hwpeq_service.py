@@ -327,3 +327,46 @@ def test_restore_remembers_the_slot():
     service.restore_last_backup(d, KA15)
     eq, _, source = service.known_slots(KA15)[7]
     assert eq == HwEq(OLD, -1.0) and source == "restored"
+
+
+# ------------------------------------------------------------------ reading every slot
+def test_read_all_slots_reads_each_and_puts_the_playing_one_back():
+    d, sim = driver(active=8, bands=[HwBand("PK", 800.0, 2.0, 1.0)])
+    sim.saved[7] = HwEq((HwBand("PK", 700.0, -1.0, 1.0),), -1.0)
+    sim.saved[9] = HwEq((HwBand("HSC", 9000.0, 3.0, 0.7),), -2.0)
+    for p in range(7):
+        sim.saved[p] = HwEq((HwBand("PK", 100.0 * (p + 1), 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, KA15)
+    assert r["missing"] == [] and r["slot"] == 8 and sim.active == 8
+    assert r["eq"] == sim.saved[8] and r["eqs"][7] == sim.saved[7] and r["eqs"][9] == sim.saved[9]
+    assert set(r["eqs"]) == set(range(10))
+    # presets already known are not read again; user slots always are
+    d2, sim2 = driver(active=8)
+    for sid in range(10):
+        sim2.saved.setdefault(sid, HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0))
+    r2 = service.read_all_slots(d2, KA15, known={0, 1, 2, 3, 4, 5, 6})
+    assert set(r2["eqs"]) == {7, 8, 9}
+
+
+def test_read_all_finds_slots_the_unit_does_not_have():
+    """The SnowSky Melody's model lists USER1-10 but a unit has 3: selecting a missing one answers 0xF0."""
+    melody = identify(candidate(pid=0x0126, product="SNOWSKY Melody"))
+    d, sim = driver(info=melody, active=162, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, melody)
+    assert r["missing"] == list(range(163, 170))
+    assert sim.active == 162 and r["slot"] == 162
+    assert set(r["eqs"]) == {0, 1, 2, 3, 4, 5, 6, 160, 161, 162}
+    service.set_missing_slots(melody, r["missing"])
+    service.remember_slot(melody, 160, r["eqs"][160], "read")       # the two parts of the file don't clobber
+    assert service.missing_slots(melody) == set(range(163, 170)) and 160 in service.known_slots(melody)
+
+
+def test_read_all_from_eq_off_puts_eq_off_back():
+    d, sim = driver(active=10)
+    sim.saved[10] = HwEq((), 0.0)
+    for sid in range(10):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, KA15)
+    assert sim.active == 10 and r["slot"] == 10 and 10 not in r["eqs"] and len(r["eqs"]) == 10

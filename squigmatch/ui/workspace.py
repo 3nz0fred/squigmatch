@@ -683,7 +683,8 @@ class Workspace(QWidget):
         self.comp_chk.setChecked(True)
         self.comp_chk.setToolTip("Correct for the difference between the two IEM measurement rigs (approximate)")
         self.comp_chk.toggled.connect(lambda _c: self._refresh())
-        self.comp_chk.setVisible(self.kind == squig.KIND_IEM)
+        if self.kind != squig.KIND_IEM:   # hide() only: showing a widget before it has a parent flashes a window
+            self.comp_chk.hide()
         bar.addSpacing(6)
         bar.addWidget(self.comp_chk)
         return bar

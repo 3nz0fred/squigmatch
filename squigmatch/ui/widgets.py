@@ -22,10 +22,12 @@ class Card(QFrame):
         self.body.setSpacing(10)
         self.header = QHBoxLayout()
         self.header.setSpacing(8)
-        self.title_lbl = QLabel(title)
+        # parented to the card from the start: a parentless label that is made visible opens as its own little
+        # window for a moment (the flicker during start-up), before the layout adopts it
+        self.title_lbl = QLabel(title, self)
         self.title_lbl.setObjectName("cardTitle")
         self.header.addWidget(self.title_lbl)
-        self.caption_lbl = QLabel(caption)
+        self.caption_lbl = QLabel(caption, self)
         self.caption_lbl.setObjectName("caption")
         self.caption_lbl.setVisible(bool(caption))
         self.header.addWidget(self.caption_lbl)

@@ -311,10 +311,13 @@ class SlotCard(QFrame):
         self.badge = label(number, "slotBadge")
         self.badge.setProperty("active", active)
         self.name_lbl = label(name, "slotName")
+        # hide() only, never setVisible(True) here: a label shown before the layout adopts it opens as a tiny window
         self.shown_chip = label("SHOWN", "chipShown")
-        self.shown_chip.setVisible(selected)
+        if not selected:
+            self.shown_chip.hide()
         self.active_chip = label("ACTIVE", "chipActive")
-        self.active_chip.setVisible(active)
+        if not active:
+            self.active_chip.hide()
         self.activate_btn = QPushButton("ACTIVATE")
         self.activate_btn.setObjectName("linkBtn")
         self.activate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -499,7 +502,7 @@ class DeviceTab(QWidget):
         self.refresh_btn.setIcon(make_icon("refresh", style.TEXT_2, 18))
         self.refresh_btn.setIconSize(QSize(18, 18))
         self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.refresh_btn.setToolTip("Look for devices now")
+        self.refresh_btn.setToolTip("Look for devices and read every slot again")
         self.refresh_btn.clicked.connect(lambda _c=False: self.refresh())
         self.show_all_chk = QPushButton("Show all USB devices")
         self.show_all_chk.setObjectName("showAll")
@@ -538,7 +541,7 @@ class DeviceTab(QWidget):
         self.act_paste = self._action(menu, "Paste EQ to slot", self.paste_eq)
         self.act_open = self._action(menu, "Open in EQ editor", self.open_in_editor)
         menu.addSeparator()
-        self.act_read = self._action(menu, "Read again", self.read)
+        self.act_read = self._action(menu, "Read all slots again", self.read_all)
         self.act_restore = self._action(menu, "Restore last backup", self.restore)
         self.act_reset = self._action(menu, "Reset slot to flat…", self.reset_slot)
         self.act_report = self._action(menu, "Copy device report", self.copy_report)
@@ -822,6 +825,8 @@ class DeviceTab(QWidget):
 
     # ------------------------------------------------------------------ devices
     def refresh(self) -> None:
+        """The refresh button: look for devices, then read every slot of the selected one again."""
+        self._refresh_pending = True
         self._scan(quiet=False)
 
     def _poll(self) -> None:
@@ -863,8 +868,8 @@ class DeviceTab(QWidget):
                 found = list(self._discover())
                 if show_all:
                     return ("ok", (found, 0))
-                names = discovery.audio_output_names()
-                kept = [(c, i) for c, i in found if discovery.looks_like_audio(c, i, names)]
+                names, ids = discovery.audio_output_names(), discovery.audio_usb_ids()
+                kept = [(c, i) for c, i in found if discovery.looks_like_audio(c, i, names, ids)]
                 return ("ok", (kept, len(found) - len(kept)))
             except Exception as e:  # noqa: BLE001 - a scan must never break the tab
                 return ("error", plain_error(e))
@@ -878,6 +883,7 @@ class DeviceTab(QWidget):
                     return
             else:
                 self.busy = False
+            reread, self._refresh_pending = (not quiet and getattr(self, "_refresh_pending", False)), False
             kind, value = result
             changed = False
             if kind == "ok":
@@ -888,6 +894,8 @@ class DeviceTab(QWidget):
                 self._fail(value)
             if not quiet or changed:
                 self._sync()
+            if reread and kind == "ok" and not changed:   # a new device is read by _select already
+                self.read_all()
 
         def crashed(msg):
             if quiet:
@@ -984,10 +992,10 @@ class DeviceTab(QWidget):
             self.status(f"{info.model} can't be used: {info.note}")
             self._sync()
             return
-        self.status(f"{info.model}: {info.vid:04X}:{info.pid:04X}, {len(info.slots)} slot(s), up to "
+        self.status(f"{info.model}: {info.vid:04X}:{info.pid:04X}, {len(self.slots_of(info))} slot(s), up to "
                     f"{info.profile.max_bands} bands.")
         self._sync()
-        self.read()
+        self.read_all()   # a newly connected or chosen device: read every slot, not just the playing one
 
     def _update_conn(self, info) -> None:
         if info is None:
@@ -1019,6 +1027,39 @@ class DeviceTab(QWidget):
 
         self._run(work, self._read_done)
 
+    def slots_of(self, info) -> list:
+        """The device's slots, without those this unit refused when read (see service.read_all_slots)."""
+        if info is None:
+            return []
+        try:
+            missing = service.missing_slots(info)
+        except OSError:
+            missing = set()
+        return [s for s in info.slots if s.id not in missing]
+
+    def read_all(self) -> None:
+        """Read every slot (each is selected in turn; the playing one is put back), and learn which slots this
+        unit really has."""
+        info = self.info()
+        if info is None or not info.supported:
+            return
+        self.status(f"Reading every slot of {info.model}…")
+        known = set(self._known(info))
+
+        def work(drv):
+            return service.read_all_slots(drv, info, known)
+
+        def done(r):
+            for sid, eq in r["eqs"].items():
+                self._remember(info, sid, eq, "read")
+            service.set_missing_slots(info, r["missing"])
+            self.active_slot = None   # so _read_done follows the playing slot
+            self._read_done(r)
+            gone = f" {len(r['missing'])} listed slot(s) aren't on this unit and are hidden." if r["missing"] else ""
+            self.status(f"Read {len(r['eqs'])} slot(s) from {info.model}.{gone}")
+
+        self._run(work, done)
+
     def _read_done(self, r: dict) -> None:
         changed = r["slot"] != self.active_slot
         self.current, self.active_slot = r["eq"], r["slot"]
@@ -1035,7 +1076,7 @@ class DeviceTab(QWidget):
     # ------------------------------------------------------------------ slot cards
     def _fill_slots(self, follow_active: bool = False) -> None:
         info = self.info()
-        slots = list(info.slots) if info is not None and info.supported else []
+        slots = self.slots_of(info) if info is not None and info.supported else []
         ids = [s.id for s in slots]
         if self.selected_id not in ids or follow_active:
             if self.active_slot in ids:
@@ -1095,7 +1136,8 @@ class DeviceTab(QWidget):
         lay.setSpacing(6)
         for s in presets:
             self._add_card(info, s, known, lay)
-        box.setVisible(open_now)
+        if not open_now:          # a layout shows it; showing it before then flashes it as its own window
+            box.hide()
 
         def sync_text():
             toggle.setText(("▾  " if box.isVisible() or box.isVisibleTo(self.slot_body) else "▸  ")

@@ -66,6 +66,14 @@ def make_icon(path: Path) -> Path:
     return path
 
 
+DPI_MANIFEST = (
+    '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">'
+    '<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>'
+    '<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>'
+    '<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>'
+    '</windowsSettings></application></assembly>')
+
+
 def make_splash(path: Path) -> Path:
     """The picture the GUI exe shows while it unpacks, drawn by the app's own loading-window code."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -110,6 +118,9 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
     cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
     if splash is not None:
         cmd += ["--splash", str(splash)]   # shown by the bootloader while the exe unpacks, before Python starts
+        # DPI-aware from the start (Qt makes itself so anyway), so the splash is drawn sharp at 1:1 instead of
+        # being stretched by Windows on a scaled display, and lines up with the loading window
+        cmd += ["--manifest", DPI_MANIFEST]
     cmd.append(str(ROOT / "packaging" / entry))
     t = time.perf_counter()
     print(f"\n=== PyInstaller: {name} ({'windowed' if windowed else 'console'}, {'onedir' if onedir else 'onefile'})", flush=True)

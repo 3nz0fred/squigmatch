@@ -46,8 +46,13 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   lighter, and no two bands share a colour.
 - Graphs: an Air region (10–20 kHz) on every graph and in the range table; Treble is now 4–10 kHz. The fit
   preview and Android's device charts show the regions too.
-- A loading screen while the app starts: the exe shows it straight away while it unpacks, then a progress bar
-  and a checklist tick off each part as it loads, and it fades away when the main window is ready.
+- A loading screen while the app starts: the exe shows its icon, large and sharp, straight away while it
+  unpacks; the icon then glides up into a card with a progress bar and a checklist that ticks off each part as
+  it loads, and the card fades away when the main window is ready.
+- Device EQ: connecting a DAC (or choosing it) while on the Device EQ tab reads every slot, not just the playing
+  one, and puts the playing slot back. The refresh button looks for devices and reads every slot again.
+- Device EQ: slots a unit doesn't really have are found while reading and hidden (the SnowSky Melody's model
+  lists USER1–10; a unit may have 3).
 
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
@@ -66,6 +71,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Start-up is a little quicker: the audio filter library now loads in the background after the window opens.
 
 ### Fixed
+- A small window flickered on screen while the app started (and on the Device EQ tab): some labels and switches
+  were shown for a moment as windows of their own before being placed.
+- Device EQ: DACs whose name doesn't say "DAC" or "audio" (NiceHCK NK1 MAX) were hidden from the device list.
+  Any device Windows has an audio output for is now listed.
 - Device EQ on the FiiO KA15 (and other models that always keep 10 bands): writing fewer bands, including
   "Reset slot to flat", left the remaining bands with their old boosts and cuts and failed with "band count:
   wrote 1, device has 10". The unused bands are now written flat, so the slot really is what you asked for.
