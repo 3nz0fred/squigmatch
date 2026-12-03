@@ -41,7 +41,14 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -86,6 +93,7 @@ import app.squigmatch.android.ExportedFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 import kotlin.math.pow
 
 /** The manual EQ editor screen: graph, band inspector, band controls, preamp, and the Tools menu. */
@@ -316,12 +324,14 @@ fun EqEditorScreen(
                 item(key = "inspector") { BandInspector(eq, vm) }
             }
 
-            item(key = "controls") { BandControls(eq, vm, view, onView = { view = it }) }
+            item(key = "controls") { BandControls(eq, ui.canUndo, ui.canRedo, ui.canRestore, vm, view, onView = { view = it }) }
 
-            item(key = "preamp") { PreampCard(eq, vm) }
+            item(key = "preamp") { PreampCard(eq, ui.dragging, vm) }
         }
     }
 }
+
+private val ACTION_PADDING = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 
 /** How the bands are shown in the band controls. */
 enum class EqView(val label: String) { Knobs("Knobs"), Faders("Faders"), Table("Table") }
@@ -401,10 +411,26 @@ private fun BandInspector(eq: EqState, vm: EqEditorViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 /** The band controls: a three-way view switch, the count and Add band, then the chosen view. */
 @Composable
-private fun BandControls(eq: EqState, vm: EqEditorViewModel, view: EqView, onView: (EqView) -> Unit) {
+private fun BandControls(
+    eq: EqState, canUndo: Boolean, canRedo: Boolean, canRestore: Boolean,
+    vm: EqEditorViewModel, view: EqView, onView: (EqView) -> Unit,
+) {
     val options = EqView.entries
+    var confirmReset by remember { mutableStateOf(false) }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset the EQ") },
+            text = {
+                Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.")
+            },
+            confirmButton = { TextButton(onClick = { confirmReset = false; vm.resetAll() }) { Text("Reset") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
     EqCard(title = "Band controls") {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             options.forEachIndexed { i, option ->
@@ -427,6 +453,27 @@ private fun BandControls(eq: EqState, vm: EqEditorViewModel, view: EqView, onVie
                 Text("Add band", Modifier.padding(start = 6.dp))
             }
         }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = vm::undo, enabled = canUndo, contentPadding = ACTION_PADDING) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp))
+                Text("Undo", Modifier.padding(start = 4.dp))
+            }
+            OutlinedButton(onClick = vm::redo, enabled = canRedo, contentPadding = ACTION_PADDING) {
+                Icon(Icons.AutoMirrored.Rounded.Redo, null, Modifier.size(18.dp))
+                Text("Redo", Modifier.padding(start = 4.dp))
+            }
+            OutlinedButton(onClick = vm::restore, enabled = canRestore, contentPadding = ACTION_PADDING) {
+                Icon(Icons.Rounded.History, null, Modifier.size(18.dp))
+                Text("Restore", Modifier.padding(start = 4.dp))
+            }
+            OutlinedButton(
+                onClick = { confirmReset = true }, enabled = !(eq.bands.isEmpty() && eq.preamp == 0.0),
+                contentPadding = ACTION_PADDING,
+            ) {
+                Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
+                Text("Reset", Modifier.padding(start = 4.dp))
+            }
+        }
         if (eq.isFull) {
             Text(
                 "The EQ holds up to $MAX_BANDS bands. Remove one to add another.",
@@ -438,11 +485,7 @@ private fun BandControls(eq: EqState, vm: EqEditorViewModel, view: EqView, onVie
             EqView.Knobs -> if (eq.bands.isEmpty()) {
                 Text("No bands yet.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(eq.bands) { i, band ->
-                        KnobBandCard(i, band, vm)
-                    }
-                }
+                KnobBandGrid(eq, vm)
             }
             EqView.Faders -> FaderRow(eq, vm)
             EqView.Table -> BandTable(eq, vm)
@@ -452,8 +495,14 @@ private fun BandControls(eq: EqState, vm: EqEditorViewModel, view: EqView, onVie
 
 /** The preamp slider and value, and the clipping warning with Avoid clipping. */
 @Composable
-private fun PreampCard(eq: EqState, vm: EqEditorViewModel) {
-    val over = remember(eq) { eq.clippingOverDb() }
+private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
+    // The peak search is the heavy part: it runs off the main thread, only when the bands change and no
+    // drag is running (so a knob or node drag never waits for it). The preamp is added on top, which is cheap.
+    var curvePeak by remember { mutableStateOf(eq.curvePeak()) }
+    LaunchedEffect(eq.bands, dragging) {
+        if (!dragging) curvePeak = withContext(Dispatchers.Default) { curvePeakDb(eq.bands) }
+    }
+    val over = max(0.0, curvePeak + eq.preamp)
     EqCard(title = "Preamp") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Slider(

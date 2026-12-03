@@ -89,6 +89,9 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         /** True when the device has a HID interface (the ones worth asking the engine about). */
         fun hasHid(device: UsbDevice): Boolean = HidFraming.choose(interfaces(device).map { it.second }) != null
 
+        /** True when the device has a USB audio-class interface (a DAC, dongle or headset). Needs no permission. */
+        fun hasAudioInterface(device: UsbDevice): Boolean = interfaces(device).any { it.second.usbClass == UsbConstants.USB_CLASS_AUDIO }
+
         /** Interfaces and endpoints as text, for the device report. Needs no permission. */
         fun describe(device: UsbDevice): String = buildString {
             append("Android USB: ").append(device.deviceName).append('\n')

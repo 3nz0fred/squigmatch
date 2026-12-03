@@ -590,15 +590,107 @@ def _hw_eq_json(eq) -> dict:
     return {**manual.to_dict(), "warnings": warnings}
 
 
+CURVE_POINTS = 256  # points of every curve sent to Kotlin (the engine's 500-point grid, thinned evenly)
+
+
+def _hw_freqs() -> list:
+    from squigmatch import dsp
+    return [round(float(dsp.FREQ_GRID[i]), 2) for i in _hw_grid_index()]
+
+
+def _hw_grid_index() -> list:
+    from squigmatch import dsp
+    n = len(dsp.FREQ_GRID)
+    return sorted({round(i * (n - 1) / (CURVE_POINTS - 1)) for i in range(CURVE_POINTS)})
+
+
+def _thin(values) -> list:
+    return [round(float(values[i]), 3) for i in _hw_grid_index()]
+
+
+def _hw_curve_db(eq) -> list:
+    """The response (dB, without pre-gain) of a device EQ's enabled bands on the shared curve grid ("freqs")."""
+    from squigmatch import dsp
+    from squigmatch.hwpeq import service
+    return _thin(dsp.cascade_db(service._hw_filters(eq)))
+
+
 def hw_read(transport, info_json) -> str:
-    """JSON {"slot", "eq", "pregain"}: the active slot id (null if unknown), its EQ as a manual EQ JSON (with
-    "warnings") and the device's own pre-gain in dB."""
+    """JSON {"slot", "eq", "pregain", "freqs", "curve_db"}: the active slot id (null if unknown), its EQ as a manual
+    EQ JSON (with "warnings"), the device's own pre-gain in dB and the device's curve (dB at "freqs"). The EQ is
+    also remembered as what that slot holds (service.remember_slot, source "read")."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
         slot = driver.read_slot()
         eq = driver.read_eq()
-    return _dump({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain})
+    if slot is not None:
+        service.remember_slot(info, int(slot), eq, "read")
+    return _dump({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain, "freqs": _hw_freqs(),
+                  "curve_db": _hw_curve_db(eq)})
+
+
+def _hw_eq_from_any(eq_json):
+    """A device EQ from either the editor's JSON ({"preamp", "bands"}) or the service's ({"pregain", "bands"})."""
+    from squigmatch.hwpeq import service
+    d = json.loads(eq_json) if isinstance(eq_json, str) else dict(eq_json)
+    if "pregain" in d:
+        return service.eq_from_dict(d)
+    from squigmatch.hwpeq.model import HwBand, HwEq
+    m = _eq_arg(d)
+    return HwEq(tuple(HwBand(b.type, b.fc, b.gain, b.q, b.enabled) for b in m.bands), float(m.preamp))
+
+
+def hw_remember(info_json, slot: int, eq_json, source: str) -> str:
+    """Note what `slot` holds (source "read" | "written" | "restored"); hw_read, hw_write and hw_restore already do
+    this themselves. `eq_json` is an editor EQ or a device EQ ({"pregain", "bands"}). Returns "{}". Needs no
+    transport."""
+    from squigmatch.hwpeq import service
+    info = _hw_info(info_json)
+    if source not in ("read", "written", "restored"):
+        raise ValueError(f"unknown source {source!r}")
+    service.remember_slot(info, int(slot), _hw_eq_from_any(eq_json), source)
+    return "{}"
+
+
+def hw_known(info_json) -> str:
+    """JSON {"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}]}: what each slot of this
+    device last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time. Needs no
+    transport; slots never seen are missing."""
+    from squigmatch.hwpeq import service
+    info = _hw_info(info_json)
+    slots = []
+    for slot, (eq, saved, source) in sorted(service.known_slots(info).items()):
+        slots.append({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain, "saved": saved, "source": source,
+                      "curve_db": _hw_curve_db(eq)})
+    return _dump({"freqs": _hw_freqs(), "slots": slots})
+
+
+def hw_audio(info_json) -> str:
+    """"true" or "false": does this look like a DAC, dongle or headphone amp (as opposed to a mouse or keyboard
+    receiver)? Android has no sound-device list, so only the registry and the product-name rules decide; Kotlin adds
+    its own USB audio-class check. Needs no transport."""
+    from squigmatch.hwpeq import discovery
+    d = _hw_info_fields(info_json)
+    info = _hw_info(d)
+    cand = discovery.UsbCandidate(int(d["vid"]), int(d["pid"]), str(d.get("product") or ""),
+                                  str(d.get("manufacturer") or ""), str(d.get("serial") or ""), "android",
+                                  int(d.get("interface", 0)), int(d.get("usage_page", 0xFF00)))
+    return _dump(bool(discovery.looks_like_audio(cand, info, output_names=())))
+
+
+def hw_plan(eq_json, info_json) -> str:
+    """The fit preview (service.plan_fit; takes a few seconds when the EQ has to be re-fitted). JSON {"eq", "warnings",
+    "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db", "device_db"}: "eq" is
+    what the device would store (same shape as hw_fit's), the curves are dB at "freqs" (about 256 points).
+    Raises only for a device that isn't supported. Needs no transport."""
+    from squigmatch.hwpeq import service
+    info = _hw_info(info_json)
+    plan = service.plan_fit(_eq_arg(eq_json), info)
+    return _dump({"eq": _hw_eq_json(plan.device), "warnings": [], "method": plan.method,
+                  "reasons": list(plan.reasons), "rms_db": round(plan.rms_db, 3), "max_db": round(plan.max_db, 3),
+                  "max_at_hz": round(plan.max_at_hz, 1), "exact": bool(plan.exact), "freqs": _hw_freqs(),
+                  "original_db": _thin(plan.original_db), "device_db": _thin(plan.device_db)})
 
 
 def hw_fit(eq_json, info_json) -> str:
@@ -646,12 +738,24 @@ def hw_enable(transport, info_json, on: bool) -> str:
         return _dump({"enabled": bool(on), "slot": driver.read_slot()})
 
 
-def hw_restore(transport, info_json) -> str:
-    """Write the newest backup of this device back (verified). JSON {"restored", "slot", "verified", "diffs"}.
-    Raises when there is no backup."""
+def hw_restore(transport, info_json, then_slot=None) -> str:
+    """Write the newest backup of this device back (verified). JSON {"restored", "slot", "verified", "diffs",
+    "active"}: "slot" is the slot the backup went into, "active" the active slot read back at the end. `then_slot`
+    (optional) is made active afterwards, as the desktop's undo of a write does ("EQ off" for devices that have it as
+    a slot). Raises when there is no backup."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
-    return _dump(service.restore_last_backup(driver, info))
+    res = service.restore_last_backup(driver, info)
+    if then_slot is not None and int(then_slot) != res.get("slot"):
+        then_slot = int(then_slot)
+        with service.device_lock(info.key):
+            if then_slot == info.disabled_slot:
+                driver.set_enabled(False)
+            elif info.slot(then_slot) is not None:
+                driver.select_slot(then_slot)
+    with service.device_lock(info.key):
+        res["active"] = driver.read_slot()
+    return _dump(res)
 
 
 def hw_dac(transport, info_json) -> str:

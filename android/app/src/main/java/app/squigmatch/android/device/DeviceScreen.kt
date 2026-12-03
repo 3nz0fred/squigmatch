@@ -4,8 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,15 +20,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -34,7 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -58,42 +66,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.android.DeviceSlotDto
 import app.squigmatch.android.EqDocument
-import app.squigmatch.android.eq.BandBadge
-import app.squigmatch.android.eq.EqBand
-import app.squigmatch.android.eq.EqGraph
-import app.squigmatch.android.eq.EqGraphActions
-import app.squigmatch.android.eq.formatDb
-import app.squigmatch.android.eq.formatHz
-import app.squigmatch.android.eq.formatQ
-import app.squigmatch.android.eq.shapeName
-import app.squigmatch.android.presets.presetEqState
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-
-/** The graph's gestures do nothing here: the device's EQ is shown read-only. */
-private val NoGraphActions = EqGraphActions(
-    onSelect = {}, onBeginEdit = {}, onEdit = { _, _ -> }, onEndEdit = {}, onAddAt = { _, _ -> },
-    onBypass = {}, onDuplicate = {}, onDelete = {}, onShape = { _, _ -> },
-)
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Device EQ: the USB DACs and dongles that keep a parametric EQ inside them. Read it, edit it in the EQ editor,
- * and write the editor's EQ or the current fit back; every write asks first, backs up the slot, and is read back.
+ * Device EQ: the USB DACs and dongles that keep a parametric EQ inside them. A header (device, connection, EQ switch,
+ * Write), the chart of the shown slot, then one card per slot. Every write shows what the device will really store
+ * first, backs up the slot, and is read back; Undo takes back the last action.
  *
- * [fitKind] is "iem" or "headphone" when there is a fit to write, else null; [editorEq] is the EQ editor's
- * current EQ; [onOpenInEditor] loads an EQ (with a name for the message) into the editor.
+ * [fitKind] is kept for the caller's sake (the main page's current kind); both kinds' last fits are in the menu.
+ * [editorEq] is the EQ editor's current EQ; [onOpenInEditor] loads an EQ (with a name for the message) into the editor.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun DeviceScreen(
     vm: DeviceViewModel,
-    fitKind: String?,
+    @Suppress("UNUSED_PARAMETER") fitKind: String?,
     editorEq: () -> EqDocument,
     onBack: () -> Unit,
     onOpenInEditor: (EqDocument, String) -> Unit,
@@ -102,6 +102,7 @@ fun DeviceScreen(
     val context = LocalContext.current
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbar = remember { SnackbarHostState() }
+    var editingDac by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onBack)
 
     LaunchedEffect(ui.message) {
@@ -117,6 +118,12 @@ fun DeviceScreen(
         snackbar.showSnackbar("Copied to the clipboard.")
     }
 
+    val paste: (Int?) -> Unit = { slot ->
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        if (text.isNullOrBlank()) vm.say("The clipboard is empty.") else vm.writePasted(text, slot)
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -127,7 +134,7 @@ fun DeviceScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
-                    IconButton(onClick = vm::refresh, enabled = ui.busy == null) {
+                    IconButton(onClick = vm::refresh) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices again")
                     }
                 },
@@ -144,175 +151,89 @@ fun DeviceScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ui.busy?.let { label ->
+            val progress = ui.busy ?: ui.planning
+            if (progress != null) {
                 item(key = "busy") {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             LoadingIndicator(Modifier.size(32.dp))
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            Text(progress, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
-            if (ui.devices.isEmpty()) {
+            if (ui.visible.isEmpty()) {
                 item(key = "none") {
                     Text(
-                        if (ui.scanned) {
-                            "No USB device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here."
-                        } else {
-                            "Looking for devices…"
+                        when {
+                            !ui.scanned -> "Looking for devices…"
+                            ui.devices.isNotEmpty() ->
+                                "No DAC or dongle found. ${ui.devices.size} other USB device(s) are hidden; turn on \"Show all USB devices\" to list them."
+                            else -> "No USB device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here."
                         },
                         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            items(ui.devices, key = { it.name }) { d ->
-                DeviceCard(
-                    d = d, selected = d.name == ui.selected, ui = ui, vm = vm, busy = ui.busy != null,
-                    fitKind = fitKind, editorEq = editorEq, onOpenInEditor = onOpenInEditor,
-                    onPaste = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (text.isNullOrBlank()) vm.say("The clipboard is empty.") else vm.writePasted(text)
-                    },
-                )
+            if (ui.visible.size > 1) {
+                item(key = "picker") { DevicePicker(ui, vm) }
+            }
+            val d = ui.device
+            if (d != null) {
+                when {
+                    !d.permitted -> item(key = "permission") { PermissionCard(d, vm) }
+                    !d.info.supported -> item(key = "unsupported") { UnsupportedCard(d, vm) }
+                    else -> supportedItems(d, ui, vm, editorEq, onOpenInEditor, paste) { editingDac = it }
+                }
+            }
+            item(key = "showall") {
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.setShowAll(!ui.showAll) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = ui.showAll, onCheckedChange = vm::setShowAll)
+                    Text("Show all USB devices", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }
 
-    ui.confirm?.let { c ->
-        ConfirmSheet(c, ui.device?.info?.model.orEmpty(), onConfirm = vm::confirmWrite, onCancel = vm::cancelWrite)
+    ui.plan?.let { c ->
+        FitPreviewSheet(
+            c, ui.device?.info?.model.orEmpty(),
+            onWrite = vm::confirmWrite,
+            onOpenInEditor = {
+                vm.cancelWrite()
+                onOpenInEditor(c.plan.eq, ui.device?.info?.model.orEmpty())
+            },
+            onCancel = vm::cancelWrite,
+        )
     }
     ui.outcome?.let { o -> OutcomeSheet(o, onDismiss = vm::dismissOutcome) }
-}
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
-@Composable
-private fun DeviceCard(
-    d: AttachedDevice,
-    selected: Boolean,
-    ui: DeviceUi,
-    vm: DeviceViewModel,
-    busy: Boolean,
-    fitKind: String?,
-    editorEq: () -> EqDocument,
-    onOpenInEditor: (EqDocument, String) -> Unit,
-    onPaste: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().clickable { vm.select(d) },
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(d.title, style = MaterialTheme.typography.titleMedium)
-            val ids = "%04X:%04X".format(d.usb.vendorId, d.usb.productId)
-            when {
-                !d.permitted -> {
-                    Text("$ids. SquigMatch needs your permission to talk to this device.", style = MaterialTheme.typography.bodyMedium)
-                    FilledTonalButton(onClick = { vm.requestPermission(d) }) { Text("Allow access") }
-                }
-                !d.info.supported -> {
-                    Text("$ids. Not supported yet.", style = MaterialTheme.typography.bodyMedium)
-                    if (d.info.note.isNotBlank()) {
-                        Text(d.info.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (selected) OutlinedButton(onClick = vm::copyReport) { Text("Copy device report") }
-                }
-                else -> {
-                    Text(
-                        "$ids. ${d.info.model}, up to ${d.info.maxBands} bands.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (d.info.note.isNotBlank()) {
-                        Text(d.info.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (selected) SupportedControls(d.info, ui, vm, busy, fitKind, editorEq, onOpenInEditor, onPaste)
-                    else Text("Tap to open.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
+    ui.ask?.let { a ->
+        val info = ui.device?.info
+        val model = info?.model.orEmpty()
+        when (a) {
+            is DeviceAsk.Reset -> {
+                val name = info?.slots?.firstOrNull { it.id == a.slot }?.name ?: "this slot"
+                AlertDialog(
+                    onDismissRequest = vm::dismissAsk,
+                    title = { Text("Reset $name to flat?") },
+                    text = { Text("$name will hold a flat EQ (no boost or cut). Its current EQ is backed up first, and Undo puts it back.") },
+                    confirmButton = { TextButton(onClick = vm::confirmAsk) { Text("Reset") } },
+                    dismissButton = { TextButton(onClick = vm::dismissAsk) { Text("Cancel") } },
+                )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
-@Composable
-private fun SupportedControls(
-    info: DeviceInfoDto,
-    ui: DeviceUi,
-    vm: DeviceViewModel,
-    busy: Boolean,
-    fitKind: String?,
-    editorEq: () -> EqDocument,
-    onOpenInEditor: (EqDocument, String) -> Unit,
-    onPaste: () -> Unit,
-) {
-    val read = ui.read
-    val target = ui.targetSlot
-    val targetWritable = info.slots.any { it.id == target && it.writable }
-    var editingDac by remember { mutableStateOf<String?>(null) }
-
-    Text("Slot", style = MaterialTheme.typography.labelLarge)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        info.slots.forEach { s ->
-            FilterChip(
-                selected = s.id == target,
-                onClick = { vm.setTarget(s.id) },
-                label = { Text(s.name + if (s.id == ui.activeSlot) " (active)" else if (!s.writable) " (read-only)" else "") },
+            DeviceAsk.Restore -> AlertDialog(
+                onDismissRequest = vm::dismissAsk,
+                title = { Text("Restore backup?") },
+                text = { Text("Write the last backup of $model back to the slot it came from?") },
+                confirmButton = { TextButton(onClick = vm::confirmAsk) { Text("Restore") } },
+                dismissButton = { TextButton(onClick = vm::dismissAsk) { Text("Cancel") } },
             )
         }
     }
-
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = vm::read, enabled = !busy) { Text("Read") }
-        FilledTonalButton(onClick = vm::activate, enabled = !busy && target != null && target != ui.activeSlot) { Text("Activate") }
-    }
-    if (read != null) {
-        val on = info.disabledSlot == null || ui.activeSlot != info.disabledSlot
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("EQ on", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Switch(checked = on, onCheckedChange = vm::setEnabled, enabled = !busy)
-        }
-        DeviceEqView(read.eq, read.pregain)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { onOpenInEditor(read.eq, info.model) }) { Text("Open in EQ editor") }
-            OutlinedButton(onClick = vm::copyEq) { Text("Copy EQ") }
-        }
-    } else {
-        Text("Press Read to see the EQ stored on the device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-
-    HorizontalDivider()
-    val slotName = info.slots.firstOrNull { it.id == target }?.name ?: "the slot"
-    Text(
-        if (targetWritable) "Write to $slotName" else "Pick a slot that is not read-only to write to it.",
-        style = MaterialTheme.typography.labelLarge,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.writeEditor(editorEq()) }, enabled = !busy && targetWritable) { Text("Write EQ editor") }
-        FilledTonalButton(onClick = { fitKind?.let(vm::writeFit) }, enabled = !busy && targetWritable && fitKind != null) { Text("Write current fit") }
-        OutlinedButton(onClick = onPaste, enabled = !busy && targetWritable) { Text("Paste and write") }
-        OutlinedButton(onClick = vm::restore, enabled = !busy) { Text("Restore backup") }
-    }
-
-    if (ui.dac.isNotEmpty()) {
-        HorizontalDivider()
-        Text("DAC settings", style = MaterialTheme.typography.labelLarge)
-        ui.dac.forEach { (name, value) ->
-            val flag = (value as? JsonPrimitive)?.booleanOrNull
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                if (flag != null) {
-                    Switch(checked = flag, onCheckedChange = { vm.setDac(name, it.toString()) }, enabled = !busy)
-                } else {
-                    TextButton(onClick = { editingDac = name }, enabled = !busy) {
-                        Text((value as? JsonPrimitive)?.content ?: value.toString())
-                    }
-                }
-            }
-        }
-    }
-    OutlinedButton(onClick = vm::copyReport) { Text("Copy device report") }
 
     editingDac?.let { name ->
         var text by remember(name) { mutableStateOf((ui.dac[name] as? JsonPrimitive)?.content.orEmpty()) }
@@ -326,64 +247,332 @@ private fun SupportedControls(
     }
 }
 
-/** The device's EQ: the curve (read-only graph), the pre-gain, any warnings, then one row per band. */
 @Composable
-private fun DeviceEqView(eq: EqDocument, pregain: Double) {
-    val state = remember(eq) { presetEqState(eq) }
-    Text(
-        "${eq.bands.size} bands, device pre-gain ${formatDb(pregain)} dB",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    eq.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    EqGraph(eq = state, overlay = null, showPair = false, actions = NoGraphActions, modifier = Modifier.fillMaxWidth(), readOnly = true)
-    BandRows(state.bands)
+private fun DevicePicker(ui: DeviceUi, vm: DeviceViewModel) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ui.visible.forEach { d ->
+            FilterChip(selected = d.name == ui.selected, onClick = { vm.select(d) }, label = { Text(d.title) })
+        }
+    }
 }
 
 @Composable
-private fun BandRows(bands: List<EqBand>) {
-    Column(Modifier.fillMaxWidth()) {
-        bands.forEachIndexed { i, band ->
-            val tone = if (band.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                BandBadge(i, band.enabled, diameter = 26.dp)
-                Spacer(Modifier.size(8.dp))
-                Text(shapeName(band.type) + if (band.enabled) "" else " · off", style = MaterialTheme.typography.bodyMedium, color = tone, modifier = Modifier.weight(0.34f))
-                Text(formatHz(band.fc), style = MaterialTheme.typography.bodyMedium, color = tone, modifier = Modifier.weight(0.22f))
-                Text(formatDb(band.gain), style = MaterialTheme.typography.bodyMedium, color = tone, modifier = Modifier.weight(0.22f))
-                Text(formatQ(band.q), style = MaterialTheme.typography.bodyMedium, color = tone, modifier = Modifier.weight(0.22f))
+private fun PermissionCard(d: AttachedDevice, vm: DeviceViewModel) {
+    InfoCard(d.title) {
+        Text("%04X:%04X. SquigMatch needs your permission to talk to this device.".format(d.usb.vendorId, d.usb.productId), style = MaterialTheme.typography.bodyMedium)
+        FilledTonalButton(onClick = { vm.requestPermission(d) }) { Text("Allow access") }
+    }
+}
+
+@Composable
+private fun UnsupportedCard(d: AttachedDevice, vm: DeviceViewModel) {
+    InfoCard(d.title) {
+        Text("%04X:%04X. Not supported yet.".format(d.usb.vendorId, d.usb.productId), style = MaterialTheme.typography.bodyMedium)
+        if (d.info.note.isNotBlank()) {
+            Text(d.info.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(onClick = vm::copyReport) { Text("Copy device report") }
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, content: @Composable () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+/** The curve (dB at the shared grid) of a slot, from the live read for the active one, else from memory. */
+private fun curveOf(ui: DeviceUi, slot: Int): List<Double> =
+    if (slot == ui.activeSlot && ui.read != null) ui.read.curveDb else ui.known[slot]?.curveDb.orEmpty()
+
+private fun eqOf(ui: DeviceUi, slot: Int): Pair<EqDocument, Double>? =
+    if (slot == ui.activeSlot && ui.read != null) ui.read.eq to ui.read.pregain else ui.known[slot]?.let { it.eq to it.pregain }
+
+private fun nowIso(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private fun LazyListScope.supportedItems(
+    d: AttachedDevice,
+    ui: DeviceUi,
+    vm: DeviceViewModel,
+    editorEq: () -> EqDocument,
+    onOpenInEditor: (EqDocument, String) -> Unit,
+    paste: (Int?) -> Unit,
+    editDac: (String) -> Unit,
+) {
+    val info = d.info
+    item(key = "header") { DeviceHeader(d, ui, vm, editorEq, onOpenInEditor, paste) }
+    item(key = "chart") { ChartCard(info, ui, vm, onOpenInEditor) }
+
+    val users = info.slots.filter { it.writable }
+    val presets = info.slots.filter { !it.writable }
+    items(users.size, key = { "slot${users[it].id}" }) { i -> SlotCard(users[i], info, ui, vm, paste) }
+    if (presets.isNotEmpty()) {
+        item(key = "presets") { PresetsSection(presets, info, ui, vm, paste) }
+    }
+    if (ui.dac.isNotEmpty()) {
+        item(key = "dac") { DacCard(ui, vm, editDac) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DeviceHeader(
+    d: AttachedDevice,
+    ui: DeviceUi,
+    vm: DeviceViewModel,
+    editorEq: () -> EqDocument,
+    onOpenInEditor: (EqDocument, String) -> Unit,
+    paste: (Int?) -> Unit,
+) {
+    val info = d.info
+    val working = ui.working
+    val target = targetSlot(info, ui.shownSlot, ui.activeSlot)
+    val targetName = info.slots.firstOrNull { it.id == target }?.name
+    var menu by remember { mutableStateOf(false) }
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.title, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "${info.model}, up to ${info.maxBands} bands",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(
+                        "● Connected", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (info.note.isNotBlank()) {
+                Text(info.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (ui.read != null) {
+                    val on = info.disabledSlot == null || ui.activeSlot != info.disabledSlot
+                    Text("EQ", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = on, onCheckedChange = { vm.setEnabled(it) }, enabled = !working)
+                }
+                Spacer(Modifier.weight(1f))
+                val undo = ui.undoTop
+                if (undo != null) {
+                    TextButton(onClick = vm::undo, enabled = !working) { Text("Undo") }
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        val canWrite = !working && target != null
+                        val shown = ui.shownSlot ?: ui.activeSlot
+                        val eq = shown?.let { eqOf(ui, it)?.first }
+                        @Composable fun item(text: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
+                            text = { Text(text) }, enabled = enabled, onClick = { menu = false; action() },
+                        )
+                        item("Write last IEM fit", canWrite) { vm.writeFit("iem") }
+                        item("Write last headphone fit", canWrite) { vm.writeFit("headphone") }
+                        item("Copy EQ", eq != null) { vm.copyEq() }
+                        item("Paste EQ", canWrite) { paste(null) }
+                        item("Open in EQ editor", eq != null) { eq?.let { onOpenInEditor(it, info.model) } }
+                        HorizontalDivider()
+                        item("Read again", !working) { vm.read() }
+                        item("Restore backup", !working) { vm.askRestore() }
+                        item("Reset slot to flat", canWrite) { vm.askReset() }
+                        item("Copy device report") { vm.copyReport() }
+                    }
+                }
+            }
+            Button(
+                onClick = { vm.writeEditor(editorEq()) },
+                enabled = !working && target != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (targetName != null) "Write to $targetName" else "No slot can be written")
             }
         }
     }
 }
 
-/** Before a write: where it goes, what the device will really store, and what had to change to fit. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConfirmSheet(c: WriteConfirm, model: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheetState) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Write to ${c.slotName}?", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "${c.label} will replace what is stored in ${c.slotName} on $model. The slot's current EQ is backed up first, " +
-                    "and what is written is read back to check it.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (c.fit.warnings.isEmpty()) {
-                Text("It fits the device as it is.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text("Changes needed to fit the device", style = MaterialTheme.typography.titleSmall)
-                c.fit.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+private fun ChartCard(
+    info: DeviceInfoDto,
+    ui: DeviceUi,
+    vm: DeviceViewModel,
+    onOpenInEditor: (EqDocument, String) -> Unit,
+) {
+    val shown = ui.shownSlot ?: ui.activeSlot
+    val slot = info.slots.firstOrNull { it.id == shown }
+    val primary = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val title = when {
+                slot == null -> info.model
+                slot.writable -> "Slot ${slotNumber(info.slots, slot.id)} · ${slot.name}"
+                else -> "${slot.name} · built-in preset"
             }
-            val state = remember(c.fit.eq) { presetEqState(c.fit.eq) }
-            Text("What the device will store: ${state.bands.size} bands, pre-gain ${formatDb(c.fit.eq.preamp)} dB", style = MaterialTheme.typography.bodyMedium)
-            EqGraph(eq = state, overlay = null, showPair = false, actions = NoGraphActions, modifier = Modifier.fillMaxWidth(), readOnly = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConfirm) { Text("Write") }
-                OutlinedButton(onClick = onCancel) { Text("Cancel") }
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (slot != null) {
+                val isActive = slot.id == ui.activeSlot
+                Text(
+                    slotCaption(isActive, ui.readAt, ui.read != null, ui.known[slot.id], nowIso()),
+                    style = MaterialTheme.typography.bodySmall, color = muted,
+                )
+            }
+            val lines = buildList {
+                // Compared slots first (thin), the shown one on top, the active one dashed when another is shown.
+                var i = 0
+                ui.compare.filter { it != shown }.sorted().forEach { s ->
+                    val db = curveOf(ui, s)
+                    if (db.isNotEmpty()) {
+                        add(CurveLine(db, CompareColours[i % CompareColours.size], width = 1.8.dp, label = info.slots.firstOrNull { it.id == s }?.name.orEmpty()))
+                        i++
+                    }
+                }
+                val active = ui.activeSlot
+                if (active != null && active != shown && curveOf(ui, active).isNotEmpty()) {
+                    add(CurveLine(curveOf(ui, active), muted, dashed = true, width = 2.dp, label = "Active"))
+                }
+                if (shown != null) add(CurveLine(curveOf(ui, shown), primary, label = slot?.name.orEmpty()))
+            }
+            DeviceChart(
+                freqs = ui.freqs, lines = lines, height = 190.dp,
+                empty = when {
+                    ui.busy != null && ui.read == null -> "Reading…"
+                    ui.read == null && ui.known.isEmpty() -> "Press Read to see the EQ stored on the device."
+                    else -> "Not read yet. Activate this slot to read it."
+                },
+            )
+            if (lines.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    lines.reversed().forEach { l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(width = 14.dp, height = 3.dp).background(l.color, MaterialTheme.shapes.extraSmall))
+                            Spacer(Modifier.width(5.dp))
+                            Text(l.label + if (l.dashed) " (dashed)" else "", style = MaterialTheme.typography.labelSmall, color = muted)
+                        }
+                    }
+                }
+            }
+            val eq = shown?.let { eqOf(ui, it) }
+            if (eq != null) {
+                Text(bandsSummary(eq.first.bands.size, eq.second), style = MaterialTheme.typography.bodyMedium)
+                if (shown == ui.activeSlot) {
+                    eq.first.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                }
+                var showBands by remember(shown) { mutableStateOf(false) }
+                TextButton(onClick = { showBands = !showBands }) { Text(if (showBands) "Hide bands" else "Show bands") }
+                if (showBands) {
+                    CompactBandList(eq.first.bands.map { BandLine(it.type, it.fc, it.gain, it.q, it.enabled) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlotCard(slot: DeviceSlotDto, info: DeviceInfoDto, ui: DeviceUi, vm: DeviceViewModel, paste: (Int?) -> Unit) {
+    val isActive = slot.id == ui.activeSlot
+    val isShown = slot.id == (ui.shownSlot ?: ui.activeSlot)
+    val db = curveOf(ui, slot.id)
+    val eq = eqOf(ui, slot.id)
+    val working = ui.working
+    val number = slotNumber(info.slots, slot.id)
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (isShown) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+        border = if (isShown) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier.fillMaxWidth().clickable { vm.show(slot.id) },
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (number.isNotEmpty()) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(34.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(number, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(slot.name, style = MaterialTheme.typography.titleMedium)
+                        if (isActive) Chip("ACTIVE", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+                        if (isShown) Chip("SHOWN", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    Text(
+                        if (eq != null) bandsSummary(eq.first.bands.size, eq.second) else "Not read yet",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                CurveThumbnail(
+                    ui.freqs, db,
+                    if (isShown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.padding(end = 8.dp).size(width = 72.dp, height = 32.dp),
+                )
+            }
+            Row {
+                TextButton(onClick = { vm.toggleCompare(slot.id) }, enabled = db.isNotEmpty() && !isShown) {
+                    Text(if (slot.id in ui.compare) "UNCOMPARE" else "COMPARE")
+                }
+                TextButton(onClick = { vm.activate(slot.id) }, enabled = !working && !isActive) { Text("ACTIVATE") }
+                if (slot.writable) {
+                    TextButton(onClick = { paste(slot.id) }, enabled = !working) { Text("PASTE") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, container: Color, content: Color) {
+    Surface(shape = MaterialTheme.shapes.small, color = container) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = content, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+@Composable
+private fun PresetsSection(presets: List<DeviceSlotDto>, info: DeviceInfoDto, ui: DeviceUi, vm: DeviceViewModel, paste: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth().clickable { open = !open },
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Built-in presets (${presets.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (open) presets.forEach { SlotCard(it, info, ui, vm, paste) }
+    }
+}
+
+@Composable
+private fun DacCard(ui: DeviceUi, vm: DeviceViewModel, editDac: (String) -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("DAC settings", style = MaterialTheme.typography.titleMedium)
+            ui.dac.forEach { (name, value) ->
+                val flag = (value as? JsonPrimitive)?.booleanOrNull
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    if (flag != null) {
+                        Switch(checked = flag, onCheckedChange = { vm.setDac(name, it.toString()) }, enabled = !ui.working)
+                    } else {
+                        TextButton(onClick = { editDac(name) }, enabled = !ui.working) {
+                            Text((value as? JsonPrimitive)?.content ?: value.toString())
+                        }
+                    }
+                }
             }
         }
     }

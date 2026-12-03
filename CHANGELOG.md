@@ -28,6 +28,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   A removed band comes back with its old settings when you add a band again; a new band goes into the widest
   free gap instead of always at 1 kHz.
 
+- Android: the same Device EQ and EQ editor improvements: fit preview before writing, tap a slot to see
+  its EQ and compare slots, the redesigned device screen, Undo / Restore backup / Reset slot, non-audio
+  USB devices hidden, 3D knobs, raised band cards in a full-width grid, re-added bands keep their
+  settings, and Undo / Redo / Restore / Reset in the editor.
+
 ### Changed
 - EQ editor: 3D knobs, band cards spread across the full width, raised cards and faders.
 - EQ editor and Device EQ are much faster: a drag update went from about 64 ms to about 3 ms (smooth at

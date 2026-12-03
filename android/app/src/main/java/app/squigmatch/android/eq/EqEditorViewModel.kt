@@ -24,14 +24,15 @@ val EQ_FORMATS: List<Pair<String, String>> = listOf(
     "wavelet" to "Wavelet (GraphicEQ)",
 )
 
-/** Undo / redo depth. */
-const val UNDO_STEPS = 100
-
 /** What the editor screen shows. [message] is a one-off line for the snackbar (see [EqEditorViewModel.consumeMessage]). */
 data class EqEditorUi(
     val eq: EqState = EqState(),
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    /** Restore is possible: the EQ differs from the one last loaded. */
+    val canRestore: Boolean = false,
+    /** A drag or knob turn is running (slow work, like the clipping search, waits for it to end). */
+    val dragging: Boolean = false,
     val format: String = "apo",
     val message: String? = null,
 )
@@ -47,102 +48,89 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(EqEditorUi())
     val ui: StateFlow<EqEditorUi> = _ui.asStateFlow()
 
-    private val past = ArrayDeque<EqState>()
-    private val future = ArrayDeque<EqState>()
-    private var editing = false
+    private val session = EqSession()
 
-    private val current: EqState get() = _ui.value.eq
+    private fun publish() = _ui.update {
+        it.copy(
+            eq = session.state, canUndo = session.canUndo, canRedo = session.canRedo,
+            canRestore = session.canRestore, dragging = session.editing,
+        )
+    }
+
+    private inline fun act(change: EqSession.() -> Unit) { session.change(); publish() }
 
     // ------------------------------------------------------------------ history
 
-    private fun publish(eq: EqState) = _ui.update {
-        it.copy(eq = eq, canUndo = past.isNotEmpty(), canRedo = future.isNotEmpty())
-    }
-
-    /** One undo step for [next] (none while a drag is running, and none when the content did not change). */
-    private fun commit(next: EqState) {
-        if (next.sameContent(current)) return publish(next)
-        if (!editing) {
-            past.addLast(current)
-            trimHistory()
-            future.clear()
-        }
-        publish(next)
-    }
-
-    private fun mutate(change: (EqState) -> EqState) = commit(change(current))
-
-    private fun trimHistory() {
-        while (past.size > UNDO_STEPS) past.removeFirst()
-    }
-
     /** Starts one undo step for a drag or slider move. Repeated calls before [endEdit] do nothing. */
-    fun beginEdit() {
-        if (editing) return
-        editing = true
-        past.addLast(current)
-        trimHistory()
-        future.clear()
-        publish(current)
-    }
+    fun beginEdit() = act { beginEdit() }
 
     /** Ends the drag. When nothing changed, its undo step is dropped. */
-    fun endEdit() {
-        if (!editing) return
-        editing = false
-        if (past.isNotEmpty() && past.last().sameContent(current)) past.removeLast()
-        publish(current)
+    fun endEdit() = act { endEdit() }
+
+    fun undo() = act { undo() }
+
+    fun redo() = act { redo() }
+
+    /** Back to the EQ as last loaded (one undo step; does nothing when equal). */
+    fun restore() {
+        if (!session.canRestore) return
+        act { restore() }
+        say("Restored the EQ as it was when you loaded it. Undo brings your edits back.")
     }
 
-    fun undo() {
-        if (editing || past.isEmpty()) return
-        future.addLast(current)
-        publish(past.removeLast())
+    /** Every band to 0 dB with Q 1.0 and the preamp to 0 dB (the caller confirms first; one undo step). */
+    fun resetAll() {
+        act { resetAll() }
+        say("Reset every band to 0 dB, Q 1.0 and the preamp to 0 dB.")
     }
 
-    fun redo() {
-        if (editing || future.isEmpty()) return
-        past.addLast(current)
-        trimHistory()
-        publish(future.removeLast())
-    }
+    /** One band to 0 dB and Q 1.0 (one undo step). */
+    fun resetBand(i: Int) = act { resetBand(i) }
 
-    // ------------------------------------------------------------------ editing (instant, no history by itself)
+    // ------------------------------------------------------------------ editing
 
     /** Selects band [i] (or none). Not an undo step. */
-    fun select(i: Int) = publish(current.select(i))
+    fun select(i: Int) = act { select(i) }
 
     /** Changes band [i]. One step, unless a drag is running. */
-    fun edit(i: Int, change: (EqBand) -> EqBand) = mutate { it.edit(i, change) }
+    fun edit(i: Int, change: (EqBand) -> EqBand) = act { edit(i, change) }
 
-    fun setPreamp(value: Double) = mutate { it.setPreamp(value) }
+    fun setPreamp(value: Double) = act { setPreamp(value) }
 
-    fun avoidClipping() = mutate { it.avoidClipping() }
+    fun avoidClipping() = act { avoidClipping() }
 
-    /** A new band in the widest gap between the existing ones. */
+    /** The band removed last comes back at its old values; otherwise a flat band in the widest gap. */
     fun addBand() {
-        if (current.isFull) return say(fullMessage())
-        mutate { it.add(it.suggestFrequency()) }
+        val back = session.nextRemoved()
+        when (session.addBand()) {
+            AddResult.Full -> return say(fullMessage())
+            AddResult.BroughtBack -> if (back != null) {
+                say("Brought back the band you removed: ${shapeName(back.type)}, ${formatHz(back.fc)} Hz, ${formatDb(back.gain)} dB.")
+            }
+            AddResult.Added -> {}
+        }
+        publish()
     }
 
     /** A band at [freq] Hz with [gain] dB (double-tap on the graph). */
     fun addAt(freq: Double, gain: Double) {
-        if (current.isFull) return say(fullMessage())
-        mutate { it.add(freq.round1(), gain.round1()) }
+        if (!session.addAt(freq.round1(), gain.round1())) return say(fullMessage())
+        publish()
     }
 
-    fun remove(i: Int) = mutate { it.remove(i) }
+    /** Removes band [i]; it is remembered for the next Add band. */
+    fun remove(i: Int) = act { remove(i) }
 
     fun duplicate(i: Int) {
-        if (current.isFull) return say(fullMessage())
-        mutate { it.duplicate(i) }
+        if (!session.duplicate(i)) return say(fullMessage())
+        publish()
     }
 
-    fun toggleBypass(i: Int) = mutate { it.toggleBypass(i) }
+    fun toggleBypass(i: Int) = act { toggleBypass(i) }
 
-    fun sort() = mutate { it.sorted() }
+    fun sort() = act { sort() }
 
-    fun flatten() = mutate { it.flattened() }
+    fun flatten() = act { flatten() }
 
     fun setFormat(key: String) = _ui.update { it.copy(format = key) }
 
@@ -190,7 +178,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the current EQ to My Library as a preset named [name] ([kind] "", "iem" or "headphone"). */
     fun saveAsPreset(name: String, kind: String) {
-        val json = Engine.json.encodeToString(EqDocument.serializer(), current.toDocument())
+        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toDocument())
         viewModelScope.launch {
             val saved = bridge { it.presetsSave(name, json, kind) } ?: return@launch
             say("Saved ${saved.name} to My Library.")
@@ -200,11 +188,13 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadDocument(doc: EqDocument, message: String) {
         val bands = doc.bands.map { it.toBand() }
         val kept = bands.take(MAX_BANDS)
-        mutate {
-            EqState(
-                bands = kept,
-                preamp = doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
-                selected = if (kept.isEmpty()) -1 else 0,
+        act {
+            load(
+                EqState(
+                    bands = kept,
+                    preamp = doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
+                    selected = if (kept.isEmpty()) -1 else 0,
+                ),
             )
         }
         val notes = doc.warnings.toMutableList()
@@ -214,7 +204,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The file text for the chosen format, or null (with a message) when the engine could not write it. */
     suspend fun export(format: String): ExportedFile? {
-        val json = Engine.json.encodeToString(EqDocument.serializer(), current.toDocument())
+        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toDocument())
         return bridge { it.eqExport(json, format) }
     }
 

@@ -462,6 +462,94 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertIn("Sent (oldest first):", text)
         self.assertRegex(text, r"07: AA 0A")
 
+    def test_plan_exact_and_trimmed_shapes(self):
+        d = json.loads(self.info)
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": -3.0, "q": 1.0}]}
+        p = json.loads(self.bridge.hw_plan(json.dumps(eq), self.info))
+        for key in ("eq", "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db",
+                    "device_db"):
+            self.assertIn(key, p)
+        self.assertTrue(p["exact"])
+        self.assertEqual(p["method"], "direct")
+        self.assertEqual(len(p["freqs"]), len(p["original_db"]))
+        self.assertEqual(len(p["freqs"]), len(p["device_db"]))
+        self.assertTrue(200 <= len(p["freqs"]) <= 260)
+        self.assertEqual(len(p["eq"]["bands"]), 1)
+        many = [{"type": "PK", "fc": 100 + 40 * i, "gain": 1.0 + (i % 3), "q": 2.0} for i in range(12)]
+        self.assertLess(d["max_bands"], 12)  # the editor holds 12; the KA15 stores fewer
+        p = json.loads(self.bridge.hw_plan(json.dumps({"preamp": 0.0, "bands": many}), self.info))
+        self.assertIn(p["method"], ("trimmed", "refit"))
+        self.assertTrue(p["reasons"])
+        self.assertFalse(p["exact"])
+        self.assertLessEqual(len(p["eq"]["bands"]), d["max_bands"])
+        self.assertEqual(self.sim.log, [])  # planning never touches the device
+
+    def test_plan_refuses_unsupported_device(self):
+        bad = self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", "")
+        with self.assertRaises(Exception):
+            self.bridge.hw_plan(json.dumps({"preamp": 0.0, "bands": []}), bad)
+
+    def test_read_remembers_the_active_slot_and_known_lists_it(self):
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual(len(r["freqs"]), len(r["curve_db"]))
+        k = json.loads(self.bridge.hw_known(self.info))
+        entry = next(s for s in k["slots"] if s["slot"] == 7)
+        self.assertEqual(entry["source"], "read")
+        self.assertEqual(len(entry["curve_db"]), len(k["freqs"]))
+        self.assertEqual(len(entry["eq"]["bands"]), 1)
+        self.assertRegex(entry["saved"], r"^\d{4}-\d\d-\d\dT")
+
+    def test_remember_accepts_editor_and_device_shapes(self):
+        editor = {"preamp": -1.0, "bands": [{"type": "PK", "fc": 250, "gain": 2.0, "q": 1.0}]}
+        self.bridge.hw_remember(self.info, 3, json.dumps(editor), "written")
+        device = {"pregain": -2.0, "bands": [{"type": "HSC", "fc": 8000, "gain": -1.5, "q": 0.7}]}
+        self.bridge.hw_remember(self.info, 4, json.dumps(device), "restored")
+        by = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual((by[3]["source"], by[3]["pregain"]), ("written", -1.0))
+        self.assertEqual((by[4]["source"], by[4]["eq"]["bands"][0]["type"]), ("restored", "HSC"))
+        with self.assertRaises(Exception):
+            self.bridge.hw_remember(self.info, 3, json.dumps(editor), "bogus")
+
+    def test_write_is_remembered_for_known(self):
+        eq = {"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]}
+        self.bridge.hw_write(self.tr, self.info, json.dumps(eq), 7)
+        by = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual(by[7]["source"], "written")
+
+    def test_restore_then_slot_reactivates_the_slot_that_was_playing(self):
+        d = json.loads(self.info)
+        playing = next(s["id"] for s in d["slots"] if s["id"] != 7 and s["id"] != d["disabled_slot"])
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        self.bridge.hw_select(self.tr, self.info, playing)
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, eq, 7))  # selects 7 on the way
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(self.sim.active, 7)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info, playing))
+        self.assertEqual(back["slot"], 7)
+        self.assertEqual(back["active"], playing)
+        self.assertTrue(back["verified"], back["diffs"])
+        self.assertEqual(self.sim.active, playing)
+
+    def test_restore_without_then_slot_keeps_the_restored_slot_active(self):
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        self.bridge.hw_write(self.tr, self.info, eq, 7)
+        back = json.loads(self.bridge.hw_restore(self.tr, self.info))
+        self.assertEqual((back["slot"], back["active"]), (7, 7))
+
+    def test_flat_eq_can_be_written_for_reset(self):
+        flat = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 1000, "gain": 0.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, flat, 7))
+        self.assertTrue(w["verified"], w["diffs"])
+        r = json.loads(self.bridge.hw_read(self.tr, self.info))
+        self.assertEqual([(b["fc"], b["gain"]) for b in r["eq"]["bands"]], [(1000, 0.0)])
+
+    def test_audio_check_hides_receivers_but_not_known_dongles(self):
+        self.assertEqual(self.bridge.hw_audio(self.info), "true")
+        mouse = self.bridge.hw_identify(0x1234, 0x5678, "USB Receiver Wireless Mouse", "", "")
+        self.assertEqual(self.bridge.hw_audio(mouse), "false")
+        dac = self.bridge.hw_identify(0x1234, 0x5678, "Acme USB DAC", "", "")
+        self.assertEqual(self.bridge.hw_audio(dac), "true")
+
     def test_transport_adapter_maps_none_and_ids(self):
         t = self.bridge._KotlinTransport(self.tr)
         self.assertIsNone(t.read(10))

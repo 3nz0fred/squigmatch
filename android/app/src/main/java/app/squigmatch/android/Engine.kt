@@ -5,6 +5,8 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.device.HwKnownDto
+import app.squigmatch.android.device.HwPlanDto
 import app.squigmatch.android.presets.parseOnlineResults
 import app.squigmatch.android.presets.parsePreset
 import app.squigmatch.android.presets.parsePresetList
@@ -89,7 +91,19 @@ class Engine private constructor(private val bridge: PyObject) {
         json.decodeFromString(call("hw_select", transport, infoJson, slot))
     fun hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =
         json.decodeFromString(call("hw_enable", transport, infoJson, on))
-    fun hwRestore(transport: Any, infoJson: String): HwRestoreDto = json.decodeFromString(call("hw_restore", transport, infoJson))
+    /** Writes the newest backup back; [thenSlot] (if not null) is made active afterwards (an undo of a write). */
+    fun hwRestore(transport: Any, infoJson: String, thenSlot: Int? = null): HwRestoreDto =
+        json.decodeFromString(call("hw_restore", transport, infoJson, thenSlot))
+    /** The fit preview for [eqJson] on this device: 3 to 7 seconds when the EQ has to be re-fitted. No transport. */
+    fun hwPlan(eqJson: String, infoJson: String): HwPlanDto = json.decodeFromString(call("hw_plan", eqJson, infoJson))
+    /** What each slot of the device last held, as the engine remembers it. No transport. */
+    fun hwKnown(infoJson: String): HwKnownDto = json.decodeFromString(call("hw_known", infoJson))
+    /** Notes what [slot] holds (the engine does this itself after reads, writes and restores). */
+    fun hwRemember(infoJson: String, slot: Int, eqJson: String, source: String) {
+        call("hw_remember", infoJson, slot, eqJson, source)
+    }
+    /** Does this look like a DAC or dongle rather than a mouse or keyboard receiver? */
+    fun hwAudio(infoJson: String): Boolean = call("hw_audio", infoJson) == "true"
     /** The DAC settings (name -> value) as a JSON object; empty when the device has none. */
     fun hwDac(transport: Any, infoJson: String): JsonObject = obj(call("hw_dac", transport, infoJson))
     fun hwSetDac(transport: Any, infoJson: String, name: String, valueJson: String): JsonObject =

@@ -1,0 +1,39 @@
+package app.squigmatch.android.device
+
+import app.squigmatch.android.EqDocument
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * `hw_plan`: what the device would store for an EQ and how close that is. The curves are dB at [freqs] (about 256
+ * log-spaced points), "Your EQ" ([originalDb]) against "On the device" ([deviceDb]).
+ */
+@Serializable
+data class HwPlanDto(
+    val eq: EqDocument = EqDocument(),
+    val warnings: List<String> = emptyList(),
+    /** "direct" (only rounding), "trimmed" (strongest bands kept, clamped) or "refit" (re-fitted to the same curve). */
+    val method: String = "direct",
+    val reasons: List<String> = emptyList(),
+    @SerialName("rms_db") val rmsDb: Double = 0.0,
+    @SerialName("max_db") val maxDb: Double = 0.0,
+    @SerialName("max_at_hz") val maxAtHz: Double = 0.0,
+    val exact: Boolean = false,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("original_db") val originalDb: List<Double> = emptyList(),
+    @SerialName("device_db") val deviceDb: List<Double> = emptyList(),
+)
+
+/** One remembered slot from `hw_known`. [saved] is ISO-8601 local time, [source] "read", "written" or "restored". */
+@Serializable
+data class KnownSlotDto(
+    val slot: Int,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val saved: String = "",
+    val source: String = "read",
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+)
+
+@Serializable
+data class HwKnownDto(val freqs: List<Double> = emptyList(), val slots: List<KnownSlotDto> = emptyList())

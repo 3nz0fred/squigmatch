@@ -1,6 +1,17 @@
 package app.squigmatch.android.eq
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -152,10 +163,17 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
 private const val KNOB_START = 135f
 private const val KNOB_SWEEP = 270f
 
+private fun mix(a: Color, b: Color, t: Float): Color = androidx.compose.ui.graphics.lerp(a, b, t)
+
 /**
- * A rotary knob drawn on a canvas. [fraction] is its position (0 at the left-bottom stop, 1 at the right).
- * [bipolar] draws the value arc from the centre (0 dB) rather than from the start. Dragging up or down calls
- * [onDelta] with the vertical movement in pixels; double-tap calls [onReset].
+ * A raised rotary knob (the desktop editor's look): soft drop shadow, a recessed well with the value track
+ * in it, a body lit from the top left with a bevel and a glossy highlight, then the value arc in [colour]
+ * with a glow and a pointer with a lit dot. [fraction] is its position (0 at the left-bottom stop, 1 at the
+ * right). [bipolar] draws the arc from the centre (0 dB) rather than from the start. Dragging up or down
+ * calls [onDelta] with the vertical movement in pixels; double-tap calls [onReset].
+ *
+ * Two layers: the static body is drawn once per size and theme (drawWithCache, it reads no state), so a drag
+ * only redraws the thin top layer with the arc and the pointer.
  */
 @Composable
 fun Knob(
@@ -169,13 +187,17 @@ fun Knob(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val track = MaterialTheme.colorScheme.outlineVariant
-    val pointer = MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.background.luminance() > 0.5f
+    val base = scheme.surfaceContainerHighest
+    val ink = scheme.onSurface
     val begin by rememberUpdatedState(onBegin)
     val delta by rememberUpdatedState(onDelta)
     val end by rememberUpdatedState(onEnd)
     val reset by rememberUpdatedState(onReset)
-    Canvas(
+    val position = rememberUpdatedState(fraction)
+    var dragging by remember { mutableStateOf(false) }
+    Box(
         modifier
             .size(diameter)
             .pointerInput(Unit) {
@@ -183,35 +205,152 @@ fun Knob(
             }
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { begin() },
-                    onDragEnd = { end() },
-                    onDragCancel = { end() },
+                    onDragStart = { dragging = true; begin() },
+                    onDragEnd = { dragging = false; end() },
+                    onDragCancel = { dragging = false; end() },
                 ) { change, drag ->
                     change.consume()
                     delta(drag.y)
                 }
             },
     ) {
-        val stroke = minOf(this.size.width, this.size.height) * 0.09f
-        val inset = stroke / 2f + 2f
-        val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
-        val topLeft = Offset(inset, inset)
-        drawArc(track, KNOB_START, KNOB_SWEEP, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        val f = fraction.coerceIn(0f, 1f)
-        val from = if (bipolar) KNOB_START + KNOB_SWEEP / 2f else KNOB_START
-        val to = KNOB_START + KNOB_SWEEP * f
-        if (abs(to - from) > 0.5f) {
-            drawArc(colour, minOf(from, to), abs(to - from), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        val centre = Offset(this.size.width / 2f, this.size.height / 2f)
-        val radius = arcSize.width / 2f
-        val angle = Math.toRadians(KNOB_START.toDouble() + KNOB_SWEEP * f)
-        val tip = Offset(
-            centre.x + (radius * 0.55f) * kotlin.math.cos(angle).toFloat(),
-            centre.y + (radius * 0.55f) * kotlin.math.sin(angle).toFloat(),
+        // static layer: shadow, well, groove, body, bevel, face, gloss
+        Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val g = KnobGeometry(size.minDimension)
+                onDrawBehind { drawKnobBody(g, light, base, ink) }
+            },
         )
-        drawLine(pointer, centre, tip, strokeWidth = stroke * 0.5f, cap = StrokeCap.Round)
+        // dynamic layer: the value arc (with its glow) and the pointer
+        Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val g = KnobGeometry(size.minDimension)
+                onDrawBehind {
+                    val f = position.value.coerceIn(0f, 1f)
+                    drawKnobValue(g, f, bipolar, colour, ink, dragging)
+                }
+            },
+        )
     }
+}
+
+private class KnobGeometry(val s: Float) {
+    val c = s / 2f
+    val m = maxOf(4f, s * 0.075f)               // room for the glow and the shadow
+    val w = maxOf(3.4f, s * 0.07f)              // the track and arc width
+    val rArc = s / 2f - m - w / 2f
+    val rBody = rArc - w / 2f - maxOf(2f, s * 0.04f)
+    val rWell = rArc + w / 2f + 1.5f
+    val arcTopLeft = Offset(c - rArc, c - rArc)
+    val arcSize = Size(2 * rArc, 2 * rArc)
+}
+
+private fun DrawScope.drawKnobBody(g: KnobGeometry, light: Boolean, base: Color, ink: Color) {
+    val s = g.s
+    val c = g.c
+    val centre = Offset(c, c)
+    val rb = g.rBody
+    val black = Color.Black
+    val white = Color.White
+    // the plate: a soft shadow, then a recessed well the track runs in
+    for (k in 6 downTo 1) {
+        drawCircle(black.copy(alpha = if (light) 0.035f else 0.09f), g.rWell + k * s * 0.008f, Offset(c, c + s * 0.03f))
+    }
+    drawCircle(
+        Brush.verticalGradient(
+            listOf(black.copy(alpha = if (light) 0.10f else 0.55f), black.copy(alpha = if (light) 0.02f else 0.18f)),
+            startY = c - g.rWell, endY = c + g.rWell,
+        ),
+        g.rWell, centre,
+    )
+    // the lower edge of the well catches light
+    drawCircle(
+        Brush.verticalGradient(
+            listOf(Color.Transparent, if (light) white.copy(alpha = 0.9f) else ink.copy(alpha = 0.14f)),
+            startY = c - g.rWell, endY = c + g.rWell,
+        ),
+        g.rWell, centre, style = Stroke(1f),
+    )
+    // the groove of the track
+    drawArc(
+        black.copy(alpha = if (light) 0.11f else 0.5f), KNOB_START, KNOB_SWEEP, false,
+        g.arcTopLeft, g.arcSize, style = Stroke(g.w, cap = StrokeCap.Round),
+    )
+    // the body: its own shadow, then a radial gradient lit from the top left
+    for (k in 7 downTo 1) {
+        drawCircle(black.copy(alpha = if (light) 0.05f else 0.15f), rb + k * s * 0.0075f, Offset(c, c + s * 0.028f))
+    }
+    val bodyColours = if (light) {
+        listOf(Color(0xFFFFFFFF), Color(0xFFF1F1F5), Color(0xFFC9C9D0))
+    } else {
+        listOf(mix(base, white, 0.30f), mix(base, white, 0.08f), mix(base, black, 0.7f))
+    }
+    drawCircle(
+        Brush.radialGradient(
+            0f to bodyColours[0], 0.45f to bodyColours[1], 1f to bodyColours[2],
+            center = Offset(c - rb * 0.38f, c - rb * 0.5f), radius = rb * 1.75f,
+        ),
+        rb, centre,
+    )
+    // the rim: bright top left, dark bottom right
+    drawCircle(
+        Brush.linearGradient(
+            listOf(white.copy(alpha = if (light) 1f else 0.5f), white.copy(alpha = 0f), black.copy(alpha = if (light) 0.28f else 0.6f)),
+            start = Offset(c - rb, c - rb), end = Offset(c + rb, c + rb),
+        ),
+        rb - 0.6f, centre, style = Stroke(maxOf(1.2f, s * 0.018f)),
+    )
+    // a slightly dished face inside the rim
+    val rf = rb * 0.8f
+    drawCircle(
+        Brush.linearGradient(
+            listOf(black.copy(alpha = if (light) 0.06f else 0.14f), white.copy(alpha = if (light) 0.7f else 0.08f)),
+            start = Offset(c - rf, c - rf), end = Offset(c + rf, c + rf),
+        ),
+        rf, centre,
+    )
+    drawCircle(
+        Brush.linearGradient(
+            listOf(black.copy(alpha = if (light) 0.18f else 0.5f), white.copy(alpha = if (light) 0.9f else 0.16f)),
+            start = Offset(c - rf, c - rf), end = Offset(c + rf, c + rf),
+        ),
+        rf, centre, style = Stroke(1f),
+    )
+    // the gloss: a soft light patch at the top left
+    drawCircle(
+        Brush.radialGradient(
+            listOf(white.copy(alpha = if (light) 0.85f else 0.30f), white.copy(alpha = 0f)),
+            center = Offset(c - rb * 0.34f, c - rb * 0.46f), radius = rb * 0.62f,
+        ),
+        rb * 0.62f, Offset(c - rb * 0.34f, c - rb * 0.46f),
+    )
+}
+
+private fun DrawScope.drawKnobValue(g: KnobGeometry, f: Float, bipolar: Boolean, colour: Color, ink: Color, dragging: Boolean) {
+    val from = if (bipolar) KNOB_START + KNOB_SWEEP / 2f else KNOB_START
+    val to = KNOB_START + KNOB_SWEEP * f
+    if (abs(to - from) > 0.5f) {
+        val start = minOf(from, to)
+        val sweep = abs(to - from)
+        // the glow: wider, fainter strokes under the arc (stronger while turning)
+        drawArc(colour.copy(alpha = if (dragging) 0.20f else 0.10f), start, sweep, false, g.arcTopLeft, g.arcSize, style = Stroke(g.w * 2.6f, cap = StrokeCap.Round))
+        drawArc(colour.copy(alpha = if (dragging) 0.40f else 0.22f), start, sweep, false, g.arcTopLeft, g.arcSize, style = Stroke(g.w * 1.6f, cap = StrokeCap.Round))
+        drawArc(colour, start, sweep, false, g.arcTopLeft, g.arcSize, style = Stroke(g.w, cap = StrokeCap.Round))
+    }
+    val angle = Math.toRadians(to.toDouble())
+    val cos = kotlin.math.cos(angle).toFloat()
+    val sin = kotlin.math.sin(angle).toFloat()
+    val centre = Offset(g.c, g.c)
+    val inner = Offset(g.c + g.rBody * 0.18f * cos, g.c + g.rBody * 0.18f * sin)
+    val tip = Offset(g.c + g.rBody * 0.70f * cos, g.c + g.rBody * 0.70f * sin)
+    drawLine(Color.Black.copy(alpha = 0.25f), inner + Offset(0f, 1.2f), tip + Offset(0f, 1.2f), strokeWidth = g.w * 0.62f, cap = StrokeCap.Round)
+    drawLine(ink.copy(alpha = 0.85f), inner, tip, strokeWidth = g.w * 0.5f, cap = StrokeCap.Round)
+    // the lit dot at the tip
+    drawCircle(colour.copy(alpha = if (dragging) 0.55f else 0.32f), g.w * 1.25f, tip)
+    drawCircle(colour, g.w * 0.62f, tip)
+    drawCircle(Color.White.copy(alpha = 0.8f), g.w * 0.22f, tip + Offset(-g.w * 0.16f, -g.w * 0.16f))
+    // keep the centre reference used (pointer pivot): a tiny cap
+    drawCircle(ink.copy(alpha = 0.35f), g.w * 0.3f, centre)
 }
 
 /** A knob's fraction on a log scale between [lo] and [hi]. */
@@ -220,34 +359,103 @@ private fun logFrac(v: Double, lo: Double, hi: Double): Float =
 
 // ---- knob cards
 
-/** One band as a card: badge, bypass, shape, a large gain knob with its value, and small frequency and Q knobs. */
+private val CARD_MIN_WIDTH = 150.dp
+private val CARD_GAP = 10.dp
+private const val CARD_MAX_COLUMNS = 6
+
+/**
+ * The band cards share the full width: as many columns as fit (at least 2, so a phone shows two side by side;
+ * a tablet or landscape shows more), every card the same width, the last row padded so cards keep their size.
+ */
 @Composable
-fun KnobBandCard(index: Int, band: EqBand, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
-    val colour = Color(bandColour(index))
-    Card(
-        modifier = modifier.width(176.dp),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BandBadge(index, band.enabled)
-                Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.clickable { vm.toggleBypass(index) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = !band.enabled, onCheckedChange = { vm.toggleBypass(index) })
-                    Text("Bypass", style = MaterialTheme.typography.labelMedium)
+fun KnobBandGrid(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP)).toInt().coerceIn(2, CARD_MAX_COLUMNS)
+        val rows = (eq.bands.size + columns - 1) / columns
+        Column(verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
+            for (row in 0 until rows) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP)) {
+                    for (col in 0 until columns) {
+                        val i = row * columns + col
+                        val band = eq.bands.getOrNull(i)
+                        key(i) {
+                            if (band != null) {
+                                KnobBandCard(i, band, selected = i == eq.selected, vm = vm, modifier = Modifier.weight(1f))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
-            ShapeDropdown(band.type) { type -> vm.edit(index) { it.copy(type = type) } }
+        }
+    }
+}
+
+/**
+ * One band as a raised card: badge, reset and bypass, shape and delete, a large gain knob with its value,
+ * and small frequency and Q knobs. The selected card gets a coloured outline and glow. It recomposes only when
+ * its own band (or its selected flag) changes.
+ */
+@Composable
+fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
+    val colour = Color(bandColour(index))
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.background.luminance() > 0.5f
+    val shape = RoundedCornerShape(20.dp)
+    val top = mix(scheme.surfaceContainerHigh, Color.White, if (light) 0.5f else 0.07f)
+    val bottom = mix(scheme.surfaceContainerHigh, Color.Black, if (light) 0.04f else 0.18f)
+    val shadowColour = if (selected) colour else Color.Black
+    val flat = band.gain == 0.0 && band.q == 1.0
+    Box(
+        modifier
+            .shadow(
+                elevation = if (selected) 12.dp else if (light) 4.dp else 6.dp,
+                shape = shape,
+                ambientColor = shadowColour,
+                spotColor = shadowColour,
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                brush = if (selected) {
+                    Brush.verticalGradient(listOf(colour, colour.copy(alpha = 0.55f)))
+                } else {
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = if (light) 0.9f else 0.16f), Color.Transparent))
+                },
+                shape = shape,
+            )
+            .clickable { vm.select(index) },
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BandBadge(index, band.enabled, diameter = 26.dp)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { vm.resetBand(index) }, enabled = !flat, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.RestartAlt, "Reset band ${index + 1} to 0 dB and Q 1.0", Modifier.size(20.dp))
+                }
+                IconButton(onClick = { vm.toggleBypass(index) }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.PowerSettingsNew,
+                        if (band.enabled) "Bypass band ${index + 1}" else "Turn band ${index + 1} on",
+                        Modifier.size(20.dp),
+                        tint = if (band.enabled) colour else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapeChip(band.type, Modifier.weight(1f)) { type -> vm.edit(index) { it.copy(type = type) } }
+                IconButton(onClick = { vm.remove(index) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Delete, "Delete band ${index + 1}", Modifier.size(20.dp))
+                }
+            }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Gain", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Gain", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Knob(
                     fraction = ((band.gain + GAIN_LIMIT) / (2 * GAIN_LIMIT)).toFloat(),
                     colour = colour, bipolar = true, diameter = 96.dp,
-                    onBegin = vm::beginEdit,
+                    onBegin = { vm.select(index); vm.beginEdit() },
                     onDelta = { dy -> vm.edit(index) { it.copy(gain = (it.gain - dy * 0.15).coerceIn(-GAIN_LIMIT, GAIN_LIMIT)) } },
                     onEnd = vm::endEdit,
                     onReset = { vm.edit(index) { it.copy(gain = 0.0) } },
@@ -259,10 +467,10 @@ fun KnobBandCard(index: Int, band: EqBand, vm: EqEditorViewModel, modifier: Modi
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Freq (Hz)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Freq (Hz)", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     Knob(
                         fraction = logFrac(band.fc, FC_MIN, FC_MAX), colour = colour, bipolar = false, diameter = 52.dp,
-                        onBegin = vm::beginEdit,
+                        onBegin = { vm.select(index); vm.beginEdit() },
                         onDelta = { dy -> vm.edit(index) { it.copy(fc = (it.fc * 2.0.pow(-dy / 60.0)).coerceIn(FC_MIN, FC_MAX)) } },
                         onEnd = vm::endEdit,
                         onReset = { vm.edit(index) { it.copy(fc = 1000.0) } },
@@ -270,16 +478,39 @@ fun KnobBandCard(index: Int, band: EqBand, vm: EqEditorViewModel, modifier: Modi
                     Text(formatHz(band.fc), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Q", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Q", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     Knob(
                         fraction = logFrac(band.q, Q_MIN, Q_MAX), colour = colour, bipolar = false, diameter = 52.dp,
-                        onBegin = vm::beginEdit,
+                        onBegin = { vm.select(index); vm.beginEdit() },
                         onDelta = { dy -> vm.edit(index) { it.copy(q = (it.q * 2.0.pow(-dy / 50.0)).coerceIn(Q_MIN, Q_MAX)) } },
                         onEnd = vm::endEdit,
                         onReset = { vm.edit(index) { it.copy(q = 1.0) } },
                     )
                     Text(formatQ(band.q), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
                 }
+            }
+        }
+    }
+}
+
+/** The shape as a small pill that opens a menu (fits a narrow card). */
+@Composable
+private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            onClick = { open = true },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+        ) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(shapeName(type), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            BAND_TYPES.forEach { t ->
+                DropdownMenuItem(text = { Text(shapeName(t)) }, onClick = { onSelect(t); open = false })
             }
         }
     }

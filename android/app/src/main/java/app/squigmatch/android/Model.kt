@@ -201,7 +201,13 @@ data class DeviceInfoDto(
 
 /** `hw_read`: the active slot (null if the device can't say), its EQ in the editor's shape, the device's pre-gain. */
 @Serializable
-data class HwReadDto(val slot: Int? = null, val eq: EqDocument = EqDocument(), val pregain: Double = 0.0)
+data class HwReadDto(
+    val slot: Int? = null,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+)
 
 /** `hw_fit`: what the device would store, and what had to change. */
 @Serializable
@@ -221,6 +227,8 @@ data class HwRestoreDto(
     val slot: Int = 0,
     val verified: Boolean = false,
     val diffs: List<String> = emptyList(),
+    /** The active slot read back after the restore (and the optional re-activation); null if the device can't say. */
+    val active: Int? = null,
 )
 
 @Serializable

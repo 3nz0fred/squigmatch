@@ -14,8 +14,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.DeviceInfoDto
 import app.squigmatch.android.Engine
+import app.squigmatch.android.EqBandDto
 import app.squigmatch.android.EqDocument
-import app.squigmatch.android.HwFitDto
 import app.squigmatch.android.HwReadDto
 import app.squigmatch.android.HwRestoreDto
 import app.squigmatch.android.HwWriteDto
@@ -31,6 +31,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** One attached USB device with a HID interface, as the engine's registry sees it. */
 data class AttachedDevice(
@@ -41,13 +44,22 @@ data class AttachedDevice(
     /** `hw_identify`'s JSON, passed back to every other call. Empty until [permitted] (names need permission). */
     val raw: String,
     val info: DeviceInfoDto,
+    /** Looks like a DAC, dongle or headset (the rest is hidden unless "Show all USB devices" is on). */
+    val audio: Boolean = true,
 ) {
     val title: String
         get() = info.product.ifBlank { "USB device %04X:%04X".format(usb.vendorId, usb.productId) }
+
+    val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio)
 }
 
-/** A write waiting for the user's yes: what will be stored (after fitting) and what had to change. */
-data class WriteConfirm(val label: String, val doc: EqDocument, val fit: HwFitDto, val slot: Int, val slotName: String)
+/** The fit preview waiting for the user's choice: what will be stored (after fitting) and how far it is from the ask. */
+data class PlanUi(
+    val label: String,
+    val plan: HwPlanDto,
+    val slot: Int,
+    val slotName: String,
+)
 
 /** What a finished write or restore tells the user. */
 data class DeviceOutcome(
@@ -58,40 +70,75 @@ data class DeviceOutcome(
     val detail: String = "",
 )
 
+/** A question waiting for yes or no. */
+sealed interface DeviceAsk {
+    data class Reset(val slot: Int) : DeviceAsk
+    data object Restore : DeviceAsk
+}
+
 data class DeviceUi(
+    /** Every USB device with a HID interface; [visible] is what the screen lists. */
     val devices: List<AttachedDevice> = emptyList(),
+    val showAll: Boolean = false,
     val selected: String? = null,
     val scanned: Boolean = false,
+    /** A USB conversation is running (its label). Only user actions set this; a background scan never does. */
     val busy: String? = null,
+    /** The fit preview is being computed (its label). Needs no USB device. */
+    val planning: String? = null,
     val read: HwReadDto? = null,
+    /** "HH:mm" of the last read. */
+    val readAt: String? = null,
     val activeSlot: Int? = null,
-    val targetSlot: Int? = null,
+    /** The slot whose EQ the chart shows (and the one Write goes to, when it can be written). */
+    val shownSlot: Int? = null,
+    val compare: Set<Int> = emptySet(),
+    val known: Map<Int, KnownSlotDto> = emptyMap(),
+    val freqs: List<Double> = emptyList(),
     val dac: JsonObject = JsonObject(emptyMap()),
-    val confirm: WriteConfirm? = null,
+    val plan: PlanUi? = null,
+    val ask: DeviceAsk? = null,
     val outcome: DeviceOutcome? = null,
     val message: String? = null,
     /** Text for the screen to put on the clipboard (once), then [DeviceViewModel.clipboardDone]. */
     val clipboardOut: String? = null,
+    val undo: UndoStack = UndoStack(),
 ) {
-    val device: AttachedDevice? get() = devices.firstOrNull { it.name == selected }
+    val visible: List<AttachedDevice> get() = if (showAll) devices else devices.filter { it.audio }
+    val device: AttachedDevice? get() = visible.firstOrNull { it.name == selected }
+    val working: Boolean get() = busy != null || planning != null
+    val undoTop: UndoEntry? get() = device?.info?.key?.let { undo.top(it) }
 }
 
 /** The slot a write should go to by default: the active one if it is writable, else the first writable. */
 fun defaultTargetSlot(info: DeviceInfoDto, active: Int?): Int? =
     info.slots.firstOrNull { it.id == active && it.writable }?.id ?: info.slots.firstOrNull { it.writable }?.id
 
+/** The slot Write goes to: the shown one when it is writable, else the default. */
+fun targetSlot(info: DeviceInfoDto, shown: Int?, active: Int?): Int? =
+    info.slots.firstOrNull { it.id == shown && it.writable }?.id ?: defaultTargetSlot(info, active)
+
+/** The EQ that makes a slot flat: one peak of 0 dB (a device with no bands at all would not accept an empty write). */
+fun flatEqDocument(): EqDocument = EqDocument(0.0, listOf(EqBandDto("PK", 1000.0, 0.0, 1.0, true)))
+
 /**
  * The Device EQ screen's state. USB permission, attach and detach come in through a broadcast receiver; every
  * engine and USB call runs on [Dispatchers.IO], one at a time (a [Mutex]), because a device answers one
  * conversation at a time. A UsbHidTransport is opened per operation and closed after it.
+ *
+ * A scan of the USB list ([refresh]) changes the state only when it found something different, and never marks the
+ * screen busy, so a scan can't disable controls or close menus and sheets that are open.
  */
 class DeviceViewModel(app: Application) : AndroidViewModel(app) {
-    private val _ui = MutableStateFlow(DeviceUi())
+    private val prefs = app.getSharedPreferences("device_eq", Context.MODE_PRIVATE)
+    private val _ui = MutableStateFlow(DeviceUi(showAll = prefs.getBoolean(SHOW_ALL, false)))
     val ui: StateFlow<DeviceUi> = _ui.asStateFlow()
 
     private val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
     private val lock = Mutex()
     private var scanJob: Job? = null
+    /** Device name + identity already read automatically once, so a scan doesn't read it again. */
+    private var autoRead: String? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
@@ -113,7 +160,10 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ devices
 
-    /** Lists the attached USB devices that have a HID interface and asks the engine what each one is. */
+    /**
+     * Lists the attached USB devices that have a HID interface and asks the engine what each one is. Safe to call as
+     * often as you like (for a poll): when nothing changed, the UI state is left exactly as it was.
+     */
     fun refresh() {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -124,23 +174,29 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                         .map { describe(engine, it) }
                 } catch (e: Exception) {
                     say(e.message ?: "Couldn't list the USB devices.")
-                    emptyList()
+                    null
                 }
-            }
+            } ?: return@launch
+            var changed = false
             _ui.update { old ->
-                val keep = old.selected?.takeIf { s -> found.any { it.name == s } }
-                    ?: found.singleOrNull { it.permitted && it.info.supported }?.name
-                val changed = keep != old.selected || old.device?.raw != found.firstOrNull { it.name == keep }?.raw
-                old.copy(
-                    devices = found, selected = keep, scanned = true,
-                    read = if (changed) null else old.read,
-                    activeSlot = if (changed) null else old.activeSlot,
-                    targetSlot = if (changed) null else old.targetSlot,
-                    dac = if (changed) JsonObject(emptyMap()) else old.dac,
-                )
+                if (old.scanned && sameDevices(old.devices.map { it.sig }, found.map { it.sig })) return@update old
+                changed = true
+                val shown = if (old.showAll) found else found.filter { it.audio }
+                val keep = old.selected?.takeIf { s -> shown.any { it.name == s } }
+                    ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
+                val identityChanged = keep != old.selected ||
+                    old.device?.raw != shown.firstOrNull { it.name == keep }?.raw
+                val next = old.copy(devices = found, selected = keep, scanned = true)
+                if (identityChanged) next.forgetDevice() else next
             }
+            if (changed) onDeviceSelected()
         }
     }
+
+    private fun DeviceUi.forgetDevice() = copy(
+        read = null, readAt = null, activeSlot = null, shownSlot = null, compare = emptySet(), known = emptyMap(),
+        freqs = emptyList(), dac = JsonObject(emptyMap()), plan = null, ask = null,
+    )
 
     private fun describe(engine: Engine, d: UsbDevice): AttachedDevice {
         val permitted = usb.hasPermission(d)
@@ -155,12 +211,48 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             ""
         }
         val info = if (raw.isEmpty()) DeviceInfoDto(vid = d.vendorId, pid = d.productId) else parseDeviceInfo(raw)
-        return AttachedDevice(d, d.deviceName, permitted, raw, info)
+        // Without permission there is no product name: the registry still knows its ids, and a USB audio-class
+        // interface says "DAC or headset" on its own.
+        val audio = UsbHidTransport.hasAudioInterface(d) ||
+            engine.hwAudio(raw.ifEmpty { engine.hwIdentify(d.vendorId, d.productId, "", "", "") })
+        return AttachedDevice(d, d.deviceName, permitted, raw, info, audio)
+    }
+
+    /** What to do once a device is selected: show what the engine remembers of its slots, and read it once. */
+    private fun onDeviceSelected() {
+        val d = _ui.value.device ?: return
+        if (!d.permitted || !d.info.supported) return
+        viewModelScope.launch {
+            val known = io { it.hwKnown(d.raw) }
+            if (known != null) {
+                _ui.update { u ->
+                    if (u.device?.raw != d.raw) u
+                    else u.copy(known = known.slots.associateBy { it.slot }, freqs = u.freqs.ifEmpty { known.freqs })
+                }
+            }
+        }
+        val id = d.name + d.raw
+        if (autoRead != id) {
+            autoRead = id
+            read()
+        }
     }
 
     fun select(device: AttachedDevice) {
         if (_ui.value.selected == device.name) return
-        _ui.update { it.copy(selected = device.name, read = null, activeSlot = null, targetSlot = null, dac = JsonObject(emptyMap())) }
+        _ui.update { it.copy(selected = device.name).forgetDevice() }
+        onDeviceSelected()
+    }
+
+    fun setShowAll(on: Boolean) {
+        prefs.edit().putBoolean(SHOW_ALL, on).apply()
+        _ui.update { old ->
+            val next = old.copy(showAll = on)
+            val keep = old.selected?.takeIf { s -> next.visible.any { it.name == s } }
+                ?: next.visible.singleOrNull { it.permitted && it.info.supported }?.name
+            if (keep != old.selected) next.copy(selected = keep).forgetDevice() else next
+        }
+        onDeviceSelected()
     }
 
     /** Shows Android's "Allow SquigMatch to access this USB device?" dialog; the answer arrives as a broadcast. */
@@ -172,44 +264,107 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         usb.requestPermission(device.usb, pending)
     }
 
-    fun setTarget(slot: Int) = _ui.update { it.copy(targetSlot = slot) }
+    // ------------------------------------------------------------------ slots on screen
+
+    /** Tapping a slot card: show its EQ on the chart. */
+    fun show(slot: Int) = _ui.update { it.copy(shownSlot = slot) }
+
+    fun toggleCompare(slot: Int) = _ui.update { it.copy(compare = if (slot in it.compare) it.compare - slot else it.compare + slot) }
 
     // ------------------------------------------------------------------ operations on the selected device
 
     /** Reads the active slot and its EQ (and the DAC settings, if the device has any). */
     fun read() = operate("Reading…") { d, t -> readInto(d, t) }
 
-    /** Makes the target slot the active one, then reads it. */
-    fun activate() {
-        val slot = _ui.value.targetSlot ?: return
+    /** Makes [slot] the active one, then reads it. */
+    fun activate(slot: Int, record: Boolean = true) {
+        val prev = _ui.value.activeSlot
+        val info = _ui.value.device?.info ?: return
         operate("Switching…") { d, t ->
             Engine.get(getApplication()).hwSelect(t, d.raw, slot)
-            readInto(d, t)
+            readInto(d, t, show = slot)
+            if (record && prev != null && prev != slot) {
+                pushUndo(d, backToText(prev, info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
+            }
         }
     }
 
-    fun setEnabled(on: Boolean) = operate(if (on) "Turning the EQ on…" else "Turning the EQ off…") { d, t ->
-        Engine.get(getApplication()).hwEnable(t, d.raw, on)
-        readInto(d, t)
-    }
-
-    fun restore() = operate("Restoring the backup…") { d, t ->
-        val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw)
-        val name = d.info.slots.firstOrNull { it.id == r.slot }?.name ?: "slot ${r.slot}"
-        _ui.update {
-            it.copy(
-                outcome = DeviceOutcome(
-                    title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
-                    verified = r.verified, diffs = r.diffs, detail = "The last backup was written back to $name.",
-                ),
-            )
+    fun setEnabled(on: Boolean, record: Boolean = true) {
+        val prev = _ui.value.activeSlot
+        val info = _ui.value.device?.info ?: return
+        operate(if (on) "Turning the EQ on…" else "Turning the EQ off…") { d, t ->
+            val r = Engine.get(getApplication()).hwEnable(t, d.raw, on)
+            readInto(d, t, show = r.slot)
+            if (record) {
+                if (prev != null && r.slot != null && prev != r.slot) {
+                    pushUndo(d, backToText(prev, info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
+                } else {
+                    pushUndo(d, if (on) "turn the EQ back off" else "turn the EQ back on", UndoAction.SetEnabled(!on))
+                }
+            }
         }
-        readInto(d, t)
     }
 
-    fun setDac(name: String, valueJson: String) = operate("Changing $name…") { d, t ->
-        val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
-        _ui.update { it.copy(dac = dac) }
+    fun askRestore() = _ui.update { it.copy(ask = DeviceAsk.Restore) }
+
+    fun askReset() {
+        val s = _ui.value.let { u -> u.device?.info?.let { targetSlot(it, u.shownSlot, u.activeSlot) } } ?: return say("This device has no slot that can be written.")
+        _ui.update { it.copy(ask = DeviceAsk.Reset(s)) }
+    }
+
+    fun dismissAsk() = _ui.update { it.copy(ask = null) }
+
+    fun confirmAsk() {
+        val a = _ui.value.ask ?: return
+        _ui.update { it.copy(ask = null) }
+        when (a) {
+            DeviceAsk.Restore -> restore()
+            is DeviceAsk.Reset -> {
+                val info = _ui.value.device?.info ?: return
+                doWrite("A flat EQ", flatEqDocument(), a.slot, slotName(info, a.slot))
+            }
+        }
+    }
+
+    private fun restore(thenSlot: Int? = null, label: String = "Restoring the backup…", detail: String? = null) =
+        operate(label) { d, t ->
+            val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
+            val name = slotName(d.info, r.slot)
+            _ui.update {
+                it.copy(
+                    outcome = DeviceOutcome(
+                        title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
+                        verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
+                    ),
+                )
+            }
+            readInto(d, t, show = r.active ?: r.slot)
+        }
+
+    fun setDac(name: String, valueJson: String, record: Boolean = true) {
+        val old = _ui.value.dac[name]
+        operate("Changing $name…") { d, t ->
+            val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
+            _ui.update { it.copy(dac = dac) }
+            if (record && old != null) pushUndo(d, "set $name back", UndoAction.DacBack(name, old.toString()))
+        }
+    }
+
+    /** Undoes the last device action on the selected device. Undoing is never itself recorded. */
+    fun undo() {
+        val u = _ui.value
+        val top = u.undoTop ?: return
+        if (u.working) return
+        _ui.update { it.copy(undo = it.undo.without(top)) }
+        when (val a = top.action) {
+            is UndoAction.GoBackTo -> {
+                val info = u.device?.info ?: return
+                if (a.slot == info.disabledSlot) setEnabled(false, record = false) else activate(a.slot, record = false)
+            }
+            is UndoAction.SetEnabled -> setEnabled(a.on, record = false)
+            is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false)
+            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.")
+        }
     }
 
     /** Puts the interface and packet report on the clipboard (the screen does the copying). */
@@ -221,67 +376,88 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The EQ last read from the device as Equalizer APO text, for the clipboard. */
+    /** The EQ of the shown slot (or the last read) as Equalizer APO text, for the clipboard. */
     fun copyEq() {
-        val read = _ui.value.read ?: return say("Read the device first.")
+        val doc = shownEq() ?: return say("Read the device first.")
         viewModelScope.launch {
-            val json = Engine.json.encodeToString(EqDocument.serializer(), read.eq.copy(warnings = emptyList()))
+            val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
             val text = io { it.eqExport(json, "apo") }?.text
             if (text != null) _ui.update { it.copy(clipboardOut = text) }
         }
+    }
+
+    /** The shown slot's EQ if known, else null. */
+    fun shownEq(): EqDocument? = _ui.value.let { u ->
+        val s = u.shownSlot ?: u.activeSlot
+        if (s != null && s == u.activeSlot) u.read?.eq else s?.let { u.known[it]?.eq }
     }
 
     fun clipboardDone() = _ui.update { it.copy(clipboardOut = null) }
 
     // ------------------------------------------------------------------ writing
 
-    /** The editor's EQ: fit it to the device, then ask the user to confirm. */
-    fun writeEditor(doc: EqDocument) = prepare("The EQ editor's EQ") { doc }
+    /** The editor's EQ: preview the fit, then ask. [slot] defaults to the shown slot. */
+    fun writeEditor(doc: EqDocument, slot: Int? = null) = prepare("The EQ editor's EQ", slot) { doc }
 
-    /** The current fit of [kind] ("iem" or "headphone"). */
-    fun writeFit(kind: String) = prepare("The current fit") { it.eqFromFit(kind) }
+    /** The last fit of [kind] ("iem" or "headphone"). */
+    fun writeFit(kind: String, slot: Int? = null) {
+        val what = if (kind == "iem") "IEM" else "headphone"
+        prepare("The last $what fit", slot) { engine ->
+            val doc = engine.eqFromFit(kind)
+            if (doc.bands.isEmpty()) throw Engine.EngineError("There is no $what fit yet. Fit one on the main page first.")
+            doc
+        }
+    }
 
     /** EQ text from the clipboard (APO or AutoEQ). */
-    fun writePasted(text: String) = prepare("The pasted EQ") { engine ->
+    fun writePasted(text: String, slot: Int? = null) = prepare("The pasted EQ", slot) { engine ->
         val doc = engine.eqFromText(text)
         if (doc.bands.isEmpty() && doc.preamp == 0.0) throw Engine.EngineError("The clipboard has no EQ in it.")
         doc
     }
 
-    private fun prepare(label: String, source: (Engine) -> EqDocument) {
-        val d = _ui.value.device ?: return
-        val slot = _ui.value.targetSlot ?: return say("This device has no slot that can be written.")
-        val slotName = d.info.slots.firstOrNull { it.id == slot }?.name ?: "slot $slot"
+    private fun prepare(label: String, slot: Int?, source: (Engine) -> EqDocument) {
+        val u = _ui.value
+        val d = u.device ?: return
+        if (u.working) return
+        val target = slot ?: targetSlot(d.info, u.shownSlot, u.activeSlot) ?: return say("This device has no slot that can be written.")
+        val name = slotName(d.info, target)
         viewModelScope.launch {
-            _ui.update { it.copy(busy = "Checking the EQ against the device…") }
-            val fit = io { engine ->
+            _ui.update { it.copy(planning = "Fitting to the device…") }
+            val planUi = io { engine ->
                 val doc = source(engine).copy(warnings = emptyList())
-                val fit = engine.hwFit(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw)
-                WriteConfirm(label, doc, fit, slot, slotName)
+                if (doc.bands.isEmpty()) throw Engine.EngineError("There is nothing to write: add a band first.")
+                PlanUi(label, engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw), target, name)
             }
-            _ui.update { it.copy(busy = null, confirm = fit ?: it.confirm) }
+            _ui.update { it.copy(planning = null, plan = planUi ?: it.plan) }
         }
     }
 
-    fun cancelWrite() = _ui.update { it.copy(confirm = null) }
+    fun cancelWrite() = _ui.update { it.copy(plan = null) }
 
-    /** The user said yes: back up the slot, write, read back and compare. */
+    /** The user said yes to the preview: back up the slot, write what the device would store, read back, compare. */
     fun confirmWrite() {
-        val c = _ui.value.confirm ?: return
-        _ui.update { it.copy(confirm = null) }
-        operate("Writing to ${c.slotName}…") { d, t ->
-            val json = Engine.json.encodeToString(EqDocument.serializer(), c.doc)
-            val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, c.slot)
+        val c = _ui.value.plan ?: return
+        _ui.update { it.copy(plan = null) }
+        doWrite(c.label, c.plan.eq, c.slot, c.slotName)
+    }
+
+    private fun doWrite(label: String, doc: EqDocument, slot: Int, slotName: String) {
+        val prevActive = _ui.value.activeSlot
+        operate("Writing to $slotName…") { d, t ->
+            val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
+            val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, slot)
             _ui.update {
                 it.copy(
                     outcome = DeviceOutcome(
                         title = if (w.verified) "Written and verified" else "Written, but the read-back differs",
                         verified = w.verified, diffs = w.diffs, warnings = w.warnings,
-                        detail = "${c.label} is now in ${c.slotName}. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
+                        detail = "$label is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
                     ),
                 )
             }
-            readInto(d, t)
+            readInto(d, t, show = slot)
+            pushUndo(d, "put back what $slotName held before the write", UndoAction.RestoreBackup(prevActive))
         }
     }
 
@@ -293,14 +469,25 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ plumbing
 
-    private fun readInto(d: AttachedDevice, t: UsbHidTransport) {
+    private fun slotName(info: DeviceInfoDto, id: Int): String =
+        if (id == info.disabledSlot) "EQ off" else info.slots.firstOrNull { it.id == id }?.name ?: "slot $id"
+
+    private fun pushUndo(d: AttachedDevice, text: String, action: UndoAction) =
+        _ui.update { it.copy(undo = it.undo.push(UndoEntry(d.info.key, text, action))) }
+
+    /** Reads the device (which also makes the engine remember the active slot) and updates the screen. */
+    private fun readInto(d: AttachedDevice, t: UsbHidTransport, show: Int? = null) {
         val engine = Engine.get(getApplication())
         val r = engine.hwRead(t, d.raw)
         val dac = try { engine.hwDac(t, d.raw) } catch (_: Exception) { JsonObject(emptyMap()) }
+        val known = try { engine.hwKnown(d.raw) } catch (_: Exception) { null }
+        val at = SimpleDateFormat("HH:mm", Locale.US).format(Date())
         _ui.update {
+            val keepShown = it.shownSlot?.takeIf { s -> d.info.slots.any { sl -> sl.id == s } }
             it.copy(
-                read = r, activeSlot = r.slot, dac = dac,
-                targetSlot = it.targetSlot ?: defaultTargetSlot(d.info, r.slot),
+                read = r, readAt = at, activeSlot = r.slot, dac = dac, freqs = r.freqs.ifEmpty { it.freqs },
+                known = known?.slots?.associateBy { k -> k.slot } ?: it.known,
+                shownSlot = show ?: keepShown ?: r.slot ?: defaultTargetSlot(d.info, r.slot),
             )
         }
     }
@@ -341,6 +528,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val ACTION_PERMISSION = "app.squigmatch.android.USB_PERMISSION"
+        private const val SHOW_ALL = "show_all_usb"
     }
 }
 
