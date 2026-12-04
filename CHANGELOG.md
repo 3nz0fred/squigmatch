@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.0.2] - 2026-12-04
+
 ### Added
 - Android EQ editor: Reset now spreads the bands evenly from 20 Hz to 20 kHz like Windows (the old reset is "Zero
   all gains" in Tools), plus Clear all bands, and "At frequency…" to add a band at a typed frequency (20 Hz to
@@ -550,7 +552,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.2...HEAD
+[9.0.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.2
 [9.0.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.1
 [9.0.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.0
 [8.6.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v8.6.0-beta.1
