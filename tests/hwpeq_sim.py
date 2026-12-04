@@ -18,7 +18,7 @@ def reply(cmd, data, seq=1):
 
 class SimFiio:
     def __init__(self, active=7, bands=None, pregain=0.0, out_of_order=False, on_write=None, fixed_count=None,
-                 present=None, lose_replies=0):
+                 present=None, lose_replies=0, echo_slot=False):
         flat = [HwBand("PK", 1000.0, 0.0, 1.0)]
         self.saved = {active: HwEq(tuple(bands or flat), pregain)}
         self.active = active
@@ -34,6 +34,9 @@ class SimFiio:
             self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * fixed_count)[:fixed_count]
             self.count = fixed_count
             self.saved[active] = HwEq(tuple(self.ram), pregain)
+        # like the SnowSky Melody: GET 0x16 answers the first data byte of the previous reply or SET, not the slot
+        self.echo_slot = echo_slot
+        self._last_byte = active
         self.lose_replies = lose_replies   # this many GET replies go missing first (a lossy USB link)
         self._held = []
         self.log = []
@@ -47,8 +50,14 @@ class SimFiio:
             self.on_write(cmd, is_set, bytes(data))
         if is_set:
             self._set(cmd, data)
+            if data:
+                self._last_byte = self.active if cmd == 0x16 else data[0]   # the SET's echo
             return []
         out = self._get(cmd, data)
+        if self.echo_slot and out:
+            if cmd == 0x16:
+                out = [(7, reply(0x16, [self._last_byte]))]
+            self._last_byte = out[0][1][6]
         if self.lose_replies > 0:
             self.lose_replies -= 1
             return []

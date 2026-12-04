@@ -21,6 +21,15 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   family (FiiO, WalkPlay, KT Micro).
 - Device EQ (PC and Android): a FiiO request that gets no answer is sent once more before giving up, and a reply
   whose check byte doesn't match (CRC-8/MAXIM, now understood) is ignored instead of being read as data.
+- Device EQ, SnowSky Melody: every write reported "active slot: selected 160, device reports 0" (or 255). The
+  Melody's "which slot is playing?" answer just repeats its previous reply, so SquigMatch now only asks right after
+  selecting a slot. Read-all finds the playing slot by its EQ and puts it back.
+- Device EQ, SnowSky Melody: the pre-gain is stored in whole dB with the fraction dropped (-9.5 became -9, a little
+  louder than planned). It is now rounded down to the whole dB before writing.
+- Device EQ: a Q read back up to 1 % off what was written (the Melody stores 6.28 as 6.30) no longer counts as a
+  failed write.
+- Android: importing a fit on the Device EQ page, and sending an EQ from the editor or a preset to the engine,
+  failed with "type" whenever a band was a plain peak: default values were left out of the JSON.
 
 ## [9.0.0] - 2026-12-03
 

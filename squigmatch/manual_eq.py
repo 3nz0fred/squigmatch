@@ -412,7 +412,9 @@ class ManualEq:
 
     @classmethod
     def from_dict(cls, d: dict):
-        bands = [Band(str(b["type"]), float(b["fc"]), float(b["gain"]), float(b["q"]), bool(b.get("enabled", True)))
+        # A field left out takes the Android app's default (EqBandDto): a serializer may omit default values.
+        bands = [Band(str(b.get("type", "PK")), float(b.get("fc", 1000.0)), float(b.get("gain", 0.0)),
+                      float(b.get("q", 1.0)), bool(b.get("enabled", True)))
                  for b in d.get("bands", [])]
         return cls(bands, float(d.get("preamp", 0.0)))
 

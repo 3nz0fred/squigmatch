@@ -371,6 +371,7 @@ def test_melody_eq_off_slot_has_no_bands():
     checks = ("EA", "7C", "5E", "C8", "7E", "E8", "34", "A2", "3E", "A8")
     replies += [f"BB 0B 00 {0x96 + i:02X} 15 08 {i:02X} 00 00 00 00 00 00 00 {checks[i]} EE" for i in range(10)]
     drv = _replay("SNOWSKY Melody", 0x0126, replies)
+    drv.select_slot(240)                     # the Melody's slot answer is only true straight after a select
     assert drv.read_slot() == 240
     eq = drv.read_eq()
     assert eq.bands == () and eq.pregain == 3.0
@@ -415,7 +416,7 @@ def test_damaged_reply_is_dropped_once_the_device_is_known_to_send_checks():
     def responder(rid, payload):
         return [(7, queue.pop(0))] if payload[0] == 0xBB and queue else []
     tr = FakeTransport(responder)
-    drv = FiioDriver(fiio.match(candidate(pid=0x0126, product="SNOWSKY Melody")), tr, sleep=lambda s: None)
+    drv = FiioDriver(fiio.match(candidate()), tr, sleep=lambda s: None)
     assert drv.read_slot() == 0xF0
     assert drv.read_slot() == 0xA0
     assert sum(1 for _rid, p in tr.writes if p[0] == 0xBB) == 3     # one GET resent after the damaged reply
@@ -425,7 +426,7 @@ def test_unchecked_framing_is_still_accepted():
     # a model whose replies don't carry the check byte (all zero here) must keep working
     tr = FakeTransport(lambda rid, p: [(7, bytes([0xBB, 0x0B, 0x00, 0x01, 0x16, 0x01, 0xA0, 0x00, 0xEE]))]
                        if p[0] == 0xBB else [])
-    drv = FiioDriver(fiio.match(candidate(pid=0x0126, product="SNOWSKY Melody")), tr, sleep=lambda s: None)
+    drv = FiioDriver(fiio.match(candidate()), tr, sleep=lambda s: None)
     assert drv.read_slot() == 0xA0
 
 

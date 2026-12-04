@@ -288,3 +288,19 @@ reply in three reached the app, and a KA15 stopped answering after a slot change
 keeps IN requests queued and buffers reports, which is why the same driver code worked on PC. The Android transport
 now does the same: a reader thread keeps one `UsbRequest` queued on the interrupt IN endpoint and buffers every
 report (32, like Windows); reads and drains only take from that buffer and never cancel a transfer.
+
+
+## SnowSky Melody quirks (measured on hardware, 2026-12-04)
+
+- **GET 0x16 doesn't report the active slot.** It answers with the first data byte of the device's previous reply:
+  10 after a count GET, n after a GET of band n, 0xFF after a pre-gain GET when the pre-gain is -9 dB (FF A6). Only
+  straight after a slot select (SET 0x16, whose echo carries the slot) is it true. The driver (`Model.slot_echo`)
+  asks only then and otherwise answers with the slot SquigMatch last selected; when there is none yet, read-all
+  finds the playing slot by matching the EQ that plays against every slot it reads.
+- **Pre-gain is stored in whole dB, the fraction dropped toward 0** (-9.7, -9.5, -9.3 -> -9; -0.5 -> 0;
+  -12.6 -> -12). Writes round down to the whole dB first, so the device never ends up louder than planned.
+- **Q comes back about 0.3 % higher than written** (5.63 -> 5.65, 6.28 -> 6.30), on every write. Read-backs allow
+  1 % in Q on every model.
+- The device acknowledges every SET with an `AA 0A <seq16> <cmd> <len> <data> <crc> EE` echo, and the save (0x19)
+  with a malformed `00 EE <seq>` frame; neither is a GET reply. The sequence number is 16 bits (bytes 2-3).
+- User slots are 160-162 on the tested unit (163-169 are refused with 0xF0); factory presets 0-6.

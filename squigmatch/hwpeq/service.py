@@ -23,6 +23,7 @@ from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq
 
 TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
               "HPQ": "high-pass", "AP": "all-pass"}
+Q_TOLERANCE = 0.01  # relative difference in Q a read-back may show and still count as written
 PREGAIN_STEP = 0.1  # dB; a no-clip pregain is rounded down to this so the rounding can't bring clipping back
 
 
@@ -295,6 +296,8 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
     "dac"}."""
     active = driver.read_slot()
     real = [s for s in info.slots if s.id != info.disabled_slot]
+    if active is None and len(real) > 1 and info.params.get("slot_echo"):
+        return _read_all_find_playing(driver, info, real, report)
     if len(real) <= 1 or active is None:
         # one slot (WalkPlay, KT Micro), or a device that can't say which slot plays: nothing to switch between,
         # and selecting would have side effects (it turns a WalkPlay's EQ on), so just read what plays
@@ -321,6 +324,37 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
                 driver.select_slot(active)   # put back what was playing, whatever happened above
             except DeviceUnsupported:
                 driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
+    return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
+            "dac": driver.dac_settings()}
+
+
+def _eq_distance(a: HwEq, b: HwEq) -> float:
+    """How far apart two EQs are (0 when identical): differences in band count, type, octaves, dB and Q."""
+    d = abs(len(a.bands) - len(b.bands)) * 100.0 + abs(a.pregain - b.pregain)
+    for x, y in zip(a.bands, b.bands):
+        d += (x.type != y.type) * 100.0 + abs(math.log2(max(x.fc, 1.0) / max(y.fc, 1.0))) * 10.0
+        d += abs(x.gain - y.gain) + abs(x.q - y.q)
+    return d
+
+
+def _read_all_find_playing(driver, info: DeviceInfo, real, report=None) -> dict:
+    """read_all_slots for a model that can't say which slot plays (SnowSky Melody, before SquigMatch has selected
+    one): read what plays now, then every slot, and select again the slot holding that EQ (the closest one if none
+    matches exactly), so the sound ends as it started."""
+    playing = driver.read_eq()
+    eqs, missing = {}, []
+    for n, s in enumerate(real, 1):
+        if report:
+            report(f"Reading {s.name} ({n} of {len(real)})…")
+        driver.select_slot(s.id)
+        got = driver.read_slot()
+        if got is not None and got != s.id:
+            missing.append(s.id)
+            continue
+        eqs[s.id] = driver.read_eq()
+    if eqs:
+        back = min(eqs, key=lambda sid: _eq_distance(playing, eqs[sid]))
+        driver.select_slot(back)
     return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
             "dac": driver.dac_settings()}
 
@@ -385,6 +419,10 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
     def tol(step):
         return step if step > 0 else 1e-6
 
+    def q_tol(q):
+        # Q is a shape, not a level: 1 % is inaudible, and some models store it slightly off (Melody: +0.3 %)
+        return max(tol(p.q_step), abs(q) * Q_TOLERANCE)
+
     extra = got.bands[len(wanted.bands):]
     # a model with a fixed band count keeps the rest of its bands, written flat: they change nothing
     padded = len(got.bands) > len(wanted.bands) and all(abs(b.gain) <= tol(p.gain_step) / 2 for b in extra)
@@ -394,9 +432,10 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
         wgain = w.gain if w.enabled else 0.0
         if w.type != g.type:
             diffs.append(f"band {i} type: wrote {w.type}, device has {g.type}")
-        for what, a, b, step, unit in (("frequency", w.fc, g.fc, p.fc_step, " Hz"), ("gain", wgain, g.gain, p.gain_step, " dB"),
-                                       ("Q", w.q, g.q, p.q_step, "")):
-            if abs(a - b) > tol(step) + 1e-9:
+        for what, a, b, allowed, unit in (("frequency", w.fc, g.fc, tol(p.fc_step), " Hz"),
+                                          ("gain", wgain, g.gain, tol(p.gain_step), " dB"),
+                                          ("Q", w.q, g.q, q_tol(w.q), "")):
+            if abs(a - b) > allowed + 1e-9:
                 diffs.append(f"band {i} {what}: wrote {a:g}{unit}, device has {b:g}{unit}")
     if abs(wanted.pregain - got.pregain) > tol(max(p.gain_step, pregain_step(info))) + 1e-9:
         diffs.append(f"pre-gain: wrote {wanted.pregain:g} dB, device has {got.pregain:g} dB")
@@ -405,9 +444,11 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
 
 def _write_and_verify(driver, info: DeviceInfo, eq: HwEq, slot: int) -> tuple[list[str], HwEq]:
     driver.write_eq(eq, slot)
+    # The slot first: write_eq ends by selecting it, and some models (SnowSky Melody) only answer the slot
+    # question truthfully straight after a select.
+    active = driver.read_slot()
     got = driver.read_eq()
     diffs = compare_eq(eq, got, info)
-    active = driver.read_slot()
     if active is not None and active != slot:
         diffs.append(f"active slot: selected {slot}, device reports {active}")
     return diffs, got

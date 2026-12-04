@@ -13,11 +13,17 @@ Wire format (payload after the HID report id, all numbers big-endian):
 byte before it, confirmed on KA15 and SnowSky Melody captures (tests/test_hwpeq_fiio.py has them as golden vectors).
 Replies are matched by command (and band index), never by order: devices answer GETs in any order. A GET that gets
 no answer is sent once more (GETs change nothing on the device), then the read fails.
+
+SnowSky Melody quirks (measured on hardware, 2026-12-04): GET 0x16 doesn't report the active slot, it repeats the
+first data byte of the device's previous reply (10 after a count GET, n after band n, 0xFF after a pre-gain of
+-9 dB); it is only true straight after a slot select. Pre-gain is stored in whole dB, the fraction dropped
+(-9.5 -> -9), and a Q comes back about 0.3 % higher than written.
 Only commands listed in the research doc are ever sent: 0x15 0x16 0x17 0x18 0x19/0x21 0x1A. 0x1B (reset) and
 0x1C (reset all) are never sent.
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -28,6 +34,10 @@ from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
                     device_key)
 from .registry import unsupported
+
+# The slot SquigMatch last selected on each device (key -> slot id), for models whose slot query can't be trusted
+# (Model.slot_echo). Process-wide because every operation opens a new transport and driver.
+_last_selected: dict[str, int] = {}
 
 FAMILY = "fiio"
 FIIO_VIDS = (0x2972, 0x0A12)  # 0x0A12 is the CSR/Qualcomm id some FiiO Bluetooth parts use: matched by name only
@@ -175,6 +185,8 @@ class Model:
     switch_cmd: int | None = None  # explicit on/off command (K13 only)
     verified: bool = False    # real capture exists in devicePEQ
     note: str = ""
+    pregain_step: float = 0.1  # dB the device stores pre-gain in; it drops the rest, so writes round down to it
+    slot_echo: bool = False   # GET 0x16 echoes the previous reply instead of the active slot (see module doc)
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
@@ -186,7 +198,8 @@ MODELS = (
           factory=FACTORY_KA17, verified=True,
           note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
     Model("FiiO QX13", pids=(0x0128,), tokens=("QX13",), gain=(-24.0, 12.0), users=USERS_B, off=240, verified=True),
-    Model("SnowSky Melody", pids=(0x0126,), tokens=("MELODY",), users=USERS_B, off=240, verified=True),
+    Model("SnowSky Melody", pids=(0x0126,), tokens=("MELODY",), users=USERS_B, off=240, verified=True,
+          pregain_step=1.0, slot_echo=True),
     Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11", "JIEZI"), report_id=2, bands=5,
           note="JA11's slot ids aren't confirmed, and its 'EQ off' slot isn't known."),
     Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
@@ -234,7 +247,8 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
     return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types, slots=slots,
                       disabled_slot=m.off, pregain_range=m.gain, note=m.note,
-                      params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd})
+                      params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
+                              "pregain_step": m.pregain_step, "slot_echo": m.slot_echo})
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:
@@ -260,12 +274,17 @@ class FiioDriver(Driver):
         # Set once a reply's check byte has matched: from then on a reply whose check fails is dropped as damaged.
         # Until then nothing is rejected, so a model that frames replies differently still works.
         self._checked = False
+        self._slot_echo = bool(info.params.get("slot_echo"))
+        self._slot_fresh = False       # the last command was a slot select, so a slot_echo device's answer is true
 
     # -- plumbing
     def _set(self, cmd: int, data: bytes = b"") -> None:
+        self._slot_fresh = cmd == CMD_SLOT
         self.transport.write(self._rid, set_packet(cmd, data))
 
     def _get(self, cmd: int, data: bytes = b"") -> None:
+        if cmd != CMD_SLOT:
+            self._slot_fresh = False
         self.transport.write(self._rid, get_packet(cmd, data))
 
     def _drain(self) -> None:
@@ -324,9 +343,16 @@ class FiioDriver(Driver):
 
     # -- reading
     def read_slot(self) -> int | None:
+        """The active slot. On a slot_echo model only the answer straight after a select is true: otherwise this is
+        the slot SquigMatch last selected on the device, or None when it hasn't selected one yet."""
+        if self._slot_echo and not self._slot_fresh:
+            return _last_selected.get(self.info.key)
         self._drain()
         (slot,) = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"))
-        return self._need(slot, 1, "slot")[0]
+        slot = self._need(slot, 1, "slot")[0]
+        if self._slot_echo:
+            _last_selected[self.info.key] = slot
+        return slot
 
     def read_eq(self) -> HwEq:
         self._drain()
@@ -374,8 +400,10 @@ class FiioDriver(Driver):
         self._check(eq, slot)
         bands = list(eq.bands) or [HwBand("PK", 1000.0, 0.0, 1.0)]  # a device always keeps at least one band
         packets = [band_packet(i, b) for i, b in enumerate(bands)]  # encode everything before sending anything
+        step = float(self.info.params.get("pregain_step", 0.1))
+        pregain = math.floor(eq.pregain / step + 1e-9) * step   # down: the device drops the rest, toward 0 dB
         self._drain()
-        self._set(CMD_PREGAIN, encode_gain(eq.pregain))
+        self._set(CMD_PREGAIN, encode_gain(pregain))
         self._set(CMD_COUNT, bytes([len(bands)]))
         self._sleep(WAIT_BANDS)
         # Some models (the KA15) keep a fixed number of bands and ignore the count. Bands past the ones written
@@ -383,6 +411,7 @@ class FiioDriver(Driver):
         kept = self._kept_count()
         if kept is not None and len(bands) < kept <= self.info.profile.max_bands:
             packets += [band_packet(i, flat_band(i)) for i in range(len(bands), kept)]
+        self._slot_fresh = False
         for pkt in packets:
             self.transport.write(self._rid, pkt)
         self._sleep(WAIT_BANDS)
@@ -396,6 +425,8 @@ class FiioDriver(Driver):
         if not known:
             raise DeviceUnsupported(f"{self.info.model} has no slot {slot}.")
         self._set(CMD_SLOT, bytes([slot]))
+        if self._slot_echo:
+            _last_selected[self.info.key] = slot
         self._sleep(WAIT_BANDS)
 
     def set_enabled(self, on: bool) -> None:

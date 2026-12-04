@@ -370,3 +370,51 @@ def test_read_all_from_eq_off_puts_eq_off_back():
         sim.saved[sid] = HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0)
     r = service.read_all_slots(d, KA15)
     assert sim.active == 10 and r["slot"] == 10 and 10 not in r["eqs"] and len(r["eqs"]) == 10
+
+
+
+# ---------------------------------------------------------------- SnowSky Melody quirks (measured 2026-12-04)
+MELODY = identify(candidate(pid=0x0126, product="SNOWSKY Melody"))
+FIT = HwEq((HwBand("PK", 1371.0, 1.6, 5.63), HwBand("PK", 13911.0, 6.5, 6.28)), -9.5)
+
+
+def melody_sim(**kw):
+    return driver(info=MELODY, echo_slot=True, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162}, **kw)
+
+
+def test_melody_write_verifies_although_its_slot_answer_echoes():
+    # Before the fix: "active slot: selected 160, device reports 255" (the pre-gain's first byte, FF)
+    d, sim = melody_sim(active=0)
+    sim.saved[160] = HwEq((HwBand("PK", 1000.0, 0.0, 1.0),), 0.0)
+    r = service.write_with_backup(d, MELODY, FIT, 160)
+    assert r["verified"], r["diffs"]
+    assert sim.active == 160
+
+
+def test_melody_pregain_is_rounded_down_to_whole_db():
+    d, sim = melody_sim(active=160)
+    d.write_eq(FIT, 160)
+    assert sim.saved[160].pregain == -10.0      # -9.5 asked; the Melody would drop the .5 and keep -9 (louder)
+    eq, _warnings = service.fit_for_device(FIT.bands, MELODY)
+    assert eq.pregain == int(eq.pregain)
+
+
+def test_a_q_stored_slightly_off_still_verifies():
+    d, sim = melody_sim(active=160)
+    sim.tamper = lambda eq: HwEq(tuple(HwBand(b.type, b.fc, b.gain, round(b.q * 1.003, 2)) for b in eq.bands),
+                                 eq.pregain)
+    r = service.write_with_backup(d, MELODY, FIT, 160)
+    assert r["verified"], r["diffs"]
+    assert service.compare_eq(FIT, HwEq(FIT.bands[:1] + (HwBand("PK", 13911.0, 6.5, 6.5),), -10.0), MELODY)
+
+
+def test_melody_read_all_finds_the_playing_slot_by_its_eq():
+    d, sim = melody_sim(active=161)
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161, 162):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    sim.ram = list(sim.saved[161].bands)
+    assert d.read_slot() is None                 # nothing selected yet: unknown, not the echoed byte
+    r = service.read_all_slots(d, MELODY)
+    assert sim.active == 161 and r["slot"] == 161
+    assert r["missing"] == list(range(163, 170))
+    assert set(r["eqs"]) == {0, 1, 2, 3, 4, 5, 6, 160, 161, 162}

@@ -475,3 +475,12 @@ class SortedInsertAndFullResetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_from_dict_fills_fields_a_serializer_left_out():
+    # The Android app sent default fields out (a "PK" band with no "type"): 9.0.0's fit-import "type" error.
+    from squigmatch.manual_eq import ManualEq
+    eq = ManualEq.from_dict({"bands": [{}, {"fc": 200.0, "gain": -3.0}]})
+    assert [(b.type, b.fc, b.gain, b.q, b.enabled) for b in eq.bands] == [("PK", 1000.0, 0.0, 1.0, True),
+                                                                        ("PK", 200.0, -3.0, 1.0, True)]
+    assert eq.preamp == 0.0
