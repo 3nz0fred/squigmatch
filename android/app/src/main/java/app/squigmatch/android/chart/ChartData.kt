@@ -25,6 +25,7 @@ private val LOG_MAX = log10(FREQ_MAX)
 private val LN2 = ln(2f)
 
 private const val FINITE_EPSILON = 1e-3f
+private const val RANGE_SLACK = 1.02f      // a match range this close to the axis ends is treated as the whole axis
 private const val RANGE_FALLBACK = 15f
 private const val SMALL_TICK_STEP = 5
 private const val MEDIUM_TICK_STEP = 10
@@ -59,6 +60,9 @@ object SeriesKey {
     const val POST = "post"
     const val EQ = "eq"
     const val ERROR = "err"
+
+    /** The reviewers' spread band (not a curve: it has no readout). */
+    const val SPREAD = "spread"
 }
 
 /** A curve the chart knows about: its [key] (see [SeriesKey]) and legend [label]. */
@@ -76,7 +80,9 @@ val CHART_SERIES: List<ChartSeries> = listOf(
 /**
  * All curves on one frequency grid [freqs] (Hz, ascending). Every other array has the same length as
  * [freqs] (in dB) or is null when that curve does not exist. [filterFreqs] are the EQ filters' centre
- * frequencies, drawn as dots on the EQ curve.
+ * frequencies, drawn as dots on the EQ curve. [srcLo]/[srcHi] and [tgtLo]/[tgtHi] are the edges of the reviewers'
+ * spread of a stacked side (null for a single measurement); [matchLo]..[matchHi] is the range the fit matches,
+ * and the chart dims what lies outside it.
  */
 data class ChartData(
     val freqs: FloatArray,
@@ -87,7 +93,19 @@ data class ChartData(
     val eq: FloatArray?,
     val err: FloatArray?,
     val filterFreqs: FloatArray,
+    val srcLo: FloatArray? = null,
+    val srcHi: FloatArray? = null,
+    val tgtLo: FloatArray? = null,
+    val tgtHi: FloatArray? = null,
+    val matchLo: Float = FREQ_MIN,
+    val matchHi: Float = FREQ_MAX,
 ) {
+    /** True when a stacked side has a spread band to draw. */
+    val hasSpread: Boolean get() = (srcLo != null && srcHi != null) || (tgtLo != null && tgtHi != null)
+
+    /** True when the fit's range is narrower than the whole axis, so the rest is dimmed. */
+    val hasDimmedRange: Boolean get() = matchLo > FREQ_MIN * RANGE_SLACK || matchHi < FREQ_MAX / RANGE_SLACK
+
     /** The curve for a [SeriesKey], or null when absent. */
     fun curve(key: String): FloatArray? = when (key) {
         SeriesKey.TARGET -> tgt
@@ -114,6 +132,8 @@ data class ChartData(
         post = post.takeUnless { SeriesKey.POST in hidden },
         eq = eq.takeUnless { SeriesKey.EQ in hidden },
         err = err.takeUnless { SeriesKey.ERROR in hidden },
+        srcLo = srcLo.takeUnless { SeriesKey.SPREAD in hidden }, srcHi = srcHi.takeUnless { SeriesKey.SPREAD in hidden },
+        tgtLo = tgtLo.takeUnless { SeriesKey.SPREAD in hidden }, tgtHi = tgtHi.takeUnless { SeriesKey.SPREAD in hidden },
     )
 
     override fun equals(other: Any?): Boolean {
@@ -121,12 +141,14 @@ data class ChartData(
         if (other !is ChartData) return false
         return freqs.contentEquals(other.freqs) && src.sameAs(other.src) && tgt.sameAs(other.tgt) &&
             tgtRaw.sameAs(other.tgtRaw) && post.sameAs(other.post) && eq.sameAs(other.eq) &&
-            err.sameAs(other.err) && filterFreqs.contentEquals(other.filterFreqs)
+            err.sameAs(other.err) && filterFreqs.contentEquals(other.filterFreqs) && srcLo.sameAs(other.srcLo) &&
+            srcHi.sameAs(other.srcHi) && tgtLo.sameAs(other.tgtLo) && tgtHi.sameAs(other.tgtHi) &&
+            matchLo == other.matchLo && matchHi == other.matchHi
     }
 
     override fun hashCode(): Int {
         var h = freqs.contentHashCode()
-        for (a in listOf(src, tgt, tgtRaw, post, eq, err)) h = 31 * h + (a?.contentHashCode() ?: 0)
+        for (a in listOf(src, tgt, tgtRaw, post, eq, err, srcLo, srcHi, tgtLo, tgtHi)) h = 31 * h + (a?.contentHashCode() ?: 0)
         return 31 * h + filterFreqs.contentHashCode()
     }
 }
@@ -151,6 +173,8 @@ fun lerpChartData(from: ChartData?, to: ChartData?, t: Float): ChartData? {
         post = lerpArray(from.post, to.post, t),
         eq = lerpArray(from.eq, to.eq, t),
         err = lerpArray(from.err, to.err, t),
+        srcLo = lerpArray(from.srcLo, to.srcLo, t), srcHi = lerpArray(from.srcHi, to.srcHi, t),
+        tgtLo = lerpArray(from.tgtLo, to.tgtLo, t), tgtHi = lerpArray(from.tgtHi, to.tgtHi, t),
     )
 }
 
@@ -188,6 +212,18 @@ fun niceRange(arrays: List<FloatArray?>, pad: Float = 3f, step: Float = 5f, minS
         hi = mid + minSpan / 2
     }
     return DbRange(floor(lo / step) * step, ceil(hi / step) * step)
+}
+
+/** Smallest and largest dB span the response chart's zoom allows (the PC app's 1 to 200 dB). */
+const val MIN_DB_SPAN = 1f
+const val MAX_DB_SPAN = 200f
+
+/** [range] zoomed in by [factor] (above 1 zooms in) about its middle; the span stays within 1..200 dB. */
+fun zoomRange(range: DbRange, factor: Float): DbRange {
+    if (factor == 1f || !factor.isFinite() || factor <= 0f) return range
+    val mid = (range.lo + range.hi) / 2
+    val half = (range.span / factor).coerceIn(MIN_DB_SPAN, MAX_DB_SPAN) / 2
+    return DbRange(mid - half, mid + half)
 }
 
 /** +/-limit around 0 dB holding every array, on a multiple of [step], at least [minLim]. */

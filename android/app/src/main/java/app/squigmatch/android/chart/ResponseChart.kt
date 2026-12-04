@@ -64,6 +64,8 @@ private val CHART_GAP = 6.dp
 private val LABEL_BAND = 16.dp
 private val Y_LABEL_GAP = 4.dp
 
+private const val SPREAD_ALPHA = 0.16f   // the reviewers' spread band
+private const val DIM_ALPHA = 0.6f         // how much of the chart outside the matched range is covered
 private const val BAND_ALPHA = 0.25f
 private const val AREA_ALPHA = 0.18f
 private const val ZERO_LINE_ALPHA = 0.8f
@@ -109,6 +111,7 @@ private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
  * @param onZoomGesture called with (anchor 0..1 across the plot, pan as a fraction of the plot width, zoom
  *   factor) while two fingers move on the chart.
  * @param onDoubleTap called when the chart is double-tapped.
+ * @param dbZoom magnification of the response chart's dB axis about its middle (1 = fitted to the curves).
  */
 @Composable
 fun ResponseChart(
@@ -119,6 +122,7 @@ fun ResponseChart(
     freqWindow: Pair<Float, Float>? = null,
     onZoomGesture: ((anchor: Float, pan: Float, zoom: Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
+    dbZoom: Float = 1f,
 ) {
     val painter = ChartPainter(
         colors = colors,
@@ -140,7 +144,7 @@ fun ResponseChart(
             .then(if (onZoomGesture != null) Modifier.pinchGestures(touch, zoomHandler) else Modifier),
     ) {
         val shown = transition.current() ?: return@Canvas
-        with(painter) { drawChart(shown, hidden, cursor.value, window) }
+        with(painter) { drawChart(shown, hidden, cursor.value, window, dbZoom) }
     }
 }
 
@@ -262,19 +266,23 @@ private class ChartPainter(
     private val measurer: TextMeasurer,
     private val labelStyle: TextStyle,
 ) {
-    fun DrawScope.drawChart(full: ChartData, hidden: Set<String>, cursorX: Float?, window: FreqWindow) {
+    fun DrawScope.drawChart(full: ChartData, hidden: Set<String>, cursorX: Float?, window: FreqWindow, dbZoom: Float) {
         val visible = full.without(hidden)
-        val frames = frames(visible, full.hasLowerChart, window)
+        val frames = frames(visible, full.hasLowerChart, window, dbZoom)
         inPlot(frames.response) { drawRegionBands(frames.response) }
         frames.lower?.let { lower -> inPlot(lower) { drawRegionBands(lower) } }
         drawAxes(frames)
         inPlot(frames.response) { drawResponse(frames.response, visible, full.hasTargetPreferences) }
         frames.lower?.let { lower -> inPlot(lower) { drawLower(lower, visible) } }
+        if (visible.hasDimmedRange) {
+            inPlot(frames.response) { dimOutsideRange(frames.response, visible) }
+            frames.lower?.let { lower -> inPlot(lower) { dimOutsideRange(lower, visible) } }
+        }
         drawRegionLabels(frames.response)
         if (cursorX != null && full.freqs.isNotEmpty()) drawCursor(frames, visible, cursorX)
     }
 
-    private fun DrawScope.frames(visible: ChartData, hasLower: Boolean, window: FreqWindow): ChartFrames {
+    private fun DrawScope.frames(visible: ChartData, hasLower: Boolean, window: FreqWindow, dbZoom: Float): ChartFrames {
         val width = size.width
         val left = MARGIN_LEFT.toPx()
         val right = MARGIN_RIGHT.toPx()
@@ -284,7 +292,7 @@ private class ChartPainter(
         val response = PlotFrame(
             width = width, height = split, offsetY = 0f, left = left, right = right,
             top = MARGIN_TOP.toPx(), bottom = if (hasLower) gap else labelBand,
-            range = niceRange(listOf(visible.tgt, visible.tgtRaw, visible.src, visible.post)),
+            range = zoomRange(niceRange(listOf(visible.tgt, visible.tgtRaw, visible.src, visible.post)), dbZoom),
             window = window,
         )
         val lower = if (hasLower) {
@@ -385,8 +393,33 @@ private class ChartPainter(
 
     // -- curves
 
+    /** Covers the part of the plot outside the range the fit matches, so it reads as "not used". */
+    private fun DrawScope.dimOutsideRange(frame: PlotFrame, data: ChartData) {
+        val cover = colors.background.copy(alpha = DIM_ALPHA)
+        val lo = frame.x(data.matchLo).coerceIn(frame.plotLeft, frame.plotRight)
+        val hi = frame.x(data.matchHi).coerceIn(frame.plotLeft, frame.plotRight)
+        if (lo > frame.plotLeft) drawRect(cover, Offset(frame.plotLeft, frame.plotTop), Size(lo - frame.plotLeft, frame.plotHeight))
+        if (hi < frame.plotRight) drawRect(cover, Offset(hi, frame.plotTop), Size(frame.plotRight - hi, frame.plotHeight))
+    }
+
+    /** The area between two curves (a stacked side's reviewers), closed along the top and bottom edges. */
+    private fun DrawScope.drawSpread(frame: PlotFrame, freqs: FloatArray, lo: FloatArray?, hi: FloatArray?, color: Color) {
+        if (lo == null || hi == null) return
+        val low = curvePoints(frame, freqs, lo)
+        val high = curvePoints(frame, freqs, hi)
+        if (low.size < 2 || high.size < 2) return
+        val path = Path().apply {
+            low.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+            for (i in high.indices.reversed()) lineTo(high[i].x, high[i].y)
+            close()
+        }
+        drawPath(path, color.copy(alpha = SPREAD_ALPHA))
+    }
+
     private fun DrawScope.drawResponse(frame: PlotFrame, data: ChartData, showRawTarget: Boolean) {
         val freqs = data.freqs
+        drawSpread(frame, freqs, data.tgtLo, data.tgtHi, colors.target)
+        drawSpread(frame, freqs, data.srcLo, data.srcHi, colors.source)
         data.tgt?.let {
             val path = curvePath(frame, freqs, it)
             drawPath(path, colors.target.copy(alpha = BAND_ALPHA), style = lineStyle(TARGET_BAND_WIDTH.toPx()))

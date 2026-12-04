@@ -38,6 +38,16 @@ class Engine private constructor(private val bridge: PyObject) {
     fun toggleList(kind: String, side: String, name: String): EngineState = parse(call("toggle_list", kind, side, name))
     fun setSettings(kind: String, settings: JsonObject): EngineState =
         parse(call("set_settings", kind, settings.toString()))
+    /** The target curves, standard targets first and starred ones before those. Blocks the first time (network). */
+    fun targetCurves(kind: String, force: Boolean = false): List<CurveEntry> =
+        json.decodeFromString(call("target_curves", kind, force))
+    /** The last list again, in the order the current stars give. Fast. */
+    fun targetCurveList(kind: String): List<CurveEntry> = json.decodeFromString(call("target_curve_list", kind))
+    /** Makes list entry [id] the target. Blocks (downloads the curve). */
+    fun loadCurve(kind: String, id: Int): EngineState = parse(call("load_curve", kind, id))
+    /** Makes a saved target curve (from a profile) the target. Blocks (downloads the curve). */
+    fun loadCurveRef(kind: String, ref: CurveRef): EngineState =
+        parse(call("load_curve_ref", kind, json.encodeToString(CurveRef.serializer(), ref)))
     fun fit(kind: String): FitOutcome = json.decodeFromString(call("fit", kind))
     fun fitProgress(kind: String): FitProgress = json.decodeFromString(call("fit_progress", kind))
     fun stop(kind: String) { bridge.callAttr("stop", kind) }

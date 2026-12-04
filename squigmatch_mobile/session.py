@@ -6,12 +6,14 @@ runs them on a worker thread.
 """
 from __future__ import annotations
 
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from squigmatch import __version__, devices, dsp, export, library, measurements, optimizer, prefs, rigs, squig
+from squigmatch import target_curves
 from squigmatch.dsp import FREQ_GRID
 
 SIDES = ("source", "target")
@@ -27,6 +29,45 @@ FORMATS = {
     "apo": ("ParametricEQ: Poweramp, Equalizer APO, Peace", ""),
     "device": ("Device PEQ table (Qudelix, dongle apps)", "device"),
 }
+
+# The Advanced limits: same keys, defaults and ranges as the PC app's Fit EQ card.
+LIMIT_DEFAULTS = {"min": 20, "max": 16000, "boost": 12.0, "cut": -18.0, "q": 10.0, "rolloff": 8000, "cap": 6.0}
+INT_LIMITS = ("min", "max", "rolloff")
+NORM_AVERAGE, NORM_FREQUENCY = "average", "frequency"
+NORM_HZ_RANGE = (100, 5000)
+ACOUSTIC_RANGES = [
+    ("Sub-bass", 20.0, 60.0), ("Bass", 60.0, 250.0), ("Low mids", 250.0, 500.0), ("Mids", 500.0, 2000.0),
+    ("Presence", 2000.0, 4000.0), ("Treble", 4000.0, 10000.0), ("Air", 10000.0, 20000.0),
+]
+CURVE_KEYS = ("name", "reviewer", "rig", "base_url", "url")
+PREF_RANGES = {"tilt": (-3.0, 3.0), "bass": (-12.0, 12.0), "treble": (-12.0, 12.0), "eargain": (-8.0, 8.0)}
+
+
+def limit_bounds(device) -> dict:
+    """(low, high) of every limit: the PC app's spin-box ranges, the high ends narrowed to the device's."""
+    return {"min": (20, 1000), "max": (2000, 20000), "boost": (1.0, max(1.0, device.gain_max)),
+            "cut": (min(-1.0, device.gain_min), -1.0), "q": (1.0, max(1.0, device.q_max)),
+            "rolloff": (4000, 20000), "cap": (0.0, optimizer.MAX_OUT_GAIN_DB)}
+
+
+def clamp_limit(key: str, value, device):
+    lo, hi = limit_bounds(device)[key]
+    v = max(lo, min(float(value), hi))
+    return int(round(v)) if key in INT_LIMITS else v
+
+
+def clamp_pref(key: str, value) -> float:
+    lo, hi = PREF_RANGES[key]
+    return max(lo, min(float(value), hi))
+
+
+def clean_curve_ref(raw) -> dict | None:
+    """A saved target-curve reference ({name, reviewer, rig, base_url, url}) or None when it isn't one."""
+    if not isinstance(raw, dict) or not raw.get("name"):
+        return None
+    ref = {k: raw.get(k, "") for k in CURVE_KEYS}
+    return ref if all(isinstance(v, str) for v in ref.values()) else None
+
 
 PLACEBO_LINES = [
     (80, "🧪🧪🧪 Maximum placebo: {n} bands. Audiophile-grade confidence, homeopathic-grade effect."),
@@ -70,8 +111,17 @@ class Session:
         self.n_bands = 10
         self.use_shelves = True
         self.max_out = False      # fit as closely as the device allows (optimizer.max_out)
+        self.limits = dict(LIMIT_DEFAULTS)   # the Advanced limits (shown but not used while max_out is on)
+        self.smoothing = True     # fit a smoothed difference
+        self.agreement = True     # weight by reviewer agreement
+        self.norm_mode = NORM_AVERAGE         # how the curves are level-matched
+        self.norm_hz = 1000
+        self.rig_comp = True      # 711 <-> 5128 compensation (IEMs)
+        self.target_curve: dict | None = None  # set when the target is a target curve (an index entry), not an IEM
         self.result: optimizer.OptimizeResult | None = None
         self.filters: list = []      # fitted filters (preference filters are added on top when layering)
+        self.fit_prefs = prefs.Preferences()   # the preferences the fit was made with (or already includes)
+        self.fit_layered = True
 
     # ------------------------------------------------------------------ index & search
     def load_index(self, force=False, progress=None) -> list[dict]:
@@ -104,12 +154,29 @@ class Session:
         """Install downloaded measurements. Returns True if an EQ fitted for the previous pair was cleared."""
         self.sides[side] = Side(entry=entry, variant=variant_index, every_reviewer=every_reviewer,
                                 measurements=list(ms), summary=measurements.summarize(list(ms)), skipped=skipped)
+        if side == "target":
+            self.target_curve = None   # set_target_curve() sets it again right after
         self.generation[side] += 1
         had_fit = bool(self.filters)
         self.filters, self.result = [], None
         return had_fit
 
+    def set_target_curve(self, curve: dict, m) -> bool:
+        """Make a downloaded target curve the target (a single-channel response). True if an EQ was cleared."""
+        cleared = self.set_side("target", None, 0, False, [m])
+        self.target_curve = dict(curve, reviewer=m.reviewer, rig=m.rig, base_url=m.base_url,
+                                 url=m.base_url + urllib.parse.quote(m.file))
+        return cleared
+
+    def curve_ref(self) -> dict | None:
+        """The target curve a profile stores ({name, reviewer, rig, base_url, url}), or None."""
+        c = self.target_curve
+        return {k: c.get(k, "") for k in CURVE_KEYS} if c is not None else None
+
     def swap(self) -> bool:
+        if self.target_curve is not None:
+            raise NotReady(f"Not swapped: the target is a target curve, which can't be the source (there is no "
+                           f"{self.noun} to EQ).")
         a, b = SIDES
         self.sides[a], self.sides[b] = self.sides[b], self.sides[a]
         for s in SIDES:
@@ -126,6 +193,8 @@ class Session:
         if not s.measurements:
             return f"No {side} {self.noun} yet"
         m = s.measurements[0]
+        if side == "target" and self.target_curve is not None:
+            return f"{m.model}: target curve by {m.reviewer} ({m.rig})"
         name = m.model + (f" [{m.variant}]" if m.variant and m.variant != squig.DEFAULT_VARIANT else "")
         if len(s.measurements) > 1:
             more = f", {s.skipped} unavailable" if s.skipped else ""
@@ -138,6 +207,10 @@ class Session:
         if not s.measurements:
             return None
         m = s.measurements[0]
+        if side == "target" and self.target_curve is not None:
+            return library.LibraryItem(kind=self.kind, model=m.model, short=m.model, reviewer=m.reviewer, rig=m.rig,
+                                       base_url=m.base_url, file=m.file,
+                                       curve=self.target_curve.get("category") or target_curves.classify(m.model))
         entry = s.entry if s.entry is not None and s.entry.get("base_url") == m.base_url else None
         return library.item_from_measurement(m, self.kind, entry)
 
@@ -148,6 +221,8 @@ class Session:
     def toggle_list(self, side, name) -> bool | None:
         """True if now in the list, False if removed, None if nothing is loaded."""
         item = self.current_item(side)
+        if item is not None and item.is_curve and name == library.OWNED:
+            raise NotReady(f"A target curve can be a favourite (star), not one of My {self.noun_plural}.")
         return None if item is None else self.library.toggle(self.kind, name, item)
 
     def saved_items(self) -> list[tuple[str, library.LibraryItem]]:
@@ -172,35 +247,74 @@ class Session:
         if "mixed" in (s.rig, t.rig):
             return zero, "The average mixes rigs.", False
         if rigs.rigs_compatible(s.rig, t.rig):
+            if self.kind == squig.KIND_HEADPHONE and s.rig == squig.HEADPHONE_RIG:
+                rs = {m.reviewer for m in self.sides["source"].measurements}
+                rt = {m.reviewer for m in self.sides["target"].measurements}
+                if not (rs & rt) and len(rs) == 1 and len(rt) == 1:
+                    return zero, ("Note: headphone rigs differ between reviewers (GRAS, EARS, …). Best results come "
+                                  "from the same reviewer for both, or from stacking several reviewers."), True
             return zero, "", True
-        if self.kind == squig.KIND_IEM and rigs.compensation_available():
+        if self.kind == squig.KIND_IEM and self.rig_comp and rigs.compensation_available():
             return rigs.compensation_db(t.rig, s.rig), f"{s.rig} vs {t.rig} rig: approximate compensation applied.", True
+        if self.kind == squig.KIND_IEM:
+            why = "no compensation curve installed" if not rigs.compensation_available() else "compensation is off"
+        else:
+            why = "there is no correction between headphone rigs"
         return zero, (f"The source was measured on a {s.rig} rig and the target on a {t.rig} rig. They differ by "
-                      "several dB in the treble, so pick measurements from the same rig."), False
+                      f"several dB in the treble and {why}, so pick measurements from the same rig."), False
 
     def all_filters(self) -> list:
         return self.filters + (prefs.preference_filters(self.prefs) if self.layer_prefs else [])
 
+    # ---- the Advanced limits
+    def max_limits(self) -> dict:
+        """What Max out really fits with: its own limits, narrowed to the device's."""
+        cfg = self.device.apply(optimizer.max_out(optimizer.OptimizerConfig()))
+        return {"min": int(cfg.min_freq), "max": int(cfg.max_freq), "boost": cfg.max_boost_db,
+                "cut": cfg.max_cut_db, "q": cfg.max_q, "rolloff": 20000, "cap": optimizer.MAX_OUT_GAIN_DB}
+
+    def effective_limits(self) -> dict:
+        """The limits the fit and the graph use (Max out's while it is on)."""
+        return self.max_limits() if self.max_out else dict(self.limits)
+
+    def set_limit(self, key: str, value) -> None:
+        if key not in LIMIT_DEFAULTS:
+            raise ValueError(f"unknown limit {key!r}")
+        self.limits[key] = clamp_limit(key, value, self.device)
+
+    def clamp_to_device(self) -> None:
+        """After the device changed: bring the limits inside what it can do (the fit itself caps the bands)."""
+        for key in LIMIT_DEFAULTS:
+            self.limits[key] = clamp_limit(key, self.limits[key], self.device)
+
+    def display_offset(self, spl, valid) -> float:
+        """The level each curve is shifted by so they line up (Level match)."""
+        if self.norm_mode == NORM_FREQUENCY:
+            return dsp.level_at(spl, float(self.norm_hz))
+        return dsp.band_mean(spl, 300.0, 3000.0, valid)
+
     def curves(self) -> dict:
-        """Everything the graph, the numbers and the exports need, level-aligned on 300 Hz - 3 kHz."""
+        """Everything the graph, the numbers and the exports need, level-matched as the Level match setting says."""
         s, t = self.sides["source"].summary, self.sides["target"].summary
         comp, warn, ok = self.rig_state()
         out = {"warn": warn, "fit_ok": ok and s is not None and t is not None}
         valid = np.ones_like(FREQ_GRID, dtype=bool)
         if s is not None:
-            out["src"] = s.spl - dsp.band_mean(s.spl, 300.0, 3000.0, s.valid)
+            out["src"] = s.spl - self.display_offset(s.spl, s.valid)
             valid &= s.valid
         if t is not None:
             tb = t.spl + comp
-            out["tgt_raw"] = tb - dsp.band_mean(tb, 300.0, 3000.0, t.valid)
+            out["tgt_raw"] = tb - self.display_offset(tb, t.valid)
             out["tgt"] = out["tgt_raw"] + prefs.preference_contour_db(self.prefs)
             out["tgt_fit"] = out["tgt_raw"] if self.layer_prefs else out["tgt"]
             valid &= t.valid
         out["valid"] = valid
         out["filters"] = self.all_filters()
         out["eq"] = dsp.cascade_db(out["filters"])
+        lim = self.effective_limits()
+        out["range_hz"] = (float(lim["min"]), float(lim["max"]))
         if s is not None and t is not None:
-            m = valid & (FREQ_GRID >= 20) & (FREQ_GRID <= 16000)
+            m = valid & (FREQ_GRID >= lim["min"]) & (FREQ_GRID <= lim["max"])
             out["mask"] = m if m.any() else valid
             out["level"] = float(np.mean((out["tgt"] - out["src"] - out["eq"])[out["mask"]]))
             out["post"] = out["src"] + out["eq"] + out["level"]
@@ -208,10 +322,53 @@ class Session:
             trusted = out["mask"] & (FREQ_GRID <= TRUSTED_MAX_HZ)
             out["error_before"] = dsp.match_rmse(out["src"] - out["tgt"], trusted)
             out["error_after"] = dsp.match_rmse(out["err"], trusted)
+            out["error_full_before"] = dsp.match_rmse(out["src"] - out["tgt"], out["mask"])
+            out["error_full_after"] = dsp.match_rmse(out["err"], out["mask"])
+        return out
+
+    def spread(self, c: dict) -> dict:
+        """Per side with stacked measurements: the (low, high) envelope of the reviewers on the curve's level."""
+        out = {}
+        for side, key in (("source", "src"), ("target", "tgt_raw")):
+            summary = self.sides[side].summary
+            if summary is not None and summary.n > 1 and key in c:
+                shift = c[key] - summary.spl
+                out[side] = (summary.lo + shift, summary.hi + shift)
+        return out
+
+    def range_rows(self, c: dict) -> list[dict]:
+        """The 'By frequency range' table: average level of both curves, what is needed and the error after EQ."""
+        rows = []
+        for name, f1, f2 in ACOUSTIC_RANGES:
+            row = {"name": name, "lo": f1, "hi": f2}
+            if "err" in c:
+                m = (FREQ_GRID >= f1) & (FREQ_GRID <= f2)
+                s_avg, t_avg = float(np.mean(c["src"][m])), float(np.mean(c["tgt"][m]))
+                row.update(src=s_avg, tgt=t_avg, needed=t_avg - s_avg, err=float(np.sqrt(np.mean(c["err"][m] ** 2))))
+            rows.append(row)
+        return rows
+
+    def notes(self, c: dict) -> list[str]:
+        """The hints under the error tiles (what to press next, and when the fit is out of date)."""
+        if "err" not in c:
+            return []
+        out = []
+        if not c["filters"]:
+            out.append("Press Fit EQ to match the source to the target.")
+        if not self.layer_prefs and self.filters and self.prefs != self.fit_prefs:
+            out.append("Preferences changed since the fit: press Fit EQ to apply them.")
+        elif self.layer_prefs and self.filters and not self.fit_layered and not self.fit_prefs.is_flat():
+            out.append("This fit already includes preferences: fit again before adding them as filters.")
         return out
 
     def config(self) -> optimizer.OptimizerConfig:
-        cfg = optimizer.OptimizerConfig(n_bands=max(1, min(int(self.n_bands), MAX_BANDS)), use_shelves=self.use_shelves)
+        lim = self.limits
+        lo, hi = float(lim["min"]), float(lim["max"])
+        cfg = optimizer.OptimizerConfig(
+            n_bands=max(1, min(int(self.n_bands), MAX_BANDS)), min_freq=lo, max_freq=max(hi, lo + 1.0),
+            max_boost_db=float(lim["boost"]), max_cut_db=float(lim["cut"]), max_q=float(lim["q"]),
+            use_shelves=self.use_shelves, treble_rolloff_hz=float(lim["rolloff"]),
+            treble_boost_cap_db=float(lim["cap"]), smoothing=self.smoothing)
         if self.max_out:
             cfg = optimizer.max_out(cfg)
         cfg = self.device.apply(cfg)
@@ -228,9 +385,10 @@ class Session:
             raise NotReady(f"Load a {' and a '.join(missing)} {self.noun} first.")
         if not c["fit_ok"]:
             raise NotReady(c["warn"])
-        weights = measurements.agreement_weights(self.sides["source"].summary, self.sides["target"].summary)
+        weights = (measurements.agreement_weights(self.sides["source"].summary, self.sides["target"].summary)
+                   if self.agreement else None)
         return {"src": c["src"], "tgt": c["tgt_fit"], "valid": c["valid"], "weights": weights, "cfg": self.config(),
-                "generation": dict(self.generation)}
+                "generation": dict(self.generation), "prefs": self.prefs, "layered": self.layer_prefs}
 
     @staticmethod
     def run_fit(job, progress=None, should_stop=None) -> optimizer.OptimizeResult:
@@ -243,7 +401,23 @@ class Session:
         if job["generation"] != self.generation:
             return False
         self.result, self.filters = result, list(result.filters)
+        self.fit_layered = job.get("layered", self.layer_prefs)
+        self.fit_prefs = prefs.Preferences() if self.fit_layered else job.get("prefs", self.prefs)
         return True
+
+    @staticmethod
+    def fit_message(res: optimizer.OptimizeResult) -> str:
+        """The one-line result of a fit, worded as in the PC app."""
+        if res.requested_bands > optimizer.PLACEBO_BANDS and not res.stopped:
+            return (f"🧪 Placebo fit complete: kept {len(res.filters)} of {res.requested_bands} bands"
+                    + (f" ({res.dropped_bands} were under 0.1 dB, too subtle even for placebo)" if res.dropped_bands else "")
+                    + f", {res.seconds:.1f} s, weighted error {res.rmse_db:.2f} dB")
+        state = "Stopped early (kept the best so far)" if res.stopped else "Done"
+        msg = (f"{state}: {len(res.filters)} filters in {res.seconds:.1f} s ({res.evaluations} evaluations), "
+               f"weighted error {res.rmse_db:.2f} dB")
+        if res.dropped_bands:
+            msg += f" ({res.dropped_bands} inaudible band(s) under 0.1 dB dropped)"
+        return msg + "."
 
     # ------------------------------------------------------------------ naming & export
     def short(self, side) -> str:

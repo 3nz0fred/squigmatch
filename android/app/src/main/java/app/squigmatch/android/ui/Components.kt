@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -29,7 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 /** A large rounded card with a title; the content lays out in a column. */
@@ -101,6 +107,50 @@ fun <T> DropdownField(
             }
         }
     }
+}
+
+/**
+ * A number entry box (the PC app's spin box): type a value and it is limited to [range] when the keyboard's
+ * Done is pressed or the box loses focus; an unreadable entry goes back to [value]. [onCommit] is called only
+ * when the committed number differs from [value]. Whole numbers only with [decimals] = 0.
+ */
+@Composable
+fun NumberField(
+    label: String,
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    onCommit: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+    decimals: Int = 0,
+    unit: String = "",
+    enabled: Boolean = true,
+) {
+    var text by remember(value, decimals) { mutableStateOf(formatEntry(value, decimals)) }
+    var focused by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    fun commit() {
+        val v = clampEntry(text, range, integer = decimals == 0)
+        if (v != null && v != value) onCommit(v)
+        text = formatEntry(v ?: value, decimals)
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it.take(9) },
+        label = { Text(label, maxLines = 1) },
+        suffix = if (unit.isNotBlank()) ({ Text(unit.trim()) }) else null,
+        singleLine = true,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.large,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (decimals > 0 || range.start < 0) KeyboardType.Decimal else KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
+        modifier = modifier.onFocusChanged {
+            if (focused && !it.isFocused) commit()
+            focused = it.isFocused
+        },
+    )
 }
 
 @Composable

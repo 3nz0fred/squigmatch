@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -47,8 +48,11 @@ import app.squigmatch.android.EngineState
 import app.squigmatch.android.UiState
 import app.squigmatch.android.chart.ChartColorStore
 import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.android.chart.BandHistoryChart
 import app.squigmatch.android.chart.ChartLegend
 import app.squigmatch.android.chart.ResponseChart
+import app.squigmatch.android.chart.historyPoints
+import app.squigmatch.android.RangeRow
 
 /**
  * The result card: the response chart with its legend, the error summary and the filter list.
@@ -61,6 +65,7 @@ fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {
     val context = LocalContext.current
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showRanges by rememberSaveable { mutableStateOf(false) }
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overrides by remember { mutableStateOf(ChartColorStore.load(context)) }
@@ -79,20 +84,15 @@ fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {
         ResponseChart(state.chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
         ChartLegend(state.chart, colors, hiddenSet, onToggle = toggle)
 
-        val before = curves.errorBefore
-        val after = curves.errorAfter
-        if (before != null && after != null) {
-            val good = after < 1.0
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = if (good) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = if (good) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            ) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text("%.2f → %.2f dB".format(before, after), style = MaterialTheme.typography.displaySmall)
-                    Text("Error up to 8 kHz", style = MaterialTheme.typography.labelLarge)
-                }
+        // The two error tiles: over the matched range, and up to 8 kHz where the measurements are most trustworthy
+        if (curves.errorBefore != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ErrorTile(errorTileTitle(curves.rangeHz), curves.errorFullBefore, curves.errorFullAfter, Modifier.weight(1f))
+                ErrorTile("Error up to 8 kHz", curves.errorBefore, curves.errorAfter, Modifier.weight(1f))
             }
+        }
+        curves.notes.forEach {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (curves.filters.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,6 +109,20 @@ fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
 
+        // Error by number of bands: from the finished fit, or growing while one runs
+        val history = historyPoints(if (state.fitting) state.fitProgress?.history.orEmpty() else curves.history)
+        if (history.isNotEmpty()) {
+            Text("Error by number of bands: where more bands stop helping", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BandHistoryChart(history, engine.placeboBands)
+        }
+        if (curves.ranges.isNotEmpty() && curves.ranges.first().src != null) {
+            HorizontalDivider()
+            TextButton(onClick = { showRanges = !showRanges }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showRanges) "Hide frequency ranges" else "By frequency range")
+                Icon(if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+            }
+            AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = curves.filters.isNotEmpty()) }
+        }
         if (curves.filters.isNotEmpty()) {
             HorizontalDivider()
             TextButton(onClick = { showFilters = !showFilters }, modifier = Modifier.fillMaxWidth()) {
@@ -174,6 +188,64 @@ private fun ResultFrame(
                 actions()
             }
             content()
+        }
+    }
+}
+
+/** Tint for an error: green under 1 dB, yellow under 2, orange above (the PC app's); deeper tones on a light surface. */
+@Composable
+private fun qualityColor(q: Quality): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (q) {
+        Quality.GOOD -> if (dark) Color(0xFF7DDB8F) else Color(0xFF1E8A3E)
+        Quality.FAIR -> if (dark) Color(0xFFF2D35E) else Color(0xFF8A6D00)
+        Quality.POOR -> if (dark) Color(0xFFFFA45C) else Color(0xFFC25400)
+    }
+}
+
+/** "before → after dB", coloured by how good the result is; just "before dB" until there is an EQ. */
+@Composable
+private fun ErrorTile(title: String, before: Double?, after: Double?, modifier: Modifier = Modifier) {
+    if (before == null) return
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(
+                if (after != null) "%.2f → %.2f dB".format(before, after) else "%.2f dB".format(before),
+                style = MaterialTheme.typography.titleLarge,
+                color = if (after != null) qualityColor(errorQuality(after)) else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The average level of both curves per sound region, what the source needs, and the error left after the EQ. */
+@Composable
+private fun RangeTable(rows: List<RangeRow>, hasEq: Boolean) {
+    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        RangeLine(listOf("RANGE", "HZ", "SOURCE", "TARGET", "NEEDED", "ERROR AFTER EQ"), mono, MaterialTheme.colorScheme.onSurfaceVariant)
+        rows.forEach { r ->
+            val err = r.err
+            val errColor = if (err != null && hasEq) qualityColor(errorQuality(err)) else MaterialTheme.colorScheme.onSurface
+            RangeLine(
+                listOf(
+                    r.name, "${hzLabel(r.lo)}–${hzLabel(r.hi)}", r.src.dbOrDash(), r.tgt.dbOrDash(),
+                    r.needed.dbOrDash(), err?.let { "%.2f dB".format(it) } ?: "–",
+                ),
+                mono, MaterialTheme.colorScheme.onSurface, errColor,
+            )
+        }
+    }
+}
+
+private fun Double?.dbOrDash(): String = this?.let { "%+.1f dB".format(it) } ?: "–"
+
+@Composable
+private fun RangeLine(cells: List<String>, style: androidx.compose.ui.text.TextStyle, color: Color, lastColor: Color = color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(9, 9, 9, 9, 9, 14).forEachIndexed { i, w ->
+            Text(cells[i].padEnd(w), style = style, color = if (i == cells.lastIndex) lastColor else color, maxLines = 1)
         }
     }
 }

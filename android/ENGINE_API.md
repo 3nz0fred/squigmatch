@@ -27,9 +27,11 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 ## Settings and fitting
 | Function | Returns | Notes |
 |---|---|---|
-| `set_settings(kind, json)` | JSON state | Any subset of `{"n_bands", "device", "use_shelves", "max_out", "layer_prefs", "prefs": {"tilt", "bass", "treble", "eargain"}}`. `device` is a device name from `state.devices`. |
+| `set_settings(kind, json)` | JSON state | Any subset of `{"n_bands", "device", "use_shelves", "max_out", "layer_prefs", "smoothing", "agreement", "rig_comp", "norm_mode": "average"｜"frequency", "norm_hz", "limits": {"min", "max", "boost", "cut", "q", "rolloff", "cap"}, "prefs": {"tilt", "bass", "treble", "eargain"}}`. `device` is a device name from `state.devices`. Numbers are clamped to the PC app's ranges (tilt ±3, bass/treble ±12, ear gain ±8, bands 1-100, level match 100-5000 Hz, limits as `state.settings.limit_bounds`); a value that isn't a number raises. |
+| `target_curves(kind, force=False)` | JSON list | *blocking* the first time. Target curves, starred (favourite) ones first, then standard targets, then reviewers': `[{"id", "label", "name", "category", "reviewer", "rig", "starred", "sources"}]`. `target_curve_list(kind)` is the same list again, fast, after a star changed. |
+| `load_curve(kind, id)` / `load_curve_ref(kind, ref_json)` | JSON state | *blocking*: make a listed curve, or a saved one (`{"name", "reviewer", "rig", "base_url", "url"}`, as `state.settings.target_curve` and profiles have it) the target. A curve can't be swapped to the source. |
 | `fit(kind)` | JSON `{"ok", "message", "state"}` | *blocking*. `ok` false with a message when nothing could be fitted (not loaded, rigs differ) or the fit was discarded because the pair changed while it ran. |
-| `fit_progress(kind)` | JSON `{"running", "bands", "total", "rmse", "elapsed", "stage"}` | Poll every ~200 ms during `fit`. |
+| `fit_progress(kind)` | JSON `{"running", "bands", "total", "rmse", "elapsed", "stage", "eq", "history"}` | Poll every ~200 ms during `fit`. `eq` is the EQ so far on the 256-point grid (null before the first band) for the live preview; `history` is `[[bands, dB], ...]`. |
 | `stop(kind)` | `None` | Ask a running fit to stop and keep its best result. |
 | `export(kind, fmt)` | JSON `{"name", "text"}` | `fmt` is a key from `state.formats`. Raises when there's nothing to export. |
 
@@ -64,6 +66,12 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
   "problems": ["..."]
 }
 ```
+`curves` also has `error_full_before` / `error_full_after` (over the matched range `range_hz`), `spread`
+(`{"source"|"target": {"lo", "hi"}}` curve arrays for a side with several reviewers), `ranges` (the By frequency
+range table rows), `history` (error after each band count of the last fit), and `notes` (hints such as "Press Fit
+EQ ..."). `settings` also has `limits`, `effective_limits` (Max out's own while it is on), `limit_bounds`,
+`smoothing`, `agreement`, `rig_comp`, `norm_mode`, `norm_hz` and `target_curve`.
+
 Curve arrays are dB values on `freqs` (level-matched exactly as the PC app shows them); `null` when that
 curve doesn't exist yet (`eq` is null with no filters; `post`/`err` null until both sides are loaded).
 

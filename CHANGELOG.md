@@ -37,6 +37,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Android Device EQ: Pre-gain, Bands and Active slot tiles, and a chart legend whose compared slots have an x to stop
   comparing them.
 - Android Device EQ: opening a device EQ in the editor first says which bands (low-pass, high-pass...) can't come along.
+- Android: the Fit page's number boxes and ranges now match Windows: tilt ±3 dB/oct and ear gain ±8 dB, a number box next to every preference slider, a Reset button for the preferences, bands typed in (1 to 100), the "Fit EQ · placebo strength" button, and the fit's hints under the numbers.
+- Android: Advanced limits (match range, max boost and cut, max Q, treble trust and boost cap), Smooth first, Weight by reviewer agreement, Level match (average or at a frequency) and the 711 / 5128 compensation switch; Max out shows the limits it really fits with.
+- Android: pick a target curve (Harman, diffuse field, reviewers' own; starred ones first) instead of a target IEM.
+- Android: profiles keep every fit setting, the limits, the smoothing and agreement switches, the level match and the target curve, and are listed like Windows (bands, device); the Defaults gain the tab to open on, Smooth first and a typed band count.
+- Android: results show the error over the whole matched range next to the error up to 8 kHz, coloured green, yellow or orange; a By frequency range table; the reviewers' spread band; an error-by-number-of-bands chart; the EQ drawing live on the chart while a fit runs; the part outside the matched range dimmed; and a dB-axis zoom in the full-screen chart.
 
 ### Fixed
 - Fits with **Max out** spent bands on 16-20 kHz: ±12 dB peaks and cuts chasing what is mostly the measuring rig

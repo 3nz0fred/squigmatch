@@ -147,7 +147,9 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("Preamp", res["state"]["filter_lines"])
         self.assertEqual(res["state"]["problems"], [])
         fp = json.loads(self.bridge.fit_progress("iem"))
-        self.assertEqual(set(fp), {"running", "bands", "total", "rmse", "elapsed", "stage"})
+        self.assertEqual(set(fp), {"running", "bands", "total", "rmse", "elapsed", "stage", "eq", "history"})
+        self.assertEqual(len(fp["eq"]), 256)
+        self.assertEqual([h[0] for h in fp["history"]], [h[0] for h in res["state"]["curves"]["history"]])
         self.assertFalse(fp["running"])
         self.assertGreater(fp["bands"], 0)
         for fmt in res["state"]["formats"]:
