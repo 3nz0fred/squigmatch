@@ -30,7 +30,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +95,10 @@ data class DeviceUi(
     val known: Map<Int, KnownSlotDto> = emptyMap(),
     val freqs: List<Double> = emptyList(),
     val dac: JsonObject = JsonObject(emptyMap()),
+    /** How the desktop labels the DAC settings and their choices (loaded once). */
+    val dacSpecs: Map<String, DacSpecDto> = emptyMap(),
+    /** The names the user gave the selected device's slots (slot id -> name); kept on this phone. */
+    val names: Map<Int, String> = emptyMap(),
     val plan: PlanUi? = null,
     val ask: DeviceAsk? = null,
     val outcome: DeviceOutcome? = null,
@@ -210,7 +213,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun DeviceUi.forgetDevice() = copy(
         read = null, readAt = null, activeSlot = null, shownSlot = null, compare = emptySet(), known = emptyMap(),
-        freqs = emptyList(), dac = JsonObject(emptyMap()), plan = null, ask = null,
+        freqs = emptyList(), dac = JsonObject(emptyMap()), names = emptyMap(), plan = null, ask = null,
     )
 
     private fun describe(engine: Engine, d: UsbDevice): AttachedDevice {
@@ -238,6 +241,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
+            val names = io { it.hwNames(d.raw) }
+            val specs = if (_ui.value.dacSpecs.isEmpty()) io { it.hwDacLabels() } else null
+            _ui.update { u ->
+                if (u.device?.raw != d.raw) u else u.copy(names = names ?: u.names, dacSpecs = specs ?: u.dacSpecs)
+            }
             val known = io { it.hwKnown(d.raw) }
             if (known != null) {
                 hideMissing(d.raw, known.missing)
@@ -284,6 +292,16 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tapping a slot card: show its EQ on the chart. */
     fun show(slot: Int) = _ui.update { it.copy(shownSlot = slot) }
+
+    /** Gives a USER slot its own name (kept on this phone only; most devices can't store names). "" = the default. */
+    fun rename(slot: Int, text: String) {
+        val d = _ui.value.device ?: return
+        val name = cleanSlotName(text)
+        viewModelScope.launch {
+            val names = io { it.hwRename(d.raw, slot, name) } ?: return@launch
+            _ui.update { u -> if (u.device?.raw != d.raw) u else u.copy(names = names) }
+        }
+    }
 
     fun toggleCompare(slot: Int) = _ui.update { it.copy(compare = if (slot in it.compare) it.compare - slot else it.compare + slot) }
 
@@ -362,10 +380,13 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDac(name: String, valueJson: String, record: Boolean = true) {
         val old = _ui.value.dac[name]
-        operate("Changing $name…") { d, t ->
+        val what = _ui.value.dacSpecs[name]?.label ?: name
+        operate("Changing $what…") { d, t ->
             val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
             _ui.update { it.copy(dac = dac) }
-            if (record && old != null) pushUndo(d, "set $name back", UndoAction.DacBack(name, old.toString()))
+            if (record && old != null && old.toString() != valueJson) {
+                pushUndo(d, "set $what back", UndoAction.DacBack(name, old.toString()))
+            }
         }
     }
 
@@ -489,7 +510,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ plumbing
 
     private fun slotName(info: DeviceInfoDto, id: Int): String =
-        if (id == info.disabledSlot) "EQ off" else info.slots.firstOrNull { it.id == id }?.name ?: "slot $id"
+        if (id == info.disabledSlot) "EQ off" else slotLabelOf(info, _ui.value.names, id)
 
     private fun pushUndo(d: AttachedDevice, text: String, action: UndoAction) =
         _ui.update { it.copy(undo = it.undo.push(UndoEntry(d.info.key, text, action))) }
@@ -558,9 +579,3 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A `hw_identify` JSON as a [DeviceInfoDto]. */
 fun parseDeviceInfo(raw: String): DeviceInfoDto = Engine.json.decodeFromString(DeviceInfoDto.serializer(), raw)
-
-/** A JSON value for `hw_set_dac` from text a user typed: numbers stay numbers, everything else is a string. */
-fun dacValueJson(text: String): String {
-    val t = text.trim()
-    return if (t.toDoubleOrNull() != null) t else JsonPrimitive(t).toString()
-}

@@ -14,6 +14,19 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android Device EQ: rename a USER slot with the pencil on its card. Names are kept on the phone in the same file and
+  format as Windows (names are trimmed and cut at 40 characters, on Windows too).
+- Android Device EQ: DAC settings show friendly labels and a dropdown of choices ("DAC filter", "Filter 3") instead of
+  raw values, as on Windows.
+- Android Device EQ: the Undo button says what it undoes ("Undo: switch back to USER1").
+- Android Device EQ: an unread slot offers "Activate and read" right under the chart.
+- Android Device EQ: when no DAC is found, "Show all USB devices" is a button on the empty page.
+- Android Device EQ: unsupported devices carry a "Not supported" pill and are marked in the device list.
+- Android Device EQ: Pre-gain, Bands and Active slot tiles, and a chart legend whose compared slots have an x to stop
+  comparing them.
+- Android Device EQ: opening a device EQ in the editor first says which bands (low-pass, high-pass...) can't come along.
+
 ## [9.0.1] - 2026-12-04
 
 ### Fixed

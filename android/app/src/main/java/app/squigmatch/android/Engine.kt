@@ -5,6 +5,7 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.device.DacSpecDto
 import app.squigmatch.android.device.HwKnownDto
 import app.squigmatch.android.device.HwPlanDto
 import app.squigmatch.android.presets.parseOnlineResults
@@ -111,6 +112,13 @@ class Engine private constructor(private val bridge: PyObject) {
     fun hwDac(transport: Any, infoJson: String): JsonObject = obj(call("hw_dac", transport, infoJson))
     fun hwSetDac(transport: Any, infoJson: String, name: String, valueJson: String): JsonObject =
         obj(call("hw_set_dac", transport, infoJson, name, valueJson))
+    /** The friendly name and choices of each DAC setting the desktop knows (name -> spec). Needs no transport. */
+    fun hwDacLabels(): Map<String, DacSpecDto> = json.decodeFromString(call("hw_dac_labels"))
+    /** The names the user gave the slots of this device (slot id -> name), kept on this phone. Needs no transport. */
+    fun hwNames(infoJson: String): Map<Int, String> = json.decodeFromString(call("hw_names", infoJson))
+    /** Names a slot ("" = default name) and returns every name of the device, as [hwNames]. */
+    fun hwRename(infoJson: String, slot: Int, name: String): Map<Int, String> =
+        json.decodeFromString(call("hw_rename", infoJson, slot, name))
     /** Text for "Copy device report"; [extra] is the USB interface description. Needs no transport. */
     fun hwReport(infoJson: String, extra: String): String = call("hw_report", infoJson, extra)
 

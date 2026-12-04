@@ -13,10 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import functools
-import json
-import os
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
@@ -45,8 +42,7 @@ FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "
 HID_MISSING = ("Device EQ needs the 'hidapi' package, which isn't installed. Install it with "
                "'py -m pip install hidapi' and restart SquigMatch. (The SquigMatch exe already includes it.)")
 NO_DAC = "No USB DAC with a built-in EQ found. Plug one in, or show all USB devices."
-DAC_LABELS = {"filter": "DAC filter", "gain_mode": "Gain mode"}
-DAC_OPTIONS = {"filter": [(i, f"Filter {i}") for i in range(1, 6)], "gain_mode": [(0, "Mode 0"), (1, "Mode 1")]}
+DAC_LABELS, DAC_OPTIONS = service.DAC_LABELS, service.DAC_OPTIONS
 SHOW_ALL_KEY = "device_show_all_usb"
 LEFT_WIDTH = 372
 
@@ -69,42 +65,10 @@ def plain_error(e: Exception) -> str:
 
 
 # ---------------------------------------------------------------------------------------- local slot names
-def names_path() -> Path:
-    return Path(squig.CONFIG_DIR) / "device-slot-names.json"
-
-
-_names_cache: tuple | None = None   # (path, data): SquigMatch is the only writer, and save_slot_name clears it
-
-
-def load_slot_names() -> dict:
-    """The user's slot names, read from disk once (slot_name runs for every card on every redraw)."""
-    global _names_cache
-    path = str(names_path())   # follows SQUIGMATCH_HOME, so tests on another home folder get their own names
-    if _names_cache is not None and _names_cache[0] == path:
-        return _names_cache[1]
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    data = data if isinstance(data, dict) else {}
-    _names_cache = (path, data)
-    return data
-
-
-def save_slot_name(key: str, slot_id: int, name: str) -> None:
-    global _names_cache
-    data = json.loads(json.dumps(load_slot_names()))   # a copy: the cached dict stays as read
-    _names_cache = None
-    names = data.setdefault(key, {})
-    if name:
-        names[str(slot_id)] = name
-    else:
-        names.pop(str(slot_id), None)
-    path = names_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+# The store lives in hwpeq.service (the Android app shares it); these names stay for the tab and its tests.
+names_path = service.slot_names_path
+load_slot_names = service.load_slot_names
+save_slot_name = service.save_slot_name
 
 
 # ---------------------------------------------------------------------------------------- small helpers

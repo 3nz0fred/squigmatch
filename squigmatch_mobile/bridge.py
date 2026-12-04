@@ -788,6 +788,34 @@ def hw_set_dac(transport, info_json, name: str, value_json: str) -> str:
     return _dump(driver.dac_settings())
 
 
+def hw_dac_labels() -> str:
+    """JSON {setting: {"label", "options": [{"value", "label"}]}} for the DAC settings hw_dac can return, as the
+    desktop shows them (a setting not listed is shown under its own name with its value as the only choice)."""
+    from squigmatch.hwpeq import service
+    return _dump({name: {"label": label,
+                         "options": [{"value": v, "label": text} for v, text in service.DAC_OPTIONS.get(name, [])]}
+                  for name, label in service.DAC_LABELS.items()})
+
+
+def hw_names(info_json) -> str:
+    """JSON {slot id: name} of the names the user gave this device's slots (kept on this phone only, in the same
+    file and format as the desktop's, hwpeq.service.load_slot_names). Needs no transport."""
+    from squigmatch.hwpeq import service
+    info = _hw_info(info_json)
+    return _dump({str(k): v for k, v in service.slot_names_of(info.key).items()})
+
+
+def hw_rename(info_json, slot: int, name: str) -> str:
+    """Name a slot (trimmed, cut at service.SLOT_NAME_MAX characters; empty = back to the device's own name). JSON
+    is hw_names'. Raises for a slot the device doesn't have. Needs no transport."""
+    from squigmatch.hwpeq import service
+    info = _hw_info(info_json)
+    if info.slot(int(slot)) is None:
+        raise ValueError(f"{info.model} has no slot {slot}.")
+    service.save_slot_name(info.key, int(slot), name or "")
+    return hw_names(info_json)
+
+
 def hw_report(info_json, extra: str = "") -> str:
     """Text for "Copy device report": ids, the registry's verdict, `extra` (Kotlin's interface and endpoint
     description) and the last 20 packets each way of this device in this run. Needs no transport."""
