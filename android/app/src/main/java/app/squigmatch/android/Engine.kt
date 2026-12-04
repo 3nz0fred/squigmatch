@@ -114,6 +114,10 @@ class Engine private constructor(private val bridge: PyObject) {
     /** Text for "Copy device report"; [extra] is the USB interface description. Needs no transport. */
     fun hwReport(infoJson: String, extra: String): String = call("hw_report", infoJson, extra)
 
+    /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
+    fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
+        call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
+
     private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {

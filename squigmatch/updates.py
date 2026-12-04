@@ -190,6 +190,15 @@ def verified_sums(sums: bytes, signature_b64: str, public_b64: str | None = None
     return parse_sums(sums.decode("utf-8", "replace"))
 
 
+def expected_sha256(sums: bytes, signature_b64: str, asset_name: str, public_b64: str | None = None) -> str:
+    """The sha256 the signed SHA256SUMS gives for `asset_name`; UpdateVerificationError if the list's signature
+    is bad or the file is not in it. Shared by download_verified and the Android updater (via the engine bridge)."""
+    expected = verified_sums(sums, signature_b64, public_b64).get(asset_name)
+    if not expected:
+        raise UpdateVerificationError(f"{asset_name} is not in the release's signed file list.")
+    return expected
+
+
 def _fetch_bytes(url: str, timeout: float = 30.0) -> bytes:
     resp = requests.get(url, headers={"User-Agent": _HEADERS["User-Agent"]}, timeout=timeout)
     resp.raise_for_status()
@@ -213,9 +222,7 @@ def download_verified(release: dict, asset_name: str, dest, progress=None, shoul
     if not sums_url or not sig_url:
         raise UpdateVerificationError("This release is not signed, so it cannot be installed automatically. "
                                       "Download it from the release page instead.")
-    expected = verified_sums(_fetch_bytes(sums_url), _fetch_bytes(sig_url).decode("ascii", "replace")).get(asset_name)
-    if not expected:
-        raise UpdateVerificationError(f"{asset_name} is not in the release's signed file list.")
+    expected = expected_sha256(_fetch_bytes(sums_url), _fetch_bytes(sig_url).decode("ascii", "replace"), asset_name)
     path = download(url, dest, progress=progress, should_stop=should_stop)
     if sha256_of(path) != expected:
         try:

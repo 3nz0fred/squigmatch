@@ -10,6 +10,7 @@ import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.update.Release
 import app.squigmatch.android.update.UpdateCheck
+import app.squigmatch.android.update.UpdateVerificationException
 import app.squigmatch.android.update.Updater
 import app.squigmatch.android.update.isNewer
 import app.squigmatch.android.update.pickRelease
@@ -350,16 +351,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             _state.update { it.copy(downloading = true, downloadProgress = null) }
+            var refused: String? = null
             val apk = withContext(Dispatchers.IO) {
                 try {
-                    Updater.download(app, release) { p -> _state.update { it.copy(downloadProgress = p) } }
+                    Updater.download(app, release, { sums, sig, name -> Engine.get(app).updateExpectedSha256(sums, sig, name) }) { p ->
+                        _state.update { it.copy(downloadProgress = p) }
+                    }
+                } catch (e: UpdateVerificationException) {
+                    refused = e.message
+                    null
                 } catch (e: Exception) {
                     null
                 }
             }
             _state.update { it.copy(downloading = false, downloadProgress = null) }
             if (apk == null) {
-                _state.update { it.copy(error = "The update didn't download. Check your connection and try again.") }
+                val message = refused ?: "The update didn't download. Check your connection and try again."
+                _state.update { it.copy(error = message) }
                 return@launch
             }
             try {

@@ -26,7 +26,11 @@ data class GitHubRelease(
     val assets: List<GitHubAsset> = emptyList(),
 )
 
-/** A release the app can install: its version and the APK to download. */
+/**
+ * A release the app can install: its version, the APK to download and the signed file list (SHA256SUMS and its
+ * Ed25519 signature) that the download is checked against. [sumsUrl]/[sigUrl] are null for releases made before
+ * signing began; those are never installed automatically.
+ */
 data class Release(
     val version: String,
     val parsed: Version,
@@ -34,7 +38,13 @@ data class Release(
     val pageUrl: String,
     val apkUrl: String,
     val apkSize: Long,
+    val apkName: String = "SquigMatch.apk",
+    val sumsUrl: String? = null,
+    val sigUrl: String? = null,
 )
+
+const val SUMS_NAME = "SHA256SUMS"
+const val SIG_NAME = "SHA256SUMS.sig"
 
 /** What the Settings screen shows about the update check. */
 sealed interface UpdateCheck {
@@ -59,7 +69,9 @@ fun toRelease(r: GitHubRelease): Release? {
         ?: return null
     return Release(
         version = version, parsed = parsed, prerelease = r.prerelease || parsed.pre.isNotEmpty(),
-        pageUrl = r.htmlUrl, apkUrl = apk.downloadUrl, apkSize = apk.size,
+        pageUrl = r.htmlUrl, apkUrl = apk.downloadUrl, apkSize = apk.size, apkName = apk.name,
+        sumsUrl = r.assets.firstOrNull { it.name == SUMS_NAME }?.downloadUrl?.ifEmpty { null },
+        sigUrl = r.assets.firstOrNull { it.name == SIG_NAME }?.downloadUrl?.ifEmpty { null },
     )
 }
 
@@ -75,3 +87,6 @@ fun isNewer(release: Release, installed: String): Boolean {
     val current = Version.parse(installed) ?: return false
     return release.parsed > current
 }
+
+/** Lower-case hex, as sha256sum writes it. */
+fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }

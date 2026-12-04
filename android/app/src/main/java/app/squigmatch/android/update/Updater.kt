@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Talks to GitHub for releases and downloads the APK. Everything here blocks: call it from
@@ -40,13 +41,36 @@ object Updater {
     }
 
     /**
-     * Downloads the release's APK to cacheDir/updates/SquigMatch.apk. [onProgress] gets 0..1, or null
-     * while the size is unknown.
+     * Downloads the release's APK to cacheDir/updates/SquigMatch.apk, but only keeps it if the release's signed
+     * SHA256SUMS lists it with the same hash, as the Windows updater does. [expectedSha256] checks the list's
+     * Ed25519 signature (the engine does it: `bridge.update_expected_sha256`) and returns the APK's listed hash,
+     * throwing when the signature is bad. Unsigned releases are refused. [onProgress] gets 0..1, or null while the
+     * size is unknown. Throws [UpdateVerificationException] (a message for people) when the check fails.
      */
-    fun download(context: Context, release: Release, onProgress: (Float?) -> Unit): File {
+    fun download(
+        context: Context,
+        release: Release,
+        expectedSha256: (sums: ByteArray, signature: String, apkName: String) -> String,
+        onProgress: (Float?) -> Unit,
+    ): File {
+        val sumsUrl = release.sumsUrl
+        val sigUrl = release.sigUrl
+        if (sumsUrl == null || sigUrl == null) {
+            throw UpdateVerificationException(
+                "This release is not signed, so it can't be installed automatically. Download it from the release page instead.",
+            )
+        }
+        val expected = try {
+            expectedSha256(fetchBytes(sumsUrl), String(fetchBytes(sigUrl), Charsets.US_ASCII), release.apkName)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw UpdateVerificationException(e.message ?: "The release's signature didn't check out.")
+        }.lowercase()
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, APK_NAME)
         val part = File(dir, "$APK_NAME.part")
+        val digest = MessageDigest.getInstance("SHA-256")
         val conn = open(release.apkUrl, "application/octet-stream")
         try {
             if (conn.responseCode !in 200..299) throw IOException("Download answered ${conn.responseCode}")
@@ -59,18 +83,34 @@ object Updater {
                         val n = input.read(buffer)
                         if (n < 0) break
                         out.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
                         read += n
                         onProgress(if (total > 0) (read.toFloat() / total).coerceIn(0f, 1f) else null)
                     }
                 }
             }
             if (total > 0 && read != total) throw IOException("Download was incomplete")
+            if (hex(digest.digest()) != expected) {
+                throw UpdateVerificationException(
+                    "The downloaded update doesn't match the signed release, so it was deleted.",
+                )
+            }
             if (target.exists()) target.delete()
             if (!part.renameTo(target)) throw IOException("Couldn't save the update")
             return target
         } finally {
             conn.disconnect()
-            part.delete()  // only left behind when the download failed
+            part.delete()  // only left behind when the download failed or didn't match
+        }
+    }
+
+    private fun fetchBytes(url: String): ByteArray {
+        val conn = open(url, "application/octet-stream")
+        try {
+            if (conn.responseCode !in 200..299) throw IOException("Download answered ${conn.responseCode}")
+            return conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -101,3 +141,6 @@ object Updater {
             setRequestProperty("Accept", accept)
         }
 }
+
+/** The update could not be shown to come from a SquigMatch release: it is never installed. */
+class UpdateVerificationException(message: String) : Exception(message)

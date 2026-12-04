@@ -812,3 +812,16 @@ def hw_report(info_json, extra: str = "") -> str:
         lines += ["", extra.strip()]
     lines += ["", log.report()]
     return "\n".join(lines)
+
+
+def update_expected_sha256(sums_b64: str, signature: str, asset_name: str) -> str:
+    """The Android updater's check: `sums_b64` is the release's SHA256SUMS (base64), `signature` its .sig text.
+    Returns the sha256 hex the signed list gives for `asset_name`; raises (a message for people) when the list is
+    not signed by SquigMatch's release key or does not name the file. Kotlin then hashes the download and compares."""
+    import base64
+    from squigmatch import updates
+    try:
+        sums = base64.b64decode(sums_b64, validate=True)
+    except ValueError:
+        raise updates.UpdateVerificationError("The release's file list could not be read.") from None
+    return updates.expected_sha256(sums, signature, asset_name)

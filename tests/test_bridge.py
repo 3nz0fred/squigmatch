@@ -377,6 +377,20 @@ class FakeJavaTransport:
     def close(self):
         self.closed = True
 
+    def test_update_check_takes_only_the_release_key(self):
+        import base64
+        from squigmatch import ed25519, updates
+        sums = f"{'c' * 64}  SquigMatch.apk\n".encode()
+        b64 = base64.b64encode(sums).decode()
+        seed = bytes(range(32))
+        sig = base64.b64encode(ed25519.sign(seed, sums)).decode()
+        with mock.patch.object(updates, "UPDATE_PUBLIC_KEY", base64.b64encode(ed25519.public_key(seed)).decode()):
+            self.assertEqual(self.bridge.update_expected_sha256(b64, sig, "SquigMatch.apk"), "c" * 64)
+        with self.assertRaises(updates.UpdateVerificationError):  # signed by another key than the shipped one
+            self.bridge.update_expected_sha256(b64, sig, "SquigMatch.apk")
+        with self.assertRaises(updates.UpdateVerificationError):
+            self.bridge.update_expected_sha256("not base64!", sig, "SquigMatch.apk")
+
 
 @unittest.skipUnless(os.environ.get(CHILD), "runs in a subprocess (see BridgeInSubprocess)")
 class BridgeDeviceTests(unittest.TestCase):

@@ -138,3 +138,9 @@ after, and run one call at a time (all of these block on the device; errors are 
 | `hw_dac(transport, info_json)` | JSON object | DAC settings, name to value; `{}` when none. |
 | `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
 | `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |
+
+## Updates
+
+| Function | Returns | Notes |
+|---|---|---|
+| `update_expected_sha256(sums_b64, signature, asset_name)` | `str` | The sha256 hex the release's `SHA256SUMS` (base64) gives for `asset_name`, only if `signature` (the `.sig` text) is SquigMatch's release key. Raises with a message for people otherwise. Kotlin hashes the download and compares. |

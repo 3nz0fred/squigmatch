@@ -22,6 +22,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - When an EQ has more bands than a device (or the editor) holds, a peak above 16 kHz now ranks as a tenth of its
   size when choosing which to keep, and the device re-fit and its "how close" figures look at 20 Hz - 16 kHz.
 
+### Security
+- Android: the in-app updater now checks the release's signed `SHA256SUMS` before installing, like Windows.
+  An APK that doesn't match, or a release without a signature, is refused (and deleted).
+
 ## [9.0.1] - 2026-12-04
 
 ### Fixed

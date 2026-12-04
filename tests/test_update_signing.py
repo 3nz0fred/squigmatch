@@ -52,6 +52,14 @@ class SumsTests(unittest.TestCase):
         with self.assertRaises(updates.UpdateVerificationError):
             updates.verified_sums(self.SUMS, "not base64!", PUB_B64)
 
+    def test_expected_sha256_names_the_file_or_refuses(self):
+        sig = _signed(self.SUMS)
+        self.assertEqual(updates.expected_sha256(self.SUMS, sig, "SquigMatch.apk", PUB_B64), "b" * 64)
+        with self.assertRaises(updates.UpdateVerificationError):
+            updates.expected_sha256(self.SUMS, sig, "Other.apk", PUB_B64)
+        with self.assertRaises(updates.UpdateVerificationError):
+            updates.expected_sha256(self.SUMS + b"\n", sig, "SquigMatch.apk", PUB_B64)
+
     def test_shipped_public_key_is_well_formed(self):
         self.assertEqual(len(base64.b64decode(updates.UPDATE_PUBLIC_KEY)), 32)
 

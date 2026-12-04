@@ -128,8 +128,8 @@ pass on those versions too, and CI checks that on every push.
 
 Published APKs are signed with a private release key that only the release workflow holds. A build you make yourself
 is signed with your own Android debug key, so it won't install over the published app (uninstall that first).
-Every release also carries `SHA256SUMS` and a signature (`SHA256SUMS.sig`); the Windows updater refuses any download
-that doesn't match them.
+Every release also carries `SHA256SUMS` and a signature (`SHA256SUMS.sig`); the Windows and Android updaters refuse
+any download that doesn't match them.
 
 **Upgrading from 8.4 or earlier on Android:** those versions were signed with a public debug key. 8.5 uses the new
 private key, so Android won't install it over the old app. Export or note your saved lists, uninstall SquigMatch,
