@@ -213,7 +213,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun swap() = mutate("Swapped.") { engine!!.swap(kind) }.also {
+    fun swap() {
+        val e = _state.value.engine
+        if (e?.settings?.targetCurve != null) {   // a target curve can't be the source (there is no IEM to EQ)
+            say("Not swapped: the target is a target curve, which can't be the source (there is no ${e.noun} to EQ).")
+            return
+        }
+        mutate("Swapped.") { engine!!.swap(kind) }
         val a = loaded[SOURCE]; val b = loaded[TARGET]
         loaded.clear(); a?.let { loaded[TARGET] = it }; b?.let { loaded[SOURCE] = it }
     }
