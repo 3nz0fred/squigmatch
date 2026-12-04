@@ -367,8 +367,80 @@ def test_ka15_capture_decodes():
 
 def test_melody_eq_off_slot_has_no_bands():
     replies = ["BB 0B 00 93 16 01 F0 8F EE", "BB 0B 00 95 18 01 0A 78 EE", "BB 0B 00 A0 17 02 00 1E 77 EE"]
-    replies += [f"BB 0B 00 96 15 08 {i:02X} 00 00 00 00 00 00 00 EA EE" for i in range(10)]
+    # the band replies as captured (seq 0x96 + index; check bytes of 5..9 straight from the capture)
+    checks = ("EA", "7C", "5E", "C8", "7E", "E8", "34", "A2", "3E", "A8")
+    replies += [f"BB 0B 00 {0x96 + i:02X} 15 08 {i:02X} 00 00 00 00 00 00 00 {checks[i]} EE" for i in range(10)]
     drv = _replay("SNOWSKY Melody", 0x0126, replies)
     assert drv.read_slot() == 240
     eq = drv.read_eq()
     assert eq.bands == () and eq.pregain == 3.0
+
+
+# ---------------------------------------------------------------- reply check byte and resends (Android, 9.0.1)
+# Real replies (PC and Android captures of a KA15 and a SnowSky Melody): every one ends <CRC-8/MAXIM> EE.
+GOLDEN_REPLIES = (
+    "BB 0B 00 95 18 01 0A 78 EE", "BB 0B 00 03 16 01 0A 64 EE", "BB 0B 00 06 16 01 0A E5 EE",
+    "BB 0B 00 00 16 01 00 92 EE", "BB 0B 00 71 16 01 F0 C1 EE", "BB 0B 00 93 16 01 F0 8F EE",
+    "BB 0B 00 39 16 01 07 CA EE", "BB 0B 00 3B 18 01 0A C4 EE", "BB 0B 00 A0 17 02 00 1E 77 EE",
+    "BB 0B 00 46 17 02 00 46 28 EE", "BB 0B 00 45 15 08 09 00 00 46 50 00 64 00 14 EE",
+    "BB 0B 00 3C 15 08 00 00 14 00 17 00 64 00 4B EE", "BB 0B 00 41 15 08 05 FF C0 1D 7E 01 2D 00 CF EE",
+)
+
+
+def test_golden_replies_pass_the_check_byte():
+    from squigmatch.hwpeq.fiio import reply_check
+    for hexs in GOLDEN_REPLIES:
+        frame = bytes.fromhex(hexs) + bytes(40)   # input reports arrive zero-padded
+        assert reply_check(frame) is True, hexs
+
+
+def test_reply_check_flags_damage_and_skips_other_framing():
+    from squigmatch.hwpeq.fiio import reply_check
+    good = bytearray.fromhex("BB 0B 00 95 18 01 0A 78 EE")
+    bad = bytearray(good)
+    bad[6] = 0x0B                              # one data bit flipped
+    assert reply_check(bytes([0xBB, 0x0B])) is None
+    assert reply_check(bytes([0xBB, 0x0B])) is None
+    assert reply_check(bytes([0xBB, 0x0B])) is None
+
+
+def test_damaged_reply_is_dropped_once_the_device_is_known_to_send_checks():
+    # The first slot reply proves the device sends check bytes. The next one arrives damaged (0xA0 -> 0xA1 without
+    # a new check byte): it is dropped and, as nothing else arrives, the GET goes out again and gets a good reply.
+    good = [bytes.fromhex("BB 0B 00 71 16 01 F0 C1 EE"), None, bytes.fromhex("BB 0B 00 73 16 01 A0 00 EE")]
+    good[2] = good[2][:7] + bytes([fiio.crc8_maxim(good[2][:7]), 0xEE])
+    damaged = good[2][:6] + bytes([0xA1]) + good[2][7:]
+    queue = [good[0], damaged, good[2]]
+
+    def responder(rid, payload):
+        return [(7, queue.pop(0))] if payload[0] == 0xBB and queue else []
+    tr = FakeTransport(responder)
+    drv = FiioDriver(fiio.match(candidate(pid=0x0126, product="SNOWSKY Melody")), tr, sleep=lambda s: None)
+    assert drv.read_slot() == 0xF0
+    assert drv.read_slot() == 0xA0
+    assert sum(1 for _rid, p in tr.writes if p[0] == 0xBB) == 3     # one GET resent after the damaged reply
+
+
+def test_unchecked_framing_is_still_accepted():
+    # a model whose replies don't carry the check byte (all zero here) must keep working
+    tr = FakeTransport(lambda rid, p: [(7, bytes([0xBB, 0x0B, 0x00, 0x01, 0x16, 0x01, 0xA0, 0x00, 0xEE]))]
+                       if p[0] == 0xBB else [])
+    drv = FiioDriver(fiio.match(candidate(pid=0x0126, product="SNOWSKY Melody")), tr, sleep=lambda s: None)
+    assert drv.read_slot() == 0xA0
+
+
+def test_a_lost_reply_is_asked_for_again():
+    sim = SimFiio(bands=[HwBand("PK", 100.0, 3.0, 1.0)], lose_replies=1)
+    tr = FakeTransport(sim)
+    drv = FiioDriver(fiio.match(candidate()), tr, sleep=lambda s: None)
+    eq = drv.read_eq()
+    assert [b.gain for b in eq.bands] == [3.0]
+    gets = [p[4] for _rid, p in tr.writes if p[0] == 0xBB]
+    assert gets[:3] == [0x16, 0x18, 0x16]      # slot + count sent together; only the lost slot GET is resent
+
+
+def test_two_lost_replies_in_a_row_fail_cleanly():
+    sim = SimFiio(lose_replies=2)
+    drv = FiioDriver(fiio.match(candidate()), FakeTransport(sim), sleep=lambda s: None)
+    with pytest.raises(DeviceTimeout):
+        drv.read_slot()

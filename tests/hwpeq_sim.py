@@ -1,7 +1,8 @@
 """A scripted FiiO device for FakeTransport: keeps bands in RAM and per saved slot, answers GETs, and can answer
 out of order. Shared by test_hwpeq_fiio.py and test_hwpeq_service.py."""
 from squigmatch.hwpeq.discovery import UsbCandidate
-from squigmatch.hwpeq.fiio import CODE_TYPES, TYPE_CODES, decode_band, encode_gain, encode_q, encode_freq
+from squigmatch.hwpeq.fiio import (CODE_TYPES, TYPE_CODES, crc8_maxim, decode_band, encode_gain, encode_q,
+                                   encode_freq)
 from squigmatch.hwpeq.model import HwBand, HwEq
 
 
@@ -9,13 +10,15 @@ def candidate(vid=0x2972, pid=0x0104, product="FiiO KA15", serial="", usage_page
     return UsbCandidate(vid, pid, product, "FiiO", serial, "path", 3, usage_page)
 
 
-def reply(cmd, data):
-    return bytes([0xBB, 0x0B, 0x00, 0x01, cmd, len(data)]) + bytes(data) + b"\x00\xEE"
+def reply(cmd, data, seq=1):
+    """A reply framed like real hardware: BB 0B 00 <seq> <cmd> <len> <data> <CRC-8/MAXIM> EE."""
+    body = bytes([0xBB, 0x0B, 0x00, seq & 0xFF, cmd, len(data)]) + bytes(data)
+    return body + bytes([crc8_maxim(body), 0xEE])
 
 
 class SimFiio:
     def __init__(self, active=7, bands=None, pregain=0.0, out_of_order=False, on_write=None, fixed_count=None,
-                 present=None):
+                 present=None, lose_replies=0):
         flat = [HwBand("PK", 1000.0, 0.0, 1.0)]
         self.saved = {active: HwEq(tuple(bands or flat), pregain)}
         self.active = active
@@ -31,6 +34,7 @@ class SimFiio:
             self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * fixed_count)[:fixed_count]
             self.count = fixed_count
             self.saved[active] = HwEq(tuple(self.ram), pregain)
+        self.lose_replies = lose_replies   # this many GET replies go missing first (a lossy USB link)
         self._held = []
         self.log = []
 
@@ -45,6 +49,9 @@ class SimFiio:
             self._set(cmd, data)
             return []
         out = self._get(cmd, data)
+        if self.lose_replies > 0:
+            self.lose_replies -= 1
+            return []
         if self.out_of_order and cmd == 0x16:  # hold the slot reply back, then deliver it after the count reply
             self._held = out
             return []

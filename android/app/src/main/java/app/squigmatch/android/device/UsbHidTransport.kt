@@ -1,23 +1,39 @@
 package app.squigmatch.android.device
 
 import android.hardware.usb.UsbConstants
+import android.os.Build
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
+import java.nio.ByteBuffer
+import kotlin.concurrent.thread
 
 /**
  * HID reports over Android USB host, for one device. Python (bridge.py's `_KotlinTransport`) calls [write], [read]
  * and [close] on it, so their names and signatures are the contract: `write(int, byte[])`, `read(int): byte[]?`.
  *
  * The device needs USB permission first. Open one per operation and [close] it afterwards.
+ *
+ * Input works like Windows' HID driver: a reader thread keeps one interrupt IN request queued at all times and
+ * collects every report in a [ReportQueue]; [read] only takes from that queue. Reading on demand instead (one
+ * bulkTransfer per read, 1 ms polls to drain) lost replies on FiiO dongles (KA15, SnowSky Melody): a device holds
+ * one reply at a time, so replies to back-to-back requests were overwritten while nothing was listening, and a
+ * transfer cancelled by a short timeout can swallow the reply in flight.
  */
 class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
     private val connection: UsbDeviceConnection
     private val iface: UsbInterface
     private val epIn: UsbEndpoint?
     private val epOut: UsbEndpoint?
+    private val inbox = ReportQueue()
+    private val inRequest: UsbRequest?
+    private val reader: Thread?
+
+    @Volatile
+    private var open = true
 
     init {
         val all = interfaces(device)
@@ -32,7 +48,41 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
             connection.close()
             throw IllegalStateException("Couldn't claim the device's HID interface. Is another app using it?")
         }
+        val ep = epIn
+        inRequest = ep?.let { e -> UsbRequest().takeIf { it.initialize(connection, e) } }
+        reader = inRequest?.let { req -> thread(name = "usb-hid-in", isDaemon = true) { readLoop(req, ep!!) } }
     }
+
+    /** Keeps [req] queued and moves each completed report into [inbox] until [close]. */
+    private fun readLoop(req: UsbRequest, ep: UsbEndpoint) {
+        val size = maxOf(ep.maxPacketSize, MIN_READ)
+        try {
+            while (open) {
+                val buffer = ByteBuffer.allocate(size)
+                if (!queue(req, buffer, size)) break
+                val done = try {
+                    connection.requestWait()   // null once the connection is closed or failed
+                } catch (_: Exception) {
+                    null
+                } ?: break
+                if (!open) break
+                if (done !== req) continue
+                // API 26+ reports the length in position(); older ones don't, and HID reports have a fixed size.
+                val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) buffer.position() else size
+                HidFraming.received(buffer.array(), n)?.let(inbox::offer)
+            }
+        } finally {
+            open = false
+        }
+    }
+
+    private fun queue(req: UsbRequest, buffer: ByteBuffer, size: Int): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            req.queue(buffer)
+        } else {
+            @Suppress("DEPRECATION")
+            req.queue(buffer, size)
+        }
 
     /** Sends the report `[reportId] + payload`, padded to the OUT endpoint's packet size. */
     fun write(reportId: Int, payload: ByteArray) {
@@ -52,6 +102,8 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
 
     /** The next input report as `[reportId] + payload`, or null when none arrives within [timeoutMs]. */
     fun read(timeoutMs: Int): ByteArray? {
+        if (reader != null) return inbox.poll(timeoutMs)
+        // No reader (the request couldn't be set up): fall back to reading on demand.
         val ep = epIn ?: return null
         val buffer = ByteArray(maxOf(ep.maxPacketSize, MIN_READ))
         // bulkTransfer treats 0 as "wait forever": a poll (drain) uses the shortest real timeout instead.
@@ -60,16 +112,25 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
     }
 
     fun close() {
+        open = false
+        try {
+            inRequest?.cancel()   // requestWait() returns the cancelled request and the reader stops
+            reader?.join(CLOSE_WAIT_MS)
+        } catch (_: Exception) {
+        }
         try {
             connection.releaseInterface(iface)
         } finally {
-            connection.close()
+            connection.close()   // also ends a requestWait() the cancel didn't reach
+            reader?.join(CLOSE_WAIT_MS)
+            if (reader?.isAlive != true) inRequest?.close()
         }
     }
 
     companion object {
         private const val WRITE_TIMEOUT_MS = 1000
         private const val MIN_READ = 64
+        private const val CLOSE_WAIT_MS = 500L
 
         private fun isInterrupt(e: UsbEndpoint) = e.type == UsbConstants.USB_ENDPOINT_XFER_INT
 

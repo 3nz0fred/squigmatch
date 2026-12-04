@@ -7,9 +7,12 @@ Wire format (payload after the HID report id, all numbers big-endian):
 
     SET  AA 0A 00 00 <cmd> <len> <data..> 00 EE
     GET  BB 0B 00 00 <cmd> <len> <data..> 00 EE
-    reply  BB 0B 00 <seq> <cmd> <len> <data..> ...    command at [4], data from [6]
+    reply  BB 0B 00 <seq> <cmd> <len> <data..> <crc> EE   command at [4], data from [6]
 
-Replies are matched by command (and band index), never by order: devices answer GETs in any order.
+<seq> counts the requests the device has handled. <crc> is CRC-8/MAXIM (reflected poly 0x8C, init 0) over every
+byte before it, confirmed on KA15 and SnowSky Melody captures (tests/test_hwpeq_fiio.py has them as golden vectors).
+Replies are matched by command (and band index), never by order: devices answer GETs in any order. A GET that gets
+no answer is sent once more (GETs change nothing on the device), then the read fails.
 Only commands listed in the research doc are ever sent: 0x15 0x16 0x17 0x18 0x19/0x21 0x1A. 0x1B (reset) and
 0x1C (reset all) are never sent.
 """
@@ -48,6 +51,8 @@ WAIT_BANDS = 0.1   # devicePEQ pauses 100 ms around the band writes
 WAIT_SAVE = 0.2    # fiio-k13-control pauses 200 ms after a save
 READ_TIMEOUT_MS = 1000
 MAX_PUMPS = 300    # reports read while waiting for one reply, so a chatty device can't hold us forever
+GET_RETRIES = 1    # extra sends of an unanswered GET
+END_BYTE = 0xEE
 
 
 # ---------------------------------------------------------------------------------------------- packets
@@ -104,6 +109,27 @@ def parse_reply(payload: bytes) -> tuple[int, bytes]:
     if len(payload) < 6:
         raise DeviceProtocolError(f"The device sent a {len(payload)}-byte reply, too short to be a FiiO reply.")
     return payload[4], bytes(payload[6:])
+
+
+def crc8_maxim(data: bytes) -> int:
+    """CRC-8/MAXIM (Dallas 1-Wire): reflected poly 0x8C, init 0, no final xor."""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8C if crc & 1 else crc >> 1
+    return crc
+
+
+def reply_check(payload: bytes) -> bool | None:
+    """Does a reply's check byte match? None when the frame doesn't have the <len> <data> <crc> EE layout, so
+    there is nothing to check (a model with another framing is never rejected for it)."""
+    if len(payload) < 6:
+        return None
+    end = 6 + payload[5]   # index of the check byte
+    if len(payload) < end + 2 or payload[end + 1] != END_BYTE:
+        return None
+    return crc8_maxim(payload[:end]) == payload[end]
 
 
 def decode_band(data: bytes) -> tuple[int, HwBand]:
@@ -231,6 +257,9 @@ class FiioDriver(Driver):
         self._rid = info.params.get("report_id", 7)
         self._got: dict = {}           # replies seen so far: cmd -> data, or (0x15, idx) -> data
         self._resume_slot: int | None = None
+        # Set once a reply's check byte has matched: from then on a reply whose check fails is dropped as damaged.
+        # Until then nothing is rejected, so a model that frames replies differently still works.
+        self._checked = False
 
     # -- plumbing
     def _set(self, cmd: int, data: bytes = b"") -> None:
@@ -257,9 +286,35 @@ class FiioDriver(Driver):
             payload = r[1]
             if not payload or payload[0] != REPLY_HEADER:
                 continue  # some other input report, not a FiiO reply
+            ok = reply_check(payload)
+            if ok:
+                self._checked = True
+            elif ok is False and self._checked:
+                continue  # damaged: its GET is sent again if nothing better arrives
             cmd, data = parse_reply(payload)
             self._got[(cmd, data[0]) if cmd == CMD_BAND and data else cmd] = data
         raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
+
+    def _ask(self, *requests) -> list[bytes]:
+        """Send GETs, given as (cmd, data, key, what), and return their replies in the same order. All are sent
+        before any reply is awaited (devices may hold one answer back until the next request). The GETs still
+        unanswered after a timeout are sent once more."""
+        for cmd, data, _key, _what in requests:
+            self._get(cmd, data)
+        answers: dict = {}
+        for attempt in range(GET_RETRIES + 1):
+            try:
+                for _cmd, _data, key, what in requests:
+                    if key not in answers:
+                        answers[key] = self._await(key, what)
+                return [answers[key] for _cmd, _data, key, _what in requests]
+            except DeviceTimeout:
+                if attempt == GET_RETRIES:
+                    raise
+                for cmd, data, key, _what in requests:
+                    if key not in answers and key not in self._got:
+                        self._get(cmd, data)
+        raise AssertionError("unreachable")
 
     @staticmethod
     def _need(data: bytes, n: int, what: str) -> bytes:
@@ -270,25 +325,21 @@ class FiioDriver(Driver):
     # -- reading
     def read_slot(self) -> int | None:
         self._drain()
-        self._get(CMD_SLOT)
-        return self._need(self._await(CMD_SLOT, "active slot"), 1, "slot")[0]
+        (slot,) = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"))
+        return self._need(slot, 1, "slot")[0]
 
     def read_eq(self) -> HwEq:
         self._drain()
-        self._get(CMD_SLOT)
-        self._get(CMD_COUNT)
-        self._await(CMD_SLOT, "active slot")
-        count = self._need(self._await(CMD_COUNT, "band count"), 1, "band count")[0]
-        count = min(count, self.info.profile.max_bands)
+        _slot, count = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"), (CMD_COUNT, b"", CMD_COUNT, "band count"))
+        count = min(self._need(count, 1, "band count")[0], self.info.profile.max_bands)
         bands = []
         for idx in range(count):
-            self._get(CMD_BAND, bytes([idx]))
-            got_idx, band = decode_band(self._await((CMD_BAND, idx), f"band {idx + 1}"))
+            (data,) = self._ask((CMD_BAND, bytes([idx]), (CMD_BAND, idx), f"band {idx + 1}"))
+            _idx, band = decode_band(data)
             if band.fc > 0 or band.gain != 0:  # the 'EQ off' slot reports 0 Hz / 0 dB placeholders (Melody)
                 bands.append(band)
-        self._get(CMD_PREGAIN)
-        pregain = decode_gain(self._need(self._await(CMD_PREGAIN, "pre-gain"), 2, "pre-gain"))
-        return HwEq(tuple(bands), pregain)
+        (pregain,) = self._ask((CMD_PREGAIN, b"", CMD_PREGAIN, "pre-gain"))
+        return HwEq(tuple(bands), decode_gain(self._need(pregain, 2, "pre-gain")))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
@@ -314,8 +365,8 @@ class FiioDriver(Driver):
         """How many bands the device says it holds now, or None if it doesn't answer."""
         try:
             self._drain()
-            self._get(CMD_COUNT)
-            return self._need(self._await(CMD_COUNT, "band count"), 1, "band count")[0]
+            (count,) = self._ask((CMD_COUNT, b"", CMD_COUNT, "band count"))
+            return self._need(count, 1, "band count")[0]
         except (DeviceTimeout, DeviceProtocolError):
             return None
 

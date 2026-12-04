@@ -14,6 +14,14 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- Android Device EQ: FiiO dongles (KA15, SnowSky Melody and others) didn't answer, or only some of the time. The
+  app only listened for a reply while it was waiting for one, and these dongles keep just one reply, so most were
+  lost. It now listens all the time and keeps every reply, the way Windows does. This applies to every device
+  family (FiiO, WalkPlay, KT Micro).
+- Device EQ (PC and Android): a FiiO request that gets no answer is sent once more before giving up, and a reply
+  whose check byte doesn't match (CRC-8/MAXIM, now understood) is ignored instead of being read as data.
+
 ## [9.0.0] - 2026-12-03
 
 ### Added

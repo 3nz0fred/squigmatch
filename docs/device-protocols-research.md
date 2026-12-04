@@ -51,7 +51,7 @@ Transport: WebHID, vendor interface. K13 code uses rusb on **interface 3**, inte
 SET: AA 0A 00 00 <cmd> <len> <data...> 00 EE        (data length = len; K13 code adds a 0 pad before EE)
 GET: BB 0B 00 00 <cmd> <len> <data...> 00 EE
 ```
-devicePEQ builds `[AA,0A,0,0,cmd,len,data...,EE]` for SET (no extra 00 before EE on some commands, e.g. gain: `AA 0A 00 00 17 02 <hi> <lo> 00 EE` has the 00 as the final data pad; band: `AA 0A 00 00 15 08 idx gHi gLo fHi fLo qHi qLo type 00 EE`). Both are accepted by hardware, per captures. Replies come as input reports starting `BB 0B 00 <seq> <cmd> <len> ...`, with byte 3 a device sequence number and a trailing byte (checksum-like, unexplained) after the 0xEE-preceding data; ignore both. Reply data starts at index 6.
+devicePEQ builds `[AA,0A,0,0,cmd,len,data...,EE]` for SET (no extra 00 before EE on some commands, e.g. gain: `AA 0A 00 00 17 02 <hi> <lo> 00 EE` has the 00 as the final data pad; band: `AA 0A 00 00 15 08 idx gHi gLo fHi fLo qHi qLo type 00 EE`). Both are accepted by hardware, per captures. Replies come as input reports starting `BB 0B 00 <seq> <cmd> <len> ...`, with byte 3 a device sequence number (it counts the requests the device has handled) and, before the closing 0xEE, a check byte: CRC-8/MAXIM (reflected poly 0x8C, init 0, no final xor) over every byte before it. Confirmed on 13 KA15 and SnowSky Melody replies captured on Windows and Android (golden vectors in `tests/test_hwpeq_fiio.py`). The driver drops a reply whose check fails once the device has sent one that passes, and never rejects a model whose replies don't use this layout. Reply data starts at index 6.
 
 ### Commands
 
@@ -108,7 +108,7 @@ GET 0x16 (preset), GET 0x18 (count; then GET 0x15 for each index 0..count-1), GE
 - BTR5 2021 / BTR11: whether HID PEQ exists at all.
 - Whether LP/HP/BP/AP type codes 3-6 behave as listed on non-K13 models.
 - Slot id maps for models not in a capture (verify GET 0x16 after selecting each slot).
-- Meaning of the extra trailing byte in replies (likely a checksum; not needed to parse).
+- Whether every FiiO model uses the CRC-8/MAXIM check byte (confirmed on KA15 and SnowSky Melody only).
 - Whether the writes are RAM-only before the save command and whether "save" interrupts audio on each model.
 
 ---
@@ -278,3 +278,13 @@ Sources: https://github.com/jeromeof/devicePEQ/blob/master/devicePEQ/toppingUsbH
 | TRN Black Pearl / Muse M3 / NK1 Max | Not in devicePEQ | - | - | unknown |
 
 Cross-cutting items needing hardware verification: padded report length and HID interface selection per model on Windows/hidapi and Android; kernel/driver contention (Windows exclusive HID access, Android needs per-interface `claimInterface` and may need `setConfiguration`); whether writes are acknowledged; write timing (FiiO 100 ms gaps, WalkPlay 20 ms band gap and 600-700 ms DAC settle); Q/frequency compensation per model (FiiO RBJ-gain law, WalkPlay scheme 11 frequency ratio 0.9775).
+
+
+## Android USB host: keep an IN request pending (9.0.1)
+
+FiiO dongles hold one reply at a time. On Android, reading on demand (one `bulkTransfer` per read, 1 ms reads to
+drain) lost most replies: a SnowSky Melody answered every request (its sequence byte went 0, 3, 6) but only one
+reply in three reached the app, and a KA15 stopped answering after a slot change. Windows' HID class driver always
+keeps IN requests queued and buffers reports, which is why the same driver code worked on PC. The Android transport
+now does the same: a reader thread keeps one `UsbRequest` queued on the interrupt IN endpoint and buffers every
+report (32, like Windows); reads and drains only take from that buffer and never cancel a transfer.
