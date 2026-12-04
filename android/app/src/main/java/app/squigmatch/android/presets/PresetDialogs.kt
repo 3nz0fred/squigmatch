@@ -3,6 +3,8 @@ package app.squigmatch.android.presets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -57,6 +59,33 @@ fun ConfirmDeletePresetDialog(name: String, onDismiss: () -> Unit, onConfirm: ()
             ) { Text("Delete") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** What an import did: the headline, then each line the engine skipped or warned about. */
+@Composable
+fun ImportReportDialog(report: ImportReport, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import finished") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(report.headline, style = MaterialTheme.typography.bodyLarge)
+                if (report.warnings.isNotEmpty()) {
+                    Text(
+                        "${report.warnings.size} ${if (report.warnings.size == 1) "note" else "notes"}:",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    report.warnings.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
     )
 }
 

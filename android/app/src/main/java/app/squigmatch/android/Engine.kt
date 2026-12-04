@@ -63,6 +63,12 @@ class Engine private constructor(private val bridge: PyObject) {
     fun presetsImportText(name: String, text: String): PresetDto = parsePreset(call("presets_import_text", name, text))
     fun presetsExportAll(which: String): ExportedFile = json.decodeFromString(call("presets_export_all", which))
     fun presetsImportAll(text: String): ImportResult = json.decodeFromString(call("presets_import_all", text))
+    /** Like [presetsImportText], but with the engine's warnings (`presets_import_text` answers {"preset", "warnings"}). */
+    fun presetsImportTextResult(name: String, text: String): ImportTextResult =
+        json.decodeFromString(call("presets_import_text", name, text))
+    /** An EQ as a file in [format] ("apo", "autoeq" or "wavelet"), named after [name] the way the PC app names it. */
+    fun eqExportNamed(eqJson: String, name: String, format: String): ExportedFile =
+        json.decodeFromString(call("eq_export_named", eqJson, name, format))
 
     /** Discover online. [source] "all", "autoeq" or "opra"; [kind] "iem", "headphone" or null for every kind. */
     fun onlineSearch(query: String, source: String, kind: String?): List<OnlineResultDto> =

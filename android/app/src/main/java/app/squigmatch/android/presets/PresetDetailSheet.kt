@@ -49,6 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.PresetDto
 import app.squigmatch.android.eq.BandBadge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import app.squigmatch.android.eq.EQ_FORMATS
 import app.squigmatch.android.eq.EqBand
 import app.squigmatch.android.eq.EqGraph
 import app.squigmatch.android.eq.EqGraphActions
@@ -89,6 +94,7 @@ fun PresetDetailSheet(
     onDuplicate: (PresetDto) -> Unit,
     onDelete: (PresetDto) -> Unit,
     onShare: (PresetDto) -> Unit,
+    onExport: (PresetDto, format: String) -> Unit,
     onCopy: (PresetDto) -> Unit,
 ) {
     val preset = detail.preset
@@ -137,6 +143,7 @@ fun PresetDetailSheet(
                 onDuplicate = onDuplicate,
                 onDelete = onDelete,
                 onShare = onShare,
+                onExport = onExport,
                 onCopy = onCopy,
             )
         }
@@ -187,6 +194,11 @@ private fun StatTiles(preset: PresetDto) {
             StatTile("Fits $MAX_BANDS bands", if (fits) "Yes" else "No", Modifier.weight(1f))
             StatTile("Source", sourceLabel(preset.source), Modifier.weight(1f))
         }
+        Text(
+            fitsHint(preset.eq.bands.size),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
     }
 }
 
@@ -252,8 +264,10 @@ private fun PresetActions(
     onDuplicate: (PresetDto) -> Unit,
     onDelete: (PresetDto) -> Unit,
     onShare: (PresetDto) -> Unit,
+    onExport: (PresetDto, format: String) -> Unit,
     onCopy: (PresetDto) -> Unit,
 ) {
+    var exportMenu by remember { mutableStateOf(false) }
     Button(onClick = onOpenInEditor, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp))
         Text("Open in editor", Modifier.padding(start = 8.dp))
@@ -283,6 +297,17 @@ private fun PresetActions(
         OutlinedButton(onClick = { onCopy(preset) }) {
             Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
             Text("Copy as APO", Modifier.padding(start = 6.dp))
+        }
+        Box {
+            OutlinedButton(onClick = { exportMenu = true }) {
+                Icon(Icons.Rounded.Save, null, Modifier.size(18.dp))
+                Text("Export file…", Modifier.padding(start = 6.dp))
+            }
+            DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                EQ_FORMATS.forEach { (key, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { exportMenu = false; onExport(preset, key) })
+                }
+            }
         }
         if (inLibrary) {
             TextButton(

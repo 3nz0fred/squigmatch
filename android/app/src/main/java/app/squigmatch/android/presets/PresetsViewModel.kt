@@ -51,6 +51,8 @@ data class PresetsUi(
     val loading: Boolean = false,
     val progress: String = "",
     val detail: PresetDetail? = null,
+    /** What the last import with warnings reported; shown in a dialog until dismissed. */
+    val importReport: ImportReport? = null,
     val message: String? = null,
 )
 
@@ -97,16 +99,21 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.searchedQuery != null) search()
     }
 
+    /** The kind chips (All, IEMs, Headphones): they narrow the library tabs and the Discover results. */
     fun setKind(kind: String?) {
         _ui.update { it.copy(kind = kind) }
-        if (_ui.value.searchedQuery != null) search()
+        if (_ui.value.tab == PresetTab.Online) {
+            if (_ui.value.searchedQuery != null) search()
+        } else {
+            viewModelScope.launch { refreshLocal() }
+        }
     }
 
     /** Searches AutoEQ and OPRA for the query. The first search downloads their indexes; progress is polled. */
     fun search() {
         val s = _ui.value
         val query = s.query.trim()
-        if (query.length < 2) return say("Type at least two letters to search.")
+        onlineQueryProblem(query)?.let { return say(it) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _ui.update { it.copy(loading = true, progress = "Searching…", searchedQuery = query) }
@@ -196,19 +203,30 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
         change("Deleted ${preset.name}.") { it.presetsDelete(preset.idArg) }
     }
 
-    /** Reads [text] (a `.json` library or an Equalizer APO / AutoEQ `.txt`) into My Library. */
+    /**
+     * Reads [text] (a `.json` library or an Equalizer APO / AutoEQ `.txt`) into My Library. The result is shown
+     * as an [ImportReport]: how many were added or skipped, and the lines the engine could not use.
+     */
     fun importFile(name: String, text: String) {
         val isLibrary = name.endsWith(".json", ignoreCase = true)
         viewModelScope.launch {
-            val message = io {
-                if (isLibrary) "Added ${it.presetsImportAll(text).added} presets to My Library."
-                else "Imported ${it.presetsImportText(name, text).name}."
+            val report = io {
+                if (isLibrary) {
+                    val r = it.presetsImportAll(text)
+                    libraryImportReport(r.added, r.skipped, r.warnings)
+                } else {
+                    val r = it.presetsImportTextResult(importName(name), text)
+                    textImportReport(r.preset.name, r.warnings)
+                }
             } ?: return@launch
             refreshCount()
             refreshLocal()
-            say(message)
+            // A clean import is one line in the snackbar; anything the engine skipped gets a dialog.
+            if (report.warnings.isEmpty()) say(report.headline) else _ui.update { it.copy(importReport = report) }
         }
     }
+
+    fun dismissImportReport() = _ui.update { it.copy(importReport = null) }
 
     /** Runs a library change, then reloads the lists and keeps the open detail in step with the library. */
     private fun change(message: String?, block: (Engine) -> Unit) {
@@ -223,16 +241,25 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ export
 
-    /** Every preset in My Library as one `.json` file, or null (with a message) when that failed. */
-    suspend fun exportLibrary(): ExportedFile? = io { it.presetsExportAll("all") }
+    /**
+     * The library as one `.json` file: [which] "all" (every preset) or "favourites" (the starred ones). Null,
+     * with a message, when that failed or there is nothing to export.
+     */
+    suspend fun exportLibrary(which: String = "all"): ExportedFile? {
+        if (which == "favourites" && _ui.value.library.none { it.favourite }) {
+            say("No favourites yet. Use the star on a preset to add it here.")
+            return null
+        }
+        return io { it.presetsExportAll(which) }
+    }
 
     /**
-     * A preset's EQ as text in [format] ("apo", "autoeq" or "wavelet"). It goes through the EQ export, so a
-     * preview that is not in the library can be shared too.
+     * A preset's EQ as text in [format] ("apo", "autoeq" or "wavelet"), in a file named after the preset the way
+     * the PC names it. It goes through the EQ export, so a preview that is not in the library can be exported too.
      */
     suspend fun exportPreset(preset: PresetDto, format: String): ExportedFile? {
         val eqJson = Engine.json.encodeToString(EqDocument.serializer(), preset.eq)
-        return io { it.eqExport(eqJson, format).copy(name = "${preset.name}.txt") }
+        return io { it.eqExportNamed(eqJson, preset.name, format) }
     }
 
     // ------------------------------------------------------------------ messages
@@ -254,8 +281,10 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
         if (s.tab == PresetTab.Online) return
         val filter = if (s.tab == PresetTab.Favourites) "favourites" else "all"
         val items = io { it.presetsList(filter, s.query.trim()) } ?: return
-        // Only apply it if the tab and search text are still the ones it was asked for.
-        _ui.update { now -> if (now.tab == s.tab && now.query == s.query) now.copy(items = items) else now }
+        // Only apply it if the tab, search text and kind are still the ones it was asked for.
+        _ui.update { now ->
+            if (now.tab == s.tab && now.query == s.query) now.copy(items = items.ofKind(now.kind)) else now
+        }
     }
 
     /** Points an open library preset at its fresh copy (or closes the detail when that preset is gone). */

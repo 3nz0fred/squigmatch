@@ -170,9 +170,13 @@ data class OnlineResultDto(
     @Transient val raw: String = "",
 )
 
-/** What `presets_import_all` reports. */
+/** What `presets_import_all` reports: presets added, ones already in My Library, and the engine's warnings. */
 @Serializable
-data class ImportResult(val added: Int = 0)
+data class ImportResult(val added: Int = 0, val skipped: Int = 0, val warnings: List<String> = emptyList())
+
+/** What `presets_import_text` reports: the new preset and the lines the engine could not read. */
+@Serializable
+data class ImportTextResult(val preset: PresetDto = PresetDto(), val warnings: List<String> = emptyList())
 
 // ---- device EQ (hardware PEQ over USB; see docs/device-peq.md and the hw_* calls in ENGINE_API.md)
 
