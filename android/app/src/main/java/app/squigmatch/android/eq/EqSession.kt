@@ -169,6 +169,28 @@ class EqSession(initial: EqState = EqState()) {
 
     fun resetAll() = commit(state.resetFlat())
 
+    /** The full reset: the same number of bands, flat peaks spread across the range, preamp 0 dB. One undo step. */
+    fun fullReset() = commit(state.fullReset())
+
+    /**
+     * No bands, preamp 0 dB (one undo step). The cleared bands are remembered so that [addBand] brings them
+     * back one at a time, lowest frequency first. Returns how many bands were cleared.
+     */
+    fun clearAll(): Int {
+        val n = state.bands.size
+        state.bands.sortedByDescending { it.fc }.forEach { removed.addLast(it) }
+        while (removed.size > REMOVED_MEMORY) removed.removeFirst()
+        commit(state.cleared())
+        return n
+    }
+
+    /** A flat band at [fc] (appended and selected). False when the EQ is full. One undo step. */
+    fun insertAt(fc: Double): Boolean {
+        if (state.isFull) return false
+        commit(state.add(fc))
+        return true
+    }
+
     fun resetBand(i: Int) = commit(state.resetBand(i))
 
     // ---- loading

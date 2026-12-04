@@ -343,6 +343,17 @@ def eq_export(json_eq, fmt: str) -> str:
     return _dump({"name": name, "text": text})
 
 
+def eq_export_named(json_eq, name: str, fmt: str) -> str:
+    """JSON {"name", "text"} like eq_export, but the file is named after `name` the way the PC app names a preset
+    export: "<name>.txt" ("apo", "autoeq") or "<name> (Wavelet).txt" ("wavelet"); characters a file name cannot hold
+    are dropped."""
+    from squigmatch import export
+    done = json.loads(eq_export(json_eq, fmt))
+    stem = export.safe_filename(str(name or ""))
+    done["name"] = f"{stem} (Wavelet).txt" if fmt == "wavelet" else f"{stem}.txt"
+    return _dump(done)
+
+
 def eq_from_fit(kind: str) -> str:
     """The current session's fitted filters (fit plus preferences) as a manual EQ JSON {"preamp", "bands"}."""
     from squigmatch import dsp, manual_eq

@@ -75,3 +75,32 @@ fun List<EqBandDto>.keepStrongest(limit: Int = MAX_BANDS): List<EqBandDto> {
     val keep = order.take(limit).toSet()
     return filterIndexed { i, _ -> i in keep }
 }
+
+/** Presets of [kind] ("iem" or "headphone"); null (or blank) keeps every kind. Presets saved without a kind only show under All. */
+fun List<PresetDto>.ofKind(kind: String?): List<PresetDto> = if (kind.isNullOrBlank()) this else filter { it.kind == kind }
+
+/** Why [query] cannot be searched online, or null when it can. One character is enough, as on the PC. */
+fun onlineQueryProblem(query: String): String? = if (query.isBlank()) "Type a name to search, e.g. HD 650." else null
+
+/** The explanation under the "Fits 12 bands" tile: what the limit is, and for a preset over it how many bands it has. */
+fun fitsHint(bandCount: Int, limit: Int = MAX_BANDS): String {
+    val base = "The EQ editor holds $limit bands. Opening a preset with more keeps the $limit strongest and says so."
+    return if (bandCount > limit) "This preset has $bandCount bands. $base" else base
+}
+
+/** What an import tells the user: the headline and any lines the engine could not use. */
+data class ImportReport(val headline: String, val warnings: List<String> = emptyList())
+
+/** A `.json` library import: how many were added, how many were already in My Library, and the engine's warnings. */
+fun libraryImportReport(added: Int, skipped: Int, warnings: List<String>): ImportReport =
+    ImportReport("Imported $added ${if (added == 1) "preset" else "presets"}; $skipped already in My Library.", warnings)
+
+/** A text import: the preset's name and the lines that were skipped. */
+fun textImportReport(name: String, warnings: List<String>): ImportReport =
+    ImportReport("Imported “$name” into My Library.", warnings)
+
+/** The preset name for an imported file: the file name without its extension. */
+fun importName(fileName: String): String {
+    val stem = fileName.substringBeforeLast('.', fileName).trim()
+    return stem.ifEmpty { "Imported EQ" }
+}

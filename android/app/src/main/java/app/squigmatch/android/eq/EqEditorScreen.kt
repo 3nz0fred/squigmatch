@@ -41,6 +41,11 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -117,6 +122,8 @@ fun EqEditorScreen(
     var toolsOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ExportedFile?>(null) }
     var savingPreset by remember { mutableStateOf(false) }
+    var confirmZero by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val enabled = eq.enabledCount
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -156,6 +163,9 @@ fun EqEditorScreen(
         )
     }
 
+    val bandColours = rememberBandColours(eq.bands, ui.colours)
+
+    CompositionLocalProvider(LocalBandColours provides bandColours) {
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -182,15 +192,29 @@ fun EqEditorScreen(
                             Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
                         }
                         DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Load from fit") },
-                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
-                                onClick = { toolsOpen = false; vm.loadFromFit(kind) },
-                            )
+                            // The fit of either side can be loaded; the one on screen comes first.
+                            listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                                DropdownMenuItem(
+                                    text = { Text("Load ${fitNoun(fitKind)} fit") },
+                                    leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                    onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Flatten") },
                                 leadingIcon = { Icon(Icons.Rounded.Remove, null) },
                                 onClick = { toolsOpen = false; vm.flatten() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Zero all gains") },
+                                leadingIcon = { Icon(Icons.Rounded.Remove, null) },
+                                onClick = { toolsOpen = false; confirmZero = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Clear all bands") },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                                enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
+                                onClick = { toolsOpen = false; confirmClear = true },
                             )
                             DropdownMenuItem(
                                 text = { Text("Sort by frequency") },
@@ -279,6 +303,24 @@ fun EqEditorScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        if (confirmZero) {
+            AlertDialog(
+                onDismissRequest = { confirmZero = false },
+                title = { Text("Zero all gains") },
+                text = { Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.") },
+                confirmButton = { TextButton(onClick = { confirmZero = false; vm.zeroGains() }) { Text("Zero gains") } },
+                dismissButton = { TextButton(onClick = { confirmZero = false }) { Text("Cancel") } },
+            )
+        }
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Clear all bands") },
+                text = { Text("Remove all ${eq.bands.size} bands and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.") },
+                confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearAll() }) { Text("Clear all") } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            )
+        }
         if (savingPreset) {
             SavePresetDialog(
                 onDismiss = { savingPreset = false },
@@ -327,11 +369,49 @@ fun EqEditorScreen(
             item(key = "controls") { BandControls(eq, ui.canUndo, ui.canRedo, ui.canRestore, vm, view, onView = { view = it }) }
 
             item(key = "preamp") { PreampCard(eq, ui.dragging, vm) }
+
+            item(key = "colours") {
+                EqCard(title = "Band colours", subtitle = "A gradient along the bands, low to high frequency") {
+                    ColourSchemePicker(
+                        colours = ui.colours,
+                        onChoose = vm::chooseScheme,
+                        onCustom = vm::setCustomColours,
+                        onSave = vm::saveColours,
+                        onDelete = vm::deleteScheme,
+                    )
+                }
+            }
         }
+    }
     }
 }
 
 private val ACTION_PADDING = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+
+/** A flat band at a typed frequency. [onInsert] gets the text and answers whether it was taken (else the dialog stays). */
+@Composable
+private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val valid = parseFrequency(text) != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add a band at a frequency") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(8) },
+                singleLine = true,
+                isError = text.isNotBlank() && !valid,
+                label = { Text("Frequency (Hz)") },
+                supportingText = { Text("${formatHz(FC_MIN)} to ${formatHz(FC_MAX)} Hz") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onInsert(text) }, enabled = valid) { Text("Add") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 /** How the bands are shown in the band controls. */
 enum class EqView(val label: String) { Knobs("Knobs"), Faders("Faders"), Table("Table") }
@@ -420,15 +500,26 @@ private fun BandControls(
 ) {
     val options = EqView.entries
     var confirmReset by remember { mutableStateOf(false) }
+    var insertAt by remember { mutableStateOf(false) }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the EQ") },
             text = {
-                Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.")
+                val n = eq.bands.size
+                Text(
+                    "Reset all $n ${if (n == 1) "band" else "bands"}? They stay, but each becomes a flat peak (0 dB, on), " +
+                        "spread evenly from 20 Hz to 20 kHz with a matching width, and the preamp goes to 0 dB. You can undo this.",
+                )
             },
             confirmButton = { TextButton(onClick = { confirmReset = false; vm.resetAll() }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
+    if (insertAt) {
+        InsertAtFrequencyDialog(
+            onDismiss = { insertAt = false },
+            onInsert = { text -> if (vm.insertAtFrequency(text)) insertAt = false },
         )
     }
     EqCard(title = "Band controls") {
@@ -448,6 +539,7 @@ private fun BandControls(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = { insertAt = true }, enabled = !eq.isFull) { Text("At frequency…") }
             FilledTonalButton(onClick = vm::addBand, enabled = !eq.isFull) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                 Text("Add band", Modifier.padding(start = 6.dp))
@@ -467,7 +559,7 @@ private fun BandControls(
                 Text("Restore", Modifier.padding(start = 4.dp))
             }
             OutlinedButton(
-                onClick = { confirmReset = true }, enabled = !(eq.bands.isEmpty() && eq.preamp == 0.0),
+                onClick = { confirmReset = true }, enabled = !eq.isFullyReset,
                 contentPadding = ACTION_PADDING,
             ) {
                 Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))

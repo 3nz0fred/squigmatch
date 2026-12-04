@@ -14,6 +14,19 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android EQ editor: Reset now spreads the bands evenly from 20 Hz to 20 kHz like Windows (the old reset is "Zero
+  all gains" in Tools), plus Clear all bands, and "At frequency…" to add a band at a typed frequency (20 Hz to
+  20 kHz). Load either side's fit (IEM or headphone), and a device EQ's low-pass/high-pass bands are noted as left out.
+- Android EQ editor: your EQ is kept when the app closes, and comes back as it was (Restore goes back to it).
+- Android EQ editor: band colour schemes like Windows (Spectrum, Ocean, Sunset, Aurora, Ember, Orchid, Mono accent,
+  your own custom 2 to 5 colour gradients and saved schemes). Bands are coloured by frequency rank, with a lightness
+  ramp for the dark and light theme; the choice is kept.
+- Android presets: the IEMs / Headphones filter now also narrows My Library and Favourites; Favourites can be
+  exported on their own; a single preset can be exported to a file as Equalizer APO, AutoEQ or Wavelet (named like
+  the PC); an import tells you how many presets were added or already there and lists what it skipped; the "Fits 12
+  bands" tile explains the limit; online search accepts a one-character query.
+
 ### Fixed
 - Fits with **Max out** spent bands on 16-20 kHz: ±12 dB peaks and cuts chasing what is mostly the measuring rig
   (four identical -12 dB cuts at 19.6 kHz on a SnowSky Melody). Max out now fits 20 Hz - 16 kHz, like the normal

@@ -31,6 +31,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -105,6 +108,7 @@ fun PresetLibraryScreen(
     var pendingExport by remember { mutableStateOf<ExportedFile?>(null) }
     var renaming by remember { mutableStateOf<PresetDto?>(null) }
     var deleting by remember { mutableStateOf<PresetDto?>(null) }
+    var exportMenu by remember { mutableStateOf(false) }
     val online = ui.tab == PresetTab.Online
 
     BackHandler(onBack = onBack)
@@ -123,19 +127,27 @@ fun PresetLibraryScreen(
         }
     }
 
+    fun saveTo(uri: Uri?, file: ExportedFile?) {
+        if (uri == null || file == null) return
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(file.text.toByteArray()) }
+                }.isSuccess
+            }
+            vm.say(if (ok) "Saved ${file.name}." else "Could not save ${file.name}.")
+        }
+    }
+
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val file = pendingExport
         pendingExport = null
-        if (uri != null && file != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(file.text.toByteArray()) }
-                    }.isSuccess
-                }
-                vm.say(if (ok) "Saved ${file.name}." else "Could not save ${file.name}.")
-            }
-        }
+        saveTo(uri, file)
+    }
+    val textSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val file = pendingExport
+        pendingExport = null
+        saveTo(uri, file)
     }
 
     fun sendText(file: ExportedFile) {
@@ -162,10 +174,21 @@ fun PresetLibraryScreen(
                     IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
                         Icon(Icons.Rounded.Download, contentDescription = "Import presets")
                     }
-                    IconButton(onClick = {
-                        scope.launch { vm.exportLibrary()?.let { pendingExport = it; saver.launch(it.name) } }
-                    }) {
-                        Icon(Icons.Rounded.Upload, contentDescription = "Export the library")
+                    Box {
+                        IconButton(onClick = { exportMenu = true }) {
+                            Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
+                        }
+                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                            listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        exportMenu = false
+                                        scope.launch { vm.exportLibrary(which)?.let { pendingExport = it; saver.launch(it.name) } }
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
                 scrollBehavior = scroll,
@@ -222,18 +245,19 @@ fun PresetLibraryScreen(
                 }
             }
 
-            if (online) {
-                item(key = "chips") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "chips") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (online) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SOURCE_CHIPS.forEach { (key, label) ->
                                 FilterChip(selected = ui.source == key, onClick = { vm.setSource(key) }, label = { Text(label) })
                             }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            KIND_CHIPS.forEach { (key, label) ->
-                                FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
-                            }
+                    }
+                    // The kind chips narrow every tab: My Library and Favourites as well as the Discover results.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KIND_CHIPS.forEach { (key, label) ->
+                            FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
                         }
                     }
                 }
@@ -273,6 +297,7 @@ fun PresetLibraryScreen(
                         EmptyNote(
                             when {
                                 ui.query.isNotBlank() -> "No presets match “${ui.query.trim()}”."
+                                ui.kind != null -> "No ${KIND_CHIPS.first { it.first == ui.kind }.second} presets here. Choose All to see every preset."
                                 ui.tab == PresetTab.Favourites -> "No favourites yet. Tap the star on a preset to keep it here."
                                 else -> "My Library is empty. Save an EQ from the editor, import a file, or find presets online."
                             },
@@ -299,6 +324,9 @@ fun PresetLibraryScreen(
             onDuplicate = vm::duplicate,
             onDelete = { deleting = it },
             onShare = { preset -> scope.launch { vm.exportPreset(preset, "apo")?.let(::sendText) } },
+            onExport = { preset, format ->
+                scope.launch { vm.exportPreset(preset, format)?.let { pendingExport = it; textSaver.launch(it.name) } }
+            },
             onCopy = { preset ->
                 scope.launch {
                     vm.exportPreset(preset, "apo")?.let { file ->
@@ -310,6 +338,8 @@ fun PresetLibraryScreen(
             },
         )
     }
+
+    ui.importReport?.let { ImportReportDialog(it, onDismiss = vm::dismissImportReport) }
 
     renaming?.let { preset ->
         RenamePresetDialog(
