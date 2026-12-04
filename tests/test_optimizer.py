@@ -148,6 +148,27 @@ class MaxOutTests(unittest.TestCase):
         d = devices.BUILTIN_DEVICES[1]  # a ±12 dB, 10-band PEQ
         cfg = d.apply(opt.max_out(opt.OptimizerConfig(n_bands=30)))
         self.assertEqual((cfg.max_boost_db, cfg.max_cut_db, cfg.n_bands), (d.gain_max, d.gain_min, d.max_bands))
-        self.assertEqual((cfg.min_freq, cfg.max_freq), (20.0, 20000.0))
+        self.assertEqual((cfg.min_freq, cfg.max_freq), (20.0, opt.MAX_OUT_MAX_FREQ_HZ))
         self.assertLessEqual(cfg.max_q, d.q_max)
 
+
+
+class MaxOutTrebleTests(unittest.TestCase):
+    """Max out used to fit up to 20 kHz with every frequency trusted, so coupler resonances near 20 kHz drew
+    several of a 10-band device's filters to ±12 dB swings there (four stacked at 19.6 kHz on a SnowSky Melody)."""
+
+    def test_max_out_fits_to_16_khz(self):
+        self.assertEqual(opt.max_out(opt.OptimizerConfig()).max_freq, opt.MAX_OUT_MAX_FREQ_HZ)
+        self.assertEqual(opt.MAX_OUT_MAX_FREQ_HZ, 16000.0)
+
+    def test_a_coupler_spike_at_19_khz_gets_no_bands(self):
+        src = iem_like_curve()
+        tgt = src + dsp.cascade_db(KNOWN_EQ)
+        spike = dsp.cascade_db([PEQFilter("PK", 19000, 15.0, 8.0), PEQFilter("PK", 17500, -12.0, 6.0)])
+        cfg = devices.DeviceProfile("ten bands", max_bands=10, gain_min=-12, gain_max=12, q_min=0.1, q_max=10,
+                                    fc_min=20, fc_max=20000, shelves=True).apply(
+            opt.max_out(opt.OptimizerConfig(n_bands=10, use_shelves=True)))
+        res = opt.fit(src + spike, tgt, cfg)
+        self.assertEqual([f for f in res.filters if f.fc > 16000 and f.type == "PK"], [])
+        trusted = (FREQ_GRID >= 20) & (FREQ_GRID <= 12000)
+        self.assertLess(dsp.match_rmse(src + res.eq_db - tgt, trusted), 0.5)

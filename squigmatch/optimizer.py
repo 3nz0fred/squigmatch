@@ -121,12 +121,17 @@ def shelf_q_range(cfg: OptimizerConfig):
 
 MAX_OUT_GAIN_DB = 30.0
 MAX_OUT_Q = 30.0
+# Max out fits up to here, not 20 kHz. Above ~16 kHz an IEM measurement is mostly the coupler (deep, sharp
+# resonances that differ between rigs and fits) and is barely audible; trusted equally, it drew 1-4 of a 10-band
+# device's filters to ±12 dB swings near 19.6 kHz (seen on a SnowSky Melody). On 12 random same-rig IEM pairs,
+# fitting to 16 kHz used no bands above it (vs 15) and matched 20 Hz - 12 kHz better (0.29 vs 0.35 dB rms).
+MAX_OUT_MAX_FREQ_HZ = 16000.0
 
 
 def max_out(cfg: OptimizerConfig) -> OptimizerConfig:
-    """The most aggressive fit: full 20 Hz - 20 kHz range, the widest gain and Q, every frequency trusted
-    equally, almost no smoothing and no soft limits. A device profile still clamps it afterwards."""
-    return replace(cfg, min_freq=20.0, max_freq=20000.0, max_boost_db=MAX_OUT_GAIN_DB, max_cut_db=-MAX_OUT_GAIN_DB,
+    """The most aggressive fit: 20 Hz - 16 kHz (see MAX_OUT_MAX_FREQ_HZ), the widest gain and Q, every frequency
+    in that range trusted equally, almost no smoothing and no soft limits. A device profile still clamps it."""
+    return replace(cfg, min_freq=20.0, max_freq=MAX_OUT_MAX_FREQ_HZ, max_boost_db=MAX_OUT_GAIN_DB, max_cut_db=-MAX_OUT_GAIN_DB,
                    min_q=0.1, max_q=MAX_OUT_Q, treble_rolloff_hz=20000.0, treble_boost_cap_db=MAX_OUT_GAIN_DB,
                    gain_penalty=1e-5, q_soft_max=MAX_OUT_Q, level_penalty=0.0, smooth_oct=1 / 48,
                    treble_smooth_oct=1 / 12, refine_rounds=max(cfg.refine_rounds, 12),

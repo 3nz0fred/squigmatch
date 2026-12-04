@@ -484,3 +484,13 @@ def test_from_dict_fills_fields_a_serializer_left_out():
     assert [(b.type, b.fc, b.gain, b.q, b.enabled) for b in eq.bands] == [("PK", 1000.0, 0.0, 1.0, True),
                                                                         ("PK", 200.0, -3.0, 1.0, True)]
     assert eq.preamp == 0.0
+
+
+def test_strongest_filters_ranks_a_notch_above_16_khz_last():
+    from squigmatch.dsp import PEQFilter
+    from squigmatch.manual_eq import strongest_filters
+    f = [PEQFilter("PK", 19600, -25.0, 12.0), PEQFilter("PK", 1000, 3.0, 1.0), PEQFilter("PK", 3000, -2.0, 2.0),
+         PEQFilter("HSC", 18000, 4.0, 0.7)]
+    kept = strongest_filters(f, 2)
+    assert [x.fc for x in kept] == [1000, 18000]    # the shelf is broad and audible; the 19.6 kHz notch isn't
+    assert strongest_filters(f, 4) == f             # nothing dropped: order and content untouched

@@ -31,12 +31,23 @@ _PREAMP_RE = re.compile(rf"^preamp\s*:\s*({_NUM})\s*(?:db)?$", re.IGNORECASE)
 _FILTER_RE = re.compile(r"^filter\s*\d*\s*:\s*(.*)$", re.IGNORECASE)
 
 
+TOP_HZ = 16000.0      # above this a peak is mostly chasing the measuring rig (see optimizer.MAX_OUT_MAX_FREQ_HZ)
+TOP_WEIGHT = 0.1      # ...so it ranks as a tenth of its size when bands have to be dropped
+
+
+def audible_strength(f) -> float:
+    """How much a filter matters when bands must be dropped: |gain|, with a peak above TOP_HZ counted at a tenth
+    (a -25 dB notch at 19.6 kHz used to outrank every audible band and fill a device with ±12 dB cuts)."""
+    weak = getattr(f, "type", "PK") == "PK" and float(f.fc) > TOP_HZ
+    return abs(float(f.gain)) * (TOP_WEIGHT if weak else 1.0)
+
+
 def strongest_filters(filters, limit: int = MAX_BANDS) -> list:
-    """At most `limit` filters: the ones with the largest |gain|, back in their original order."""
+    """At most `limit` filters: the ones that matter most (audible_strength), back in their original order."""
     filters = list(filters)
     if len(filters) <= limit:
         return filters
-    keep = set(sorted(range(len(filters)), key=lambda i: -abs(filters[i].gain))[:limit])
+    keep = set(sorted(range(len(filters)), key=lambda i: -audible_strength(filters[i]))[:limit])
     return [f for i, f in enumerate(filters) if i in keep]
 
 

@@ -14,6 +14,14 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- Fits with **Max out** spent bands on 16-20 kHz: ±12 dB peaks and cuts chasing what is mostly the measuring rig
+  (four identical -12 dB cuts at 19.6 kHz on a SnowSky Melody). Max out now fits 20 Hz - 16 kHz, like the normal
+  mode, with its widest gain and Q kept; on 12 random IEM pairs that used no bands above 16 kHz (instead of 15) and
+  matched 20 Hz - 12 kHz better (0.29 vs 0.35 dB). Shelves still shape the top end.
+- When an EQ has more bands than a device (or the editor) holds, a peak above 16 kHz now ranks as a tenth of its
+  size when choosing which to keep, and the device re-fit and its "how close" figures look at 20 Hz - 16 kHz.
+
 ## [9.0.1] - 2026-12-04
 
 ### Fixed

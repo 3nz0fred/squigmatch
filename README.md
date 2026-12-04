@@ -31,8 +31,8 @@ portable app, command line, Android app and a single-file Python script. Free an
 * **Target curves**: fit to a curve instead of an IEM. There are the standard targets (Harman, Diffuse/Free Field,
   ISO, KEMAR/5128 DF, Etymotic, IEF Neutral…) and reviewers' own curves (Super 22, HBB's Bad Guy, Timmy, Precog and
   many more), collected from every squig.link site. Star the ones you use.
-* **Max out** follows even extreme differences as closely as your device allows: full range, the most gain and Q,
-  no soft limits.
+* **Max out** follows even extreme differences as closely as your device allows: 20 Hz – 16 kHz, the most gain
+  and Q, no soft limits. (Above 16 kHz measurements are mostly the test rig, so no bands are spent chasing them.)
 * **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
 * **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. Drag the points on the graph, or use
   knobs, faders or a table. Band colour schemes, undo and redo, Restore and Reset, and a clipping warning with

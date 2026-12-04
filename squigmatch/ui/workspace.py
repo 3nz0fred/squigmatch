@@ -792,9 +792,10 @@ class Workspace(QWidget):
         card.add(self.placebo_lbl)
 
         self.max_out_chk = Switch("Max out")
-        self.max_out_chk.setToolTip("Uses the full 20 Hz – 20 kHz range and the most gain and Q the device allows, "
-                                    "trusts every frequency equally and drops the soft limits, so the EQ follows even "
-                                    "extreme differences as closely as it can.")
+        self.max_out_chk.setToolTip("Uses 20 Hz – 16 kHz and the most gain and Q the device allows, trusts every "
+                                    "frequency in that range equally and drops the soft limits, so the EQ follows even "
+                                    "extreme differences as closely as it can. Above 16 kHz measurements are mostly "
+                                    "the test coupler, so no bands are spent there.")
         self.max_out_chk.toggled.connect(self._on_max_out)
         mo = QHBoxLayout()
         mo.addWidget(self.max_out_chk)

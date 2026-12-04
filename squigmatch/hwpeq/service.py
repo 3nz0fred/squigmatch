@@ -106,7 +106,7 @@ class FitPlan:
     device: HwEq
     method: str          # "direct" (only rounding) | "trimmed" (strongest N / clamped) | "refit" (re-fitted)
     reasons: list
-    rms_db: float        # RMS difference between the curves (mean offset removed), 20 Hz - 20 kHz
+    rms_db: float        # RMS difference between the curves (mean offset removed), 20 Hz - 16 kHz
     max_db: float        # worst absolute difference (same offset removed)
     max_at_hz: float
     original_db: "np.ndarray"
@@ -121,11 +121,16 @@ def _hw_filters(eq: HwEq) -> list:
     return [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
 
 
+COMPARE_MAX_HZ = 16000.0   # curves are compared up to here: above it differences are inaudible rig noise
+
+
 def _compare_curves(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
-    d = np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+    """(rms, max, where) of the difference between two curves, 20 Hz - COMPARE_MAX_HZ, mean offset removed."""
+    m = dsp.FREQ_GRID <= COMPARE_MAX_HZ
+    d = (np.asarray(b, dtype=float) - np.asarray(a, dtype=float))[m]
     d = d - float(np.mean(d))
     i = int(np.argmax(np.abs(d)))
-    return float(math.sqrt(float(np.mean(d * d)))), float(abs(d[i])), float(dsp.FREQ_GRID[i])
+    return float(math.sqrt(float(np.mean(d * d)))), float(abs(d[i])), float(dsp.FREQ_GRID[m][i])
 
 
 def _problems(filters, info: DeviceInfo) -> list[str]:
@@ -160,7 +165,7 @@ def _refit(original_db: np.ndarray, wanted_pre, info: DeviceInfo, should_stop,
     # centred on its mid level, hold the bands' mid level at 0 dB, and give that level back through the pregain.
     mid_level = float(np.mean(original_db[dsp.band_mask(300.0, 3000.0)]))
     cfg = p.apply(optimizer.OptimizerConfig(
-        n_bands=p.max_bands, min_freq=20.0, max_freq=20000.0, max_boost_db=optimizer.MAX_OUT_GAIN_DB,
+        n_bands=p.max_bands, min_freq=20.0, max_freq=optimizer.MAX_OUT_MAX_FREQ_HZ, max_boost_db=optimizer.MAX_OUT_GAIN_DB,
         max_cut_db=-optimizer.MAX_OUT_GAIN_DB, min_q=0.1, max_q=optimizer.MAX_OUT_Q, smoothing=False,
         treble_rolloff_hz=20000.0, treble_boost_cap_db=99.0, level_penalty=1.0, gain_penalty=2e-4,
         use_shelves=shelves))

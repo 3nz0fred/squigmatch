@@ -418,3 +418,15 @@ def test_melody_read_all_finds_the_playing_slot_by_its_eq():
     assert sim.active == 161 and r["slot"] == 161
     assert r["missing"] == list(range(163, 170))
     assert set(r["eqs"]) == {0, 1, 2, 3, 4, 5, 6, 160, 161, 162}
+
+
+def test_device_refit_spends_no_bands_on_the_top_of_the_range():
+    # An EQ with deep, narrow cuts near 20 kHz (what a max-out fit used to produce) re-fitted for a 10-band device:
+    # the old re-fit stacked its ±12 dB bands at 19.6 kHz to chase them.
+    filters = [PEQFilter("LSC", 90, 4.0, 0.7), PEQFilter("PK", 300, -2.0, 1.0), PEQFilter("PK", 2500, 3.0, 2.0),
+               PEQFilter("PK", 5500, -4.0, 4.0), PEQFilter("PK", 8000, 2.5, 3.0)]
+    filters += [PEQFilter("PK", 19600, -25.0, 12.0), PEQFilter("PK", 18900, -20.0, 15.0)]
+    filters += [PEQFilter("PK", 60 * 1.5 ** i, 0.8 * (-1) ** i, 2.0) for i in range(8)]   # 15 bands > 10
+    plan = service.plan_fit(filters, MELODY)
+    assert plan.method == "refit" or len(plan.device.bands) <= 10
+    assert [b for b in plan.device.bands if b.fc > 16000 and b.type == "PK"] == []
