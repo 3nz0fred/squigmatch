@@ -577,6 +577,27 @@ class BridgeDeviceTests(unittest.TestCase):
         dac = self.bridge.hw_identify(0x1234, 0x5678, "Acme USB DAC", "", "")
         self.assertEqual(self.bridge.hw_audio(dac), "true")
 
+    def test_slot_names_are_kept_in_the_desktops_file_and_validated(self):
+        from squigmatch.hwpeq import service
+        self.assertEqual(json.loads(self.bridge.hw_names(self.info)), {})
+        got = json.loads(self.bridge.hw_rename(self.info, 7, "  Late   night  "))
+        self.assertEqual(got, {"7": "Late night"})
+        key = json.loads(self.info)["key"]
+        self.assertEqual(service.load_slot_names()[key], {"7": "Late night"})   # the format the desktop reads
+        long = json.loads(self.bridge.hw_rename(self.info, 8, "x" * 100))
+        self.assertEqual(len(long["8"]), service.SLOT_NAME_MAX)
+        self.assertEqual(json.loads(self.bridge.hw_rename(self.info, 7, "   ")), {"8": "x" * service.SLOT_NAME_MAX})
+        with self.assertRaises(ValueError):
+            self.bridge.hw_rename(self.info, 999, "nope")
+        self.bridge.hw_rename(self.info, 8, "")
+        self.assertEqual(json.loads(self.bridge.hw_names(self.info)), {})
+
+    def test_dac_labels_match_the_desktops(self):
+        d = json.loads(self.bridge.hw_dac_labels())
+        self.assertEqual(d["filter"]["label"], "DAC filter")
+        self.assertEqual([o["label"] for o in d["filter"]["options"]], [f"Filter {i}" for i in range(1, 6)])
+        self.assertEqual(d["gain_mode"]["options"], [{"value": 0, "label": "Mode 0"}, {"value": 1, "label": "Mode 1"}])
+
     def test_transport_adapter_maps_none_and_ids(self):
         t = self.bridge._KotlinTransport(self.tr)
         self.assertIsNone(t.read(10))

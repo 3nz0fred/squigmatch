@@ -499,3 +499,69 @@ def to_manual_eq(eq: HwEq) -> ManualEq:
     becomes 0 (the editor's preamp is a cut)."""
     bands = strongest_filters([b for b in eq.bands if b.type in BAND_TYPES])
     return ManualEq([Band(b.type, b.fc, b.gain, b.q, b.enabled) for b in bands], min(eq.pregain, 0.0))
+
+
+# ---------------------------------------------------------------------------------------------- local slot names
+SLOT_NAME_MAX = 40  # characters; longer names are cut (the cards and the "Write to ..." button have to fit them)
+_names_cache: tuple | None = None   # (path, data): SquigMatch is the only writer, and save_slot_name clears it
+
+
+def slot_names_path() -> Path:
+    return _config_dir() / "device-slot-names.json"
+
+
+def load_slot_names() -> dict:
+    """The user's slot names {device key: {slot id: name}}, read from disk once (the UI asks for every card on every
+    redraw). Most devices can't store names, so these live on this computer only."""
+    global _names_cache
+    path = str(slot_names_path())   # follows SQUIGMATCH_HOME, so tests on another home folder get their own names
+    if _names_cache is not None and _names_cache[0] == path:
+        return _names_cache[1]
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    _names_cache = (path, data)
+    return data
+
+
+def clean_slot_name(name) -> str:
+    """A typed slot name as it is stored: whitespace collapsed, trimmed, at most SLOT_NAME_MAX characters."""
+    return " ".join(str(name or "").split())[:SLOT_NAME_MAX].strip()
+
+
+def save_slot_name(key: str, slot_id: int, name: str) -> str:
+    """Give slot `slot_id` of device `key` a name (empty = back to the default). Returns the name as stored."""
+    global _names_cache
+    name = clean_slot_name(name)
+    data = json.loads(json.dumps(load_slot_names()))   # a copy: the cached dict stays as read
+    _names_cache = None
+    names = data.setdefault(key, {})
+    if name:
+        names[str(int(slot_id))] = name
+    else:
+        names.pop(str(int(slot_id)), None)
+    path = slot_names_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+    return name
+
+
+def slot_names_of(key: str) -> dict[int, str]:
+    """The names given to the slots of one device, {slot id: name}."""
+    out = {}
+    for k, v in (load_slot_names().get(key) or {}).items():
+        try:
+            if str(v).strip():
+                out[int(k)] = str(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- DAC settings
+DAC_LABELS = {"filter": "DAC filter", "gain_mode": "Gain mode"}
+DAC_OPTIONS = {"filter": [(i, f"Filter {i}") for i in range(1, 6)], "gain_mode": [(0, "Mode 0"), (1, "Mode 1")]}

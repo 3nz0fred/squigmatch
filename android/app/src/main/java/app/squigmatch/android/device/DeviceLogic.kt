@@ -1,5 +1,10 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.android.DeviceSlotDto
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 
 // Pure Kotlin (no Android imports): the texts and small rules of the Device EQ screen, mirroring
@@ -100,3 +105,100 @@ fun sameDevices(a: List<DeviceSig>, b: List<DeviceSig>): Boolean = a == b
 
 /** The devices to list: audio-looking ones, or all of them with "Show all USB devices" on. */
 fun visibleDevices(all: List<DeviceSig>, showAll: Boolean): List<DeviceSig> = if (showAll) all else all.filter { it.audio }
+
+/** The device list entry: an unsupported device says so (as the desktop's list does). */
+fun devicePickerLabel(title: String, supported: Boolean): String = if (supported) title else "$title (not supported)"
+
+/** Show the empty-state "Show all USB devices" button: nothing is listed and the list isn't already unfiltered. */
+fun showAllShortcut(scanned: Boolean, showAll: Boolean, listed: Int): Boolean = scanned && !showAll && listed == 0
+
+// ---------------------------------------------------------------------------------------------- slot names
+
+/** The longest slot name kept (the engine cuts at the same length: hwpeq.service.SLOT_NAME_MAX). */
+const val SLOT_NAME_MAX = 40
+
+/** A typed slot name as it is stored: whitespace collapsed, trimmed, at most [SLOT_NAME_MAX] characters. */
+fun cleanSlotName(text: String): String = text.trim().split(Regex("\\s+")).joinToString(" ").take(SLOT_NAME_MAX).trim()
+
+/** What a slot is called on screen: the user's own name if there is one, else the device's. */
+fun slotLabel(slot: DeviceSlotDto, names: Map<Int, String>): String =
+    names[slot.id]?.takeIf { it.isNotBlank() } ?: slot.name
+
+/** [slotLabel] for a slot id: "EQ off" for the disabled slot, "slot N" for one the device doesn't list. */
+fun slotLabelOf(info: DeviceInfoDto, names: Map<Int, String>, id: Int): String {
+    val slot = info.slots.firstOrNull { it.id == id }
+    return when {
+        slot != null -> slotLabel(slot, names)
+        id == info.disabledSlot -> "EQ off"
+        else -> "slot $id"
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- DAC settings
+
+/** One choice of a DAC setting: [valueJson] goes to `hw_set_dac`. */
+data class DacChoice(val valueJson: String, val label: String)
+
+/** One row of the DAC card: a friendly [label], the [choices] and which one is [selected]. */
+data class DacRow(val name: String, val label: String, val choices: List<DacChoice>, val selected: Int)
+
+private fun sameDacValue(a: JsonElement, b: JsonElement): Boolean {
+    val x = a as? JsonPrimitive ?: return a == b
+    val y = b as? JsonPrimitive ?: return false
+    val xn = x.content.toDoubleOrNull()
+    return x.content == y.content || (xn != null && xn == y.content.toDoubleOrNull())
+}
+
+/**
+ * The DAC settings as the desktop shows them: a setting it knows gets its label and its choices; any other is shown
+ * under its own name with its current value as the only choice. A current value that isn't among the choices is added.
+ */
+fun dacRows(dac: JsonObject, specs: Map<String, DacSpecDto>): List<DacRow> =
+    dac.map { (name, value) ->
+        val spec = specs[name]
+        val choices = spec?.options.orEmpty().map { DacChoice(it.value.toString(), it.label) }.toMutableList()
+        var at = spec?.options.orEmpty().indexOfFirst { sameDacValue(it.value, value) }
+        if (at < 0) {
+            choices += DacChoice(value.toString(), (value as? JsonPrimitive)?.content ?: value.toString())
+            at = choices.size - 1
+        }
+        DacRow(name, spec?.label ?: name, choices, at)
+    }
+
+// ---------------------------------------------------------------------------------------------- texts, tiles, legend
+
+/** The Undo button: it says what it undoes ("Undo: switch back to USER1"). */
+fun undoLabel(text: String): String = "Undo: $text"
+
+/** The three stat tiles under the chart: pre-gain and band count of the shown slot, and the playing slot. */
+data class StatTiles(val pregain: String, val bands: String, val active: String)
+
+/** [shown] is the shown slot's (band count, pre-gain), null when it hasn't been read. */
+fun statTiles(shown: Pair<Int, Double>?, activeSlot: Int?, activeName: String?): StatTiles = StatTiles(
+    pregain = shown?.let { "${signedDb(it.second)} dB" } ?: "–",
+    bands = shown?.first?.toString() ?: "–",
+    active = activeName ?: activeSlot?.toString() ?: "–",
+)
+
+/** The note to give before an EQ opens in the editor when bands can't come along (low-pass, high-pass...), else null. */
+fun editorDropNote(warnings: List<String>): String? =
+    warnings.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" ")
+
+enum class LegendKind { SHOWN, ACTIVE, COMPARED }
+
+/** One entry of the chart legend; only a compared slot can be removed (its x). */
+data class LegendEntry(val slot: Int, val label: String, val kind: LegendKind)
+
+/**
+ * The legend as the desktop draws it, in display order: the shown slot, the active one (dashed, only while another
+ * is shown and its curve is known), then the compared slots that have a curve. A compared slot that is the shown or
+ * the active one is already drawn as that.
+ */
+fun legendEntries(
+    shown: Int?, active: Int?, compare: Set<Int>, nameOf: (Int) -> String, hasCurve: (Int) -> Boolean,
+): List<LegendEntry> = buildList {
+    if (shown != null) add(LegendEntry(shown, nameOf(shown), LegendKind.SHOWN))
+    if (active != null && active != shown && hasCurve(active)) add(LegendEntry(active, "${nameOf(active)} (active)", LegendKind.ACTIVE))
+    compare.sorted().filter { it != shown && it != active && hasCurve(it) }
+        .forEach { add(LegendEntry(it, nameOf(it), LegendKind.COMPARED)) }
+}

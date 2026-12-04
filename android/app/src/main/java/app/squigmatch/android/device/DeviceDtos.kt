@@ -2,6 +2,7 @@ package app.squigmatch.android.device
 
 import app.squigmatch.android.EqDocument
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.Serializable
 
 /**
@@ -42,3 +43,11 @@ data class HwKnownDto(
     /** Slots the model lists but this unit refused when every slot was read: hidden from the screen. */
     val missing: List<Int> = emptyList(),
 )
+
+/** One choice of a DAC setting from `hw_dac_labels`: [value] goes back to `hw_set_dac`, [label] is what the user reads. */
+@Serializable
+data class DacOptionDto(val value: JsonElement, val label: String)
+
+/** How the desktop names a DAC setting and what it lets the user pick (an empty [options] = a free value). */
+@Serializable
+data class DacSpecDto(val label: String, val options: List<DacOptionDto> = emptyList())
