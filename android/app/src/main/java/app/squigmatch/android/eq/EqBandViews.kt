@@ -144,7 +144,8 @@ fun Stepper(
 /** A numbered circle in the band's colour. */
 @Composable
 fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
-    val colour = Color(bandColour(index))
+    val argb = bandColourAt(index)
+    val colour = Color(argb)
     val base = Modifier.size(diameter)
     Box(
         if (enabled) base.background(colour, CircleShape) else base.border(1.5.dp, colour, CircleShape),
@@ -153,7 +154,7 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
         Text(
             "${index + 1}",
             style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) Color(0xFF101418) else colour,
+            color = if (enabled) Color(inkForArgb(argb)) else colour,
         )
     }
 }
@@ -399,7 +400,7 @@ fun KnobBandGrid(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifi
  */
 @Composable
 fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
-    val colour = Color(bandColour(index))
+    val colour = Color(bandColourAt(index))
     val scheme = MaterialTheme.colorScheme
     val light = scheme.background.luminance() > 0.5f
     val shape = RoundedCornerShape(20.dp)
@@ -557,7 +558,7 @@ fun FaderRow(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifier) 
 
 @Composable
 private fun FaderStrip(index: Int, band: EqBand, vm: EqEditorViewModel) {
-    val colour = Color(bandColour(index))
+    val colour = Color(bandColourAt(index))
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val zero = MaterialTheme.colorScheme.outlineVariant
     val height = 200.dp

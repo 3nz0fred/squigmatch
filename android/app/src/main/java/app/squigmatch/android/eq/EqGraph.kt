@@ -72,7 +72,6 @@ private const val DOUBLE_TAP_MS = 320L
 private const val LONG_PRESS_MS = 420L
 private const val GRAPH_POINTS = 256
 private const val OVERLAY_ALPHA = 0.55f
-private val NODE_TEXT = Color(0xFF101418)
 
 /** Y limit (dB, plus or minus) for a peak in dB: 12, growing to 24 and then 30. */
 fun graphLimitDb(peak: Float): Float = when {
@@ -113,6 +112,7 @@ fun EqGraph(
     readOnly: Boolean = false,
 ) {
     val density = LocalDensity.current
+    val bandColours = LocalBandColours.current
     val measurer = rememberTextMeasurer()
     val chart = ChartColors.fromScheme()
     val primary = MaterialTheme.colorScheme.primary
@@ -182,6 +182,7 @@ fun EqGraph(
                 frame = frameOf(size, limit), freqs = freqs, curve = curve, selectedCurve = selectedCurve,
                 eq = eq, overlay = overlay.takeIf { showPair }, chart = chart, primary = primary,
                 labelStyle = labelStyle, nodeStyle = nodeStyle, measurer = measurer, limit = limit,
+                bandColours = bandColours,
             )
         }
 
@@ -365,6 +366,7 @@ private fun DrawScope.drawGraph(
     nodeStyle: TextStyle,
     measurer: TextMeasurer,
     limit: Float,
+    bandColours: List<Long>,
 ) {
     val plotTop = frame.plotTop
     val plotBottom = frame.plotBottom
@@ -415,7 +417,7 @@ private fun DrawScope.drawGraph(
         // the selected band's own curve, filled in its colour
         val selectedIndex = eq.selected
         if (selectedCurve != null && selectedIndex in eq.bands.indices) {
-            val colour = Color(bandColour(selectedIndex))
+            val colour = Color(bandColours.getOrNull(selectedIndex) ?: bandColour(selectedIndex))
             val zeroY = frame.y(0f)
             val fill = curvePath(frame, freqs, selectedCurve, limit).apply {
                 lineTo(frame.x(freqs.last()), zeroY)
@@ -437,12 +439,13 @@ private fun DrawScope.drawGraph(
     val radius = NODE_RADIUS.toPx()
     eq.bands.forEachIndexed { i, band ->
         val center = frame.nodeCenter(band)
-        val colour = Color(bandColour(i))
+        val argb = bandColours.getOrNull(i) ?: bandColour(i)
+        val colour = Color(argb)
         if (i == eq.selected) drawCircle(colour.copy(alpha = 0.28f), radius = radius * 1.7f, center = center)
         val number = (i + 1).toString()
         if (band.enabled) {
             drawCircle(colour, radius = radius, center = center)
-            drawNumber(measurer, number, nodeStyle.copy(color = NODE_TEXT), center)
+            drawNumber(measurer, number, nodeStyle.copy(color = Color(inkForArgb(argb))), center)
         } else {
             drawCircle(chart.background, radius = radius, center = center)
             drawCircle(colour.copy(alpha = 0.7f), radius = radius, center = center, style = Stroke(width = 2.dp.toPx()))
