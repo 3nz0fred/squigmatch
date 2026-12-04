@@ -14,6 +14,7 @@ import json
 import math
 import os
 import threading
+import urllib.parse
 
 N_POINTS = 256            # every curve sent to the app is resampled to this many log-spaced frequencies
 F_LO, F_HI = 20.0, 20000.0
@@ -32,6 +33,7 @@ class _Kind:
         self.lock = threading.RLock()
         self.message = ""
         self.fit_info = {"running": False, "bands": 0, "total": 0, "rmse": 0.0, "elapsed": 0.0, "stage": ""}
+        self.curve_index: list = []           # the target curves (squigmatch.target_curves), once listed
         self.stop = threading.Event()
         self.index_ids: dict[int, int] = {}   # id(entry) -> position in session.index
         self.saved: list = []                 # LibraryItems behind state()["saved"] ids
@@ -54,7 +56,7 @@ def start(home: str) -> None:
     freqs = np.geomspace(F_LO, F_HI, N_POINTS)
     _ctx = {"kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer,
             "version": __version__, "devices": device_list, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
-            "log_freqs": np.log2(freqs)}
+            "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
 
 
 def _kind(kind: str) -> _Kind:
@@ -123,12 +125,18 @@ def load(kind: str, side: str, id: int, variant: int = 0, every: bool = False) -
     return _download_into(k, side, entry, int(variant), bool(every))
 
 
-def _saved_entry(k: _Kind, saved_id: int):
-    """(entry, saved variant position) for saved item `saved_id`. Call with k.lock held."""
+def _saved_item(k: _Kind, saved_id: int):
     items = k.saved or [it for _t, it in k.session.saved_items()]
     if not 0 <= int(saved_id) < len(items):
         raise ValueError(f"no saved item with id {saved_id}")
-    item = items[int(saved_id)]
+    return items[int(saved_id)]
+
+
+def _saved_entry(k: _Kind, saved_id: int):
+    """(entry, saved variant position) for saved item `saved_id`. Call with k.lock held."""
+    item = _saved_item(k, saved_id)
+    if item.is_curve:
+        raise ValueError("A target curve can only be the target.")
     if item.is_local:
         raise ValueError("Local measurement files can only be used in the PC app.")
     return k.session.entry_for_item(item)
@@ -138,8 +146,15 @@ def load_saved(kind: str, side: str, saved_id: int) -> str:
     k = _kind(kind)
     _check_side(side)
     with k.lock:
-        entry, variant = _saved_entry(k, saved_id)
-    return _download_into(k, side, entry, variant, False)
+        item = _saved_item(k, saved_id)
+        if item.is_curve:
+            if side != "target":
+                raise ValueError(f"A target curve can only be the target: load a {k.session.noun} as the source.")
+            ref = {"name": item.model, "reviewer": item.reviewer, "rig": item.rig, "base_url": item.base_url,
+                   "url": item.base_url + _ctx["urlquote"](item.file) if item.file else ""}
+        else:
+            entry, variant = _saved_entry(k, saved_id)
+    return _load_curve(k, ref) if item.is_curve else _download_into(k, side, entry, variant, False)
 
 
 def swap(kind: str) -> str:
@@ -166,32 +181,122 @@ def _check_side(side: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- settings
+def _num(v) -> float:
+    """A finite number from a JSON value (bool, text, NaN and infinity are refused)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"not a number: {v!r}")
+    return float(v)
+
+
 def set_settings(kind: str, settings: str) -> str:
+    """Any subset of the settings (see ENGINE_API.md). Numbers are clamped to the PC app's ranges."""
     k = _kind(kind)
     new = json.loads(settings) if isinstance(settings, str) else dict(settings)
-    s = k.session
+    s, sm = k.session, _ctx["sm"]
     with k.lock:
         if "n_bands" in new:
-            s.n_bands = max(1, min(int(new["n_bands"]), _ctx["sm"].MAX_BANDS))
+            s.n_bands = max(1, min(int(_num(new["n_bands"])), sm.MAX_BANDS))
         if "device" in new:
             s.device = next((d for d in _ctx["devices"] if d.name == new["device"]), None) or _unknown_device(new)
+            s.clamp_to_device()
         if "use_shelves" in new:
             s.use_shelves = bool(new["use_shelves"])
         if "max_out" in new:
             s.max_out = bool(new["max_out"])
         if "layer_prefs" in new:
             s.layer_prefs = bool(new["layer_prefs"])
+        if "smoothing" in new:
+            s.smoothing = bool(new["smoothing"])
+        if "agreement" in new:
+            s.agreement = bool(new["agreement"])
+        if "rig_comp" in new:
+            s.rig_comp = bool(new["rig_comp"])
+        if "norm_mode" in new:
+            if new["norm_mode"] not in (sm.NORM_AVERAGE, sm.NORM_FREQUENCY):
+                raise ValueError(f"unknown level match {new['norm_mode']!r}")
+            s.norm_mode = new["norm_mode"]
+        if "norm_hz" in new:
+            lo, hi = sm.NORM_HZ_RANGE
+            s.norm_hz = int(max(lo, min(round(_num(new["norm_hz"])), hi)))
+        if "limits" in new:
+            for key, value in dict(new["limits"]).items():
+                s.set_limit(key, _num(value))
         if "prefs" in new:
             p = s.prefs
-            q = new["prefs"]
             from squigmatch import prefs
-            s.prefs = prefs.Preferences(float(q.get("tilt", p.tilt_db_oct)), float(q.get("bass", p.bass_db)),
-                                        float(q.get("treble", p.treble_db)), float(q.get("eargain", p.eargain_db)))
+            cur = {"tilt": p.tilt_db_oct, "bass": p.bass_db, "treble": p.treble_db, "eargain": p.eargain_db}
+            cur.update({key: sm.clamp_pref(key, _num(v)) for key, v in dict(new["prefs"]).items() if key in cur})
+            s.prefs = prefs.Preferences(cur["tilt"], cur["bass"], cur["treble"], cur["eargain"])
     return state(kind)
 
 
 def _unknown_device(new):
     raise ValueError(f"unknown device {new['device']!r}")
+
+
+# ---------------------------------------------------------------------------------------------- target curves
+def target_curves(kind: str, force: bool = False) -> str:
+    """The target curves (standard targets and reviewers' own), starred ones first, as JSON. *Blocking* the first
+    time (it asks the squig.link sites; then cached). [] when offline and nothing is cached."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    k.message = "Loading target curves…"
+    curves = tc.build_index(k.session.kind, bool(force), progress=lambda msg: setattr(k, "message", str(msg)))
+    with k.lock:
+        k.curve_index = list(curves)
+        return _dump(_curve_list(k))
+
+
+def _curve_list(k: _Kind) -> list:
+    from squigmatch import library, target_curves as tc
+    s = k.session
+    starred = {(tc.curve_key(it.model), it.rig) for it in s.library.get(s.kind, library.FAVOURITES) if it.is_curve}
+    rows = []
+    for i, c in enumerate(k.curve_index):
+        rows.append({"id": i, "label": c.get("label") or tc.curve_label(c), "name": c["name"],
+                     "category": c.get("category", ""), "reviewer": c.get("reviewer", ""), "rig": c.get("rig", ""),
+                     "starred": (tc.curve_key(c["name"]), c.get("rig", "")) in starred,
+                     "sources": len(c.get("sources") or ()) or 1})
+    order = {tc.STANDARD: 0, tc.REVIEWER: 1}
+    rows.sort(key=lambda r: (not r["starred"], order.get(r["category"], 1)))  # stable: the index order otherwise
+    return rows
+
+
+def load_curve(kind: str, curve_id: int) -> str:
+    """Make index curve `curve_id` (from target_curves) the target. *Blocking*. Returns the state."""
+    k = _kind(kind)
+    with k.lock:
+        if not 0 <= int(curve_id) < len(k.curve_index):
+            raise ValueError("That target curve is no longer in the list; open the list again.")
+        curve = k.curve_index[int(curve_id)]
+    return _load_curve(k, None, curve)
+
+
+def load_curve_ref(kind: str, ref: str) -> str:
+    """Make a saved target curve ({"name", "reviewer", "rig", "base_url", "url"}, as in a profile) the target.
+    *Blocking*. Uses the cached list when it has the curve, else rebuilds it from what was saved."""
+    k = _kind(kind)
+    clean = _ctx["sm"].clean_curve_ref(json.loads(ref) if isinstance(ref, str) else ref)
+    if clean is None:
+        raise ValueError("The saved target curve is damaged.")
+    return _load_curve(k, clean)
+
+
+def _load_curve(k: _Kind, ref=None, curve=None) -> str:
+    from squigmatch import target_curves as tc
+    if curve is None:
+        with k.lock:
+            if not k.curve_index:
+                k.curve_index = tc.load_cached(k.session.kind, max_age_s=float("inf")) or []
+            curve = (tc.find_curve(k.curve_index, ref["name"], ref["rig"] or None, ref["base_url"] or None)
+                     or tc.curve_from_saved(ref["name"], ref["reviewer"], ref["rig"], ref["base_url"],
+                                            k.session.kind, ref["url"]))
+    k.message = f"Downloading target curve {curve['name']}…"
+    m = tc.download_curve(curve)   # blocking, no lock held
+    with k.lock:
+        cleared = k.session.set_target_curve(curve, m)
+    k.message = f"Target loaded: {curve['name']}." + ("\nThe previous EQ was for another pair: fit again." if cleared else "")
+    return state(k.session.kind)
 
 
 # ---------------------------------------------------------------------------------------------- fitting
@@ -208,8 +313,11 @@ def fit(kind: str) -> str:
                       "stage": "starting"}
 
     def on_progress(info):
+        # "eq" (the EQ so far, on the 256-point grid) and "history" (error after each band) feed the live preview
         k.fit_info = {"running": True, "bands": int(info["bands"]), "total": k.fit_info["total"],
-                      "rmse": float(info["rmse"]), "elapsed": float(info["elapsed"]), "stage": str(info["stage"])}
+                      "rmse": float(info["rmse"]), "elapsed": float(info["elapsed"]), "stage": str(info["stage"]),
+                      "eq": _resample(info["eq_db"]) if info["bands"] else None,
+                      "history": [[int(n), round(float(r), 3)] for n, r in info["history"]]}
     try:
         result = s.run_fit(job, on_progress, k.stop.is_set)
     finally:
@@ -219,9 +327,7 @@ def fit(kind: str) -> str:
     if not kept:
         msg = "Fit discarded: the source or target changed while it ran. Fit again."
     else:
-        extra = f", {result.dropped_bands} under 0.1 dB dropped" if result.dropped_bands else ""
-        msg = (f"{'Stopped early (kept the best so far)' if result.stopped else 'Done'}: "
-               f"{len(result.filters)} filters in {result.seconds:.1f} s{extra}.")
+        msg = s.fit_message(result)
     k.message = msg
     with k.lock:
         snapshot = _state(k)
@@ -261,7 +367,12 @@ def _state(k: _Kind) -> dict:
         "settings": {"n_bands": s.n_bands, "device": s.device.name, "use_shelves": s.use_shelves,
                      "max_out": s.max_out, "layer_prefs": s.layer_prefs,
                      "prefs": {"tilt": s.prefs.tilt_db_oct, "bass": s.prefs.bass_db, "treble": s.prefs.treble_db,
-                               "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS},
+                               "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS,
+                     "smoothing": s.smoothing, "agreement": s.agreement, "rig_comp": s.rig_comp,
+                     "norm_mode": s.norm_mode, "norm_hz": s.norm_hz, "norm_hz_range": list(sm.NORM_HZ_RANGE),
+                     "limits": dict(s.limits), "effective_limits": s.effective_limits(),
+                     "limit_bounds": {key: list(b) for key, b in sm.limit_bounds(s.device).items()},
+                     "limit_defaults": dict(sm.LIMIT_DEFAULTS), "target_curve": s.curve_ref()},
         "devices": [d.name for d in _ctx["devices"]],
         "presets": list(sm.BAND_PRESETS), "placebo_bands": _ctx["optimizer"].PLACEBO_BANDS,
         "placebo": sm.placebo_line(s.n_bands, s.noun),
@@ -310,6 +421,15 @@ def _curves(s) -> dict:
         "preamp": round(float(_ctx["dsp"].preamp_for(filters)), 2) if filters else 0.0,
         "error_before": _number(c["error_before"]) if both else None,
         "error_after": _number(c["error_after"]) if both and filters else None,
+        "error_full_before": _number(c["error_full_before"]) if both else None,
+        "error_full_after": _number(c["error_full_after"]) if both and filters else None,
+        "range_hz": [c["range_hz"][0], c["range_hz"][1]],
+        "spread": {side: {"lo": _resample(lo), "hi": _resample(hi)} for side, (lo, hi) in s.spread(c).items()},
+        "ranges": [{"name": r["name"], "lo": r["lo"], "hi": r["hi"], "src": _number(r.get("src")),
+                    "tgt": _number(r.get("tgt")), "needed": _number(r.get("needed")), "err": _number(r.get("err"))}
+                   for r in s.range_rows(c)] if both else [],
+        "history": [[int(n), round(float(r), 3)] for n, r in s.result.history] if s.result is not None else [],
+        "notes": s.notes(c),
         "warn": c["warn"], "fit_ok": bool(c["fit_ok"]),
     }
 
