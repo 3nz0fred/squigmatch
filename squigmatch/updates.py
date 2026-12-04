@@ -304,12 +304,19 @@ def replacement_script(target, new, pid: int, relaunch: list) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
+# A hidden console of its own, NOT DETACHED_PROCESS: a batch file with no console at all gives every command in it
+# (tasklist, find, ping) a new visible window, and its `tasklist | find` wait never ends (9.0.1 -> 9.0.2: a stack of
+# cmd windows stuck on system32\find.exe and the update never applied). The script still outlives SquigMatch.
+REPLACEMENT_FLAGS = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200))
+
+
 def start_replacement(target, new, relaunch: list, pid: int | None = None) -> Path:
     """Write the replacement batch file to the temp folder and start it detached (Windows only)."""
     fd, name = tempfile.mkstemp(prefix="squigmatch-update-", suffix=".cmd")
     path = Path(name)
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
         fh.write(replacement_script(target, new, os.getpid() if pid is None else pid, relaunch))
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-    subprocess.Popen(["cmd.exe", "/c", str(path)], creationflags=flags, close_fds=True, env=independent_env())
+    subprocess.Popen(["cmd.exe", "/c", str(path)], creationflags=REPLACEMENT_FLAGS, close_fds=True,
+                     env=independent_env())
     return path

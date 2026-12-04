@@ -265,6 +265,28 @@ class RelaunchAndScriptTests(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.assertFalse(script.exists())
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_start_replacement_finishes_when_started_like_the_app_does(self):
+        """start_replacement's own launch (no console of ours to share): the 9.0.1 flags (DETACHED_PROCESS) gave the
+        script no console, so each command opened a window and the `tasklist | find` wait hung for ever."""
+        import subprocess
+        import time
+        d = Path(tempfile.mkdtemp(prefix="sm-upd-"))
+        target, new, marker = d / "SquigMatch.exe", d / "SquigMatch.exe.new", d / "relaunched.txt"
+        target.write_text("old")
+        new.write_text("new")
+        app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+        script = updates.start_replacement(target, new, [sys.executable, "-c", f"open(r'{marker}', 'w').write('ok')"],
+                                           pid=app.pid)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and not (marker.exists() and not script.exists()):
+            time.sleep(0.2)
+        app.wait()
+        self.assertTrue(marker.exists(), "the script never got to the relaunch")
+        self.assertEqual(target.read_text(), "new")
+        self.assertFalse(script.exists())
+        self.assertFalse(updates.REPLACEMENT_FLAGS & getattr(subprocess, "DETACHED_PROCESS", 0x8))
+
     def test_replacement_script_quotes_script_mode_relaunch(self):
         text = updates.replacement_script(r"C:\a\SquigMatch.py", r"C:\a\SquigMatch.py.new", 7,
                                           [r"C:\Py\python.exe", r"C:\a\SquigMatch.py"])
