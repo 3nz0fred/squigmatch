@@ -16,7 +16,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ### Fixed
 - Windows "Update now" (installed and portable exe) opened a stack of command windows, hung on
-  `system32ind.exe` and never applied the update: its helper script ran with no console. It now runs hidden and
+  `system32\find.exe` and never applied the update: its helper script ran with no console. It now runs hidden and
   finishes. Updating from 9.0.2 or later is fixed; from 9.0.1, close the stuck windows and run the 9.0.2 installer.
 
 ## [9.0.2] - 2026-12-04
