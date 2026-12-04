@@ -54,6 +54,14 @@ fun ChartLegend(
                 leadingIcon = { ColorDot(colors.forKey(series.key)) },
             )
         }
+        if (data.hasSpread || SeriesKey.SPREAD in hidden) {
+            FilterChip(
+                selected = SeriesKey.SPREAD !in hidden,
+                onClick = { onToggle(SeriesKey.SPREAD) },
+                label = { Text("Spread") },
+                leadingIcon = { ColorDot(colors.label) },
+            )
+        }
     }
 }
 

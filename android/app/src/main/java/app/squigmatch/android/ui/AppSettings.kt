@@ -2,6 +2,8 @@ package app.squigmatch.android.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.squigmatch.android.CurveRef
+import app.squigmatch.android.Limits
 import app.squigmatch.android.Prefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +12,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** A saved fit setup. [id] stays the same when the profile is renamed. */
+/**
+ * A saved fit setup: every fit setting, the limits and the target curve (as the PC app's profiles). [id] stays
+ * the same when the profile is renamed. The fields added after the first release are null in older profiles,
+ * which then leave those settings as they are when loaded.
+ */
 @Serializable
 data class Profile(
     val id: Long,
@@ -21,10 +27,19 @@ data class Profile(
     val shelves: Boolean = true,
     val layer: Boolean = true,
     val prefs: Prefs = Prefs(),
+    val limits: Limits? = null,
+    val smoothing: Boolean? = null,
+    val agreement: Boolean? = null,
+    val normMode: String? = null,
+    val normHz: Int? = null,
+    val rigComp: Boolean? = null,
+    val targetCurve: CurveRef? = null,
 )
 
 /** What the app starts with. A null value means "leave the engine's own setting alone". */
 data class Defaults(
+    val tab: String? = null,            // "iem" | "headphone": the tab the app opens on
+    val smooth: Boolean? = null,
     val bands: Int? = null,
     val device: String? = null,
     val maxOut: Boolean? = null,
@@ -64,7 +79,9 @@ class SettingsRepository(context: Context) {
             updateChannel = prefs.getString(KEY_CHANNEL, null)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
             checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START, true),
             defaults = Defaults(
-                bands = optInt(KEY_BANDS),
+                tab = prefs.getString(KEY_TAB, null)?.takeIf { it == "iem" || it == "headphone" },
+                smooth = optBool(KEY_SMOOTH),
+                bands = optInt(KEY_BANDS)?.takeIf { it in 1..100 },
                 device = prefs.getString(KEY_DEVICE, null),
                 maxOut = optBool(KEY_MAX_OUT),
                 shelves = optBool(KEY_SHELVES),
@@ -91,6 +108,8 @@ class SettingsRepository(context: Context) {
             putBoolean(KEY_DYNAMIC, s.dynamicColour)
             putString(KEY_CHANNEL, s.updateChannel)
             putBoolean(KEY_CHECK_START, s.checkUpdatesOnStart)
+            putOptString(KEY_TAB, s.defaults.tab)
+            putOptBool(KEY_SMOOTH, s.defaults.smooth)
             putOptInt(KEY_BANDS, s.defaults.bands)
             putOptString(KEY_DEVICE, s.defaults.device)
             putOptBool(KEY_MAX_OUT, s.defaults.maxOut)
@@ -113,6 +132,8 @@ class SettingsRepository(context: Context) {
         private const val KEY_DYNAMIC = "dynamic_colour"
         private const val KEY_CHANNEL = "update_channel"
         private const val KEY_CHECK_START = "check_updates_on_start"
+        private const val KEY_TAB = "default_tab"
+        private const val KEY_SMOOTH = "default_smooth"
         private const val KEY_BANDS = "default_bands"
         private const val KEY_DEVICE = "default_device"
         private const val KEY_MAX_OUT = "default_max_out"

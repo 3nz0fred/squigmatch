@@ -36,6 +36,28 @@ data class SideState(
 @Serializable
 data class Prefs(val tilt: Double = 0.0, val bass: Double = 0.0, val treble: Double = 0.0, val eargain: Double = 0.0)
 
+/** The Advanced limits (Hz and dB), as the engine holds them. */
+@Serializable
+data class Limits(
+    val min: Double = 20.0,
+    val max: Double = 16000.0,
+    val boost: Double = 12.0,
+    val cut: Double = -18.0,
+    val q: Double = 10.0,
+    val rolloff: Double = 8000.0,
+    val cap: Double = 6.0,
+)
+
+/** A target curve as a profile keeps it: enough to find or rebuild it later. */
+@Serializable
+data class CurveRef(
+    val name: String,
+    val reviewer: String = "",
+    val rig: String = "",
+    @SerialName("base_url") val baseUrl: String = "",
+    val url: String = "",
+)
+
 @Serializable
 data class Settings(
     @SerialName("n_bands") val nBands: Int = 10,
@@ -45,6 +67,47 @@ data class Settings(
     @SerialName("layer_prefs") val layerPrefs: Boolean = true,
     val prefs: Prefs = Prefs(),
     @SerialName("max_bands") val maxBands: Int = 100,
+    val smoothing: Boolean = true,
+    val agreement: Boolean = true,
+    @SerialName("rig_comp") val rigComp: Boolean = true,
+    /** Level match: "average" (300 Hz - 3 kHz) or "frequency" (at [normHz]). */
+    @SerialName("norm_mode") val normMode: String = "average",
+    @SerialName("norm_hz") val normHz: Int = 1000,
+    val limits: Limits = Limits(),
+    /** What the fit really uses: [limits], or Max out's own while it is on. */
+    @SerialName("effective_limits") val effectiveLimits: Limits = Limits(),
+    /** Low and high end of every limit for the chosen device, keyed like [Limits]'s fields. */
+    @SerialName("limit_bounds") val limitBounds: Map<String, List<Double>> = emptyMap(),
+    @SerialName("target_curve") val targetCurve: CurveRef? = null,
+)
+
+/** One entry of the target-curve list. */
+@Serializable
+data class CurveEntry(
+    val id: Int,
+    val label: String,
+    val name: String = "",
+    val category: String = "",
+    val reviewer: String = "",
+    val rig: String = "",
+    val starred: Boolean = false,
+    val sources: Int = 1,
+)
+
+/** The low and high edge of the reviewers' spread, on the chart's grid. */
+@Serializable
+data class SpreadBand(val lo: List<Float?> = emptyList(), val hi: List<Float?> = emptyList())
+
+/** One row of the By-frequency-range table; the numbers are null until both sides are loaded. */
+@Serializable
+data class RangeRow(
+    val name: String,
+    val lo: Double,
+    val hi: Double,
+    val src: Double? = null,
+    val tgt: Double? = null,
+    val needed: Double? = null,
+    val err: Double? = null,
 )
 
 @Serializable
@@ -69,6 +132,17 @@ data class Curves(
     val preamp: Double = 0.0,
     @SerialName("error_before") val errorBefore: Double? = null,
     @SerialName("error_after") val errorAfter: Double? = null,
+    /** The error over the whole matched range (Match from..to), before and after the EQ. */
+    @SerialName("error_full_before") val errorFullBefore: Double? = null,
+    @SerialName("error_full_after") val errorFullAfter: Double? = null,
+    /** The matched range in Hz (low, high). */
+    @SerialName("range_hz") val rangeHz: List<Double> = listOf(20.0, 16000.0),
+    /** Keyed "source" / "target"; only a side with several reviewers has a band. */
+    val spread: Map<String, SpreadBand> = emptyMap(),
+    val ranges: List<RangeRow> = emptyList(),
+    /** Error after each band count of the last fit: [bands, dB]. */
+    val history: List<List<Double>> = emptyList(),
+    val notes: List<String> = emptyList(),
     val warn: String = "",
     @SerialName("fit_ok") val fitOk: Boolean = true,
 )
@@ -107,6 +181,9 @@ data class FitProgress(
     val rmse: Double? = null,
     val elapsed: Double = 0.0,
     val stage: String = "",
+    /** The EQ so far on the chart's grid (null before the first band), and the error after each band count. */
+    val eq: List<Float?>? = null,
+    val history: List<List<Double>> = emptyList(),
 )
 
 @Serializable

@@ -6,8 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ui.AppSettings
+import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
+import app.squigmatch.android.ui.profileSettings
+import app.squigmatch.android.ui.sameCurve
 import app.squigmatch.android.update.Release
 import app.squigmatch.android.update.UpdateCheck
 import app.squigmatch.android.update.Updater
@@ -46,6 +49,8 @@ data class UiState(
     val fitProgress: FitProgress? = null,
     val error: String? = null,                      // shown once as a snackbar
     val chart: ChartData? = null,
+    val targetCurves: List<CurveEntry>? = null,     // null until the list has been asked for
+    val curvesLoading: Boolean = false,
     val updateCheck: UpdateCheck = UpdateCheck.Idle,
     val startupUpdate: Release? = null,             // found when the app started; shown once as a snackbar
     val needsInstallPermission: Boolean = false,    // Android must allow installs before the update can run
@@ -61,10 +66,10 @@ data class UiState(
  * [Dispatchers.IO]; the screen only ever reads [state].
  */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val _state = MutableStateFlow(UiState())
+    private val repo = SettingsRepository(app)
+    private val _state = MutableStateFlow(UiState(kind = repo.settings.value.defaults.tab ?: "iem"))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private val repo = SettingsRepository(app)
     /** The app's own settings (theme, defaults, profiles, updates), saved between launches. */
     val settings: StateFlow<AppSettings> = repo.settings
 
@@ -213,7 +218,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loaded.clear(); a?.let { loaded[TARGET] = it }; b?.let { loaded[SOURCE] = it }
     }
 
-    fun toggleList(side: String, list: String) = mutate(null) { engine!!.toggleList(kind, side, list) }
+    fun toggleList(side: String, list: String) {
+        mutate(null) { engine!!.toggleList(kind, side, list) }
+        if (side == TARGET) refreshCurveList()
+    }
 
     // ------------------------------------------------------------------ settings
     fun setBands(n: Int) = settings { put("n_bands", n) }
@@ -223,6 +231,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setLayer(on: Boolean) = settings { put("layer_prefs", on) }
     fun setPref(key: String, value: Double) = settings {
         put("prefs", buildJsonObject { put(key, JsonPrimitive(value)) })
+    }
+    /** Sets tilt, bass, treble and ear gain back to flat. */
+    fun resetPrefs() = settings {
+        put("prefs", buildJsonObject { PREF_KEYS.forEach { put(it, JsonPrimitive(0.0)) } })
+    }
+    fun setSmoothing(on: Boolean) = settings { put("smoothing", on) }
+    fun setAgreement(on: Boolean) = settings { put("agreement", on) }
+    fun setRigComp(on: Boolean) = settings { put("rig_comp", on) }
+    fun setNormMode(mode: String) = settings { put("norm_mode", mode) }
+    fun setNormHz(hz: Int) = settings { put("norm_hz", hz) }
+    fun setLimit(field: LimitField, value: Double) = settings {
+        put("limits", buildJsonObject { put(field.key, JsonPrimitive(value)) })
+    }
+
+    // ------------------------------------------------------------------ target curves
+    /** Asks for the target-curve list (the first time it needs the network); [force] downloads it again. */
+    fun loadTargetCurves(force: Boolean = false) {
+        val s = _state.value
+        if (s.curvesLoading || (!force && s.targetCurves != null)) return
+        val k = kind
+        viewModelScope.launch {
+            _state.update { it.copy(curvesLoading = true) }
+            val poll = pollStatus(k)
+            val list = io { engine!!.targetCurves(k, force) }
+            poll.cancel()
+            if (k == kind) _state.update { it.copy(curvesLoading = false, targetCurves = list ?: it.targetCurves ?: emptyList()) }
+        }
+    }
+
+    /** Makes a target curve the target. */
+    fun pickCurve(curve: CurveEntry) {
+        load(TARGET, null) { engine!!.loadCurve(kind, curve.id) }
+    }
+
+    /** After a star changes: the same list with the starred curves first. */
+    private fun refreshCurveList() {
+        if (_state.value.targetCurves == null) return
+        val k = kind
+        viewModelScope.launch {
+            val list = io(report = false) { engine!!.targetCurveList(k) }
+            if (list != null && k == kind) _state.update { it.copy(targetCurves = list) }
+        }
     }
 
     private fun settings(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
@@ -239,6 +289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             d.device?.takeIf { it != current.device }?.let { put("device", it) }
             d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
             d.shelves?.takeIf { it != current.useShelves }?.let { put("use_shelves", it) }
+            d.smooth?.takeIf { it != current.smoothing }?.let { put("smoothing", it) }
             d.layer?.takeIf { it != current.layerPrefs }?.let { put("layer_prefs", it) }
         }
         if (changes.isNotEmpty()) mutate(null) { engine!!.setSettings(kind, changes) }
@@ -250,6 +301,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setUpdateChannel(channel: String) = repo.update { s -> s.copy(updateChannel = channel) }
     fun setCheckUpdatesOnStart(on: Boolean) = repo.update { s -> s.copy(checkUpdatesOnStart = on) }
 
+    fun setDefaultTab(tab: String) = repo.update { s -> s.copy(defaults = s.defaults.copy(tab = tab)) }
+    fun setDefaultSmooth(on: Boolean) = repo.update { s -> s.copy(defaults = s.defaults.copy(smooth = on)) }
     fun setDefaultBands(n: Int) = repo.update { s -> s.copy(defaults = s.defaults.copy(bands = n)) }
     fun setDefaultDevice(name: String) = repo.update { s -> s.copy(defaults = s.defaults.copy(device = name)) }
     fun setDefaultMaxOut(on: Boolean) = repo.update { s -> s.copy(defaults = s.defaults.copy(maxOut = on)) }
@@ -262,6 +315,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val profile = Profile(
             id = System.currentTimeMillis(), name = name.trim(), bands = s.nBands, device = s.device,
             maxOut = s.maxOut, shelves = s.useShelves, layer = s.layerPrefs, prefs = s.prefs,
+            limits = s.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
+            normHz = s.normHz, rigComp = s.rigComp, targetCurve = s.targetCurve,
         )
         repo.update { cur -> cur.copy(profiles = cur.profiles + profile) }
         say("Saved profile ${profile.name}.")
@@ -275,18 +330,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Applies a saved profile to the engine (one settings call, so the result is consistent). */
     fun loadProfile(p: Profile) {
-        mutate("Loaded ${p.name}.") {
-            engine!!.setSettings(kind, buildJsonObject {
-                put("n_bands", p.bands)
-                put("device", p.device)
-                put("max_out", p.maxOut)
-                put("use_shelves", p.shelves)
-                put("layer_prefs", p.layer)
-                put("prefs", buildJsonObject {
-                    put("tilt", p.prefs.tilt); put("bass", p.prefs.bass)
-                    put("treble", p.prefs.treble); put("eargain", p.prefs.eargain)
-                })
-            })
+        val k = kind
+        viewModelScope.launch {
+            val s = io { engine!!.setSettings(k, profileSettings(p)) }
+            if (s == null || k != kind) return@launch
+            apply(s, "Loaded ${p.name}.")
+            // The target curve comes after the settings (it downloads); a profile from before curves has none.
+            val ref = p.targetCurve
+            if (ref != null && !sameCurve(s.settings.targetCurve, ref)) {
+                load(TARGET, null) { engine!!.loadCurveRef(k, ref) }
+            }
         }
     }
 
@@ -379,21 +432,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val poll = launch {
                 while (isActive) {
                     val p = io(report = false) { engine!!.fitProgress(k) }
-                    if (p != null) _state.update { it.copy(fitProgress = p, status = fitStatus(p)) }
+                    // The EQ so far is shown on the chart while the bands are added (the fit's live preview).
+                    if (p != null) _state.update {
+                        it.copy(fitProgress = p, status = fitStatus(p), chart = it.chart?.withPreviewEq(p.eq) ?: it.chart)
+                    }
                     delay(200)
                 }
             }
             val outcome = io { engine!!.fit(k) }
             poll.cancel()
             _state.update { it.copy(fitting = false) }
-            if (outcome == null || k != kind) return@launch
+            if (k != kind) return@launch
+            if (outcome == null) { refresh(); return@launch }   // the fit failed: drop the preview
             outcome.state?.let { apply(it, outcome.message) }
             if (!outcome.ok) _state.update { it.copy(error = outcome.message, status = outcome.message) }
         }
     }
 
     private fun fitStatus(p: FitProgress) =
-        if (p.rmse != null) "Fitting: band ${p.bands} of ${p.total}, error %.2f dB".format(p.rmse) else "Fitting…"
+        if (p.rmse != null) "Fitting: ${p.stage}, error %.2f dB (%.1f s)".format(p.rmse, p.elapsed) else "Fitting…"
 
     fun stop() {
         viewModelScope.launch { io { engine!!.stop(kind) } }
@@ -443,12 +500,4 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** Engine curves (lists with nulls) -> the chart's arrays (NaN for gaps). */
-fun Curves.toChartData(): ChartData? {
-    if (freqs.isEmpty() || (src == null && tgt == null)) return null
-    fun arr(l: List<Float?>?) = l?.let { list -> FloatArray(list.size) { i -> list[i] ?: Float.NaN } }
-    return ChartData(
-        freqs = freqs.toFloatArray(), src = arr(src), tgt = arr(tgt), tgtRaw = arr(tgtRaw), post = arr(post),
-        eq = arr(eq), err = arr(err), filterFreqs = filters.map { it.fc.toFloat() }.toFloatArray(),
-    )
-}
+private val PREF_KEYS = listOf("tilt", "bass", "treble", "eargain")

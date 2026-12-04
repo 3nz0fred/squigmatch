@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -221,8 +222,22 @@ private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainVi
     val current = engine?.settings
     val bands = d.bands ?: current?.nBands ?: 10
     val device = d.device ?: current?.device.orEmpty()
+    val tab = d.tab ?: "iem"
     SectionCard(title = "Defaults", container = MaterialTheme.colorScheme.surfaceContainer) {
+        Text("Open tab", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf("iem" to "IEMs", "headphone" to "Headphones").forEach { (key, label) ->
+                ToggleButton(
+                    checked = tab == key, onCheckedChange = { vm.setDefaultTab(key) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(label) }
+            }
+        }
         Text("Bands", style = MaterialTheme.typography.titleMedium)
+        NumberField(
+            "Bands", bands.toDouble(), FitRanges.MIN_BANDS.toDouble()..FitRanges.MAX_BANDS.toDouble(),
+            onCommit = { vm.setDefaultBands(it.toInt()) }, modifier = Modifier.width(120.dp),
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             (engine?.presets ?: FallbackPresets).forEach { n ->
                 ToggleButton(
@@ -249,6 +264,10 @@ private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainVi
             d.shelves ?: current?.useShelves ?: true, vm::setDefaultShelves,
         )
         SettingsSwitch(
+            "Smooth first", "Fit a smoothed difference: 1/24 octave, widening to 1/3 octave above 5 kHz.",
+            d.smooth ?: current?.smoothing ?: true, vm::setDefaultSmooth,
+        )
+        SettingsSwitch(
             "Add preferences as filters", "Keep the preferences as their own filters instead of blending them into the fit.",
             d.layer ?: current?.layerPrefs ?: true, vm::setDefaultLayer,
         )
@@ -271,7 +290,7 @@ private fun ProfilesCard(
     onDelete: (Profile) -> Unit,
 ) {
     SectionCard(
-        title = "Profiles", subtitle = "Save a fit setup and load it again later.",
+        title = "Profiles", subtitle = "Saved fit settings, limits and target preferences.",
         container = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         if (profiles.isEmpty()) {
@@ -297,11 +316,6 @@ private fun ProfilesCard(
             Text("Save current…", Modifier.padding(start = 8.dp))
         }
     }
-}
-
-private fun profileSummary(p: Profile): String = buildString {
-    append("${p.bands} bands")
-    if (p.maxOut) append(" · Max out")
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

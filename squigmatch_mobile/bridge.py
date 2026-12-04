@@ -247,6 +247,13 @@ def target_curves(kind: str, force: bool = False) -> str:
         return _dump(_curve_list(k))
 
 
+def target_curve_list(kind: str) -> str:
+    """The list from the last target_curves() again, ordered by the current stars. Fast: no network."""
+    k = _kind(kind)
+    with k.lock:
+        return _dump(_curve_list(k))
+
+
 def _curve_list(k: _Kind) -> list:
     from squigmatch import library, target_curves as tc
     s = k.session
