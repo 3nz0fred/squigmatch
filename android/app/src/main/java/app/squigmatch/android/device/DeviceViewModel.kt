@@ -6,6 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -35,9 +38,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One attached USB device with a HID interface, as the engine's registry sees it. */
+/**
+ * One attached USB device with a HID interface, or one bonded Bluetooth device ([btAddress] set, [usb] null), as the
+ * engine's registry sees it.
+ */
 data class AttachedDevice(
-    val usb: UsbDevice,
+    val usb: UsbDevice?,
     /** Android's name for it (stable while attached): the list key. */
     val name: String,
     val permitted: Boolean,
@@ -46,9 +52,20 @@ data class AttachedDevice(
     val info: DeviceInfoDto,
     /** Looks like a DAC, dongle or headset (the rest is hidden unless "Show all USB devices" is on). */
     val audio: Boolean = true,
+    /** The Bluetooth address when this is a bonded Bluetooth device. */
+    val btAddress: String? = null,
 ) {
+    val isBluetooth: Boolean get() = btAddress != null
+
     val title: String
-        get() = info.product.ifBlank { "USB device %04X:%04X".format(usb.vendorId, usb.productId) }
+        get() = info.product.ifBlank { if (usb != null) "USB device %04X:%04X".format(usb.vendorId, usb.productId) else "Bluetooth device" }
+
+    /** "2972:0104" or "Bluetooth 40:ED:...": the ids under the name. */
+    val idText: String
+        get() = if (usb != null) "%04X:%04X".format(usb.vendorId, usb.productId) else bluetoothIdText(btAddress.orEmpty())
+
+    /** How to reach it, for the engine and the transport; null for USB and for a Bluetooth device with no channel. */
+    val btTarget: BtTarget? get() = btTargetOf(info, btAddress)
 
     val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio)
 }
@@ -80,6 +97,8 @@ data class DeviceUi(
     /** Every USB device with a HID interface; [visible] is what the screen lists. */
     val devices: List<AttachedDevice> = emptyList(),
     val showAll: Boolean = false,
+    /** Bonded Bluetooth devices are listed: the user opened them and, when Android asks, the permission is held. */
+    val bluetooth: Boolean = false,
     val selected: String? = null,
     val scanned: Boolean = false,
     /** A USB conversation is running (its label). Only user actions set this; a background scan never does. */
@@ -130,14 +149,15 @@ fun flatEqDocument(): EqDocument = EqDocument(0.0, listOf(EqBandDto("PK", 1000.0
 /**
  * The Device EQ screen's state. USB permission, attach and detach come in through a broadcast receiver; every
  * engine and USB call runs on [Dispatchers.IO], one at a time (a [Mutex]), because a device answers one
- * conversation at a time. A UsbHidTransport is opened per operation and closed after it.
+ * conversation at a time. A transport (USB HID or a Bluetooth GAIA link) is opened per operation and closed after it.
  *
  * A scan of the USB list ([refresh]) changes the state only when it found something different, and never marks the
  * screen busy, so a scan can't disable controls or close menus and sheets that are open.
  */
 class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("device_eq", Context.MODE_PRIVATE)
-    private val _ui = MutableStateFlow(DeviceUi(showAll = prefs.getBoolean(SHOW_ALL, false)))
+    private var btOptedIn = prefs.getBoolean(BT_ON, false)
+    private val _ui = MutableStateFlow(DeviceUi(showAll = prefs.getBoolean(SHOW_ALL, false), bluetooth = bluetoothOn()))
     val ui: StateFlow<DeviceUi> = _ui.asStateFlow()
 
     private val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -194,7 +214,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val engine = Engine.get(getApplication())
                     usb.deviceList.values.filter { UsbHidTransport.hasHid(it) }.sortedBy { it.deviceName }
-                        .map { describe(engine, it) }
+                        .map { describe(engine, it) } + bondedBluetooth(engine)
                 } catch (e: Exception) {
                     say(e.message ?: "Couldn't list the USB devices.")
                     null
@@ -213,7 +233,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 if (identityChanged) next.forgetDevice() else next
             }
             if (reread) autoRead = null            // the refresh button: read every slot again, even if nothing changed
-            if (changed || reread) onDeviceSelected()
+            if (changed || reread) onDeviceSelected(reread)
         }
     }
 
@@ -236,6 +256,82 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         freqs = emptyList(), dac = JsonObject(emptyMap()), names = emptyMap(), plan = null, ask = null,
     )
 
+    // ------------------------------------------------------------------ Bluetooth
+
+    private fun hasBluetoothPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun bluetoothOn(): Boolean = bluetoothActive(btOptedIn, Build.VERSION.SDK_INT, hasBluetoothPermission())
+
+    /** True when Android must be asked for the Bluetooth permission before Bluetooth devices can be listed. */
+    fun bluetoothNeedsPermission(): Boolean = needsBluetoothPermission(Build.VERSION.SDK_INT, hasBluetoothPermission())
+
+    /** The user turned "Show Bluetooth devices" on or off (the screen asks for the permission first, when needed). */
+    fun setBluetooth(on: Boolean) {
+        btOptedIn = on
+        prefs.edit().putBoolean(BT_ON, on).apply()
+        val active = bluetoothOn()
+        if (on && !active) say("SquigMatch needs the Nearby devices permission to list Bluetooth devices.")
+        _ui.update { it.copy(bluetooth = active, scanned = false) }
+        refresh()
+    }
+
+    /** The bonded (paired) devices the engine recognises as FiiO, as Device tab entries. Needs BLUETOOTH_CONNECT. */
+    @Suppress("MissingPermission")
+    private fun bondedBluetooth(engine: Engine): List<AttachedDevice> {
+        if (!bluetoothOn()) return emptyList()
+        val adapter = (getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            ?: return emptyList()
+        val bonded = try {
+            adapter.bondedDevices.orEmpty()
+        } catch (_: SecurityException) {
+            return emptyList()
+        }
+        return bonded.sortedBy { it.address }.mapNotNull { b ->
+            val name = try { b.name.orEmpty() } catch (_: SecurityException) { "" }
+            val raw = try { engine.hwIdentifyBt(name, b.address) } catch (_: Exception) { null } ?: return@mapNotNull null
+            AttachedDevice(null, btListName(b.address), true, raw, parseDeviceInfo(raw), true, b.address)
+        }
+    }
+
+    /**
+     * Opens the connection to [d] for one operation: USB HID, or the Bluetooth link its identity names. The caller
+     * closes it. Throws with a message for the user when the device can't be reached.
+     */
+    private fun openTransport(d: AttachedDevice): DeviceTransport {
+        val app = getApplication<Application>()
+        val bt = d.btTarget
+        val usbDevice = d.usb
+        return when {
+            usbDevice != null -> UsbHidTransport(usb, usbDevice)
+            bt == null -> throw IllegalStateException("This device has no Bluetooth channel SquigMatch can use.")
+            bt.kind == BtKind.BLE -> BleGaiaTransport(app, bt.address)
+            else -> SppGaiaTransport(app, bt.address)
+        }
+    }
+
+    /**
+     * Runs [block] with a transport to [d], closing it afterwards. A device that needs audio (Retro Nano) gets silence
+     * on the phone's Bluetooth output for the whole time: it starts before the connect, whose own settle time counts
+     * towards the ~1 s lead-in A2DP needs.
+     */
+    private fun <T> withTransport(d: AttachedDevice, block: (DeviceTransport) -> T): T {
+        val silence = d.btTarget?.takeIf { it.needsAudio }?.let { SilencePlayer(getApplication(), it.address) }
+        try {
+            silence?.start()
+            val t = openTransport(d)
+            try {
+                silence?.awaitLeadIn()
+                return block(t)
+            } finally {
+                runCatching { t.close() }
+            }
+        } finally {
+            silence?.stop()
+        }
+    }
+
     private fun describe(engine: Engine, d: UsbDevice): AttachedDevice {
         val permitted = usb.hasPermission(d)
         // Names and the serial number are only readable with permission.
@@ -257,7 +353,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What to do once a device is selected: show what the engine remembers of its slots, and read it once. */
-    private fun onDeviceSelected() {
+    private fun onDeviceSelected(userAsked: Boolean = false) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
@@ -276,7 +372,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val id = d.name + d.raw
-        if (autoRead != id) {
+        // A Bluetooth device is read only when asked (the button or refresh): it plays silence and holds a fragile link.
+        if (autoRead != id && (!d.isBluetooth || userAsked)) {
             autoRead = id
             readAll()   // a newly attached or chosen device: every slot, not just the playing one
         }
@@ -305,7 +402,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         // The system fills in the granted/denied extras, so the PendingIntent must be mutable on API 31+.
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         val pending = PendingIntent.getBroadcast(app, 0, Intent(ACTION_PERMISSION).setPackage(app.packageName), flags)
-        usb.requestPermission(device.usb, pending)
+        usb.requestPermission(device.usb ?: return, pending)
     }
 
     // ------------------------------------------------------------------ slots on screen
@@ -431,7 +528,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun copyReport() {
         val d = _ui.value.device ?: return
         viewModelScope.launch {
-            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }, UsbHidTransport.describe(d.usb) + catalogueNote(it)) }
+            val where = d.usb?.let { UsbHidTransport.describe(it) } ?: ("Android Bluetooth: " + d.btAddress + ", " + (d.btTarget?.kind ?: "no channel"))
+            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb?.vendorId ?: 0},\"pid\":${d.usb?.productId ?: 0}}" }, where + catalogueNote(it)) }
             if (text != null) _ui.update { it.copy(clipboardOut = text) }
         }
     }
@@ -442,14 +540,16 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun dumpForSupport() {
         val d = _ui.value.device ?: return
+        if (d.isBluetooth) return say("Dump for support is only available for USB devices. Use Copy device report instead.")
+        val usbDevice = d.usb ?: return
         if (!d.permitted) return requestPermission(d)
         viewModelScope.launch {
             lock.withLock {
                 _ui.update { it.copy(busy = "Reading the device for support…") }
                 try {
-                    val info = d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }
+                    val info = d.raw.ifEmpty { "{\"vid\":${usbDevice.vendorId},\"pid\":${usbDevice.productId}}" }
                     val probe = withContext(Dispatchers.IO) {
-                        val t = UsbHidTransport(usb, d.usb)
+                        val t = UsbHidTransport(usb, usbDevice)
                         try {
                             val descriptor = t.reportDescriptor()?.let { java.util.Base64.getEncoder().encodeToString(it) }.orEmpty()
                             Engine.get(getApplication()).hwProbe(t, info, descriptor)
@@ -572,7 +672,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(undo = it.undo.push(UndoEntry(d.info.key, text, action))) }
 
     /** Reads the device (which also makes the engine remember the active slot) and updates the screen. */
-    private fun readInto(d: AttachedDevice, t: UsbHidTransport, show: Int? = null, all: Boolean = false) {
+    private fun readInto(d: AttachedDevice, t: DeviceTransport, show: Int? = null, all: Boolean = false) {
         val engine = Engine.get(getApplication())
         val r = if (all) engine.hwReadAll(t, d.raw) else engine.hwRead(t, d.raw)
         if (all) {
@@ -594,7 +694,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Runs [block] on the selected, supported device with a transport that is closed afterwards. */
-    private fun operate(label: String, block: (AttachedDevice, UsbHidTransport) -> Unit) {
+    private fun operate(label: String, block: (AttachedDevice, DeviceTransport) -> Unit) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
@@ -602,12 +702,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(busy = label) }
                 try {
                     withContext(Dispatchers.IO) {
-                        val t = UsbHidTransport(usb, d.usb)
-                        try {
-                            block(d, t)
-                        } finally {
-                            runCatching { t.close() }
-                        }
+                        withTransport(d) { t -> block(d, t) }
                     }
                 } catch (e: Exception) {
                     say(e.message ?: "Something went wrong.")
@@ -635,6 +730,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile private var catalogueChecked = false
         const val ACTION_PERMISSION = "app.squigmatch.android.USB_PERMISSION"
         private const val SHOW_ALL = "show_all_usb"
+        private const val BT_ON = "show_bluetooth"
     }
 }
 

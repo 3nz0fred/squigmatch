@@ -1077,10 +1077,21 @@ def _hw_info_fields(info_json) -> dict:
     return d
 
 
+def _hw_is_bt(d: dict) -> bool:
+    return bool(d.get("bt")) or bool(d.get("address"))
+
+
 def _hw_info(info_json):
     from squigmatch.hwpeq import registry
     from squigmatch.hwpeq.discovery import UsbCandidate
     d = _hw_info_fields(info_json)
+    if _hw_is_bt(d):
+        # A Bluetooth device (vid 0): identified by name and address, never by the USB registry.
+        from squigmatch.hwpeq.bluetooth import identify_bluetooth
+        info = identify_bluetooth(str(d.get("product") or ""), str(d.get("address") or ""))
+        if info is None:
+            raise ValueError("not a supported Bluetooth device")
+        return info
     return registry.identify(UsbCandidate(
         int(d["vid"]), int(d["pid"]), str(d.get("product") or ""), str(d.get("manufacturer") or ""),
         str(d.get("serial") or ""), "android", int(d.get("interface", 0)), int(d.get("usage_page", 0xFF00))))
@@ -1113,6 +1124,23 @@ def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str
     d = {"vid": int(vid), "pid": int(pid), "product": product or "", "manufacturer": manufacturer or "",
          "serial": serial or ""}
     return _dump(_hw_info_json(_hw_info(d), d))
+
+
+def hw_identify_bt(name: str, address: str) -> str:
+    """JSON device description for one bonded Bluetooth device, or JSON `null` when it isn't a FiiO device. Like
+    hw_identify's JSON plus "bt" ("ble" or "spp": which transport Kotlin must open), "address" and "needs_audio"
+    (the device only answers EQ commands while audio plays: Kotlin streams silence during the operation). An
+    unsupported FiiO device (no control channel) comes back with "supported": false and a "note"."""
+    from squigmatch.hwpeq.bluetooth import identify_bluetooth
+    info = identify_bluetooth(name or "", address or "")
+    if info is None:
+        return _dump(None)
+    out = _hw_info_json(info, {})
+    params = info.params or {}
+    out["bt"] = str(params.get("bt") or "")
+    out["address"] = str(params.get("address") or address or "")
+    out["needs_audio"] = bool(params.get("needs_audio", False))
+    return _dump(out)
 
 
 def hw_catalogue_status() -> str:

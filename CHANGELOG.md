@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
+
 ## [9.1.0-beta.3] - 2026-12-05
 
 ### Fixed

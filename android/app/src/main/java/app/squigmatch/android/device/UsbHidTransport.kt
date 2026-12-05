@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
  * one reply at a time, so replies to back-to-back requests were overwritten while nothing was listening, and a
  * transfer cancelled by a short timeout can swallow the reply in flight.
  */
-class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
+class UsbHidTransport(manager: UsbManager, device: UsbDevice) : DeviceTransport {
     private val connection: UsbDeviceConnection
     private val iface: UsbInterface
     private val epIn: UsbEndpoint?
@@ -85,7 +85,7 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         }
 
     /** Sends the report `[reportId] + payload`, padded to the OUT endpoint's packet size. */
-    fun write(reportId: Int, payload: ByteArray) {
+    override fun write(reportId: Int, payload: ByteArray) {
         val out = epOut
         val sent = if (out != null) {
             val data = HidFraming.frame(reportId, payload, out.maxPacketSize)
@@ -101,7 +101,7 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
     }
 
     /** The next input report as `[reportId] + payload`, or null when none arrives within [timeoutMs]. */
-    fun read(timeoutMs: Int): ByteArray? {
+    override fun read(timeoutMs: Int): ByteArray? {
         if (reader != null) return inbox.poll(timeoutMs)
         // No reader (the request couldn't be set up): fall back to reading on demand.
         val ep = epIn ?: return null
@@ -123,7 +123,7 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         return if (n > 0) buffer.copyOf(n) else null
     }
 
-    fun close() {
+    override fun close() {
         open = false
         try {
             inRequest?.cancel()   // requestWait() returns the cancelled request and the reader stops

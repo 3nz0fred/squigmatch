@@ -3,7 +3,10 @@ package app.squigmatch.android.device
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.Manifest
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -119,6 +123,8 @@ fun DeviceScreen(
     val snackbar = remember { SnackbarHostState() }
     var renaming by remember { mutableStateOf<Int?>(null) }
     var pendingEditor by remember { mutableStateOf<Pair<EqDocument, String>?>(null) }
+    // "Show Bluetooth devices" asks for Android's Nearby devices permission (API 31+) only when it is first turned on.
+    val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.setBluetooth(it) }
     val clipboardHasText = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
         .primaryClipDescription?.hasMimeType("text/*") == true
     val sources = availableSources(editorHasBands, fitKinds, clipboardHasText)
@@ -159,7 +165,7 @@ fun DeviceScreen(
     val d0 = ui.device
     val missing = when {
         !ui.scanned || ui.busy != null && ui.read == null -> "Looking for your device…"
-        d0 == null -> "Plug in a USB DAC or dongle (an OTG adapter may be needed)."
+        d0 == null -> "Plug in a USB DAC or dongle (an OTG adapter may be needed), or pair a Bluetooth one."
         !d0.permitted -> "Allow access to ${d0.title} below."
         !d0.info.supported -> "${d0.title} isn't supported yet."
         targetSlot(d0.info, ui.shownSlot, ui.activeSlot) == null -> "This device has no slot that can be written."
@@ -178,7 +184,7 @@ fun DeviceScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("Device") },
-                subtitle = { Text("The EQ stored inside a USB DAC or dongle") },
+                subtitle = { Text("The EQ stored inside a DAC or dongle") },
                 actions = {
                     IconButton(onClick = vm::refreshAndRead) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices and read every slot again")
@@ -227,7 +233,8 @@ fun DeviceScreen(
                                 !ui.scanned -> "Looking for devices…"
                                 ui.devices.isNotEmpty() ->
                                     "No DAC or dongle found. ${ui.devices.size} other USB device(s) are hidden; turn on \"Show all USB devices\" to list them."
-                                else -> "No USB device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here."
+                                else -> "No device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here." +
+                                    if (ui.bluetooth) " Paired FiiO Bluetooth devices are listed too." else ""
                             },
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -257,6 +264,24 @@ fun DeviceScreen(
                 ) {
                     Checkbox(checked = ui.showAll, onCheckedChange = vm::setShowAll)
                     Text("Show all USB devices", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            item(key = "bluetooth") {
+                val toggleBluetooth: (Boolean) -> Unit = { on ->
+                    if (on && vm.bluetoothNeedsPermission()) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else vm.setBluetooth(on)
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { toggleBluetooth(!ui.bluetooth) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = ui.bluetooth, onCheckedChange = toggleBluetooth)
+                    Column {
+                        Text("Show Bluetooth devices", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Paired FiiO devices. Pair them in Android's Bluetooth settings first.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -366,28 +391,37 @@ private fun DevicePicker(ui: DeviceUi, vm: DeviceViewModel) {
 @Composable
 private fun PermissionCard(d: AttachedDevice, vm: DeviceViewModel) {
     InfoCard(d.title) {
-        Text("%04X:%04X. SquigMatch needs your permission to talk to this device.".format(d.usb.vendorId, d.usb.productId), style = MaterialTheme.typography.bodyMedium)
+        Text("${d.idText}. SquigMatch needs your permission to talk to this device.", style = MaterialTheme.typography.bodyMedium)
         FilledTonalButton(onClick = { vm.requestPermission(d) }) { Text("Allow access") }
     }
 }
 
 @Composable
 private fun UnsupportedCard(d: AttachedDevice, vm: DeviceViewModel) {
-    InfoCard(d.title, pill = "● Not supported") {
-        Text("%04X:%04X. Not supported yet.".format(d.usb.vendorId, d.usb.productId), style = MaterialTheme.typography.bodyMedium)
+    InfoCard(d.title, pill = "● Not supported", bluetooth = d.isBluetooth) {
+        Text("${d.idText}. Not supported yet.", style = MaterialTheme.typography.bodyMedium)
         if (d.info.note.isNotBlank()) {
             Text(d.info.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedButton(onClick = vm::copyReport) { Text("Copy device report") }
-        OutlinedButton(onClick = vm::dumpForSupport) { Text("Dump for support") }
+        if (!d.isBluetooth) OutlinedButton(onClick = vm::dumpForSupport) { Text("Dump for support") }
     }
 }
 
 @Composable
-private fun InfoCard(title: String, pill: String? = null, content: @Composable () -> Unit) {
+private fun BluetoothMark() {
+    Icon(
+        Icons.Rounded.Bluetooth, contentDescription = "Bluetooth",
+        modifier = Modifier.padding(end = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun InfoCard(title: String, pill: String? = null, bluetooth: Boolean = false, content: @Composable () -> Unit) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bluetooth) BluetoothMark()
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (pill != null) {
                     // Amber, like the desktop's "Not supported" connection pill.
@@ -463,6 +497,7 @@ private fun DeviceHeader(
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (d.isBluetooth) BluetoothMark()
                 Column(Modifier.weight(1f)) {
                     Text(d.title, style = MaterialTheme.typography.titleLarge)
                     Text(
@@ -472,7 +507,7 @@ private fun DeviceHeader(
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
-                        "● Connected", style = MaterialTheme.typography.labelMedium,
+                        if (d.isBluetooth) "● Paired" else "● Connected", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
@@ -480,6 +515,15 @@ private fun DeviceHeader(
             }
             if (info.note.isNotBlank()) {
                 Text(info.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (d.btTarget?.needsAudio == true) {
+                Text(
+                    "While it talks to the device, SquigMatch plays silence to it (it only answers then). Your music isn't interrupted.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (d.isBluetooth && ui.read == null) {
+                FilledTonalButton(onClick = vm::read, enabled = !working) { Text("Read the EQ from the device") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (ui.read != null) {

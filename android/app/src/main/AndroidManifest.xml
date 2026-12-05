@@ -5,6 +5,14 @@
     <!-- Updates: the app installs the APK it downloaded (the user still confirms in the system dialog). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Device EQ over Bluetooth (FiiO Retro Nano, BTR17): only paired devices are used, nothing is scanned, so no
+         location permission. Android 12+ asks for Nearby devices at runtime, when Bluetooth devices are first shown. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
     <!-- Device EQ talks to USB DACs over USB host; the app still installs on phones without it. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
