@@ -51,3 +51,23 @@ data class DacOptionDto(val value: JsonElement, val label: String)
 /** How the desktop names a DAC setting and what it lets the user pick (an empty [options] = a free value). */
 @Serializable
 data class DacSpecDto(val label: String, val options: List<DacOptionDto> = emptyList())
+
+/** `hw_catalogue_status` / `hw_catalogue_refresh`: which device list the engine identifies USB devices with. */
+@Serializable
+data class CatalogueStatusDto(
+    val version: Int = 0,
+    /** "downloaded" or "built-in". */
+    val source: String = "built-in",
+    val devices: Int = 0,
+    /** ISO-8601 time of the last check, or null. */
+    val checked: String? = null,
+    val error: String? = null,
+    val skipped: List<String> = emptyList(),
+)
+
+/** "Device list v12 \u00b7 downloaded 2026-12-05" or "Built-in device list". */
+fun catalogueLine(c: CatalogueStatusDto): String =
+    if (c.source == "downloaded") {
+        val date = c.checked?.take(10)?.takeIf { it.isNotBlank() }
+        "Device list v${c.version} \u00b7 downloaded" + (if (date != null) " $date" else "")
+    } else "Built-in device list"

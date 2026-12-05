@@ -5,6 +5,7 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.device.CatalogueStatusDto
 import app.squigmatch.android.device.DacSpecDto
 import app.squigmatch.android.device.HwKnownDto
 import app.squigmatch.android.device.HwPlanDto
@@ -137,6 +138,12 @@ class Engine private constructor(private val bridge: PyObject) {
         json.decodeFromString(call("hw_rename", infoJson, slot, name))
     /** Text for "Copy device report"; [extra] is the USB interface description. Needs no transport. */
     fun hwReport(infoJson: String, extra: String): String = call("hw_report", infoJson, extra)
+
+    /** Which device list is in use (built in or downloaded). Needs no transport or network. */
+    fun hwCatalogueStatus(): CatalogueStatusDto = json.decodeFromString(call("hw_catalogue_status"))
+    /** Downloads the newer device list if one is due (always when [force]); up to ~15 s, so not on the main thread. */
+    fun hwCatalogueRefresh(force: Boolean): CatalogueStatusDto =
+        json.decodeFromString(call("hw_catalogue_refresh", force))
 
     /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =

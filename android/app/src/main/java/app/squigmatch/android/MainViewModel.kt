@@ -20,6 +20,7 @@ import app.squigmatch.android.update.pickRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import app.squigmatch.android.device.CatalogueStatusDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +63,9 @@ data class UiState(
     fun searchOf(side: String) = search[side] ?: SearchState()
 }
 
+/** The "Supported devices" row of Settings. */
+data class CatalogueUi(val status: CatalogueStatusDto? = null, val checking: Boolean = false)
+
 /**
  * Everything the screen shows and does. Engine calls block (downloads, fits), so they run on
  * [Dispatchers.IO]; the screen only ever reads [state].
@@ -73,6 +77,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app's own settings (theme, defaults, profiles, updates), saved between launches. */
     val settings: StateFlow<AppSettings> = repo.settings
+
+    private val _catalogue = MutableStateFlow(CatalogueUi())
+    /** The device list shown in Settings (loaded when Settings asks for it). */
+    val catalogue: StateFlow<CatalogueUi> = _catalogue.asStateFlow()
 
     private var engine: Engine? = null
     private val searchJobs = mutableMapOf<String, Job>()
@@ -112,6 +120,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 SIDES.forEach { side -> if (_state.value.searchOf(side).text.length >= 2) search(side, _state.value.searchOf(side).text) }
             }
+        }
+    }
+
+    fun loadCatalogue() {
+        viewModelScope.launch {
+            io(report = false) { engine!!.hwCatalogueStatus() }?.let { s -> _catalogue.update { it.copy(status = s) } }
+        }
+    }
+
+    fun checkCatalogue() {
+        if (_catalogue.value.checking) return
+        _catalogue.update { it.copy(checking = true) }
+        viewModelScope.launch {
+            val s = io { engine!!.hwCatalogueRefresh(true) }
+            _catalogue.update { it.copy(checking = false, status = s ?: it.status) }
         }
     }
 
