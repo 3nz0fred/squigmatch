@@ -1,6 +1,6 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-05. Branch: `beta` (published as 9.1.0-beta.3, a GitHub pre-release; beta.2 was tagged but its Android build failed, so it was never published). `main` = 9.0.5 (Latest).
+Last updated: 2026-12-05 (late). **Source is now private: see 'GitHub: binaries only' below.** Branch: `beta` (published as 9.1.0-beta.3, a GitHub pre-release; beta.2 was tagged but its Android build failed, so it was never published). `main` = 9.0.5 (Latest).
 
 ## Done and released in 9.1.0-beta.1
 - Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
@@ -30,10 +30,31 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - reference targets kept apart from the compared curves (e.g. JM-1 DF and Super 22 over Performer 5+2 vs DUNU 242);
    - squig-style tilts at the bottom (tilt, bass, treble, ear gain);
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
-   - target curves are never blocked by rig: they are converted if a converter is installed, shown as-is otherwise.
+   - target curves are never blocked by rig: the## IN FLIGHT at the 2026-12-05 wrap-up (resume here)
+1. **TE-C false "didn't answer (band 1)"**: fixed and merged into beta (361c4d1). It adds a KT Micro settle step after saving plus one read retry. It has not been tested on the real dongle. The full pytest run on the merged beta had not finished at wrap-up, so rerun it.
+2. **Bluetooth device EQ**: two sonnet agents were building it in worktrees, both started from beta 1e63002:
+   - `worktree-agent-a387e1b1cb1b4628b`: shared drivers `squigmatch/hwpeq/bluetooth.py` plus gaia1/gaia3 families, Windows transports (bleak BLE and WinRT SPP), Windows Device EQ UI, and tests `tests/test_hwpeq_gaia.py`.
+   - `worktree-agent-a11c9151d08007614`: Android `BleGaiaTransport` / `SppGaiaTransport`, `BLUETOOTH_CONNECT`, bonded-device discovery, AudioTrack silence, and bridge `hw_identify_bt`.
 
-## Next proposed work: FiiO PEQ over Bluetooth
-Research and plan in `docs/plans/fiio-bluetooth-peq.md`. Waiting on the user's answers (which models, phone, HCI snoop capture).
+   Their shared contract: report_id 0. BLE payload = the GATT value. SPP payload = the full `FF ver flags len` frame. `identify_bluetooth(name, address)` returns DeviceInfo with params bt / address / needs_audio / gaia. All the facts are in section 10 of `docs/plans/fiio-bluetooth-peq.md`.
+
+   On resume:
+   - Check each branch (`git log beta..<branch>`). If an agent died partway, finish its work from the brief.
+   - Review, merge Python first, then Android, and run all the tests plus `:app:lintVitalAnalyzeRelease`.
+   - Then test on hardware: the Retro Nano and BTR17 are paired with this PC, and the Retro Nano LE side is bonded. Use `tools/gaia_probe/` for reference.
+3. **GitHub: binaries only** (the user said yes on 2026-12-05). Done so far:
+   - Created the PRIVATE repo `3nz0fred/squigmatch-src` and pushed beta, main and tags to it.
+   - Locally, `origin` is now the private repo and `public` is the old public repo. **Never push source to `public` again.**
+   - Actions are DISABLED on the private repo, so its tag pushes can't build releases.
+
+   Still to do, in order:
+   a. **Swap PyQt6 (GPL) for PySide6 (LGPL)**, or buy a PyQt commercial licence. A closed-source exe can't ship GPL PyQt. A subworker can do it mechanically: imports, `pyqtSignal`→`Signal`, `pyqtSlot`→`Slot`, enum and exec differences; pyqtgraph supports PySide6. Run the full suite plus a Windows build and smoke test.
+   b. Change the release CI in the private repo to publish assets to the PUBLIC repo (`gh release create -R 3nz0fred/squigmatch` with a fine-grained PAT secret that only has contents:write on the public repo). Assets: the exe, installer, apk, cli exe, SHA256SUMS and .sig. **Drop SquigMatch.py** (it's source). Update `packaging/release.py` (`REPO_URL`, the push remote) to match. Updaters keep reading `3nz0fred/squigmatch` releases, so existing installs keep updating.
+   c. Re-enable Actions on the private repo and cut a test beta.
+   d. Only after (b) and (c) work: replace the public repo's contents with a README and the release pages. That means an orphan commit, force-pushed main, beta deleted, and no source history left. Confirm with the user right before this step (it's destructive).
+   e. Change the "MIT licence · GitHub" line in `squigmatch/ui/settings_window.py` and the Android about screen, the LICENSE (new terms for future versions), and the README. Code already published stays MIT.
+
+ing on the user's answers (which models, phone, HCI snoop capture).
 
 ## Also still open
 - The sticky header can't show the subsection inside Fit ("2 Fit · More options").
