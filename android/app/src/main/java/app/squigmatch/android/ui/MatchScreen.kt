@@ -78,6 +78,7 @@ fun MatchScreen(
     onLoadFit: () -> Unit,
     onSavePreset: (name: String, presetKind: String) -> Unit,
     onSendToDevice: () -> Unit,
+    onCompare: (String) -> Unit = {},
     say: (String) -> Unit,
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -182,9 +183,9 @@ fun MatchScreen(
                 if (firstRun) item(key = "guide") { GuideCard(Modifier.animateItem()) }
 
                 item(key = "step1") { StepHeader(1, "Pick what you have and what you want", summary, done = summary != null, Modifier.animateItem()) }
-                item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem()) }
+                item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem(), onCompare = onCompare) }
                 item(key = "swap") { SwapButton(vm::swap, Modifier.animateItem()) }
-                item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem()) }
+                item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem(), onCompare = onCompare) }
                 // Slot for the local measurement import / stacking (step 1 extras) goes here.
 
                 item(key = "step2") { StepHeader(2, "Fit", if (summary != null) "${engine.settings.nBands} bands" else null, done = hasResult, Modifier.animateItem()) }

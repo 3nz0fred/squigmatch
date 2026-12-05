@@ -67,16 +67,15 @@ fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, mo
     if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet) {
-            CurveList(state, vm, onPick = { vm.pickCurve(it); open = false })
+            CurveList(state.targetCurves, state.curvesLoading, onRetry = { vm.loadTargetCurves(force = true) }, onPick = { vm.pickCurve(it); open = false })
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) -> Unit) {
+fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onPick: (CurveEntry) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val all = state.targetCurves
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
@@ -85,7 +84,7 @@ private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) ->
             shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
         )
         when {
-            state.curvesLoading || all == null -> Row(
+            loading || all == null -> Row(
                 Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -97,7 +96,7 @@ private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) ->
                     "No target curves are available (offline?). Try again when you are online.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { vm.loadTargetCurves(force = true) }) { Text("Try again") }
+                TextButton(onClick = onRetry) { Text("Try again") }
             }
             else -> {
                 val shown = filterCurves(all, query)

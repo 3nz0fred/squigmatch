@@ -5,6 +5,16 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.compare.CmpImport
+import app.squigmatch.android.compare.CmpRender
+import app.squigmatch.android.compare.CmpSetRow
+import app.squigmatch.android.compare.CmpShare
+import app.squigmatch.android.compare.CmpState
+import app.squigmatch.android.compare.parseCmpImport
+import app.squigmatch.android.compare.parseCmpRender
+import app.squigmatch.android.compare.parseCmpSets
+import app.squigmatch.android.compare.parseCmpShare
+import app.squigmatch.android.compare.parseCmpState
 import app.squigmatch.android.device.CatalogueStatusDto
 import app.squigmatch.android.device.DacSpecDto
 import app.squigmatch.android.device.HwKnownDto
@@ -169,6 +179,30 @@ class Engine private constructor(private val bridge: PyObject) {
     fun browse(kind: String, filters: app.squigmatch.android.ui.BrowseFilters, limit: Int? = null): app.squigmatch.android.ui.BrowseResult =
         app.squigmatch.android.ui.parseBrowseResult(call("browse", kind, filters.toJson(limit).toString()))
     fun browseBrands(kind: String, scope: String): List<String> = json.decodeFromString(call("browse_brands", kind, scope))
+
+    // ---- Compare (squigmatch/compare.py through bridge.cmp_*). Every call that takes `cap` is given the phone's limit.
+
+    fun cmpGet(cap: Int): CmpState = parseCmpState(call("cmp_get", cap))
+    /** Adds one variant of an index entry (an id from search or browse). Blocks (download). Throws at the cap. */
+    fun cmpAdd(kind: String, entryId: Int, variant: Int, cap: Int): CmpState =
+        parseCmpState(call("cmp_add", kind, """{"id":$entryId}""", variant, cap))
+    /** Adds a target curve: [targetId] is a `targetCurves` id, or a saved reference's JSON. Blocks. */
+    fun cmpAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_add_target", targetId, kind, cap))
+    fun cmpAddLocal(name: String, text: String, cap: Int): CmpState = parseCmpState(call("cmp_add_local", name, text, cap))
+    fun cmpSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_set", patchJson, cap))
+    fun cmpRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_remove", id, cap))
+    fun cmpClear(keepPinned: Boolean, cap: Int): CmpState = parseCmpState(call("cmp_clear", keepPinned, cap))
+    fun cmpRender(points: Int, cap: Int): CmpRender = parseCmpRender(call("cmp_render", points, cap))
+    fun cmpShare(): CmpShare = parseCmpShare(call("cmp_share"))
+    /** Opens a share code or squig link; [mode] "replace" or "add". Blocks (downloads every curve). */
+    fun cmpImportShare(text: String, mode: String, cap: Int): CmpImport = parseCmpImport(call("cmp_import_share", text, mode, cap))
+    fun cmpCsv(): ExportedFile = json.decodeFromString(call("cmp_csv"))
+    fun cmpSetsList(): List<CmpSetRow> = parseCmpSets(call("cmp_sets_list"))
+    fun cmpSetsSave(name: String): CmpSetRow = json.decodeFromString(call("cmp_sets_save", name))
+    fun cmpSetsLoad(setId: String, cap: Int): CmpImport = parseCmpImport(call("cmp_sets_load", setId, cap))
+    fun cmpSetsDelete(setId: String): List<CmpSetRow> = parseCmpSets(call("cmp_sets_delete", setId))
+    /** Puts a curve on [side] of the [kind] Match session (a target curve only as the target). */
+    fun cmpToMatch(curveId: String, kind: String, side: String): EngineState = parse(call("cmp_to_match", curveId, kind, side))
 
     private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()

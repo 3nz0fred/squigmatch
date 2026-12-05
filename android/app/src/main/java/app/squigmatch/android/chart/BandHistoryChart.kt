@@ -50,9 +50,9 @@ fun historyBounds(points: List<HistoryPoint>): HistoryBounds {
 /** Whether the placebo marker belongs on the chart: only when the fit has more bands than [placeboBands]. */
 fun showsPlacebo(bounds: HistoryBounds, placeboBands: Int): Boolean = bounds.maxBands > placeboBands
 
-private val MARGIN_LEFT = 30.dp
+private val HISTORY_MARGIN_LEFT = 30.dp
 private val MARGIN = 10.dp
-private val LABEL_BAND = 16.dp
+private val HISTORY_LABEL_BAND = 16.dp
 private val LINE_WIDTH = 2.dp
 private val DOT_RADIUS = 3.dp
 
@@ -76,10 +76,10 @@ fun BandHistoryChart(
     Canvas(modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(16.dp)).background(background)) {
         if (points.isEmpty()) return@Canvas
         val b = historyBounds(points)
-        val left = MARGIN_LEFT.toPx()
+        val left = HISTORY_MARGIN_LEFT.toPx()
         val right = size.width - MARGIN.toPx()
         val top = MARGIN.toPx()
-        val bottom = size.height - LABEL_BAND.toPx()
+        val bottom = size.height - HISTORY_LABEL_BAND.toPx()
         val xs = b.maxBands.toFloat()
         fun x(bands: Int) = left + (right - left) * bands / xs
         fun y(db: Float) = bottom - (bottom - top) * db / b.maxDb

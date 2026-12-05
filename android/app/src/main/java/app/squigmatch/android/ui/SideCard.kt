@@ -76,7 +76,10 @@ import app.squigmatch.android.UiState
 /** One of the two cards: pick what you have (source) or what you want (target). */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewModel, dot: Color, modifier: Modifier = Modifier) {
+fun SideCard(
+    side: String, state: UiState, engine: EngineState, vm: MainViewModel, dot: Color, modifier: Modifier = Modifier,
+    onCompare: ((String) -> Unit)? = null,
+) {
     val s = engine.side(side)
     val noun = engine.noun
     val title = if (side == "source") "What you have" else "What you want"
@@ -173,6 +176,8 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
                 OutlinedButton(onClick = { stacking = true }, enabled = state.indexReady) { Text("+ Stack") }
             }
             OutlinedButton(onClick = { vm.stackAll(side) }, enabled = s.variants.isNotEmpty()) { Text("Stack all") }
+            // Compare hand-off: adds this side to the Compare tab and opens it (the caller does both).
+            if (onCompare != null) TextButton(onClick = { onCompare(side) }, enabled = s.loaded) { Text("Compare") }
         }
         AnimatedVisibility(visible = stacking) {
             Text(
@@ -181,7 +186,7 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
             )
         }
         if (browsing) {
-            BrowseScreen(side, engine.kind, noun, engine.nounPlural, stacking, vm) { browsing = false; stacking = false }
+            BrowseScreen(side, engine.kind, noun, engine.nounPlural, stacking, vm, onDismiss = { browsing = false; stacking = false })
         }
         importedFile?.let { file ->
             AlertDialog(

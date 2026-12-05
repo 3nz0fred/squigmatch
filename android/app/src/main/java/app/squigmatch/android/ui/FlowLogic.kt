@@ -4,9 +4,10 @@ import app.squigmatch.android.Settings
 
 // Pure Kotlin (no Android imports) so the app's navigation and hand-off rules can be unit-tested on the JVM.
 
-/** Where the app can be. The first four are the bottom bar's tabs; Settings is a full screen opened from a gear. */
+/** Where the app can be. The first five are the bottom bar's tabs; Settings is a full screen opened from a gear. */
 enum class Route(val isTab: Boolean, val label: String) {
     Match(true, "Match"),
+    Compare(true, "Compare"),
     Editor(true, "Editor"),
     Presets(true, "Presets"),
     Device(true, "Device"),

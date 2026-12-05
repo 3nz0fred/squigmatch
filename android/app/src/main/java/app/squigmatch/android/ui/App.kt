@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
+import app.squigmatch.android.compare.CompareScreen
+import app.squigmatch.android.compare.CompareViewModel
 import app.squigmatch.android.device.DeviceScreen
 import app.squigmatch.android.device.DeviceViewModel
 import app.squigmatch.android.eq.EqEditorScreen
@@ -60,13 +63,14 @@ private val NavSaver = Saver<NavStack, ArrayList<String>>(
 
 private fun iconOf(tab: Route): ImageVector = when (tab) {
     Route.Match -> Icons.Rounded.AutoFixHigh
+    Route.Compare -> Icons.Rounded.ShowChart
     Route.Editor -> Icons.Rounded.Tune
     Route.Presets -> Icons.Rounded.LibraryMusic
     else -> Icons.Rounded.Usb
 }
 
 /**
- * The app: four tabs in a bottom bar (Match, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
+ * The app: five tabs in a bottom bar (Match, Compare, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
  * state while another is shown. Hand-offs between tabs ("Edit in editor", "Open in editor", "Send to DAC") push on
  * a small back stack, so Back returns to where they started.
  */
@@ -91,6 +95,8 @@ fun SquigMatchApp(vm: MainViewModel) {
     val presetsVm: PresetsViewModel = viewModel()
     // Attached USB devices and what was read from them live for the whole run too.
     val deviceVm: DeviceViewModel = viewModel()
+    // The comparison (curves, chart data, saved sets) lives for the whole run too.
+    val compareVm: CompareViewModel = viewModel()
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
 
     // Launched by plugging a supported USB device in: open Device once.
@@ -186,6 +192,26 @@ fun SquigMatchApp(vm: MainViewModel) {
                         onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
                         onSendToDevice = { toDevice(fitSourceOf(state.kind), true) },
                         say = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                        // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
+                        onCompare = { side ->
+                            val request = vm.compareRequest(side)
+                            if (request == null) {
+                                scope.launch { snackbar.showSnackbar("Pick this from search or Browse to compare it.") }
+                            } else {
+                                compareVm.add(request, state.engine?.side(side)?.short.orEmpty())
+                                nav = nav.go(Route.Compare)
+                            }
+                        },
+                    )
+                    Route.Compare -> CompareScreen(
+                        vm = compareVm,
+                        onSettings = { nav = nav.go(Route.Settings) },
+                        // Use as source / target: load it into Match and go there (Back returns to Compare).
+                        onUse = { curveId, side ->
+                            vm.useCompareCurve(curveId, side)
+                            nav = nav.go(Route.Match)
+                        },
+                        onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                     )
                     Route.Editor -> EqEditorScreen(
                         vm = eqVm, kind = state.kind, chart = state.chart,

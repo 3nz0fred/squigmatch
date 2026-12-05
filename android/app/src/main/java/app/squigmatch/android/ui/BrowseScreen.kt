@@ -63,17 +63,22 @@ fun BrowseScreen(
     noun: String,
     nounPlural: String,
     stacking: Boolean,
-    vm: MainViewModel,
+    vm: MainViewModel?,
     onDismiss: () -> Unit,
+    // Compare: the browser as a plain picker (no Match side): rows go to [onPick], data comes from these two.
+    onPick: ((BrowseRow) -> Unit)? = null,
+    subtitle: String? = null,
+    loadRows: (suspend (BrowseFilters, Int) -> BrowseResult?)? = null,
+    loadBrands: (suspend (String) -> List<String>)? = null,
 ) {
     var filters by remember { mutableStateOf(BrowseFilters()) }
     var result by remember { mutableStateOf<BrowseResult?>(null) }
     var brands by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    LaunchedEffect(filters.scope) { brands = vm.browseBrands(filters.scope) }
+    LaunchedEffect(filters.scope) { brands = loadBrands?.invoke(filters.scope) ?: vm?.browseBrands(filters.scope) ?: emptyList() }
     LaunchedEffect(filters) {
         delay(180)   // wait for typing to pause
-        result = vm.browse(filters, ROW_LIMIT) ?: result
+        result = (loadRows?.invoke(filters, ROW_LIMIT) ?: vm?.browse(filters, ROW_LIMIT)) ?: result
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -84,7 +89,7 @@ fun BrowseScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Browse $nounPlural", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            if (stacking) "Pick one to add to the ${side}'s average" else "Pick one to use as the $side",
+                            subtitle ?: if (stacking) "Pick one to add to the ${side}'s average" else "Pick one to use as the $side",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -161,7 +166,7 @@ fun BrowseScreen(
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     items(result?.rows ?: emptyList()) { row ->
                         BrowseRowItem(row) {
-                            vm.pickRow(side, row, stacking)
+                            if (onPick != null) onPick(row) else vm?.pickRow(side, row, stacking)
                             onDismiss()
                         }
                     }

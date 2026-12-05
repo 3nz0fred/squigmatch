@@ -99,7 +99,7 @@ folder, self-test the installed copy and uninstall it again).
 
 `SquigMatch.apk` is a native Android app (Kotlin, Jetpack Compose, Material 3 Expressive) on the same matching
 engine as the PC app. It follows your phone's light/dark setting and wallpaper colours (Android 12+). A bar at the
-bottom has four tabs, **Match**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
+bottom has five tabs, **Match**, **Compare**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
 and Back returns to where you came from. **Match** walks you through three numbered steps:
 
 1. **Pick what you have and what you want:** search squig.link (results appear as you type) or load from your saved
@@ -120,6 +120,9 @@ The IEMs / Headphones switch at the top keeps each kind's picks and result. The 
 index (about a minute); after that it is cached for 3 days. **Editor** has Save as preset, Export, Send to DAC and
 Import file; **Presets** can open a preset in the editor or send it straight to the DAC; **Device** (opens by itself
 when you plug a DAC in) lets you choose what to write: the editor EQ, the last IEM or headphone fit, or the clipboard.
+
+**Compare** puts up to 10 curves on one chart, like a squig.link graph: add IEMs or headphones by search, *Browse* or an imported file, plus target curves (dashed). Normalise by loudness, at a frequency or by phon, set any curve as the baseline to see differences, smooth, switch between average, left and right channels (a red "!" flags a left/right mismatch), and drag on the chart to read every curve at that frequency. Each curve has a sheet for colour, level offset, pin, hide and remove, and *Use as source / target* sends it to Match; Match sides have a *Compare* button too. *Share* gives a code (and a squig.link address when every curve is from one site), sets can be saved and opened, and the visible curves export as CSV. Your last comparison is restored when the app starts.
+
 Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
 profiles and the one-click updater.
 
