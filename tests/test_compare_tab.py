@@ -182,7 +182,7 @@ ct.remove_curve(next(c.id for c in ct.cset.curves if c.kind == "local"))
 ct.set_curve(r_mk.id, offset_db=1.5, pinned=True)
 ct.smooth_combo.setCurrentIndex(2)
 code, link = ct.share_texts()
-assert code.startswith("sm1:")
+assert code.startswith("sm2:")
 dlg = ShareDialog(code, link)
 assert dlg.code_edit.text() == code and (dlg.link_edit is None) == (link is None)
 if link:

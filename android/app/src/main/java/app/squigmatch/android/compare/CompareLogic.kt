@@ -199,3 +199,68 @@ private fun mix(a: Int, b: Int, t: Float): Int {
     }
     return 0xFF000000.toInt() or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
+
+// ---- references, tilt and the rig converter
+
+/** The tilt fields in the order the panel shows them: engine key, title, unit, step. */
+data class TiltField(val key: String, val title: String, val unit: String, val step: Double)
+
+val TILT_FIELDS = listOf(
+    TiltField("tilt_db_oct", "Tilt", "dB/oct", 0.1),
+    TiltField("bass_db", "Bass", "dB", 0.5),
+    TiltField("treble_db", "Treble", "dB", 0.5),
+    TiltField("ear_db", "Ear gain", "dB", 0.5),
+)
+
+/** The value of [key] in [t]. */
+fun CmpTilt.value(key: String): Double = when (key) {
+    "tilt_db_oct" -> tiltDbOct
+    "bass_db" -> bassDb
+    "treble_db" -> trebleDb
+    "ear_db" -> earDb
+    else -> 0.0
+}
+
+/** The patch that sets one tilt field (`cmp_ref_set`). */
+fun tiltPatch(key: String, value: Double): String =
+    """{"tilt":{"$key":${String.format(Locale.US, "%.2f", value)}}}"""
+
+/** The patch that sets every tilt field back to 0. */
+fun tiltResetPatch(): String = """{"tilt":{"reset":true}}"""
+
+fun refHiddenPatch(id: String, hidden: Boolean): String = """{"references":{"${esc(id)}":{"hidden":$hidden}}}"""
+fun refColourPatch(id: String, colour: String): String = """{"references":{"${esc(id)}":{"colour":"${esc(colour)}"}}}"""
+
+/** A tilt value as the panel shows it: "−0.8 dB/oct", "+6 dB" (a real minus sign, one decimal at most). */
+fun tiltValueText(v: Double, unit: String): String {
+    val sign = if (v < 0) "−" else if (v > 0) "+" else ""
+    return sign + String.format(Locale.US, "%.1f", abs(v)).trimEnd('0').trimEnd('.').ifEmpty { "0" } + " " + unit
+}
+
+/** Rounds a slider value to the field's step and keeps it in the engine's range. */
+fun snapTilt(v: Double, step: Double, range: List<Double>?): Double {
+    val lo = range?.getOrNull(0) ?: -Double.MAX_VALUE
+    val hi = range?.getOrNull(1) ?: Double.MAX_VALUE
+    return ((v / step).roundToInt() * step).coerceIn(lo, hi)
+}
+
+/** True when another reference would be refused (the phone shows the cap instead of starting a download). */
+fun referencesFull(state: CmpState?, pending: Int = 0): Boolean = (state?.references?.size ?: 0) + pending >= (state?.refCap ?: REFERENCE_CAP)
+
+fun referenceCapMessage(cap: Int = REFERENCE_CAP): String = "Up to $cap references"
+
+/** The "converted 711→5128" badge text for a series, or null. */
+fun convertedBadge(s: CmpSeries?): String? = s?.converted?.takeIf { it.isNotBlank() }?.let { "converted $it" }
+
+/** One-line subtitle of a reference row: who made it, its rig, and the converter badge. */
+fun referenceSubtitle(c: CmpCurve, s: CmpSeries?): String = buildList {
+    if (c.reviewer.isNotBlank()) add(c.reviewer)
+    if (c.rig.isNotBlank()) add("${c.rig} rig")
+    convertedBadge(s)?.let { add(it) }
+}.joinToString(" · ")
+
+/** What the converter screens say before a conversion is switched on; the engine's own text when it is known. */
+const val CONVERTER_ACK_FALLBACK =
+    "A 711 → 5128 conversion is an average difference between two rigs. It can be several dB off for a particular " +
+        "IEM, especially above about 5 kHz and with deep insertion. Use it for rough matching, not as a measurement."
+const val CONVERTER_ACK_BUTTON = "I understand, use it"

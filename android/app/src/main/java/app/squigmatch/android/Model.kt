@@ -163,6 +163,8 @@ data class Curves(
     val notes: List<String> = emptyList(),
     val warn: String = "",
     @SerialName("fit_ok") val fitOk: Boolean = true,
+    /** "converted 5128→711" when the rig converter was applied to the target ("" otherwise). */
+    val converted: String = "",
 )
 
 @Serializable

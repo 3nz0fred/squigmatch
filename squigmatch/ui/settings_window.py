@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, export, updates
 from ..hwpeq import catalogue
 from . import style, ui_settings
+from .rig_converter import ConverterCard
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, separator
 from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, write_assignments
@@ -78,6 +79,7 @@ class SettingsWindow(QDialog):
         col.setSpacing(12)
         col.addWidget(self._build_appearance())
         col.addWidget(self._build_defaults())
+        col.addWidget(ConverterCard())          # rig converter: load / build / remove (ui/rig_converter.py)
         col.addWidget(self._build_profiles())
         col.addWidget(self._build_apo_outputs())
         col.addWidget(self._build_about())

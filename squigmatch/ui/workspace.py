@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
-from . import style
+from . import rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, StatTile, Switch, label, repolish
@@ -667,6 +667,14 @@ class Workspace(QWidget):
                               "Download squig.link's list of measurements again"))
         self.rig_warn = label("", "warning", wrap=True)
         bar.addWidget(self.rig_warn, stretch=1)
+        # Rig converter (ui/rig_converter.py): the badge shows when a conversion is applied, the button when one would help.
+        self.rig_badge_lbl = label("", "caption")
+        self.rig_badge_lbl.setVisible(False)
+        bar.addWidget(self.rig_badge_lbl)
+        self.converter_btn = _button("Load converter\u2026", self._load_converter, "plain",
+                                     "Load a 711\u21945128 conversion (a rough average, not a measurement)")
+        self.converter_btn.setVisible(False)
+        bar.addWidget(self.converter_btn)
         bar.addWidget(label("Level match", "secondary"))
         self.norm_combo = QComboBox()
         self.norm_combo.addItems(["Average 300 Hz – 3 kHz", "At a frequency"])
@@ -1441,10 +1449,17 @@ class Workspace(QWidget):
         """(compensation curve to add to the target, warning text, fit allowed?)"""
         s, t = self.summaries["source"], self.summaries["target"]
         zero = np.zeros_like(FREQ_GRID)
+        self.rig_badge = ""
         if s is None or t is None:
             return zero, "", True
         if "mixed" in (s.rig, t.rig):
             return zero, "A stack mixes rigs — remove the odd one out.", False
+        if self.target_curve() is not None:
+            # A TARGET CURVE never blocks a fit over its rig (rigs.target_curve_state): converted when a converter
+            # is installed (711 / 5128), otherwise used as it is with a one-line note.
+            comp, note, self.rig_badge = rigs.target_curve_state(s.rig, t.rig, self.kind == squig.KIND_IEM,
+                                                                 self.comp_chk.isChecked())
+            return comp, note, True
         if rigs.rigs_compatible(s.rig, t.rig):
             if self.kind == squig.KIND_HEADPHONE and s.rig == squig.HEADPHONE_RIG:
                 rs = {m.reviewer for m in self.stacks["source"]}
@@ -1454,6 +1469,7 @@ class Workspace(QWidget):
                                   "the same reviewer for both, or from stacking several reviewers."), True
             return zero, "", True
         if self.kind == squig.KIND_IEM and self.comp_chk.isChecked() and rigs.compensation_available():
+            self.rig_badge = rigs.badge(t.rig, s.rig) if rigs.convertible(t.rig, s.rig) else ""
             return rigs.compensation_db(t.rig, s.rig), f"Source {s.rig} vs target {t.rig}: rig compensation applied (approximate).", True
         if self.kind == squig.KIND_IEM:
             why = "no compensation curve installed" if not rigs.compensation_available() else "compensation is off"
@@ -1461,6 +1477,10 @@ class Workspace(QWidget):
             why = "there is no correction between headphone rigs"
         return zero, (f"Source is {s.rig}, target is {t.rig} — these rigs differ by several dB in the treble and {why}. "
                       "Pick measurements from the same rig."), False
+
+    def _load_converter(self):
+        if rig_converter.load_converter(self):
+            self._refresh()
 
     def _layering(self):
         return self.layer_chk.isChecked()
@@ -1472,7 +1492,7 @@ class Workspace(QWidget):
         """Everything the plot, tables and exports need, computed in one place."""
         s, t = self.summaries["source"], self.summaries["target"]
         comp, warn, ok = self._rig_state()
-        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None}
+        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None, "converted": self.rig_badge}
         contour = prefs.preference_contour_db(self.prefs)
         valid = np.ones_like(FREQ_GRID, dtype=bool)
         if s is not None:
@@ -1516,6 +1536,12 @@ class Workspace(QWidget):
         self.rig_warn.setText(c["warn"])
         self.rig_warn.setObjectName("danger" if not c["fit_ok"] and c["warn"] else "warning")
         repolish(self.rig_warn)
+        # rig converter badge / button (see rig_converter.py): offered when IEM measurements on 711 and 5128 are blocked
+        self.rig_badge_lbl.setText(f"\u2022 {c['converted']}" if c.get("converted") else "")
+        self.rig_badge_lbl.setVisible(bool(c.get("converted")))
+        self.converter_btn.setVisible(bool(self.kind == squig.KIND_IEM and not c["fit_ok"] and c["warn"]
+                                           and not rigs.compensation_available()
+                                           and {self.summaries["source"].rig, self.summaries["target"].rig} == {"711", "5128"}))
         self.graph.set_data(c, self.summaries, self.min_spin.value(), self.max_spin.value())
 
         pre = dsp.preamp_for(c["filters"])  # one peak search per refresh, shared below

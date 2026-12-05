@@ -42,14 +42,80 @@ NORM_PHON_RANGE = (10.0, 100.0)
 OFFSET_RANGE = 60.0
 MAX_IMBALANCE_DB = 5.0       # config.js max_channel_imbalance
 IMBALANCE_REF_POINTS = 480   # CrinGraph's grid (1/48 octave); its weights assume this many points
-SHARE_PREFIX = "sm1:"
-SHARE_VERSION = 1
+SHARE_PREFIX = "sm2:"        # sm2 adds references and tilt; sm1 codes still decode (no references, no tilt)
+SHARE_VERSION = 2
+SHARE_PREFIXES = {"sm1:": 1, "sm2:": 2}
+MAX_REFERENCES = 4           # reference curves are a separate list: they do not count toward a curve cap
 SHARE_MAX_BYTES = 1_000_000
 
 # Ten colours that stay apart from each other and readable on both a white and a near-black graph.
 PALETTE = ("#E4572E", "#2E86DE", "#2BA84A", "#9B59B6", "#E0A100",
            "#17A2B8", "#E84393", "#8D6E3F", "#6C7A89", "#9AB800")
+# Muted, so a reference reads as a ruler behind the real curves (always drawn dashed).
+REF_PALETTE = ("#8A8F98", "#B08968", "#7F9C96", "#A78BA5")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+# ------------------------------------------------------------------------------------------
+# Tilt: squig.link's "Preference Adjustments" for a target (tilt dB/oct, bass, treble, ear gain)
+# ------------------------------------------------------------------------------------------
+# Source: HarutoHiroki/PublicGraphTool, branch "squiglink-(main)" (the graph tool squig.link sites run), read 2026-12-05.
+#   assets/js/graphtool.js  updateDF()  L1506-1527:
+#     filters = [ LSQ 105 Hz  Q 0.707 gain=bass,   PK 2750 Hz Q 1 gain=ear,   HSQ 2500 Hz Q 0.42 gain=treble ]  (L1513-1517)
+#     curve   = Equalizer.apply(raw target, filters)                                                          (L1518)
+#     tilt    = + tilt * log2(f)  for every point (no pivot: the level is set afterwards by normalisation)   (L1520-1528)
+#   assets/js/config.js L60-64: default bass shelf 8, tilt -0.8, ear 0, treble 0 (for "KEMAR DF"); the inputs have no
+#     limits (steps 0.1 / 1 / 0.1 / 0.1, graphtool.js L103-115), the filter gain is clamped to +-40 dB (equalizer.js L52-54).
+#   assets/js/tool_components/equalizer.js L49-93 (lowshelf / highshelf / peaking): the RBJ cookbook biquads with
+#     alpha = sin(w0) / (2 Q), shelf term 2 sqrt(A) alpha, 48 kHz: identical to dsp.biquad_coeffs, so dsp.cascade_db is
+#     used for the shelf / peak part. Filters whose gain is 0 are skipped (equalizer.js L205: `!f.gain`).
+# SquigMatch's Match layer (prefs.py) differs on purpose: its tilt is four exportable shelves pivoting at 1 kHz,
+# ear gain is Q 1.5 and treble a 4.5 kHz Q 0.707 shelf, because Match must export real PEQ filters. Compare only draws
+# a curve, so it uses squig's exact formulas.
+TILT_RANGES = {"tilt_db_oct": (-4.0, 4.0), "bass_db": (-15.0, 15.0), "treble_db": (-15.0, 15.0), "ear_db": (-10.0, 10.0)}
+TILT_FILTERS = (("bass_db", "LSC", 105.0, 0.707), ("ear_db", "PK", 2750.0, 1.0), ("treble_db", "HSC", 2500.0, 0.42))
+
+
+def default_tilt() -> dict:
+    return {k: 0.0 for k in TILT_RANGES}
+
+
+def clean_tilt(raw) -> dict:
+    """A valid tilt dict from anything: unknown keys dropped, bad numbers 0, numbers clamped to TILT_RANGES."""
+    out = default_tilt()
+    if isinstance(raw, dict):
+        for k, (lo, hi) in TILT_RANGES.items():
+            v = _num(raw.get(k))
+            if v is not None:
+                out[k] = max(lo, min(hi, v))
+    return out
+
+
+def tilt_active(tilt: dict) -> bool:
+    return any(abs(tilt.get(k, 0.0)) >= 0.005 for k in TILT_RANGES)
+
+
+def tilt_response_db(tilt: dict, freqs=FREQ_GRID) -> np.ndarray:
+    """What squig's updateDF adds to a target: bass / ear / treble filters, then tilt * log2(f)."""
+    f = np.asarray(freqs, dtype=np.float64)
+    flt = [dsp.PEQFilter(t, fc, float(tilt.get(k, 0.0)), q) for k, t, fc, q in TILT_FILTERS
+           if abs(float(tilt.get(k, 0.0))) > 0.0]
+    return dsp.cascade_db(flt, f) + float(tilt.get("tilt_db_oct", 0.0)) * np.log2(f)
+
+
+def _signed(v: float) -> str:
+    t = f"{abs(v):.1f}".rstrip("0").rstrip(".") or "0"
+    return ("\u2212" if v < 0 else "+" if v > 0 else "") + t
+
+
+def tilt_label(tilt: dict) -> str:
+    """'tilt \u22120.8, bass +8' for the legend ('' when nothing is set)."""
+    parts = []
+    for key, name in (("tilt_db_oct", "tilt"), ("bass_db", "bass"), ("treble_db", "treble"), ("ear_db", "ear")):
+        v = float(tilt.get(key, 0.0))
+        if abs(v) >= 0.005:
+            parts.append(f"{name} {_signed(v)}")
+    return ", ".join(parts)
+
 
 
 # ------------------------------------------------------------------------------------------
@@ -151,10 +217,53 @@ class CompareSet:
     baseline_id: str | None = None
     smoothing_oct: float = 0.0
     channel: str = "avg"
+    references: list = field(default_factory=list)   # target curves (or a measurement added "as reference"), drawn dashed
+    tilt: dict = field(default_factory=default_tilt)  # squig-style tilt, applied to references and to target curves
 
     # -- access
     def get(self, cid: str) -> CurveRef | None:
         return next((c for c in self.curves if c.id == cid), None)
+
+    def get_ref(self, cid: str) -> CurveRef | None:
+        return next((c for c in self.references if c.id == cid), None)
+
+    def get_any(self, cid) -> CurveRef | None:
+        return self.get(cid) or self.get_ref(cid)
+
+    def all_refs(self) -> list:
+        """Compared curves, then references (the order series are drawn in)."""
+        return list(self.curves) + list(self.references)
+
+    def next_ref_colour(self) -> str:
+        used = {c.colour.upper() for c in self.references}
+        free = [c for c in REF_PALETTE if c.upper() not in used]
+        return free[0] if free else REF_PALETTE[len(self.references) % len(REF_PALETTE)]
+
+    def add_reference(self, ref: CurveRef) -> CurveRef:
+        """Append a reference (only target curves or measurements; at most MAX_REFERENCES). One already there is
+        returned instead. References have their own list, colours and cap, and `clear` leaves them alone."""
+        if ref.kind not in ("target", "measurement"):
+            raise ValueError("A reference must be a target curve or a measurement.")
+        existing = next((c for c in self.references if c.identity() == ref.identity()), None)
+        if existing is not None:
+            return existing
+        if len(self.references) >= MAX_REFERENCES:
+            raise ValueError(f"Up to {MAX_REFERENCES} references: remove one first.")
+        if not ref.id or self.get_any(ref.id) is not None:
+            ref.id = uuid.uuid4().hex[:8]
+        if not ref.colour:
+            ref.colour = self.next_ref_colour()
+        self.references.append(ref)
+        return ref
+
+    def remove_reference(self, cid: str) -> CurveRef:
+        ref = self.get_ref(cid)
+        if ref is None:
+            raise ValueError(f"no reference {cid!r} in the comparison")
+        self.references.remove(ref)
+        if self.baseline_id == cid:
+            self.baseline_id = None
+        return ref
 
     def find(self, ref: CurveRef) -> CurveRef | None:
         return next((c for c in self.curves if c.identity() == ref.identity()), None)
@@ -171,7 +280,7 @@ class CompareSet:
         existing = self.find(ref)
         if existing is not None:
             return existing
-        if not ref.id or self.get(ref.id) is not None:
+        if not ref.id or self.get_any(ref.id) is not None:
             ref.id = uuid.uuid4().hex[:8]
         if not ref.colour:
             ref.colour = self.next_colour()
@@ -197,8 +306,9 @@ class CompareSet:
 
     def apply_patch(self, patch: dict) -> None:
         """Change settings and/or per-curve fields. Raises ValueError (nothing is changed) on anything invalid.
-        Keys: norm {mode, hz, phon}, baseline_id (id or null), smoothing_oct, channel, and
-        curves: {id: {colour, offset_db, hidden, pinned, label}}."""
+        Keys: norm {mode, hz, phon}, baseline_id (id of a curve or a reference, or null), smoothing_oct, channel,
+        tilt {tilt_db_oct, bass_db, treble_db, ear_db} (any subset; "reset": true zeroes it) and
+        curves / references: {id: {colour, offset_db, hidden, pinned, label}}."""
         if not isinstance(patch, dict):
             raise ValueError("the change must be an object")
         new = {}
@@ -215,7 +325,7 @@ class CompareSet:
                                            if k in ("mode", "hz", "phon")}}
         if "baseline_id" in patch:
             b = patch["baseline_id"]
-            if b is not None and self.get(b) is None:
+            if b is not None and self.get_any(b) is None:
                 raise ValueError(f"baseline: no curve {b!r} in the comparison")
             new["baseline_id"] = b
         if "smoothing_oct" in patch:
@@ -227,42 +337,62 @@ class CompareSet:
             if patch["channel"] not in CHANNELS:
                 raise ValueError(f"channel must be one of {', '.join(CHANNELS)}")
             new["channel"] = patch["channel"]
+        if "tilt" in patch:
+            t = patch["tilt"]
+            if not isinstance(t, dict):
+                raise ValueError("tilt must be an object")
+            cur = dict(self.tilt)
+            if t.get("reset") is True:
+                cur = default_tilt()
+            for k, (lo, hi) in TILT_RANGES.items():
+                if k in t:
+                    v = _num(t[k])
+                    if v is None or not lo <= v <= hi:
+                        raise ValueError(f"{k} must be a number from {lo:g} to {hi:g}")
+                    cur[k] = v
+            new["tilt"] = cur
         edits = {}
-        for cid, ch in (patch.get("curves") or {}).items():
-            if self.get(cid) is None:
-                raise ValueError(f"no curve {cid!r} in the comparison")
-            if not isinstance(ch, dict):
-                raise ValueError("a curve change must be an object")
-            e = {}
-            if "colour" in ch:
-                if not (isinstance(ch["colour"], str) and _HEX.match(ch["colour"])):
-                    raise ValueError("colour must look like #RRGGBB")
-                e["colour"] = ch["colour"]
-            if "offset_db" in ch:
-                v = _num(ch["offset_db"])
-                if v is None or abs(v) > OFFSET_RANGE:
-                    raise ValueError(f"offset must be a number within ±{OFFSET_RANGE:g} dB")
-                e["offset_db"] = v
-            for key in ("hidden", "pinned"):
-                if key in ch:
-                    if not isinstance(ch[key], bool):
-                        raise ValueError(f"{key} must be true or false")
-                    e[key] = ch[key]
-            if "label" in ch:
-                if not isinstance(ch["label"], str):
-                    raise ValueError("label must be text")
-                e["label"] = ch["label"][:200]
-            edits[cid] = e
+        for group, lookup in (("curves", self.get), ("references", self.get_ref)):
+            for cid, ch in (patch.get(group) or {}).items():
+                if lookup(cid) is None:
+                    raise ValueError(f"no {'reference' if group == 'references' else 'curve'} {cid!r} in the comparison")
+                if not isinstance(ch, dict):
+                    raise ValueError("a curve change must be an object")
+                edits[cid] = self._clean_curve_edit(ch)
         for key, v in new.items():
             setattr(self, key, v)
         for cid, e in edits.items():
             for key, v in e.items():
-                setattr(self.get(cid), key, v)
+                setattr(self.get_any(cid), key, v)
+
+    @staticmethod
+    def _clean_curve_edit(ch: dict) -> dict:
+        e = {}
+        if "colour" in ch:
+            if not (isinstance(ch["colour"], str) and _HEX.match(ch["colour"])):
+                raise ValueError("colour must look like #RRGGBB")
+            e["colour"] = ch["colour"]
+        if "offset_db" in ch:
+            v = _num(ch["offset_db"])
+            if v is None or abs(v) > OFFSET_RANGE:
+                raise ValueError(f"offset must be a number within \u00b1{OFFSET_RANGE:g} dB")
+            e["offset_db"] = v
+        for key in ("hidden", "pinned"):
+            if key in ch:
+                if not isinstance(ch[key], bool):
+                    raise ValueError(f"{key} must be true or false")
+                e[key] = ch[key]
+        if "label" in ch:
+            if not isinstance(ch["label"], str):
+                raise ValueError("label must be text")
+            e["label"] = ch["label"][:200]
+        return e
 
     # -- (de)serialisation
     def to_dict(self) -> dict:
         return {"curves": [c.to_dict() for c in self.curves], "norm": dict(self.norm), "baseline_id": self.baseline_id,
-                "smoothing_oct": self.smoothing_oct, "channel": self.channel}
+                "smoothing_oct": self.smoothing_oct, "channel": self.channel,
+                "references": [c.to_dict() for c in self.references], "tilt": dict(self.tilt)}
 
     @staticmethod
     def from_dict(d) -> "CompareSet":
@@ -271,7 +401,7 @@ class CompareSet:
         if not isinstance(d, dict):
             raise ValueError("a comparison must be an object")
         s = CompareSet(norm=clean_norm(d.get("norm")), smoothing_oct=clean_smoothing(d.get("smoothing_oct")),
-                       channel=d.get("channel") if d.get("channel") in CHANNELS else "avg")
+                       channel=d.get("channel") if d.get("channel") in CHANNELS else "avg", tilt=clean_tilt(d.get("tilt")))
         seen = set()
         for raw in d.get("curves") if isinstance(d.get("curves"), list) else []:
             try:
@@ -284,8 +414,19 @@ class CompareSet:
             s.curves.append(ref)
             if not ref.colour:
                 ref.colour = s.next_colour()    # "" is not in the palette, so this ref does not count itself
+        for raw in d.get("references") if isinstance(d.get("references"), list) else []:
+            try:
+                ref = CurveRef.from_dict(raw)
+            except ValueError:
+                continue
+            if ref.kind == "local" or ref.id in seen or len(s.references) >= MAX_REFERENCES:
+                continue
+            seen.add(ref.id)
+            s.references.append(ref)
+            if not ref.colour:
+                ref.colour = s.next_ref_colour()
         b = d.get("baseline_id")
-        s.baseline_id = b if isinstance(b, str) and s.get(b) is not None else None
+        s.baseline_id = b if isinstance(b, str) and s.get_any(b) is not None else None
         return s
 
 
@@ -483,41 +624,76 @@ def _loaded_parts(item):
             getattr(item, "channel_names", None), item.rig)
 
 
+_CONVERTIBLE = {"711", "5128"}
+
+
 def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dict:
     """Everything a graph needs, JSON-ready.
 
-    `loaded` maps curve id -> Measurement (or a dB array on dsp.FREQ_GRID, for targets). Curves with no entry are
-    listed in "missing" and not drawn. Per curve: the channel view, rig conversion (only when both rigs are 711 /
-    5128 and a compensation curve is installed, as in Match), level normalisation, smoothing (display only), then
-    the per-curve offset; then, if a baseline is set, every curve minus the baseline's.
+    `loaded` maps curve id -> Measurement (or a dB array on dsp.FREQ_GRID, for targets); references are looked up the
+    same way. Curves with no entry are listed in "missing" and not drawn. Per curve: the channel view, rig conversion
+    (only between 711 and 5128 and only with a compensation curve installed, as in Match), the tilt (target curves and
+    references only), level normalisation, smoothing (display only), then the per-curve offset; then, if a baseline is
+    set, every curve minus the baseline's.
+
+    Rigs: a *target* curve never raises a warning and is never refused: converted when it is 711 / 5128 and a converter
+    is installed, otherwise shown as it is with a one-line "note". Only measurement-vs-measurement across rigs warns.
 
     Result: {"freqs": [500 Hz values], "series": [{"id","label","colour","dashed","kind","db","hidden","pinned",
-    "rig","offset_db","channels_available","imbalance"}], "y_range": [lo, hi], "y_center", "baseline_id",
-    "rig_warning", "rig_target", "missing": [ids]}. `imbalance` is None unless both channels exist."""
+    "rig","offset_db","channels_available","imbalance","reference","tilt","converted","note"}], "y_range": [lo, hi],
+    "y_center", "baseline_id", "rig_warning", "rig_target", "notes", "missing": [ids]}. `imbalance` is None unless both
+    channels exist; `tilt` is the label of the tilt applied to that curve ("" when none); `converted` is e.g.
+    "711\u21925128" when the rig converter was applied."""
     parts, missing = {}, []
-    for ref in cset.curves:
+    for ref in cset.all_refs():
         item = loaded.get(ref.id)
         if item is None:
             missing.append(ref.id)
         else:
             parts[ref.id] = _loaded_parts(item)
-    rig_of = {cid: (p[4] or next(c.rig for c in cset.curves if c.id == cid)) for cid, p in parts.items()}
-    shown = [c for c in cset.curves if c.id in parts]
-    known = [rig_of[c.id] for c in shown if rig_of[c.id] and rig_of[c.id] != "unknown"]
+    rig_of = {cid: (p[4] or next(c.rig for c in cset.all_refs() if c.id == cid)) for cid, p in parts.items()}
+    shown = [c for c in cset.all_refs() if c.id in parts]
+    is_target = {c.id: c.kind == "target" for c in shown}
+    known = [rig_of[c.id] for c in shown if not is_target[c.id] and rig_of[c.id] and rig_of[c.id] != "unknown"]
     if rig_target is None:
         base_rig = rig_of.get(cset.baseline_id) if cset.baseline_id in parts else None
-        rig_target = base_rig if base_rig and base_rig != "unknown" else (known[0] if known else None)
+        if base_rig and base_rig != "unknown":
+            rig_target = base_rig
+        elif known:
+            rig_target = known[0]
+        else:       # nothing but targets: the first target's rig is as good as any
+            tr = [rig_of[c.id] for c in shown if rig_of[c.id] and rig_of[c.id] != "unknown"]
+            rig_target = tr[0] if tr else None
     comp_ok = rigs.compensation_available()
     norm = cset.norm
+    tilt_on = tilt_active(cset.tilt)
+    tilt_curve = tilt_response_db(cset.tilt) if tilt_on else None
+    tilt_text = tilt_label(cset.tilt) if tilt_on else ""
+    ref_ids = {c.id for c in cset.references}
+    notes: list[str] = []
     series = []
     for ref in shown:
         spl, valid, chans, names, _rig = parts[ref.id]
-        if ref.kind == "measurement":
+        if ref.kind == "measurement" and ref.id not in ref_ids:
             db, avail = channel_view(chans, names, cset.channel, spl)
+        elif ref.kind == "measurement":
+            db, avail = (channel_view(chans, names, cset.channel, spl) if chans else (spl, False))
+            avail = False
         else:
             db, avail = spl, False
-        if comp_ok and rig_target and rig_of[ref.id] not in ("", "unknown", rig_target):
-            db = db + rigs.compensation_db(rig_of[ref.id], rig_target)
+        converted, note = "", ""
+        r = rig_of[ref.id]
+        if rig_target and r not in ("", "unknown", rig_target):
+            if comp_ok and {r, rig_target} <= _CONVERTIBLE:
+                db = db + rigs.compensation_db(r, rig_target)
+                converted = f"{r}\u2192{rig_target}"
+            elif is_target[ref.id]:
+                note = f"{ref.name or ref.label} is a {r} target; shown as-is on {rig_target} measurements."
+                notes.append(note)
+        legend = ref.label
+        if is_target[ref.id] and tilt_curve is not None:
+            db = db + tilt_curve
+            legend = f"{ref.name or ref.label} ({tilt_text})"
         db = normalise(db, valid, norm["mode"], norm["hz"], norm["phon"])
         if cset.smoothing_oct > 0:
             db = dsp.smooth_octave(db, cset.smoothing_oct)
@@ -529,9 +705,12 @@ def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dic
             sides = [_side(n) for n in names]
             imb = imbalance(linear_mean_db([c for c, s in zip(chans, sides) if s == "L"]),
                             linear_mean_db([c for c, s in zip(chans, sides) if s == "R"]))
-        series.append({"id": ref.id, "label": ref.label, "colour": ref.colour, "dashed": ref.kind == "target",
-                       "kind": ref.kind, "db": db, "hidden": ref.hidden, "pinned": ref.pinned, "rig": rig_of[ref.id],
-                       "offset_db": ref.offset_db, "channels_available": bool(avail), "imbalance": imb})
+        is_ref = ref.id in ref_ids
+        series.append({"id": ref.id, "label": legend, "colour": ref.colour, "dashed": is_ref or ref.kind == "target",
+                       "kind": ref.kind, "db": db, "hidden": ref.hidden, "pinned": ref.pinned, "rig": r,
+                       "offset_db": ref.offset_db, "channels_available": bool(avail), "imbalance": imb,
+                       "reference": is_ref, "tilt": tilt_text if (is_target[ref.id] and tilt_curve is not None) else "",
+                       "converted": converted, "note": note})
     if cset.baseline_id is not None and any(s["id"] == cset.baseline_id for s in series):
         series = apply_baseline(series, cset.baseline_id)
         baseline = cset.baseline_id
@@ -547,7 +726,7 @@ def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dic
     return {"freqs": _round(FREQ_GRID), "series": [{**s, "db": _round(s["db"])} for s in series],
             "y_range": [lo, hi], "y_center": centre, "baseline_id": baseline,
             "rig_warning": _rig_warning(list(dict.fromkeys(known)), rig_target, comp_ok), "rig_target": rig_target,
-            "missing": missing}
+            "notes": list(dict.fromkeys(notes)), "missing": missing}
 
 
 def resample(result: dict, points: int) -> dict:
@@ -601,7 +780,7 @@ def to_csv(result: dict) -> str:
 # ------------------------------------------------------------------------------------------
 
 def encode_share(cset: CompareSet) -> str:
-    """`sm1:` + base64url(zlib(JSON)). Round-trips every field of every CurveRef and the settings."""
+    """`sm2:` + base64url(zlib(JSON)). Round-trips every field of every CurveRef, the references, the tilt and the settings."""
     raw = json.dumps({"v": SHARE_VERSION, "set": cset.to_dict()}, ensure_ascii=False, separators=(",", ":"))
     return SHARE_PREFIX + base64.urlsafe_b64encode(zlib.compress(raw.encode("utf-8"), 9)).decode("ascii").rstrip("=")
 
@@ -609,9 +788,10 @@ def encode_share(cset: CompareSet) -> str:
 def decode_share(text: str) -> CompareSet:
     """Inverse of encode_share. Raises ValueError (message for people) for anything that is not a SquigMatch code."""
     t = "".join(str(text).split())
-    if not t.startswith(SHARE_PREFIX):
-        raise ValueError("That is not a SquigMatch share code (it should start with sm1:).")
-    body = t[len(SHARE_PREFIX):]
+    prefix = next((p for p in SHARE_PREFIXES if t.startswith(p)), None)
+    if prefix is None:
+        raise ValueError("That is not a SquigMatch share code (it should start with sm2:).")
+    body = t[len(prefix):]
     try:
         packed = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
         d = zlib.decompressobj()
@@ -621,7 +801,7 @@ def decode_share(text: str) -> CompareSet:
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, zlib.error, UnicodeDecodeError) as e:
         raise ValueError("The share code is damaged or incomplete.") from e
-    if not isinstance(data, dict) or data.get("v") != SHARE_VERSION:
+    if not isinstance(data, dict) or data.get("v") != SHARE_PREFIXES[prefix]:
         raise ValueError("This share code is from a newer version of SquigMatch.")
     return CompareSet.from_dict(data.get("set"))
 

@@ -351,14 +351,14 @@ class Share(unittest.TestCase):
     def test_round_trip_keeps_everything(self):
         s = self.full_set()
         code = compare.encode_share(s)
-        self.assertTrue(code.startswith("sm1:"))
-        self.assertRegex(code, r"^sm1:[A-Za-z0-9_-]+$")                   # URL safe
+        self.assertTrue(code.startswith("sm2:"))
+        self.assertRegex(code, r"^sm2:[A-Za-z0-9_-]+$")                   # URL safe
         self.assertEqual(compare.decode_share(code).to_dict(), s.to_dict())
         self.assertEqual(compare.decode_share("  " + code[:20] + "\n" + code[20:] + " ").to_dict(), s.to_dict())
 
     def test_a_damaged_code_is_a_plain_error(self):
         code = compare.encode_share(self.full_set())
-        bad = [code[:-8], "sm1:!!!", "sm1:", "hello", "sm2:" + code[4:],
+        bad = [code[:-8], "sm1:!!!", "sm1:", "hello", "sm3:" + code[4:],
                "sm1:" + base64.urlsafe_b64encode(zlib.compress(b'{"v": 99, "set": {}}')).decode().rstrip("="),
                "sm1:" + base64.urlsafe_b64encode(zlib.compress(b"[1,2]")).decode().rstrip("=")]
         for text in bad:

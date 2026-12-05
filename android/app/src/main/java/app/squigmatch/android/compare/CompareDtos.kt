@@ -10,6 +10,9 @@ import kotlinx.serialization.Serializable
 /** The phone's soft limit on curves in a comparison; every cmp_* call that takes `cap` is given this. */
 const val COMPARE_CAP = 10
 
+/** References are a separate list on the phone: they do not count toward [COMPARE_CAP]; at most this many. */
+const val REFERENCE_CAP = 4
+
 /** The reserved name the app saves the working comparison under, so it survives a restart. */
 const val LAST_SET_NAME = "Last comparison"
 
@@ -44,10 +47,38 @@ data class CmpCurve(
 @Serializable
 data class CmpNorm(val mode: String = "band", val hz: Double = 500.0, val phon: Double = 60.0)
 
+/** squig.link's tilt adjustments for references and target curves (`cmp_get().tilt`). */
+@Serializable
+data class CmpTilt(
+    @SerialName("tilt_db_oct") val tiltDbOct: Double = 0.0,
+    @SerialName("bass_db") val bassDb: Double = 0.0,
+    @SerialName("treble_db") val trebleDb: Double = 0.0,
+    @SerialName("ear_db") val earDb: Double = 0.0,
+) {
+    val active: Boolean get() = listOf(tiltDbOct, bassDb, trebleDb, earDb).any { kotlin.math.abs(it) >= 0.005 }
+}
+
+/** The rig converter (`cmp_get().converter`, `rig_converter()`): installed, where it came from, whether the user acknowledged. */
+@Serializable
+data class CmpConverter(
+    val installed: Boolean = false,
+    val source: String = "",
+    val points: Int = 0,
+    val acknowledged: Boolean = false,
+    @SerialName("ack_text") val ackText: String = "",
+)
+
 /** `cmp_get()`. */
 @Serializable
 data class CmpState(
     val curves: List<CmpCurve> = emptyList(),
+    /** Target curves drawn dashed behind the compared curves; their own list and cap, never touched by Clear. */
+    val references: List<CmpCurve> = emptyList(),
+    @SerialName("ref_cap") val refCap: Int = REFERENCE_CAP,
+    val tilt: CmpTilt = CmpTilt(),
+    @SerialName("tilt_ranges") val tiltRanges: Map<String, List<Double>> = emptyMap(),
+    @SerialName("ref_palette") val refPalette: List<String> = emptyList(),
+    val converter: CmpConverter = CmpConverter(),
     val norm: CmpNorm = CmpNorm(),
     @SerialName("baseline_id") val baselineId: String? = null,
     @SerialName("smoothing_oct") val smoothingOct: Double = 0.0,
@@ -61,7 +92,7 @@ data class CmpState(
     @SerialName("norm_phon_range") val normPhonRange: List<Double> = listOf(10.0, 100.0),
     @SerialName("offset_range") val offsetRange: Double = 20.0,
 ) {
-    fun curve(id: String?): CmpCurve? = curves.firstOrNull { it.id == id }
+    fun curve(id: String?): CmpCurve? = curves.firstOrNull { it.id == id } ?: references.firstOrNull { it.id == id }
 }
 
 @Serializable
@@ -88,6 +119,14 @@ data class CmpSeries(
     @SerialName("offset_db") val offsetDb: Double = 0.0,
     @SerialName("channels_available") val channelsAvailable: Boolean = false,
     val imbalance: CmpImbalance? = null,
+    /** True for a reference (drawn dashed, listed under References). */
+    val reference: Boolean = false,
+    /** The tilt applied to this curve, e.g. "tilt −0.8" ("" when none). */
+    val tilt: String = "",
+    /** "711→5128" when the rig converter was applied to this curve ("" otherwise). */
+    val converted: String = "",
+    /** A one-line note: a target from another rig is shown as it is. */
+    val note: String = "",
 )
 
 /** `cmp_render()`. */
@@ -100,6 +139,7 @@ data class CmpRender(
     @SerialName("baseline_id") val baselineId: String? = null,
     @SerialName("rig_warning") val rigWarning: String = "",
     @SerialName("rig_target") val rigTarget: String = "",
+    val notes: List<String> = emptyList(),
     val missing: List<String> = emptyList(),
     val truncated: Int = 0,
 )
@@ -127,3 +167,4 @@ fun parseCmpRender(text: String): CmpRender = Engine.json.decodeFromString(text)
 fun parseCmpShare(text: String): CmpShare = Engine.json.decodeFromString(text)
 fun parseCmpImport(text: String): CmpImport = Engine.json.decodeFromString(text)
 fun parseCmpSets(text: String): List<CmpSetRow> = Engine.json.decodeFromString(text)
+fun parseConverter(text: String): CmpConverter = Engine.json.decodeFromString(text)

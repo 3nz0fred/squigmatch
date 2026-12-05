@@ -220,7 +220,7 @@ fun MatchScreen(
 
                 if (hasResult) {
                     stickyHeader(key = "step3") { StepHeader(3, stepTitles.getValue(3), engine.curves.errorSummary(), done = engine.curves.filters.isNotEmpty(), sticky.subOf(3)) }
-                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem()) }
+                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem(), onConverterChanged = vm::refreshState) }
                     item(key = "next") {
                         NextSteps(
                             enabled = engine.curves.filters.isNotEmpty() && !state.fitting,

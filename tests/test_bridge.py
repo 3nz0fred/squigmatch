@@ -514,7 +514,7 @@ class BridgeTests(unittest.TestCase):
                               "norm": {"mode": "phon", "phon": 65}}))
         before = json.loads(b.cmp_get())
         share = json.loads(b.cmp_share())
-        self.assertTrue(share["code"].startswith("sm1:"))
+        self.assertTrue(share["code"].startswith("sm2:"))
         self.assertEqual(share["squig_link"], "https://rev.test/?share=Kiwi_Ears_Performer_8s_Default,"
                                               "ThieAudio_Monarch_MkIV_mode:_rumble")
         b.cmp_clear(False)
@@ -543,7 +543,7 @@ class BridgeTests(unittest.TestCase):
         self.cmp_add("hexa")                                                   # another reviewer's site
         share = json.loads(self.bridge.cmp_share())
         self.assertIsNone(share["squig_link"])
-        self.assertTrue(share["code"].startswith("sm1:"))
+        self.assertTrue(share["code"].startswith("sm2:"))
 
     def test_compare_cross_rig_warning(self):
         self.cmp_add("performer")
@@ -551,6 +551,73 @@ class BridgeTests(unittest.TestCase):
         r = json.loads(self.bridge.cmp_render(32))
         self.assertIn("5128", r["rig_warning"])
         self.assertIn("711", r["rig_warning"])
+
+    def _ref_target(self, name="JM-1 DF", rig="5128"):
+        import numpy as np
+        from squigmatch import measurements, target_curves as tc
+        from squigmatch.dsp import FREQ_GRID
+        from tests.util import iem_like_curve
+        curve = {"name": name, "reviewer": "Rev", "rig": rig, "category": "standard",
+                 "base_url": "https://rev.test/data/", "url": "https://rev.test/data/x.txt"}
+        m = measurements.Measurement(spl=iem_like_curve(9), valid=np.ones(FREQ_GRID.size, bool), label=f"{name} - Rev",
+                                     model=name, reviewer="Rev", rig=rig, base_url=curve["base_url"], file="x.txt")
+        self.bridge._kind("iem").curve_index = [curve]
+        return mock.patch.object(tc, "download_curve", lambda c, use_cache=True: m)
+
+    def test_compare_references_tilt_and_clear(self):
+        b = self.bridge
+        for r in json.loads(b.cmp_get())["references"]:
+            b.cmp_ref_remove(r["id"])
+        self.cmp_add("performer")
+        with self._ref_target():
+            st = json.loads(b.cmp_ref_add_target(0, "iem"))
+        self.assertEqual((st["count"], len(st["references"]), st["ref_cap"]), (1, 1, 4))
+        ref = st["references"][0]
+        self.assertEqual(ref["kind"], "target")
+        self.assertTrue(ref["loaded"])
+        st = json.loads(b.cmp_ref_set(json.dumps({"tilt": {"tilt_db_oct": -0.8}, "references": {ref["id"]: {"hidden": False}}})))
+        self.assertEqual(st["tilt"]["tilt_db_oct"], -0.8)
+        self.assertEqual(st["tilt_ranges"]["tilt_db_oct"], [-4.0, 4.0])
+        r = json.loads(b.cmp_render(64))
+        series = {x["id"]: x for x in r["series"]}
+        self.assertTrue(series[ref["id"]]["reference"] and series[ref["id"]]["dashed"])
+        self.assertIn("tilt \u22120.8", series[ref["id"]]["label"])
+        self.assertEqual(r["rig_warning"], "")                                   # a 5128 target on a 711 IEM: just a note
+        self.assertEqual(len(r["notes"]), 1)
+        b.cmp_clear(False)
+        self.assertEqual(len(json.loads(b.cmp_get())["references"]), 1)          # Clear leaves references alone
+        with self.assertRaises(ValueError):
+            b.cmp_ref_set(json.dumps({"tilt": {"bass_db": 99}}))
+        code = json.loads(b.cmp_share())["code"]
+        self.assertTrue(code.startswith("sm2:"))
+        b.cmp_ref_set(json.dumps({"tilt": {"reset": True}}))
+        b.cmp_ref_remove(ref["id"])
+        self.assertEqual(json.loads(b.cmp_get())["references"], [])
+        with self.assertRaises(ValueError):
+            b.cmp_ref_remove("nope")
+
+    def test_compare_reference_refuses_a_conversion_curve(self):
+        with self._ref_target("711 to 5128", "711"):
+            with self.assertRaisesRegex(ValueError, "Load converter"):
+                self.bridge.cmp_ref_add_target(0, "iem")
+
+    def test_rig_converter_through_the_bridge(self):
+        b = self.bridge
+        b.rig_converter_remove()
+        self.assertFalse(json.loads(b.rig_converter())["installed"])
+        good = json.dumps({"source": "t", "freqs": [20, 50, 100, 200, 500, 1000, 5000, 10000, 20000], "db": [0, 0, 0, 0, 0, 1, 4, 5, 3]})
+        with self.assertRaisesRegex(ValueError, "confirm"):
+            b.rig_converter_import(good, False)
+        with self.assertRaises(ValueError):
+            b.rig_converter_import("[1]", True)
+        info = json.loads(b.rig_converter_import(good, True))
+        self.assertEqual((info["installed"], info["acknowledged"]), (True, True))
+        self.cmp_add("performer")
+        self.cmp_add("z1r")
+        r = json.loads(b.cmp_render(32))
+        self.assertIn("converted", r["rig_warning"])
+        self.assertTrue(any(x["converted"] for x in r["series"]))
+        self.assertFalse(json.loads(b.rig_converter_remove())["installed"])
 
     def test_compare_csv(self):
         self.cmp_add("performer")
