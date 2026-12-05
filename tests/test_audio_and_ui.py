@@ -301,7 +301,7 @@ fav = [i for i in ws.library.get("iem", library.FAVOURITES) if i.is_curve][0]
 ws.load_item("source", fav)
 print("CURVE_SOURCE", ws.status_lbl.text()[:44])
 ws._on_curve_text("harman 5128"); wait(lambda: ws.target_curve()["rig"] == "5128")
-print("CURVE_RIG", ws.rig_warn.text()[:40])
+print("CURVE_RIG", ws.rig_warn.text()[:40], ws._last["fit_ok"])
 old = {k: v for k, v in snap.items() if k != "target_curve"}
 ws.apply_snapshot(old)
 print("OLD_SNAP", ws.target_curve()["name"])
@@ -381,7 +381,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("BACK True '' 711 rig True", out)
         self.assertIn("RESTORED Super 22 Super 22  ·  Super* Review | 711", out)
         self.assertIn("CURVE_SOURCE A target curve can only be the target — load", out)
-        self.assertIn("CURVE_RIG Source is 711, target is 5128 — these ri", out)
+        self.assertIn("CURVE_RIG This is a 5128 target; shown as-is on 71 True", out)   # a target curve never blocks over its rig
         self.assertIn("OLD_SNAP Harman IE 2019", out)
         self.assertIn("HP_CURVES ['', '— Standard targets (2) —', 'Harman 2015  ·  Super* Review | hp', "
                       "'Sennheiser HD 600  ·  Super* Review | hp']", out)

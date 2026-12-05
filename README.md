@@ -124,7 +124,7 @@ index (about a minute); after that it is cached for 3 days. **Editor** has Save 
 Import file; **Presets** can open a preset in the editor or send it straight to the DAC; **Device** (opens by itself
 when you plug a DAC in) lets you choose what to write: the editor EQ, the last IEM or headphone fit, or the clipboard.
 
-**Compare** puts up to 10 curves on one chart, like a squig.link graph: add IEMs or headphones by search, *Browse* or an imported file, plus target curves (dashed). Normalise by loudness, at a frequency or by phon, set any curve as the baseline to see differences, smooth, switch between average, left and right channels (a red "!" flags a left/right mismatch), and drag on the chart to read every curve at that frequency. Each curve has a sheet for colour, level offset, pin, hide and remove, and *Use as source / target* sends it to Match; Match sides have a *Compare* button too. *Share* gives a code (and a squig.link address when every curve is from one site), sets can be saved and opened, and the visible curves export as CSV. Your last comparison is restored when the app starts.
+**Compare** puts up to 10 curves on one chart, like a squig.link graph: add IEMs or headphones by search, *Browse* or an imported file, plus target curves (dashed). Normalise by loudness, at a frequency or by phon, set any curve as the baseline to see differences, smooth, switch between average, left and right channels (a red "!" flags a left/right mismatch), and drag on the chart to read every curve at that frequency. Each curve has a sheet for colour, level offset, pin, hide and remove, and *Use as source / target* sends it to Match; Match sides have a *Compare* button too. *Share* gives a code (and a squig.link address when every curve is from one site), sets can be saved and opened, and the visible curves export as CSV. Your last comparison is restored when the app starts. **References** (their own section, up to 4) are dashed target curves behind your curves, with their own colours; they stay when you clear the list, and a **Tilt** panel at the bottom applies squig.link's tilt, bass, treble and ear-gain adjustments to them (and to compared target curves), shown in the legend.
 
 Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
 profiles and the one-click updater.
@@ -272,7 +272,7 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   because the two public sources of paired measurements didn't work (as of 2026-11-07): Hangout.Audio returns HTTP 403
   for its measurement files, and listener's files aren't at the path their own config declares. If you find a reviewer
   who publishes both rigs, run:
-  `python -m squigmatch derive-rig-comp --db711 <url> --db5128 <url>`
+  `python -m squigmatch derive-rig-comp --db711 <url> --db5128 <url>`, or use *Load converter…* (see Rig conversion below). Target curves are never blocked by their rig.
 * **Headphone rigs.** squig.link doesn't label headphone rigs, only whether a database is a 5128. SquigMatch treats
   the rest as one "hp" group. When source and target come from different reviewers it shows a note, because GRAS,
   EARS and other rigs differ. For best results use the same reviewer for both, or stack several reviewers.
@@ -291,6 +291,25 @@ right channels differ noticeably. The toolbar sets how curves are levelled (loud
 or squig's phon match), a baseline curve (everything is then drawn as the difference from it), smoothing, and left,
 right or average (the left and right choices are available only when a curve has separate channel files). Hover the
 graph for every curve's value at that frequency.
+
+**References** are target curves kept apart from the curves you compare (JM-1 DF and Super 22 behind a Performer 5 + 2
+and a Dunu SA6, say). They have their own section on the left (**Add reference target…**, up to 4), are drawn dashed
+in muted colours, can be hidden, recoloured or removed on their own, are not removed by **Clear**, and are saved in sets
+and share codes (`sm2:`; older `sm1:` codes still open). The **Tilt** panel under the graph is squig.link's own
+"Preference Adjustments" (tilt in dB per octave, bass shelf, treble shelf, ear gain; formulas from the graph tool's
+`updateDF`): it moves references and any target curve you compare, and the legend says how ("JM-1 DF (tilt −0.8)").
+
+### Rig conversion (711 ↔ 5128)
+Two IEM measurements from different rigs are not matched or compared directly. If you want a rough match anyway,
+**Load converter…** (next to the rig message in Match and Compare, or in Settings) loads a JSON file
+`{"source": "...", "freqs": [...], "db": [...]}` (5128 minus 711, in dB), or builds one from a reviewer's two databases.
+You are told first that a conversion is an average difference between two rigs, can be several dB off for a particular
+IEM (especially above about 5 kHz and with deep insertion), and is for rough matching, not as a measurement; only
+**I understand, use it** switches it on. Converted curves carry a "converted 711→5128" badge, and **Remove converter** in
+Settings turns it off. **Target curves are different**: a target is a shape to aim at, not a second measurement, so its
+rig never blocks a fit or a comparison. It is converted when a converter is installed and both rigs are 711 / 5128;
+otherwise it is used as it is, with a one-line note ("JM-1 DF is a 5128 target; shown as-is on 711 measurements").
+Rig-conversion curves published as "targets" ("711 to 5128") are not offered as targets at all.
 
 **Share…** gives a SquigMatch code that holds the whole comparison, and a squig.link `?share=` link when every
 measurement is on one site; **Import…** takes either. **Export** saves the graph as PNG or the curves as CSV, and

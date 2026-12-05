@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.UiState
+import app.squigmatch.android.compare.ConvertedBadge
+import app.squigmatch.android.compare.LoadConverterButton
 import app.squigmatch.android.chart.ChartColorStore
 import app.squigmatch.android.chart.ChartColors
 import app.squigmatch.android.chart.BandHistoryChart
@@ -60,7 +62,7 @@ import app.squigmatch.android.RangeRow
  * (the chart full screen, zoomable).
  */
 @Composable
-fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier) {
+fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier, onConverterChanged: () -> Unit = {}) {
     val curves = engine.curves
     val context = LocalContext.current
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -102,9 +104,16 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
         }
         AnimatedVisibility(visible = curves.warn.isNotBlank()) {
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
-                Text(curves.warn, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(curves.warn, style = MaterialTheme.typography.bodyMedium)
+                    // Rig converter: offered when an IEM measurement is blocked by a 711 / 5128 mismatch (compare/RigConverter.kt)
+                    if (!curves.fitOk && "no compensation curve" in curves.warn) {
+                        LoadConverterButton(installed = false, onChanged = onConverterChanged)
+                    }
+                }
             }
         }
+        if (curves.converted.isNotBlank()) ConvertedBadge(curves.converted)
         engine.problems.forEach {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }

@@ -693,7 +693,7 @@ def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dic
         legend = ref.label
         if is_target[ref.id] and tilt_curve is not None:
             db = db + tilt_curve
-            legend = f"{ref.label} ({tilt_text})"
+            legend = f"{ref.name or ref.label} ({tilt_text})"
         db = normalise(db, valid, norm["mode"], norm["hz"], norm["phon"])
         if cset.smoothing_oct > 0:
             db = dsp.smooth_octave(db, cset.smoothing_oct)

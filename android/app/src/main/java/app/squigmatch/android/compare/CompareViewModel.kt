@@ -25,6 +25,9 @@ data class CompareUi(
     val state: CmpState? = null,
     val render: CmpRender? = null,
     val pending: List<PendingRow> = emptyList(),
+    /** References being downloaded (their own count: they do not use the curve cap). */
+    val refPending: Int = 0,
+    val refPendingTitles: List<String> = emptyList(),
     /** A whole-set job (restoring, opening a share code or a saved set): the text to show, or null. */
     val busy: String? = null,
     val restoring: Boolean = false,
@@ -138,6 +141,36 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
 
     fun remove(id: String) = mutate { it.cmpRemove(id, COMPARE_CAP) }
     fun clear(keepPinned: Boolean = true) = mutate { it.cmpClear(keepPinned, COMPARE_CAP) }
+
+    // ------------------------------------------------------------------ references, tilt, converter
+
+    /** Hide / show, recolour a reference, or change the tilt (`cmp_ref_set`). */
+    fun refPatch(json: String) = mutate { it.cmpRefSet(json, COMPARE_CAP) }
+    fun setRefHidden(id: String, hidden: Boolean) = refPatch(refHiddenPatch(id, hidden))
+    fun setTilt(key: String, value: Double) = refPatch(tiltPatch(key, value))
+    fun resetTilt() = refPatch(tiltResetPatch())
+    fun removeReference(id: String) = mutate { it.cmpRefRemove(id, COMPARE_CAP) }
+
+    /** A target curve as a reference. Not counted toward the curve cap; at most [REFERENCE_CAP]. */
+    fun addReferenceTarget(kind: String, curve: CurveEntry) {
+        val e = engine ?: return
+        if (referencesFull(_ui.value.state, _ui.value.refPending)) return say(referenceCapMessage())
+        _ui.update { it.copy(refPending = it.refPending + 1, refPendingTitles = it.refPendingTitles + curve.name.ifBlank { curve.label }) }
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { e.cmpRefAddTarget(curve.id, kind, COMPARE_CAP) } }
+            _ui.update { it.copy(refPending = (it.refPending - 1).coerceAtLeast(0), refPendingTitles = it.refPendingTitles.drop(1)) }
+            r.onSuccess { applyState(it) }.onFailure { say(it.message ?: "That reference could not be added.") }
+        }
+    }
+
+    /** Called after the converter was installed or removed: the curves are drawn again, and the Match tab (via the caller). */
+    fun converterChanged() {
+        val e = engine ?: return
+        viewModelScope.launch {
+            val s = io(report = false) { e.cmpGet(COMPARE_CAP) } ?: return@launch
+            applyState(s, save = false)
+        }
+    }
 
     // ------------------------------------------------------------------ adding
 

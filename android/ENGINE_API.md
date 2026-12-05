@@ -163,17 +163,49 @@ the channel switch), `"smoothings"`, `"norm_hz_range"`, `"norm_phon_range"`, `"o
 | `cmp_sets_delete(set_id)` | JSON list (as `cmp_sets_list`) | |
 | `cmp_to_match(curve_id, kind, side)` | JSON state of `kind` | Loads the curve on that side of Match like a normal load (a target curve only as `"target"`; a measurement found in the index keeps its variant list). The comparison is unchanged. |
 
+### References, tilt and the rig converter
+
+**References** are target curves (or a measurement added "as reference") kept in their own list, `references` in `cmp_get`
+(same row shape as `curves`; `ref_cap` is 4, `ref_palette` the four muted colours). They are drawn dashed, are normalised
+like every curve, are never the baseline unless `baseline_id` names one, are not touched by `cmp_clear`, do not count toward
+the `cap` of curves, and are saved in sets and share codes (`sm2:`; `sm1:` codes still open, without references or tilt).
+`cmp_remove(id)` also removes a reference. **Tilt** is squig.link's "Preference Adjustments" (graphtool.js `updateDF`
+L1506-1527): `tilt` in `cmp_get` is `{"tilt_db_oct", "bass_db", "treble_db", "ear_db"}` (all 0 by default; `tilt_ranges`
+gives each `[min, max]`: tilt ±4 dB/oct, bass and treble ±15 dB, ear ±10 dB). It is applied to references and to compared
+target curves only (the series carry `"tilt": "tilt −0.8, bass +6"` and their `label` gains " (tilt −0.8)").
+
+| Function | Returns | Notes |
+|---|---|---|
+| `cmp_ref_add_target(target_id, kind="iem", cap=None)` | JSON state | *blocking*. `target_id` as in `cmp_add_target`. `ValueError` for a rig-conversion or Δ curve ("…not a target…Load converter") and past 4 references ("Up to 4 references"). |
+| `cmp_ref_add(kind, entry_key, variant=0, cap=None)` | JSON state | *blocking*. A measurement explicitly added as a reference (keys as `cmp_add`). |
+| `cmp_ref_remove(ref_id, cap=None)` | JSON state | |
+| `cmp_ref_set(patch_json, cap=None)` | JSON state | `{"references": {id: {"colour", "offset_db", "hidden", "label"}}, "tilt": {"tilt_db_oct", "bass_db", "treble_db", "ear_db"}, "baseline_id": ...}`, any subset; `"tilt": {"reset": true}` zeroes the tilt. (`cmp_set` accepts the same keys.) Nothing changes on a `ValueError`. |
+
+**Rig converter** (711 ↔ 5128; `squigmatch/rigs.py`). A *target curve* never raises a warning or blocks anything over its
+rig: it is converted when a converter is installed and both rigs are 711 / 5128, otherwise it is drawn as it is and
+`render["notes"]` / `series[i]["note"]` hold one line ("JM-1 DF is a 5128 target; shown as-is on 711 measurements."). Only
+IEM measurement against IEM measurement keeps `rig_warning` (which says "no compensation curve is installed": offer
+*Load converter…*). A converted series has `"converted": "5128→711"` (show a badge "converted 5128→711"); Match's state has
+`curves.converted` (`"converted 5128→711"` or `""`). `cmp_get().converter` is the next call's result.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `rig_converter()` | JSON `{"installed", "source", "points", "acknowledged", "ack_text"}` | `ack_text` is the plain-words note to show first. |
+| `rig_converter_import(text, acknowledged=False)` | JSON as `rig_converter()` | `text` is a JSON file `{"source": "...", "freqs": [Hz, ...], "db": [5128 minus 711, ...]}` (8-5000 points, increasing, covering at least 100 Hz-10 kHz, within ±30 dB). `ValueError` with a message for a broken file, and with "...confirm before..." when `acknowledged` is not `true`: the app shows `ack_text` with "I understand, use it" / "Cancel" and calls again with `true`. Validate first by calling with `false`. |
+| `rig_converter_remove()` | JSON as `rig_converter()` | Deletes the converter and the remembered acknowledgement. |
+
 `cmp_render` result:
 ```
 {"freqs": [20.0, ..., 20000.0],                  // `points` log-spaced values
  "series": [{"id": "a1b2c3d4", "label": "Kiwi Ears Performer 8s — Rev", "colour": "#E4572E", "dashed": false,
              "kind": "measurement", "db": [0.12, ...], "hidden": false, "pinned": false, "rig": "711",
              "offset_db": 0.0, "channels_available": true,
-             "imbalance": {"flag": true, "worst_db": 3.0, "lo_hz": 301.0, "hi_hz": 2990.0, "score": 9.6} | null}],
+             "imbalance": {"flag": true, "worst_db": 3.0, "lo_hz": 301.0, "hi_hz": 2990.0, "score": 9.6} | null,
+             "reference": false, "tilt": "", "converted": "", "note": ""}],   // references have "reference": true
  "y_range": [-15.0, 15.0], "y_center": 0.0,       // y_center is the phon value in phon mode (and 0 with a baseline)
  "baseline_id": null,
  "rig_warning": "",                                // text when the curves are from different rigs
- "rig_target": "711", "missing": [], "truncated": 0}
+ "rig_target": "711", "notes": [], "missing": [], "truncated": 0}
 ```
 `imbalance.flag` is CrinGraph's "!" (show it next to the label); `worst_db` is the mean left-right difference over the
 worst region (`lo_hz`..`hi_hz`). Curves from different rigs are converted to the first (or the baseline's) rig only when a

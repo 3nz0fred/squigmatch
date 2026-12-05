@@ -133,7 +133,7 @@ class References(unittest.TestCase):
     def sets(self):
         s = CompareSet()
         s.add(mref(1))
-        s.add_reference(tref(1, label="JM-1 DF"))
+        s.add_reference(tref(1, label="JM-1 DF", name="JM-1 DF"))
         return s
 
     def test_references_are_a_separate_list_with_their_own_colours(self):
@@ -221,7 +221,7 @@ class ShareAndStore(unittest.TestCase):
     def test_sm2_round_trips_references_and_tilt(self):
         s = CompareSet()
         s.add(mref(1))
-        s.add_reference(tref(1, label="JM-1 DF"))
+        s.add_reference(tref(1, label="JM-1 DF", name="JM-1 DF"))
         s.apply_patch({"tilt": {"tilt_db_oct": -0.8, "bass_db": 8}, "baseline_id": "t1"})
         code = compare.encode_share(s)
         self.assertTrue(code.startswith("sm2:"))

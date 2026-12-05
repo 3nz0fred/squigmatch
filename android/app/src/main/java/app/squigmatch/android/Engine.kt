@@ -5,12 +5,14 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.compare.CmpConverter
 import app.squigmatch.android.compare.CmpImport
 import app.squigmatch.android.compare.CmpRender
 import app.squigmatch.android.compare.CmpSetRow
 import app.squigmatch.android.compare.CmpShare
 import app.squigmatch.android.compare.CmpState
 import app.squigmatch.android.compare.parseCmpImport
+import app.squigmatch.android.compare.parseConverter
 import app.squigmatch.android.compare.parseCmpRender
 import app.squigmatch.android.compare.parseCmpSets
 import app.squigmatch.android.compare.parseCmpShare
@@ -188,6 +190,14 @@ class Engine private constructor(private val bridge: PyObject) {
         parseCmpState(call("cmp_add", kind, """{"id":$entryId}""", variant, cap))
     /** Adds a target curve: [targetId] is a `targetCurves` id, or a saved reference's JSON. Blocks. */
     fun cmpAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_add_target", targetId, kind, cap))
+    // References, tilt and the rig converter (cmp_ref_*, rig_converter*): android/ENGINE_API.md
+    fun cmpRefAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_add_target", targetId, kind, cap))
+    fun cmpRefRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_remove", id, cap))
+    fun cmpRefSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_set", patchJson, cap))
+    fun rigConverter(): CmpConverter = parseConverter(call("rig_converter"))
+    fun rigConverterImport(text: String, acknowledged: Boolean): CmpConverter = parseConverter(call("rig_converter_import", text, acknowledged))
+    fun rigConverterRemove(): CmpConverter = parseConverter(call("rig_converter_remove"))
+
     fun cmpAddLocal(name: String, text: String, cap: Int): CmpState = parseCmpState(call("cmp_add_local", name, text, cap))
     fun cmpSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_set", patchJson, cap))
     fun cmpRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_remove", id, cap))

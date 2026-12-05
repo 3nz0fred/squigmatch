@@ -585,6 +585,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Re-read the Match state (after the rig converter was installed or removed). */
+    fun refreshState() { viewModelScope.launch { refresh() } }
+
     private suspend fun refresh() {
         val s = io { engine!!.state(kind) } ?: return
         apply(s, null)

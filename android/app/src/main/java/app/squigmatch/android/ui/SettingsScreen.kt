@@ -71,7 +71,7 @@ import app.squigmatch.android.update.Updater
 
 private val ThemeOptions = listOf("system" to "System", "light" to "Light", "dark" to "Dark", "black" to "Black")
 private val FallbackPresets = listOf(5, 8, 10, 15, 20, 30, 50, 100)
-private const val ABOUT_ITEM = 3   // index of the "About & updates" card in the list
+private const val ABOUT_ITEM = 4   // index of the "About & updates" card in the list
 
 /** The Settings screen: appearance, defaults for the app's start, saved profiles, and about and updates. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -146,6 +146,8 @@ fun SettingsScreen(
                     onDelete = { deleting = it },
                 )
             }
+            // Rig converter (compare/RigConverter.kt): load or remove the 711 <-> 5128 conversion
+            item(key = "converter") { app.squigmatch.android.compare.ConverterSettingsCard(onChanged = vm::refreshState) }
             item(key = "about") { AboutCard(settings, state, vm) }
         }
     }

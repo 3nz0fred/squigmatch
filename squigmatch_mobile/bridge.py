@@ -529,7 +529,7 @@ def cmp_set(patch_json, cap=None) -> str:
     return _cmp_state(cap)
 
 
-def cmp_ref_add_target(target_id, kind: str = "iem") -> str:
+def cmp_ref_add_target(target_id, kind: str = "iem", cap=None) -> str:
     """Add a target curve as a REFERENCE (dashed, muted colour, own list, at most 4, not counted toward the curve cap,
     kept by cmp_clear). `target_id` as in cmp_add_target. *Blocking*. Raises ValueError for a rig-conversion or delta
     curve and at the cap. Returns cmp_get()."""
@@ -541,10 +541,10 @@ def cmp_ref_add_target(target_id, kind: str = "iem") -> str:
     cs, lock = _cmp()
     with lock:
         cs.add_reference_target(curve, m)
-    return _cmp_state()
+    return _cmp_state(cap)
 
 
-def cmp_ref_add(kind: str, entry_key, variant: int = 0) -> str:
+def cmp_ref_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
     """Add a measurement explicitly "as reference" (same keys as cmp_add). *Blocking*. Returns cmp_get()."""
     k = _kind(kind)
     key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
@@ -568,17 +568,17 @@ def cmp_ref_add(kind: str, entry_key, variant: int = 0) -> str:
     cs, lock = _cmp()
     with lock:
         cs.add_reference_measurement(m, entry)
-    return _cmp_state()
+    return _cmp_state(cap)
 
 
-def cmp_ref_remove(ref_id: str) -> str:
+def cmp_ref_remove(ref_id: str, cap=None) -> str:
     cs, lock = _cmp()
     with lock:
         cs.remove_reference(str(ref_id))
-    return _cmp_state()
+    return _cmp_state(cap)
 
 
-def cmp_ref_set(patch_json) -> str:
+def cmp_ref_set(patch_json, cap=None) -> str:
     """Change references and/or the tilt: `{"references": {id: {"colour", "offset_db", "hidden", "label"}},
     "tilt": {"tilt_db_oct", "bass_db", "treble_db", "ear_db"} (any subset; "reset": true zeroes it)}`. It is cmp_set
     restricted to these keys. ValueError (nothing changes) on anything invalid."""
@@ -587,7 +587,7 @@ def cmp_ref_set(patch_json) -> str:
     patch = {k: v for k, v in patch.items() if k in ("references", "tilt", "baseline_id")}
     with lock:
         cs.patch(patch)
-    return _cmp_state()
+    return _cmp_state(cap)
 
 
 def cmp_remove(curve_id: str, cap=None) -> str:

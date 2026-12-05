@@ -14,6 +14,14 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Compare: **References**. Load target curves (JM-1 DF, Super 22, Harman…) separately from the curves you compare: they have their own list, are drawn dashed in muted colours, are not removed by Clear, never become the baseline unless you choose them, and are kept in saved sets and share codes (now `sm2:`; older `sm1:` codes still open). Up to 4; on Android they do not count toward the 10-curve limit. Windows and Android.
+- Compare: **Tilt** panel at the bottom of the Compare view: squig.link's own preference adjustments (tilt dB/octave, bass shelf, treble shelf, ear gain), ported from its graph tool, applied to references and target curves; the legend shows it ("JM-1 DF (tilt −0.8)"). Reset puts it back.
+- **Rig converter** (711 ↔ 5128): *Load converter…* next to the rig message in Match and Compare (Windows and Android) loads a converter file, after a plain-words note that it is an average difference between two rigs, can be several dB off for a particular IEM and is for rough matching, not as a measurement. Windows can also build one from a reviewer's two databases. Converted curves carry a "converted 711→5128" badge; *Remove converter* is in Settings.
+
+### Changed
+- A target curve's rig no longer blocks a fit or a comparison. It is converted when a converter is installed and both rigs are 711 / 5128, otherwise it is used as it is, with a one-line note. Only IEM measurement against IEM measurement across rigs still asks for a converter.
+
 ## [9.1.0-beta.1] - 2026-12-05
 
 ### Added

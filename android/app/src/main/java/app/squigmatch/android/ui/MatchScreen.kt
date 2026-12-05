@@ -193,7 +193,7 @@ fun MatchScreen(
 
                 if (hasResult) {
                     item(key = "step3") { StepHeader(3, "Result", engine.curves.errorSummary(), done = engine.curves.filters.isNotEmpty(), Modifier.animateItem()) }
-                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem()) }
+                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem(), onConverterChanged = vm::refreshState) }
                     item(key = "next") {
                         NextSteps(
                             enabled = engine.curves.filters.isNotEmpty() && !state.fitting,

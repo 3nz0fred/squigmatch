@@ -105,6 +105,7 @@ fun CompareScreen(
     var menu by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf(Dialogs.None) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var addingRef by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<SheetFor?>(null) }
     var view by remember { mutableStateOf(FreqWindow.FULL) }
     var dbZoom by remember { mutableStateOf(1f) }
@@ -208,11 +209,23 @@ fun CompareScreen(
                 ui.render?.rigWarning?.takeIf { it.isNotBlank() }?.let { warning ->
                     item(key = "rig") {
                         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                            Text(
-                                warning, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    warning, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                // Rig converter: offered when the two rigs are IEM measurements and no converter is installed
+                                if (!state.converter.installed && "no compensation curve" in warning) {
+                                    LoadConverterButton(installed = false, onChanged = { vm.converterChanged() })
+                                }
+                            }
                         }
+                    }
+                }
+                // A target from another rig is never an error: one line says it is shown as it is
+                ui.render?.notes.orEmpty().forEach { note ->
+                    item(key = "note-$note") {
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if ((ui.render?.truncated ?: 0) > 0) {
@@ -246,6 +259,23 @@ fun CompareScreen(
                 val p = ui.pending[i]
                 PendingCurveRow(p, onRetry = { vm.retry(p.key) }, onDismiss = { vm.dismissPending(p.key) })
             }
+            if (state != null && !ui.isEmpty) {
+                // References: dashed targets behind the curves, in their own list (not counted in the curve cap)
+                item(key = "refs-head") {
+                    Text("References", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(state.references.size, key = { "ref-${state.references[it].id}" }) { i ->
+                    val ref = state.references[i]
+                    ReferenceRow(
+                        curve = ref, series = ui.render?.series?.firstOrNull { it.id == ref.id },
+                        onToggle = { hide -> vm.setRefHidden(ref.id, hide) }, onRemove = { vm.removeReference(ref.id) },
+                    )
+                }
+                items(ui.refPendingTitles.size, key = { "ref-pending-$it-${ui.refPendingTitles[it]}" }) { i ->
+                    Text("Adding ${ui.refPendingTitles[i]}…", style = MaterialTheme.typography.bodyMedium)
+                }
+                item(key = "refs-add") { AddReferenceButton(state, ui.refPending) { addingRef = true } }
+            }
             if (!ui.isEmpty || ui.restoring) {
                 item(key = "add") {
                     Button(onClick = { adding = true }, enabled = ui.busy == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -253,6 +283,10 @@ fun CompareScreen(
                         Text("Add", Modifier.padding(start = 8.dp))
                     }
                 }
+            }
+            if (state != null && !ui.isEmpty) {
+                // Tilt panel at the bottom (squig.link's preference adjustments)
+                item(key = "tilt") { TiltPanel(state, onChange = vm::setTilt, onReset = vm::resetTilt) }
             }
         }
     }
@@ -273,6 +307,7 @@ fun CompareScreen(
     }
 
     if (adding) AddSheet(vm = vm, ui = ui, onDismiss = { adding = false })
+    if (addingRef) ReferenceSheet(vm = vm, ui = ui, onDismiss = { addingRef = false })
 
     when (dialog) {
         Dialogs.Share -> ShareSheet(
@@ -319,6 +354,9 @@ private fun ChipRow(state: CmpState, vm: CompareViewModel) {
             DropdownMenuItem(text = { Text("None") }, onClick = { close(); vm.setBaseline(null) })
             state.curves.forEach { c ->
                 DropdownMenuItem(text = { Text(shortName(c.title(), 32)) }, onClick = { close(); vm.setBaseline(c.id) })
+            }
+            state.references.forEach { c ->     // a reference is a baseline only when chosen here
+                DropdownMenuItem(text = { Text(shortName(c.title(), 24) + " (reference)") }, onClick = { close(); vm.setBaseline(c.id) })
             }
         }
         MenuChip("Smoothing: ${smoothingLabel(state.smoothingOct)}") { close ->
@@ -418,6 +456,7 @@ private fun CurveRow(curve: CmpCurve, series: CmpSeries?, isBaseline: Boolean, s
                 if (sub.isNotBlank()) {
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
+                convertedBadge(series)?.let { ConvertedBadge(it, Modifier.padding(top = 2.dp)) }
                 if (!curve.loaded) {
                     Text(
                         "Not loaded: open the curve's menu and remove it, then add it again.",
