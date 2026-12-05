@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +89,7 @@ fun PresetDetailSheet(
     detail: PresetDetail,
     onDismiss: () -> Unit,
     onOpenInEditor: () -> Unit,
+    onSendToDevice: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onFavourite: (PresetDto, Boolean) -> Unit,
     onRename: (PresetDto) -> Unit,
@@ -137,6 +139,7 @@ fun PresetDetailSheet(
                 inLibrary = detail.inLibrary,
                 previewOfOnline = online != null,
                 onOpenInEditor = onOpenInEditor,
+                onSendToDevice = onSendToDevice,
                 onSaveToLibrary = onSaveToLibrary,
                 onFavourite = onFavourite,
                 onRename = onRename,
@@ -258,6 +261,7 @@ private fun PresetActions(
     inLibrary: Boolean,
     previewOfOnline: Boolean,
     onOpenInEditor: () -> Unit,
+    onSendToDevice: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onFavourite: (PresetDto, Boolean) -> Unit,
     onRename: (PresetDto) -> Unit,
@@ -317,9 +321,12 @@ private fun PresetActions(
         }
     }
     HorizontalDivider()
-    OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text("Write to USER slot") }
+    FilledTonalButton(onClick = onSendToDevice, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Rounded.Usb, null, Modifier.size(18.dp))
+        Text("Send to DAC", Modifier.padding(start = 8.dp))
+    }
     Text(
-        "Coming with device support",
+        "Loads it in the editor, then writes it to a slot on your DAC after a preview.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

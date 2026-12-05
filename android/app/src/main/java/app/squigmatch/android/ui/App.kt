@@ -1,84 +1,102 @@
 package app.squigmatch.android.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Usb
-import app.squigmatch.android.device.DeviceScreen
-import app.squigmatch.android.device.DeviceViewModel
-import app.squigmatch.android.eq.toDocument
 import android.app.Activity
 import android.hardware.usb.UsbManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.viewmodel.compose.viewModel
-import app.squigmatch.android.eq.EqEditorScreen
-import app.squigmatch.android.eq.EqEditorViewModel
-import app.squigmatch.android.presets.PresetLibraryScreen
-import app.squigmatch.android.presets.PresetsViewModel
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.squigmatch.android.KINDS
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
-import app.squigmatch.android.SOURCE
-import app.squigmatch.android.TARGET
-import app.squigmatch.android.UiState
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.android.device.DeviceScreen
+import app.squigmatch.android.device.DeviceViewModel
+import app.squigmatch.android.eq.EqEditorScreen
+import app.squigmatch.android.eq.EqEditorViewModel
+import app.squigmatch.android.eq.toDocument
+import app.squigmatch.android.presets.PresetLibraryScreen
+import app.squigmatch.android.presets.PresetsViewModel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private val NavSaver = Saver<NavStack, ArrayList<String>>(
+    save = { ArrayList(it.encode()) },
+    restore = { NavStack.decode(it) },
+)
+
+private fun iconOf(tab: Route): ImageVector = when (tab) {
+    Route.Match -> Icons.Rounded.AutoFixHigh
+    Route.Editor -> Icons.Rounded.Tune
+    Route.Presets -> Icons.Rounded.LibraryMusic
+    else -> Icons.Rounded.Usb
+}
+
+/**
+ * The app: four tabs in a bottom bar (Match, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
+ * state while another is shown. Hand-offs between tabs ("Edit in editor", "Open in editor", "Send to DAC") push on
+ * a small back stack, so Back returns to where they started.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SquigMatchApp(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val fitKinds by vm.fitKinds.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var inSettings by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var nav by rememberSaveable(stateSaver = NavSaver) { mutableStateOf(NavStack()) }
     var jumpToAbout by rememberSaveable { mutableStateOf(false) }
-    var inEditor by rememberSaveable { mutableStateOf(false) }
-    var inPresets by rememberSaveable { mutableStateOf(false) }
-    var inDevice by rememberSaveable { mutableStateOf(false) }
     var usbIntentHandled by rememberSaveable { mutableStateOf(false) }
-    // Launched by plugging a supported USB device in: open Device EQ once.
+    // What the Device tab writes (a choice, or what the tab before handed over) and a "Send to DAC" waiting for a device.
+    var writeSourceName by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoWriteName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // The EQ editor's state lives in its own ViewModel for the whole run of the app.
+    val eqVm: EqEditorViewModel = viewModel()
+    // The preset library's state (My Library, search, the Discover results) lives for the whole run too.
+    val presetsVm: PresetsViewModel = viewModel()
+    // Attached USB devices and what was read from them live for the whole run too.
+    val deviceVm: DeviceViewModel = viewModel()
+    val eqUi by eqVm.ui.collectAsStateWithLifecycle()
+
+    // Launched by plugging a supported USB device in: open Device once.
     val launchIntent = (LocalContext.current as? Activity)?.intent
     LaunchedEffect(Unit) {
-        if (!usbIntentHandled && launchIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) inDevice = true
+        if (!usbIntentHandled && launchIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) nav = nav.selectTab(Route.Device)
         usbIntentHandled = true
     }
 
@@ -97,152 +115,113 @@ fun SquigMatchApp(vm: MainViewModel) {
         )
         vm.startupUpdateSeen()
         if (result == SnackbarResult.ActionPerformed) {
-            inSettings = true
+            nav = nav.go(Route.Settings)
             jumpToAbout = true
         }
     }
 
-    BackHandler(enabled = inSettings) { inSettings = false }
-
-    // The EQ editor's state lives in its own ViewModel for the whole run of the app.
-    val eqVm: EqEditorViewModel = viewModel()
-    // The preset library's state (My Library, search, the Discover results) lives for the whole run too.
-    val presetsVm: PresetsViewModel = viewModel()
-    // Attached USB devices and what was read from them live for the whole run too.
-    val deviceVm: DeviceViewModel = viewModel()
-
-    when {
-        // Device EQ comes first: "Open in EQ editor" leaves it for the editor, and Back from there returns to the main page.
-        inDevice -> DeviceScreen(
-            vm = deviceVm,
-            fitKind = if (state.chart != null) state.kind else null,
-            editorEq = { eqVm.ui.value.eq.toDocument() },
-            onBack = { inDevice = false },
-            onOpenInEditor = { doc, name ->
-                eqVm.loadPreset(doc, name)
-                inDevice = false
-                inEditor = true
-            },
-        )
-        // Presets come first: from the editor, Back returns to the editor (inEditor stays on underneath).
-        inPresets -> PresetLibraryScreen(
-            vm = presetsVm,
-            onBack = { inPresets = false },
-            onOpenInEditor = { preset, savedCopy ->
-                eqVm.loadPreset(preset.eq, preset.name, savedCopy)
-                inPresets = false
-                inEditor = true
-            },
-        )
-        inEditor -> EqEditorScreen(
-            vm = eqVm, kind = state.kind, chart = state.chart,
-            onBack = { inEditor = false },
-            onPresets = { inPresets = true },
-        )
-        inSettings -> SettingsScreen(
-            state = state, settings = settings, vm = vm, snackbar = snackbar,
-            jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
-            onBack = { inSettings = false },
-        )
-        else -> MainScreen(
-            state = state, vm = vm, snackbar = snackbar,
-            onSettings = { inSettings = true },
-            onEditor = { inEditor = true },
-            onPresets = { inPresets = true },
-            onDevice = { inDevice = true },
-            onEditByHand = {
-                eqVm.loadFromFit(state.kind)
-                inEditor = true
-            },
-        )
+    // Every editor message shows here, whichever tab the user is on; a load that replaced a non-empty EQ offers Undo.
+    LaunchedEffect(eqVm) {
+        eqVm.ui.map { u -> u.message?.let { it to u.messageUndo } }.filterNotNull().collect { (text, undo) ->
+            eqVm.consumeMessage()
+            val result = snackbar.showSnackbar(
+                message = text, actionLabel = if (undo) "Undo" else null, withDismissAction = undo,
+            )
+            if (result == SnackbarResult.ActionPerformed) eqVm.undo()
+        }
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun MainScreen(
-    state: UiState,
-    vm: MainViewModel,
-    snackbar: SnackbarHostState,
-    onSettings: () -> Unit,
-    onEditor: () -> Unit,
-    onPresets: () -> Unit,
-    onDevice: () -> Unit,
-    onEditByHand: () -> Unit,
-) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val colors = ChartColors.fromScheme()
-    val engine = state.engine
+    // A "Send to DAC" that never found a device is dropped when the user leaves the Device tab.
+    LaunchedEffect(nav.current) { if (nav.current != Route.Device) autoWriteName = null }
+
+    BackHandler(enabled = nav.pop() != null) { nav.pop()?.let { nav = it } }
+
+    // ---- hand-offs between tabs
+    val writeSource = writeSourceName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } }
+    val toDevice: (WriteSource, Boolean) -> Unit = { source, autoStart ->
+        writeSourceName = source.name
+        autoWriteName = if (autoStart) source.name else null
+        nav = nav.go(Route.Device)
+    }
+
+    val holder = rememberSaveableStateHolder()
+    val imeVisible = WindowInsets.isImeVisible
+    val barVisible = nav.current != Route.Settings && !imeVisible
 
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("SquigMatch") },
-                subtitle = { Text("Make one sound like another") },
-                actions = {
-                    IconButton(onClick = onPresets) {
-                        Icon(Icons.Rounded.LibraryMusic, contentDescription = "Presets")
-                    }
-                    IconButton(onClick = onDevice) {
-                        Icon(Icons.Rounded.Usb, contentDescription = "Device EQ")
-                    }
-                    IconButton(onClick = onEditor) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "EQ editor")
-                    }
-                    IconButton(onClick = vm::reindex, enabled = state.indexReady) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Re-index the database")
-                    }
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+        snackbarHost = {
+            // Settings shows this same snackbar in its own scaffold.
+            if (nav.current != Route.Settings) {
+                SnackbarHost(snackbar, if (barVisible) Modifier else Modifier.navigationBarsPadding())
+            }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().imePadding(),  // the page ends above the keyboard
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item(key = "kind") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    KINDS.forEach { (key, label) ->
-                        ToggleButton(
-                            checked = state.kind == key, onCheckedChange = { vm.setKind(key) },
-                            enabled = state.engine != null,  // not before the engine has started
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        ) { Text(label) }
+        bottomBar = {
+            if (barVisible) {
+                NavigationBar {
+                    Route.entries.filter { it.isTab }.forEach { tab ->
+                        NavigationBarItem(
+                            selected = nav.selectedTab == tab,
+                            onClick = { nav = nav.selectTab(tab) },
+                            icon = { Icon(iconOf(tab), contentDescription = null) },
+                            label = { Text(tab.label) },
+                        )
                     }
                 }
             }
-            item(key = "status") {
-                Surface(
-                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().animateItem(),
-                ) {
-                    Row(
-                        Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AnimatedVisibility(visible = !state.indexReady) { LoadingIndicator(Modifier.size(40.dp)) }
-                        Text(state.status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-            if (engine != null) {
-                item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem()) }
-                item(key = "swap") { SwapButton(vm::swap, Modifier.animateItem()) }
-                item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem()) }
-                item(key = "fit") { FitCard(state, engine, vm, Modifier.animateItem()) }
-                if (state.chart != null) {
-                    item(key = "result") { ResultCard(state, engine, onEditByHand, Modifier.animateItem()) }
-                    item(key = "export") { ExportCard(engine, vm, Modifier.animateItem()) }
+        },
+        // Each screen has its own top bar and handles the status bar itself; only the bottom bar's room is taken here.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { outer ->
+        val bottom = outer.calculateBottomPadding()
+        Box(Modifier.padding(bottom = bottom).consumeWindowInsets(PaddingValues(bottom = bottom))) {
+            holder.SaveableStateProvider(nav.current.name) {
+                when (nav.current) {
+                    Route.Match -> MatchScreen(
+                        state = state, vm = vm, defaults = settings.defaults,
+                        onSettings = { nav = nav.go(Route.Settings) },
+                        onLoadFit = {
+                            eqVm.loadFromFit(state.kind)
+                            nav = nav.go(Route.Editor)
+                        },
+                        onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
+                        onSendToDevice = { toDevice(fitSourceOf(state.kind), true) },
+                        say = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                    )
+                    Route.Editor -> EqEditorScreen(
+                        vm = eqVm, kind = state.kind, chart = state.chart,
+                        onPresets = { nav = nav.go(Route.Presets) },
+                        onSendToDevice = { toDevice(WriteSource.EditorEq, false) },
+                    )
+                    Route.Presets -> PresetLibraryScreen(
+                        vm = presetsVm,
+                        onOpenInEditor = { preset, savedCopy ->
+                            eqVm.loadPreset(preset.eq, preset.name, savedCopy)
+                            nav = nav.go(Route.Editor)
+                        },
+                        onSendToDevice = { preset, savedCopy ->
+                            eqVm.loadPreset(preset.eq, preset.name, savedCopy)
+                            toDevice(WriteSource.EditorEq, false)
+                        },
+                    )
+                    Route.Device -> DeviceScreen(
+                        vm = deviceVm,
+                        fitKinds = fitKinds,
+                        editorHasBands = eqUi.eq.bands.isNotEmpty(),
+                        writeSource = writeSource,
+                        onWriteSource = { writeSourceName = it.name },
+                        autoWrite = autoWriteName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } },
+                        onAutoWriteHandled = { autoWriteName = null },
+                        editorEq = { eqVm.ui.value.eq.toDocument() },
+                        onOpenInEditor = { doc, name ->
+                            eqVm.loadPreset(doc, name)
+                            nav = nav.go(Route.Editor)
+                        },
+                    )
+                    Route.Settings -> SettingsScreen(
+                        state = state, settings = settings, vm = vm, snackbar = snackbar,
+                        jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
+                        onBack = { nav.pop()?.let { nav = it } },
+                    )
                 }
             }
         }

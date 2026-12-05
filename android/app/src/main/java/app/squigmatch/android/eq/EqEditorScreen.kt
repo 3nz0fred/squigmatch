@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LibraryMusic
 import app.squigmatch.android.presets.SavePresetDialog
+import app.squigmatch.android.ui.ExportSheet
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -108,46 +110,24 @@ fun EqEditorScreen(
     vm: EqEditorViewModel,
     kind: String,
     chart: ChartData?,
-    onBack: () -> Unit,
     onPresets: () -> Unit,
+    onSendToDevice: () -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val eq = ui.eq
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val snackbar = remember { SnackbarHostState() }
     var view by rememberSaveable { mutableStateOf(EqView.Knobs) }
     var showPair by rememberSaveable { mutableStateOf(true) }
     var toolsOpen by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<ExportedFile?>(null) }
+    var exporting by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
     var confirmZero by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val enabled = eq.enabledCount
-
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val file = pending
-        pending = null
-        if (uri != null && file != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(file.text.toByteArray()) }
-                    }.isSuccess
-                }
-                vm.say(if (ok) "Saved ${file.name}." else "Could not save ${file.name}.")
-            }
-        }
-    }
-
-    LaunchedEffect(ui.message) {
-        val message = ui.message ?: return@LaunchedEffect
-        snackbar.showSnackbar(message)
-        vm.consumeMessage()
-    }
-
-    BackHandler(onBack = onBack)
+    val hasBands = eq.bands.isNotEmpty()
+    // The editor's messages (and Undo after a hand-off replaced the EQ) show in the app's snackbar.
 
     val graphActions = remember(vm) {
         EqGraphActions(
@@ -170,16 +150,17 @@ fun EqEditorScreen(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("EQ editor") },
+                title = { Text("Editor") },
                 subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
                 actions = {
-                    IconButton(onClick = onPresets) {
-                        Icon(Icons.Rounded.LibraryMusic, contentDescription = "Presets")
+                    IconButton(onClick = { savingPreset = true }, enabled = hasBands) {
+                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset")
+                    }
+                    IconButton(onClick = { exporting = true }, enabled = hasBands) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Export or share")
+                    }
+                    IconButton(onClick = onSendToDevice, enabled = hasBands) {
+                        Icon(Icons.Rounded.Usb, contentDescription = "Send to DAC")
                     }
                     IconButton(onClick = vm::undo, enabled = ui.canUndo) {
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
@@ -231,69 +212,9 @@ fun EqEditorScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Save as preset…") },
-                                leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) },
-                                onClick = { toolsOpen = false; savingPreset = true },
-                            )
-                            HorizontalDivider()
-                            Text(
-                                "Export format",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
-                            EQ_FORMATS.forEach { (key, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    leadingIcon = if (key == ui.format) {
-                                        { Icon(Icons.Rounded.Check, null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = { vm.setFormat(key) },
-                                )
-                            }
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Save file") },
-                                leadingIcon = { Icon(Icons.Rounded.Save, null) },
-                                onClick = {
-                                    toolsOpen = false
-                                    scope.launch {
-                                        vm.export(ui.format)?.let { pending = it; saver.launch(it.name) }
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Share") },
-                                leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                                onClick = {
-                                    toolsOpen = false
-                                    scope.launch {
-                                        vm.export(ui.format)?.let { f ->
-                                            val send = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_SUBJECT, f.name)
-                                                putExtra(Intent.EXTRA_TEXT, f.text)
-                                            }
-                                            context.startActivity(Intent.createChooser(send, f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Copy") },
-                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                                onClick = {
-                                    toolsOpen = false
-                                    scope.launch {
-                                        vm.export(ui.format)?.let { f ->
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText(f.name, f.text))
-                                            vm.say("Copied ${f.name} to the clipboard.")
-                                        }
-                                    }
-                                },
+                                text = { Text("Open a preset…") },
+                                leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
+                                onClick = { toolsOpen = false; onPresets() },
                             )
                         }
                     }
@@ -301,7 +222,6 @@ fun EqEditorScreen(
                 scrollBehavior = scroll,
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         if (confirmZero) {
             AlertDialog(
@@ -325,6 +245,18 @@ fun EqEditorScreen(
             SavePresetDialog(
                 onDismiss = { savingPreset = false },
                 onSave = { name, presetKind -> savingPreset = false; vm.saveAsPreset(name, presetKind) },
+            )
+        }
+        if (exporting) {
+            ExportSheet(
+                title = "Export the EQ",
+                formats = EQ_FORMATS,
+                format = ui.format,
+                onFormat = vm::setFormat,
+                ready = hasBands,
+                export = { vm.export(it) },
+                say = { vm.say(it) },
+                onDismiss = { exporting = false },
             )
         }
         LazyColumn(
@@ -353,10 +285,22 @@ fun EqEditorScreen(
                     )
                     if (eq.bands.isEmpty()) {
                         Text(
-                            "No bands yet. Double-tap the graph to add one, or load the fitted EQ from Tools.",
+                            "No bands yet. Double-tap the graph to add one, or start from a fit or a preset.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                                FilledTonalButton(onClick = { vm.loadFromFit(fitKind) }) {
+                                    Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp))
+                                    Text("Load ${fitNoun(fitKind)} fit", Modifier.padding(start = 6.dp))
+                                }
+                            }
+                            FilledTonalButton(onClick = onPresets) {
+                                Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(18.dp))
+                                Text("Open a preset", Modifier.padding(start = 6.dp))
+                            }
+                        }
                     }
                 }
             }
