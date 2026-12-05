@@ -40,7 +40,9 @@ portable app, command line, Android app and a single-file Python script. Free an
   published EQs from AutoEQ and OPRA.
 * **Device EQ**: reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and KT Micro
   families). It reads every slot when you connect, hides slots a unit doesn't have, and shows a fit preview before
-  every write. Each write is backed up first and read back afterwards. See [Device EQ](#device-eq).
+  every write. Each write is backed up first and read back afterwards. New dongles on these chips arrive through a
+  signed device list that updates without a new app version, and **Dump for support** gathers what is needed to add
+  one. See [Device EQ](#device-eq).
 * **Device profiles** keep a fit within what your DAC's PEQ can store (bands, gain, Q, steps).
 * **Equalizer APO**: *Push to Equalizer APO* saves `<source> to <target>.txt` and makes it the active profile in one
   click (asking Windows for admin rights if needed). You can use a **different profile per output device**: one for
@@ -235,7 +237,7 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `export.py` | APO / ParametricEQ, Wavelet GraphicEQ, device tables, profile names, Equalizer APO config.txt management |
 | `audio.py` | Real-time A/B with lock-free state swap and loudness-matched bypass |
 | `ui/` | Main window with IEMs, Headphones, EQ editor and Device EQ tabs (`workspace.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
-| `hwpeq/` | Device EQ: USB protocols (FiiO, WalkPlay, KT Micro), slots, fit-to-device, backups. No Qt, shared with Android |
+| `hwpeq/` | Device EQ: USB protocols (FiiO, WalkPlay, KT Micro), slots, fit-to-device, backups, the signed device list (`catalogue.py`) and the read-only support dump (`probe.py`). No Qt, shared with Android |
 | `manual_eq.py`, `presets.py`, `online_presets.py` | The EQ editor's model, the preset library, and AutoEQ / OPRA search |
 | `target_curves.py` | Standard and reviewer target curves |
 | `updates.py` | The signed in-app updater (Stable and Beta channels) |
@@ -270,12 +272,14 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
 ## Device EQ
 
 The **Device EQ** tab reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and
-KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pro 2, Tanchjim, Kiwi Ears), so a fit
+KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pro 2, Tanchjim, TTGK TE-C, Kiwi Ears), so a fit
 plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then write the EQ editor's
 EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
-read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason, and
-**Copy device report** collects what is needed for a bug report, and **Dump for support** reads (never writes) what is needed to add a device that isn't listed yet: USB ids, HID descriptor, a few read-only probes and a suggested device-list entry. It needs the optional `hidapi` package
-(`pip install hidapi`); the exe includes it.
+read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason.
+**Copy device report** collects what is needed for a bug report, and **Dump for support** (Windows and Android) reads,
+never writes, what is needed to add a device that isn't listed yet: USB ids, the HID report descriptor, read-only
+probes of the protocols the device exposes, and a suggested device-list entry. It needs the optional `hidapi`
+package (`pip install hidapi`); the exe includes it.
 
 On connecting a DAC, SquigMatch reads every slot (and puts the playing slot back). The refresh button looks for
 devices and reads every slot again. Slots a unit doesn't really have are hidden. Models that always keep a fixed
