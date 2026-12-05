@@ -82,6 +82,7 @@ ing on the user's answers (which models, phone, HCI snoop capture).
 - Nothing from Android Compare or the redesign has been run on a phone yet.
 
 ## How to resume
+- Local backups: `py -3.10 tools/backup_local.py` writes a dated folder to `Documents/SquigMatch Backups/`, with all branches as a git bundle, progress notes, design files and TRANSITIONS.md. `INDEX.md` there lists every backup.
 - Branches named `worktree-agent-*` that are not yet merged into `beta` hold unmerged agent work:
   `git branch --no-merged beta`.
 - Review each one's diff, then merge it into `beta` with `git merge --no-ff`. CHANGELOG conflicts: keep both sides.
