@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
-from . import style
+from . import rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, StatTile, Switch, label, repolish
@@ -667,6 +667,14 @@ class Workspace(QWidget):
                               "Download squig.link's list of measurements again"))
         self.rig_warn = label("", "warning", wrap=True)
         bar.addWidget(self.rig_warn, stretch=1)
+        # Rig converter (ui/rig_converter.py): the badge shows when a conversion is applied, the button when one would help.
+        self.rig_badge_lbl = label("", "caption")
+        self.rig_badge_lbl.setVisible(False)
+        bar.addWidget(self.rig_badge_lbl)
+        self.converter_btn = _button("Load converter\u2026", self._load_converter, "plain",
+                                     "Load a 711\u21945128 conversion (a rough average, not a measurement)")
+        self.converter_btn.setVisible(False)
+        bar.addWidget(self.converter_btn)
         bar.addWidget(label("Level match", "secondary"))
         self.norm_combo = QComboBox()
         self.norm_combo.addItems(["Average 300 Hz – 3 kHz", "At a frequency"])
@@ -1470,6 +1478,10 @@ class Workspace(QWidget):
         return zero, (f"Source is {s.rig}, target is {t.rig} — these rigs differ by several dB in the treble and {why}. "
                       "Pick measurements from the same rig."), False
 
+    def _load_converter(self):
+        if rig_converter.load_converter(self):
+            self._refresh()
+
     def _layering(self):
         return self.layer_chk.isChecked()
 
@@ -1524,6 +1536,12 @@ class Workspace(QWidget):
         self.rig_warn.setText(c["warn"])
         self.rig_warn.setObjectName("danger" if not c["fit_ok"] and c["warn"] else "warning")
         repolish(self.rig_warn)
+        # rig converter badge / button (see rig_converter.py): offered when IEM measurements on 711 and 5128 are blocked
+        self.rig_badge_lbl.setText(f"\u2022 {c['converted']}" if c.get("converted") else "")
+        self.rig_badge_lbl.setVisible(bool(c.get("converted")))
+        self.converter_btn.setVisible(bool(self.kind == squig.KIND_IEM and not c["fit_ok"] and c["warn"]
+                                           and not rigs.compensation_available()
+                                           and {self.summaries["source"].rig, self.summaries["target"].rig} == {"711", "5128"}))
         self.graph.set_data(c, self.summaries, self.min_spin.value(), self.max_spin.value())
 
         pre = dsp.preamp_for(c["filters"])  # one peak search per refresh, shared below

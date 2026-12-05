@@ -75,7 +75,7 @@ def meas(db, label="m", rig="711", base="https://rev.test/data/", file=""):
 
 
 def tref(i, **kw):
-    return CurveRef(id=f"t{i}", kind="target", label=kw.pop("label", f"Target {i}"), name=f"Target {i}",
+    return CurveRef(id=f"t{i}", kind="target", label=kw.pop("label", f"Target {i}"), name=kw.pop("name", f"Target {i}"),
                     base_url="https://rev.test/data/", rig=kw.pop("rig", "711"), **kw)
 
 
@@ -290,7 +290,7 @@ class RigsInCompare(unittest.TestCase):
     def test_target_on_another_rig_without_a_converter_is_used_as_is_with_a_note(self):
         s = CompareSet()
         s.add(mref(1, rig="711"))
-        s.add_reference(tref(1, rig="5128", label="JM-1 DF"))
+        s.add_reference(tref(1, rig="5128", label="JM-1 DF", name="JM-1 DF"))
         r = compare.render(s, {"c1": meas(0.0, rig="711"), "t1": meas(0.0, rig="5128")})
         self.assertEqual(r["rig_warning"], "")
         self.assertEqual(r["notes"], ["JM-1 DF is a 5128 target; shown as-is on 711 measurements."])

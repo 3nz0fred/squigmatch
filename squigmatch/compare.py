@@ -688,7 +688,7 @@ def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dic
                 db = db + rigs.compensation_db(r, rig_target)
                 converted = f"{r}\u2192{rig_target}"
             elif is_target[ref.id]:
-                note = f"{ref.label or ref.name} is a {r} target; shown as-is on {rig_target} measurements."
+                note = f"{ref.name or ref.label} is a {r} target; shown as-is on {rig_target} measurements."
                 notes.append(note)
         legend = ref.label
         if is_target[ref.id] and tilt_curve is not None:

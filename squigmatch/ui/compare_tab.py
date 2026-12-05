@@ -19,9 +19,10 @@ from PyQt6.QtWidgets import (
     QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import compare, squig, target_curves
-from . import style, ui_settings
+from .. import compare, rigs, squig, target_curves
+from . import rig_converter, style, ui_settings
 from .compare_graph import CompareGraph
+from .compare_refs import RefRow, TiltPanel
 from .tasks import TaskRunner
 from .widgets import Card, button, label, repolish
 
@@ -107,9 +108,9 @@ class ImportDialog(QDialog):
 class TargetPickerDialog(QDialog):
     """The target curves of one kind (standard targets, then reviewers' own), with a filter box."""
 
-    def __init__(self, curves: list, parent=None):
+    def __init__(self, curves: list, parent=None, title: str = "Add target curves"):
         super().__init__(parent)
-        self.setWindowTitle("Add target curves")
+        self.setWindowTitle(title)
         self.resize(520, 520)
         v = QVBoxLayout(self)
         self.filter = QLineEdit()
@@ -210,7 +211,7 @@ class SetsDialog(QDialog):
 class CurveRow(QWidget):
     """Colour swatch, name, reviewer · rig, the imbalance "!", variant dropdown, hide, pin, offset and remove."""
 
-    def __init__(self, tab: "CompareTab", ref: compare.CurveRef, state, entry, variant_index, imbalance):
+    def __init__(self, tab: "CompareTab", ref: compare.CurveRef, state, entry, variant_index, imbalance, converted=""):
         super().__init__()
         self.cid = ref.id
         cid = ref.id
@@ -252,6 +253,8 @@ class CurveRow(QWidget):
         v.addLayout(top)
 
         who = " · ".join(x for x in (ref.reviewer, ref.rig) if x)
+        if converted:
+            who += f" · {converted}"      # the rig converter was applied to this curve
         self.state_lbl = QLabel()
         self.state_lbl.setObjectName("caption")
         if state == "loading":
@@ -376,6 +379,20 @@ class CompareTab(QWidget):
                                 "caption", wrap=True)
         left.add(self.empty_note)
 
+        # References: their own list, separate from the compared curves (not touched by Clear, not counted in any cap)
+        left.add(label("References", "cardTitle"))
+        self.ref_list = QListWidget()
+        self.ref_list.setSpacing(2)
+        self.ref_list.setMaximumHeight(150)
+        self.ref_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        left.add(self.ref_list)
+        self.ref_empty = label("Target curves drawn dashed behind your curves, with their own tilt. They stay when you "
+                               "use Clear.", "caption", wrap=True)
+        left.add(self.ref_empty)
+        self.add_ref_btn = button("Add reference target…", self.add_reference_dialog, None,
+                                  f"Add a target curve as a reference (up to {compare.MAX_REFERENCES})")
+        left.add(self.add_ref_btn)
+
         bar = QHBoxLayout()
         bar.setSpacing(4)
         self.add_target_btn = button("Add target…", self.add_target_dialog, None, "Add a standard or reviewer target curve (drawn dashed)")
@@ -398,11 +415,24 @@ class CompareTab(QWidget):
         right.addLayout(self._build_toolbar())
         self.rig_lbl = label("", "warning", wrap=True)
         self.rig_lbl.setVisible(False)
-        right.addWidget(self.rig_lbl)
+        rig_row = QHBoxLayout()
+        rig_row.addWidget(self.rig_lbl, stretch=1)
+        self.converter_btn = button("Load converter…", self.load_converter, "plain",
+                                    "Load a 711↔5128 conversion (a rough average, not a measurement)")
+        self.converter_btn.setVisible(False)
+        rig_row.addWidget(self.converter_btn)
+        right.addLayout(rig_row)
+        self.note_lbl = label("", "caption", wrap=True)        # one-line notes: a target from another rig is shown as it is
+        self.note_lbl.setVisible(False)
+        right.addWidget(self.note_lbl)
         card = Card("Compare", "level-matched · hover for values · scroll to zoom · double-click to reset")
         self.graph = CompareGraph()
         card.add(self.graph, stretch=1)
         right.addWidget(card, stretch=1)
+        self.tilt_panel = TiltPanel()
+        self.tilt_panel.changed.connect(self._on_tilt)
+        self.tilt_panel.reset.connect(self._on_tilt_reset)
+        right.addWidget(self.tilt_panel)
 
         hand = QHBoxLayout()
         hand.setSpacing(6)
@@ -516,7 +546,7 @@ class CompareTab(QWidget):
             cset = compare.CompareSet.from_dict(raw)
         except ValueError:
             return
-        if cset.curves or cset.baseline_id:
+        if cset.curves or cset.references or cset.baseline_id or compare.tilt_active(cset.tilt):
             self._install(cset, replace=True)
 
     def _save_last(self):
@@ -611,7 +641,7 @@ class CompareTab(QWidget):
                           lambda msg, c=cid: self._load_failed(c, msg))
 
     def _load_done(self, cid, m):
-        ref = self.cset.get(cid)
+        ref = self.cset.get_any(cid)
         if ref is None:
             return
         self.state.pop(cid, None)
@@ -623,13 +653,13 @@ class CompareTab(QWidget):
         self._changed()
 
     def _load_failed(self, cid, msg):
-        if self.cset.get(cid) is None:
+        if self.cset.get_any(cid) is None:
             return
         self.state[cid] = msg.split(": ", 1)[-1] if msg else "download failed"
         self._changed()
 
     def retry(self, cid):
-        ref = self.cset.get(cid)
+        ref = self.cset.get_any(cid)
         if ref is not None:
             self._start_load(ref)
             self._changed()
@@ -638,6 +668,57 @@ class CompareTab(QWidget):
         self.ensure_restored()
         ref = compare.ref_from_target(curve)
         return self._add_ref(ref, lambda r=ref, c=curve: (lambda _r, _s: target_curves.download_curve(c)))
+
+    def add_reference(self, curve: dict) -> compare.CurveRef | None:
+        """Add a target curve as a reference. Conversion / difference curves are refused (they are not targets)."""
+        self.ensure_restored()
+        if target_curves.is_rig_conversion(curve["name"]) or target_curves.is_delta(curve["name"]):
+            QMessageBox.information(self, "Reference", f"{curve['name']} is a conversion or difference curve, not a target. "
+                                    "Use Load converter for a 711↔5128 conversion.")
+            return None
+        ref = compare.ref_from_target(curve)
+        try:
+            ref = self.cset.add_reference(ref)
+        except ValueError as e:
+            QMessageBox.information(self, "Reference", str(e))
+            return None
+        if ref.id not in self.loaded and self.state.get(ref.id) != "loading":
+            self._start_load(ref, lambda c=curve: (lambda _r, _s: target_curves.download_curve(c)))
+        self._changed()
+        return ref
+
+    def add_reference_dialog(self):
+        ws = self.workspaces[self._kind()]
+        dlg = TargetPickerDialog(ws.curves, self, "Add reference targets")
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            for c in dlg.chosen():
+                if self.add_reference(c) is None:
+                    break
+
+    def set_reference(self, cid, rows=True, **fields):
+        if self._patch({"references": {cid: fields}}):
+            self._changed(rows=rows)
+
+    def pick_ref_colour(self, cid):
+        ref = self.cset.get_ref(cid)
+        if ref is None:
+            return
+        picked = QColorDialog.getColor(QColor(ref.colour), self, "Reference colour")
+        if picked.isValid():
+            self.set_reference(cid, colour=picked.name().upper())
+
+    def _on_tilt(self, change: dict):
+        if self._patch({"tilt": change}):
+            self._changed(rows=True, combos=False)
+
+    def _on_tilt_reset(self):
+        if self._patch({"tilt": {"reset": True}}):
+            self.tilt_panel.set_values(self.cset.tilt)
+            self._changed(rows=True, combos=False)
+
+    def load_converter(self):
+        if rig_converter.load_converter(self):
+            self._changed()
 
     def add_local(self, m) -> compare.CurveRef:
         self.ensure_restored()
@@ -681,10 +762,13 @@ class CompareTab(QWidget):
             self.set_curve(cid, colour=picked.name().upper())
 
     def remove_curve(self, cid):
-        if self.cset.get(cid) is None:
+        if self.cset.get_any(cid) is None:
             return
         self.runner.stop(f"cmp-{cid}")
-        self.cset.remove(cid)
+        if self.cset.get_ref(cid) is not None:
+            self.cset.remove_reference(cid)
+        else:
+            self.cset.remove(cid)
         self.loaded.pop(cid, None)
         self.state.pop(cid, None)
         self._changed()
@@ -695,6 +779,7 @@ class CompareTab(QWidget):
             if c.id not in keep:
                 self.runner.stop(f"cmp-{c.id}")
         self.cset.clear(keep_pinned=True)
+        keep |= {r.id for r in self.cset.references}          # Clear never touches the references
         self.loaded = {k: v for k, v in self.loaded.items() if k in keep}
         self.state = {k: v for k, v in self.state.items() if k in keep}
         self._changed()
@@ -777,6 +862,8 @@ class CompareTab(QWidget):
         combo.addItem("None", None)
         for c in self.cset.curves:
             combo.addItem(c.label or c.model or c.name, c.id)
+        for c in self.cset.references:       # a reference is a baseline only when chosen here
+            combo.addItem(f"{c.label or c.name} (reference)", c.id)
         combo.setCurrentIndex(max(0, combo.findData(self.cset.baseline_id)))
         combo.blockSignals(False)
 
@@ -807,6 +894,10 @@ class CompareTab(QWidget):
         warn = self.result.get("rig_warning", "")
         self.rig_lbl.setText(warn)
         self.rig_lbl.setVisible(bool(warn))
+        notes = self.result.get("notes") or []
+        self.note_lbl.setText("  ".join(notes))
+        self.note_lbl.setVisible(bool(notes))
+        self.converter_btn.setVisible(bool(warn) and not rigs.compensation_available() and "no compensation curve" in warn)
         self._sync_channels()
         self.empty_note.setVisible(not self.cset.curves)
 
@@ -815,9 +906,12 @@ class CompareTab(QWidget):
         self.curve_list.blockSignals(True)
         self.curve_list.clear()
         info = {s["id"]: s.get("imbalance") for s in self.result.get("series", [])}
+        by_id = {s["id"]: s for s in self.result.get("series", [])}
+        self._rebuild_references(by_id)
         for ref in self.cset.curves:
             entry, pos = self.entry_for(ref)
-            row = CurveRow(self, ref, self.state.get(ref.id), entry, pos, info.get(ref.id))
+            row = CurveRow(self, ref, self.state.get(ref.id), entry, pos, info.get(ref.id),
+                           by_id.get(ref.id, {}).get("converted", ""))
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, ref.id)
             item.setSizeHint(QSize(260, row.sizeHint().height() + 4))
@@ -826,6 +920,25 @@ class CompareTab(QWidget):
             item.setSelected(ref.id in selected)
         self.curve_list.blockSignals(False)
         self._update_handoff_buttons()
+
+    def _rebuild_references(self, by_id: dict):
+        self.ref_list.clear()
+        for ref in self.cset.references:
+            s = by_id.get(ref.id, {})
+            row = RefRow(self, ref, self.state.get(ref.id), s.get("label", ref.label or ref.name), s.get("converted", ""))
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, ref.id)
+            item.setSizeHint(QSize(260, row.sizeHint().height() + 2))
+            self.ref_list.addItem(item)
+            self.ref_list.setItemWidget(item, row)
+        self.ref_empty.setVisible(not self.cset.references)
+        self.add_ref_btn.setEnabled(len(self.cset.references) < compare.MAX_REFERENCES)
+
+    def ref_widget(self, cid):
+        for i in range(self.ref_list.count()):
+            if self.ref_list.item(i).data(Qt.ItemDataRole.UserRole) == cid:
+                return self.ref_list.itemWidget(self.ref_list.item(i))
+        return None
 
     def row_widget(self, cid) -> CurveRow | None:
         for i in range(self.curve_list.count()):
@@ -910,18 +1023,24 @@ class CompareTab(QWidget):
         """Make `cset` the comparison (or add its curves) and download every curve in it."""
         self._restored = True
         if replace:
-            for c in self.cset.curves:
+            for c in self.cset.all_refs():
                 self.runner.stop(f"cmp-{c.id}")
             self.cset, self.loaded, self.state = cset, {}, {}
-            new = list(cset.curves)
+            new = cset.all_refs()
         else:
             new = []
             for r in cset.curves:
                 if self.cset.find(r) is None:
                     new.append(self.cset.add(r))
+            for r in cset.references:
+                try:
+                    new.append(self.cset.add_reference(r))
+                except ValueError:
+                    break
         for ref in new:
             self._start_load(ref)
         self._sync_controls()
+        self.tilt_panel.set_values(self.cset.tilt)
         self._changed()
 
     def export_png(self, path) -> bool:
