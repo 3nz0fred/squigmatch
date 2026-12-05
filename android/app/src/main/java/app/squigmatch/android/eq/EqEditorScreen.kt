@@ -125,6 +125,8 @@ fun EqEditorScreen(
     var confirmZero by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val enabled = eq.enabledCount
+    // A/B listening: leaving the editor stops its playback (audio/AbPlayer.kt)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { app.squigmatch.android.audio.AbPlayer.stopIfOwner("editor") } }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val file = pending
@@ -369,6 +371,11 @@ fun EqEditorScreen(
             item(key = "controls") { BandControls(eq, ui.canUndo, ui.canRedo, ui.canRestore, vm, view, onView = { view = it }) }
 
             item(key = "preamp") { PreampCard(eq, ui.dragging, vm) }
+
+            // --- A/B listening (audio/AbCard.kt): plays the editor's EQ and follows edits live ---
+            item(key = "listen") {
+                app.squigmatch.android.audio.AbCard(owner = "editor", bands = eq.bands, preamp = eq.preamp)
+            }
 
             item(key = "colours") {
                 EqCard(title = "Band colours", subtitle = "A gradient along the bands, low to high frequency") {
