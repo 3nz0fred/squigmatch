@@ -123,8 +123,16 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ preset library
     def open_presets(self):
         if self.presets_window is None:
-            self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self)
+            self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self,
+                                               send_to_dac=self.send_to_dac)
         self.presets_window.present()
+
+    def send_to_dac(self):
+        """Preset library > Send to DAC: the preset is already in the editor; show Device EQ and start the write."""
+        self.tabs.setCurrentWidget(self.device_tab)
+        self.raise_()
+        self.activateWindow()
+        self.device_tab.send_editor_eq()
 
     def show_editor_tab(self):
         self.tabs.setCurrentWidget(self.eq_editor)

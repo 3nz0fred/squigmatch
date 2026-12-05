@@ -18,6 +18,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Android: A/B listening. A "Listen" card under the fitted result and in the EQ editor plays test sounds or your own
   audio file through the EQ, in Bypass, EQ or Difference, with the K-weighted loudness match and a level control;
   edits are heard live and playback stops when you leave the app or unplug headphones.
+- Preset library: "Send to DAC…" loads the selected preset into the EQ editor (one undo step), switches to Device EQ and
+  starts the usual write (fit preview, confirm, write, read back). With no supported device it says the EQ is in the
+  editor ready to write. It replaces the disabled "Write to USER slot".
 ### Changed
 - Android: the app now has a bottom bar with four labelled tabs, Match, Editor, Presets and Device, instead of five
   unlabelled icons. Each tab keeps its place while you visit another, Back goes back to where you came from (for

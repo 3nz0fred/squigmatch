@@ -109,7 +109,7 @@ class PresetWindowTests(unittest.TestCase):
             assert pw.tile_preamp.value.text() == "0.0 dB" and pw.tile_filters.value.text() == "1"
             assert pw.tile_fits.value.text() == "Yes" and pw.bands_tbl.rowCount() == 1
             assert pw.open_btn.isEnabled() and pw.rename_btn.isEnabled() and not pw.save_btn.isVisible()
-            assert not pw.user_btn.isEnabled() and pw.user_btn.toolTip() == "Coming with device support"
+            assert pw.send_btn.isEnabled() and pw.send_btn.text().startswith("Send to DAC") and pw.send_btn.toolTip()
 
             # live search filters the local list
             pw.search.setText("second")
@@ -205,6 +205,47 @@ class PresetWindowTests(unittest.TestCase):
             pw.search.setText("   ")
             pw.search_btn.click()
             assert "Type a name" in pw.status_lbl.text()
+            print("OK")
+        """)
+
+    def test_send_to_dac_loads_editor_switches_tab_and_starts_write(self):
+        self._check("""
+            from PyQt6.QtWidgets import QApplication, QInputDialog
+            app = QApplication(sys.argv)
+            from squigmatch.ui.main_window import MainWindow
+            from squigmatch.ui.preset_window import MY, ROLE_FIELDS
+            w = MainWindow(); w.show()
+            ed = w.eq_editor
+            ed.model.add(1000, "PK", 3.0, 1.0); ed.refresh()
+            QInputDialog.getText = staticmethod(lambda *a, **k: ("Send me", True))
+            ed.save_as_preset()
+            ed.model.reset(); ed.refresh()
+            w.open_presets(); pw = w.presets_window
+            assert pw.send_btn.text().startswith("Send to DAC")
+            pw.search.setText("zzz-no-match")
+            assert not pw.send_btn.isEnabled(), "nothing selected"
+            pw.search.setText("")
+            pw.results.setCurrentRow(0)
+            assert pw.send_btn.isEnabled() and pw.send_btn.toolTip()
+
+            # with a (fake) device tab: loads the editor, switches to Device EQ, starts the write handler
+            calls = []
+            w.device_tab.write_editor = lambda: calls.append([(b.fc, b.gain) for b in ed.model.bands])
+            w.device_tab.info = lambda: type("I", (), {"supported": True})()
+            pw.send_btn.click()
+            assert w.tabs.currentWidget() is w.device_tab
+            assert calls == [[(1000.0, 3.0)]], calls
+            ed.undo()
+            assert ed.model.bands == [], "the load is one undo step"
+
+            # no supported device: Device EQ still shows, with a message, and nothing is written
+            calls.clear()
+            w.device_tab.info = lambda: None
+            w.tabs.setCurrentWidget(ed)
+            pw.send_btn.click()
+            assert w.tabs.currentWidget() is w.device_tab and not calls
+            assert "ready to write" in w.device_tab.status_lbl.text(), w.device_tab.status_lbl.text()
+            assert [(b.fc, b.gain) for b in ed.model.bands] == [(1000.0, 3.0)]
             print("OK")
         """)
 

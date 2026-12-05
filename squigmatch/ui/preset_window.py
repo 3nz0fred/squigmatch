@@ -134,10 +134,11 @@ class PresetWindow(QDialog):
     """The Preset library. `editor` is the EqEditor: its presets.Library is the library, and Open in editor loads
     into it. `show_editor` raises the main window's EQ editor tab."""
 
-    def __init__(self, editor, show_editor, parent=None):
+    def __init__(self, editor, show_editor, parent=None, send_to_dac=None):
         super().__init__(parent)
         self.editor = editor
         self._show_editor = show_editor
+        self._send_to_dac = send_to_dac
         self.setWindowTitle("Preset library")
         self.setModal(False)
         self.resize(1060, 740)
@@ -322,10 +323,11 @@ class PresetWindow(QDialog):
                                "Load these bands into the EQ editor")
         self.save_btn = button("Save to My Library", self.save_to_library, None,
                                "Keep a copy of this online preset in My Library")
-        self.user_btn = QPushButton("Write to USER slot")
-        self.user_btn.setEnabled(False)
-        self.user_btn.setToolTip("Coming with device support")
-        for w in (self.open_btn, self.save_btn, self.user_btn):
+        self.send_btn = button("Send to DAC…", self.send_to_dac, None,
+                               "Load this preset into the EQ editor, then write it to your DAC's EQ slot from the "
+                               "Device EQ tab (you see a fit preview and confirm first)")
+        self.send_btn.setEnabled(False)
+        for w in (self.open_btn, self.save_btn, self.send_btn):
             primary.addWidget(w)
         primary.addStretch(1)
         dv.addLayout(primary)
@@ -480,6 +482,7 @@ class PresetWindow(QDialog):
         have = preset is not None
         local = self._local_id() is not None
         self.open_btn.setEnabled(have)
+        self.send_btn.setEnabled(have and self._send_to_dac is not None)
         self.save_btn.setVisible(not local)
         self.save_btn.setEnabled(have and not local)
         for w in (self.rename_btn, self.dup_btn, self.delete_btn, self.fav_btn):
@@ -530,19 +533,25 @@ class PresetWindow(QDialog):
         self._say("")   # the count label already shows how many results there are
 
     # ------------------------------------------------------------------ actions
-    def open_in_editor(self) -> None:
+    def open_in_editor(self, show: bool = True) -> bool:
         preset = self._shown
         if preset is None:
-            return
+            return False
         if self._local_id() is None:
             try:
                 self.editor.presets.save_copy(preset)
             except OSError as e:
                 self._failed(str(e))
-                return
+                return False
             self.reload()
-        self.editor.load_preset(preset)
-        self._show_editor()
+        self.editor.load_preset(preset)    # one undo step in the editor
+        if show:
+            self._show_editor()
+        return True
+
+    def send_to_dac(self) -> None:
+        if self._send_to_dac is not None and self.open_in_editor(show=False):
+            self._send_to_dac()
 
     def save_to_library(self) -> None:
         preset = self._shown
