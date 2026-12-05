@@ -210,3 +210,41 @@ def test_write_with_backup_flags_dropped_write():
     d.transport = FakeTransport(deaf)
     res = service.write_with_backup(d, d.info, NEW, 3)
     assert not res["verified"] and any("band 1" in x for x in res["diffs"])
+
+
+# ------------------------------------------------------------------ a read right after a save
+class _BusyAfterSave(SimKt):
+    """Like the TTGK TE-C: right after a commit/slot select the chip swallows the next read (band 1's), then answers."""
+
+    def __init__(self, *a, swallow=1, **kw):
+        super().__init__(*a, **kw)
+        self.swallow = swallow
+
+    def __call__(self, rid, p):
+        if p[4] == 0x53:
+            self.busy = True
+        if p[4] == 0x52 and p[0] == self.m.band_regs(0)[0] and getattr(self, "busy", False) and self.swallow > 0:
+            self.swallow -= 1
+            self.log.append(bytes(p))
+            return []
+        return super().__call__(rid, p)
+
+
+def test_first_read_swallowed_after_a_save_is_retried():
+    info = identify(kt_candidate())
+    sim = _BusyAfterSave(info.params["model"])
+    sleeps = []
+    d = KtMicroDriver(info, FakeTransport(sim), sleep=sleeps.append)
+    diffs, got = service._write_and_verify(d, info, NEW, 3)
+    assert diffs == [] and len(got.bands) == 2
+    assert sim.swallow == 0
+    assert ktmicro.WAIT_SETTLE in sleeps
+
+
+def test_unplugged_device_still_times_out_after_retry():
+    info = identify(kt_candidate())
+    t = FakeTransport(lambda r, p: [])
+    d = KtMicroDriver(info, t, sleep=lambda s: None)
+    with pytest.raises(DeviceTimeout, match="band 1"):
+        d.read_eq()
+    assert len(t.writes) == 1 + ktmicro.READ_RETRIES

@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- KT Micro dongles (TTGK TE-C and similar): writing an EQ no longer reports "didn't answer (band 1)" when the write worked; the chip is given a moment to finish saving and an unanswered read is retried once.
+
 ## [9.1.0-beta.3] - 2026-12-05
 
 ### Fixed

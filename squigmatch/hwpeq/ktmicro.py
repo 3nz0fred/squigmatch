@@ -41,6 +41,8 @@ CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
 
 WAIT_COMMIT = 1.0
 WAIT_SLOT = 0.1
+WAIT_SETTLE = 0.5   # after the commit and slot select: the chip is still saving and ignores reads for a moment
+READ_RETRIES = 1    # a read nobody answered is sent once more before giving up
 READ_TIMEOUT_MS = 1000
 MAX_PUMPS = 64
 
@@ -214,19 +216,27 @@ class KtMicroDriver(Driver):
         self._got.clear()
 
     def _read_reg(self, reg: int, what: str) -> bytes:
-        """The 4 data bytes of register `reg`."""
-        self._send(packet(reg, OP_READ, bytes([SLOT_ON]) if reg == REG_SLOT else b""))
-        for _ in range(MAX_PUMPS):
+        """The 4 data bytes of register `reg`. A request that gets no answer is sent again (READ_RETRIES times):
+        right after a save the chip can swallow the first read and answer the next, which is how a write that
+        worked used to be reported as "didn't answer (band 1)". A device that is gone still times out."""
+        req = packet(reg, OP_READ, bytes([SLOT_ON]) if reg == REG_SLOT else b"")
+        for attempt in range(READ_RETRIES + 1):
+            self._send(req)
+            for _ in range(MAX_PUMPS):
+                if (reg, OP_READ) in self._got:
+                    return self._got.pop((reg, OP_READ))
+                r = self.transport.read(self._timeout_ms)
+                if r is None:
+                    break
+                d = r[1]
+                if len(d) >= 10:
+                    self._got[(d[0], d[4])] = bytes(d[6:10])
+            else:
+                raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
             if (reg, OP_READ) in self._got:
                 return self._got.pop((reg, OP_READ))
-            r = self.transport.read(self._timeout_ms)
-            if r is None:
-                raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
-                                    "use by another program?")
-            d = r[1]
-            if len(d) >= 10:
-                self._got[(d[0], d[4])] = bytes(d[6:10])
-        raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
+        raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
+                            "use by another program?")
 
     # -- reading
     def read_slot(self) -> int | None:
@@ -287,6 +297,7 @@ class KtMicroDriver(Driver):
         self._send(commit_packet())
         self._sleep(WAIT_COMMIT)
         self.select_slot(slot)
+        self._sleep(WAIT_SETTLE)
 
     def select_slot(self, slot: int) -> None:
         if slot != SLOT_ON:
