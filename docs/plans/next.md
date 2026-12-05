@@ -1,0 +1,46 @@
+# Work in progress (hand-off notes)
+
+Last updated: 2026-12-05. Branch: `beta` (published as 9.1.0-beta.1, a GitHub pre-release). `main` = 9.0.5 (Latest).
+
+## Done and released in 9.1.0-beta.1
+- Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
+- Android parity: import a measurement file, manual stacking, library browser, editor Import file, A/B listening.
+- Windows: Send to DAC from the preset library.
+- Compare on both platforms (plan: `docs/plans/squig-compare.md`).
+
+## Feedback round 2 (user, 2026-12-05): being built by four agents in worktrees
+Each item needs Windows/Android parity unless it is Android-only by nature.
+
+1. **Match flow** (Android, plus Windows for the target curve):
+   - move the target curve from Fit into "What you want";
+   - sticky step/subsection headers that scroll in smoothly;
+   - a tiny live graph next to the Settings gear, which jumps to the result;
+   - a normal-size Fit EQ / Stop bar;
+   - export formats (Wavelet, the clone, ParametricEQ, device table) visible again on the result step. The engine never lost them; the redesign hid them in a sheet.
+2. **EQ editor:**
+   - Sunrise is the default band colours, with no browns in the presets;
+   - a Randomise colours action;
+   - Android only: denser knobs that don't change while you scroll, and the graph pinned at the top.
+3. **Themes:**
+   - "colours from your wallpaper" actually recolours the app and says what changes;
+   - a Colourful Material 3 theme;
+   - custom themes with save, load and presets, shared with Windows.
+4. **Compare and rigs:**
+   - reference targets kept apart from the compared curves (e.g. JM-1 DF and Super 22 over Performer 5+2 vs DUNU 242);
+   - squig-style tilts at the bottom (tilt, bass, treble, ear gain);
+   - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
+   - target curves are never blocked by rig: they are converted if a converter is installed, shown as-is otherwise.
+
+## Also still open
+- Windows Compare has no library-browser button; it uses search only.
+- Nothing from Android Compare or the redesign has been run on a phone yet.
+
+## How to resume
+- Branches named `worktree-agent-*` that are not yet merged into `beta` hold unmerged agent work:
+  `git branch --no-merged beta`.
+- Review each one's diff, then merge it into `beta` with `git merge --no-ff`. CHANGELOG conflicts: keep both sides.
+- Then run:
+  - the Python tests: `QT_QPA_PLATFORM=offscreen py -3.10 -m pytest -q tests`;
+  - the Android build and unit tests;
+  - the Windows build and its smoke test.
+- Push `beta` only. Cut `9.1.0-beta.2` from beta with `release.py` if the user asks.
