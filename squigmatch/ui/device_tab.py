@@ -11,6 +11,7 @@ Protocols ported from devicePEQ by Jerome O'Flaherty (0BSD) and fiio-k13-control
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import functools
 from datetime import datetime
@@ -20,14 +21,14 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, QSize, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QStackedWidget, QTableWidget,
+    QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
+    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QStackedWidget, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import dsp, squig
 from ..dsp import PEQFilter
-from ..hwpeq import discovery, service
+from ..hwpeq import discovery, probe, service
 from ..hwpeq.driver import driver_for
 from ..hwpeq.model import DeviceError, DeviceTimeout, HwBand, HwEq
 from ..hwpeq.transport import HidapiTransport, packet_report
@@ -45,6 +46,9 @@ NO_DAC = "No USB DAC with a built-in EQ found. Plug one in, or show all USB devi
 DAC_LABELS, DAC_OPTIONS = service.DAC_LABELS, service.DAC_OPTIONS
 SHOW_ALL_KEY = "device_show_all_usb"
 LEFT_WIDTH = 372
+DUMP_TIP = ("Collects what is needed to add this device (USB ids, HID report descriptor, and what it answers to a few "
+            "read-only questions) and shows it as text to copy or save. It only reads from the device: nothing is "
+            "written, saved or reset.")
 
 
 @functools.lru_cache(maxsize=1)
@@ -389,9 +393,50 @@ class LegendChip(QFrame):
             row.addWidget(x)
 
 
+class DumpDialog(QDialog):
+    """The support dump as read-only monospace text, with Copy and Save."""
+
+    def __init__(self, text: str, default_name: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Dump for support")
+        self.resize(760, 520)
+        self.default_name = default_name
+        col = QVBoxLayout(self)
+        col.addWidget(label("Read-only dump of this device. Copy it into a bug report, or save it as a file and "
+                            "attach it.", wrap=True))
+        self.box = QPlainTextEdit(text)
+        self.box.setReadOnly(True)
+        self.box.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        font = self.box.font()
+        font.setFamily("Consolas")
+        font.setStyleHint(font.StyleHint.Monospace)
+        self.box.setFont(font)
+        col.addWidget(self.box, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.copy_btn = QPushButton("Copy")
+        self.copy_btn.clicked.connect(self.copy)
+        self.save_btn = QPushButton("Save…")
+        self.save_btn.clicked.connect(self.save)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        for b in (self.copy_btn, self.save_btn, close):
+            row.addWidget(b)
+        col.addLayout(row)
+
+    def copy(self) -> None:
+        QApplication.clipboard().setText(self.box.toPlainText())
+
+    def save(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Save the dump", self.default_name, "Text (*.txt)")
+        if path:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(self.box.toPlainText() + "\n")
+
+
 class DeviceTab(QWidget):
     def __init__(self, eq_editor, workspaces: dict, open_editor=None, discover=None, open_transport=None,
-                 hid_available=None, poll_ms: int = 2000, parent=None):
+                 hid_available=None, poll_ms: int = 2000, list_interfaces=None, parent=None):
         super().__init__(parent)
         from .tasks import TaskRunner
         self.eq_editor = eq_editor
@@ -399,6 +444,7 @@ class DeviceTab(QWidget):
         self.open_editor = open_editor or (lambda: None)
         self._discover = discover or discovery.list_desktop
         self._open = open_transport or (lambda cand: HidapiTransport(cand.path))
+        self._list_interfaces = list_interfaces or probe.desktop_interfaces
         if hid_available is None:
             hid_available = (lambda: True) if discover is not None else hid_installed
         self._hid_available = hid_available
@@ -509,6 +555,9 @@ class DeviceTab(QWidget):
         self.act_restore = self._action(menu, "Restore last backup", self.restore)
         self.act_reset = self._action(menu, "Reset slot to flat…", self.reset_slot)
         self.act_report = self._action(menu, "Copy device report", self.copy_report)
+        self.act_dump = self._action(menu, "Dump for support…", self.dump_for_support)
+        self.act_dump.setToolTip(DUMP_TIP)
+        menu.setToolTipsVisible(True)
         self.more_btn.setMenu(menu)
         row.addWidget(self.write_btn)
         row.addWidget(self.more_btn)
@@ -719,6 +768,7 @@ class DeviceTab(QWidget):
         self.act_fit_iem.setEnabled(writable)
         self.act_fit_hp.setEnabled(writable)
         self.act_report.setEnabled(info is not None)
+        self.act_dump.setEnabled(info is not None and not self.busy)
         self.more_btn.setEnabled(info is not None)
         self.write_btn.setEnabled(writable)
         name = self.slot_name(info, slot) if info is not None and slot is not None else "slot"
@@ -1595,6 +1645,55 @@ class DeviceTab(QWidget):
         else:
             lines.append(self._packets.get(info.key) or "No packets recorded yet (press Read).")
         return "\n".join(lines)
+
+    def dump_for_support(self) -> None:
+        """Gather the support dump of the selected device (supported or not) off the UI thread and show it."""
+        cand = self.candidate()
+        if cand is None or self.busy:
+            return
+        self.busy = True
+        self.status("Reading the device for a support dump (a few seconds)...")
+        self._sync()
+
+        def job(_report, _stop):
+            tr, problem = None, ""
+            try:
+                ifaces = self._list_interfaces(cand.vid, cand.pid)
+                chosen = probe.choose_interface(ifaces, cand.vid, cand.path)
+                for i in ifaces:
+                    i["probed"] = i is chosen
+                data = {"vid": cand.vid, "pid": cand.pid, "product": cand.product, "manufacturer": cand.manufacturer,
+                        "serial": cand.serial, "interface": cand.interface, "usage_page": cand.usage_page,
+                        "interfaces": [{k: i.get(k) for k in ("interface", "usage_page", "usage", "descriptor",
+                                                              "probed")} for i in ifaces]}
+                try:
+                    tr = self._open(dataclasses.replace(cand, path=chosen["path"]) if chosen else cand)
+                except (DeviceError, OSError) as e:
+                    problem = f"The device could not be opened for probing ({e}). Is another program using it?\n\n"
+                out = probe.dump(data, chosen.get("descriptor") if chosen else None, tr)
+                return ("ok", {**out, "text": problem + out["text"], "vid": cand.vid, "pid": cand.pid})
+            except Exception as e:  # noqa: BLE001 - shown as a message, never a crash
+                return ("error", f"The support dump failed: {type(e).__name__}: {e}")
+            finally:
+                if tr is not None:
+                    tr.close()
+
+        def finished(result):
+            self.busy = False
+            kind, value = result
+            if kind == "error":
+                self._fail(value)
+            else:
+                self.status("Support dump ready.")
+                DumpDialog(value["text"], f"squigmatch-dump-{value['vid']:04x}-{value['pid']:04x}.txt", self).exec()
+            self._sync()
+
+        def crashed(msg):
+            self.busy = False
+            self._fail(msg)
+            self._sync()
+
+        self.runner.start(CHANNEL, job, finished, crashed)
 
     def copy_report(self) -> None:
         QApplication.clipboard().setText(self.device_report())

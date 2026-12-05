@@ -55,6 +55,23 @@ entries add devices or override built-in ones. **Adding a device on a supported 
   bad signature, another `schema`, a too-new `min_app` or a file over 256 KB ignores the whole list; a single invalid
   entry is skipped with its reason in the status.
 
+### Finding out what to put in an entry: Dump for support
+
+For a dongle that is listed as unsupported (or a new model on a known chip), plug it in and use **Device EQ >
+More > Dump for support...** (on Android: the same action on the device's card). Show all USB devices first if it
+isn't listed. It takes a few seconds and then shows text to **Copy** or **Save...** (`squigmatch-dump-<vid>-<pid>.txt`)
+that you can attach to an issue. It only *reads* from the device: it sends nothing but the read commands the
+drivers already use (WalkPlay band and pre-gain reads, FiiO GET band count / slot / pre-gain / band, KT Micro register
+reads), never a write, save, slot switch or reset.
+
+The dump has the USB ids and strings, the HID interfaces, the HID report descriptor parsed into report ids (a
+protocol is only tried when the descriptor, or without one the USB vendor id, says the device can take it), every
+packet sent and received with what it means, SquigMatch's verdict for the id, and, when the device answered, a
+**suggested entry** for `devices/catalogue.json` (`verified` is false; the `note` says how sure the guess is, for
+example which WalkPlay scheme the band count and filter types match). To add the device, put that entry in
+`devices/catalogue.json` as described above (or send the dump with an issue). Code: `squigmatch/hwpeq/probe.py`;
+Android: `hw_probe` in `android/ENGINE_API.md`.
+
 ## What you see on the PC and on Android (9.0.0)
 
 * **Every slot is read on connect.** When you plug a DAC in, or choose it while the Device EQ tab is open,

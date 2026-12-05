@@ -428,6 +428,21 @@ class BridgeDeviceTests(unittest.TestCase):
             st = json.loads(self.bridge.hw_catalogue_refresh(True))   # never raises, says why instead
         self.assertIn("offline", st["error"])
 
+    def test_probe_dump_for_support(self):
+        out = json.loads(self.bridge.hw_probe(self.tr, self.info, ""))
+        self.assertEqual(set(out), {"text", "suggestion"})
+        self.assertEqual((out["suggestion"]["family"], out["suggestion"]["pid"]), ("fiio", 0x0104))
+        self.assertIn("2972:0104", out["text"])
+        self.assertTrue(self.sim.log and all(not is_set for _cmd, is_set, _d in self.sim.log))   # only GETs
+
+    def test_probe_silent_unknown_device_with_minimal_info(self):
+        silent = FakeJavaTransport(lambda rid, p: [])
+        out = json.loads(self.bridge.hw_probe(silent, '{"vid": 13058, "pid": 17384}', "BQwJ"))  # garbage descriptor
+        self.assertIsNone(out["suggestion"])
+        self.assertIn("3302:43E8", out["text"])
+        bad = json.loads(self.bridge.hw_probe(silent, '{"vid": 1, "pid": 2}', "%%%"))
+        self.assertIsNone(bad["suggestion"])
+
     def test_read(self):
         r = json.loads(self.bridge.hw_read(self.tr, self.info))
         self.assertEqual(r["slot"], 7)

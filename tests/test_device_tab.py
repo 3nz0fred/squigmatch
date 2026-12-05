@@ -282,6 +282,27 @@ class DeviceTabTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_dump_for_support_works_on_an_unsupported_device(self):
+        self._check("""
+            from squigmatch.ui import device_tab
+            shown = []
+            device_tab.DumpDialog.exec = lambda self: shown.append(self.box.toPlainText())
+            sim = SimFiio(bands=BANDS)
+            w = MainWindow()
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: [entry(UNKNOWN)],
+                            open_transport=lambda cand: FakeTransport(sim), poll_ms=0,
+                            list_interfaces=lambda vid, pid: [])
+            tab.show_all_chk.setChecked(True)
+            wait_for(lambda: tab.device_combo.count() > 0)
+            wait_for(lambda: not tab.busy)
+            assert tab.act_dump.isEnabled() and not tab.act_read.isEnabled()
+            tab.dump_for_support()
+            wait_for(lambda: shown and not tab.busy)
+            assert "1234:5678" in shown[0] and "device dump" in shown[0], shown[0]
+            assert sim.log == []     # an unknown vendor id: nothing was sent
+            print("OK")
+        """)
+
     def test_non_audio_usb_devices_are_hidden_unless_show_all(self):
         self._check("""
             found = [entry(KA15), entry(RECEIVER)]
