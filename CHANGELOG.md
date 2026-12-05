@@ -14,9 +14,16 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- EQ editor, both platforms: a new default band-colour scheme, **Sunrise** (violet, magenta, coral, orange, warm yellow). It applies to new installs and to anyone who never picked a scheme; a scheme you chose or saved is kept.
+- EQ editor, both platforms: **Randomise** in the colour scheme picker makes a pleasant random gradient (2 to 4 stops spaced in hue, never brown), shown live; Save colours keeps it.
+- Android editor: the EQ graph is pinned at the top (about 30% of the screen, live as you change values) and collapses to a slim strip with the handle under it.
+
 ### Changed
 - Android Match: the target curve picker moved from Fit into the target card ("What you want"), as an either/or with the model search; the step headers (1 Pick, 2 Fit, 3 Result, with the part you are in) stay pinned at the top as you scroll; a tiny live graph next to the settings gear jumps to the result; the Fit EQ bar and Stop are normal-sized buttons with a slim progress line.
 - Android Match: the export formats (Wavelet, Wavelet smoothed clone, ParametricEQ, Device PEQ) are shown in step 3 with Save / Share / Copy, instead of behind an Export sheet.
+- Band colours no longer turn brown or olive: warm oranges and yellows are lifted to a clean, lighter colour on both platforms (the built-in schemes' stops were already clean; the rendered ramp was not, especially on the light theme).
+- Android editor: the knob view is denser (one compact row per band, 48 dp knobs, about twice as many bands on screen), and knobs only change on a deliberate sideways drag; swipes up and down scroll the list even when they start on a knob. A short hint explains this the first time.
 
 ## [9.1.0-beta.1] - 2026-12-05
 

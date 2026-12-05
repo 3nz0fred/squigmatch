@@ -35,7 +35,7 @@ portable app, command line, Android app and a single-file Python script. Free an
   and Q, no soft limits. (Above 16 kHz measurements are mostly the test rig, so no bands are spent chasing them.)
 * **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
 * **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. Drag the points on the graph, or use
-  knobs, faders or a table. Band colour schemes, undo and redo, Restore and Reset, and a clipping warning with
+  knobs, faders or a table. Band colour schemes (Sunrise by default, or Randomise for a new one), undo and redo, Restore and Reset, and a clipping warning with
   *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000
   published EQs from AutoEQ and OPRA.
 * **Compare** (Windows): a squig.link-style graph of as many curves as you like, from any reviewer, plus target curves

@@ -300,6 +300,11 @@ class EqEditorTests(unittest.TestCase):
             # custom stops, then save them under a name; both persist
             assert pk.set_custom(["#FF0000", "#0000FF", "#00FF00"])
             assert pk.current_name() == bc.CUSTOM and pk.stops == ("#FF0000", "#0000FF", "#00FF00")
+            import random
+            rs = pk.randomise(rng=random.Random(5))                  # live: Custom, recoloured, never brown
+            assert pk.current_name() == bc.CUSTOM and pk.stops == tuple(rs) and 2 <= len(rs) <= 4
+            assert not any(bc.is_brownish(c) for c in rs)
+            assert pk.set_custom(["#FF0000", "#0000FF", "#00FF00"])
             QInputDialog.getText = staticmethod(lambda *a, **k: ("Mine", True))
             pk.save_current()
             assert pk.current_name() == "Mine" and pk.combo.findData("Mine") >= 0

@@ -7,6 +7,55 @@ from pathlib import Path
 from squigmatch import band_colours as bc
 
 
+class NoBrownTests(unittest.TestCase):
+    def test_default_is_sunrise(self):
+        self.assertEqual(bc.DEFAULT_SCHEME, "Sunrise")
+        self.assertEqual(next(iter(bc.BUILTIN_SCHEMES)), "Sunrise")
+        self.assertEqual(bc.default_state()["scheme"], "Sunrise")
+
+    def test_rule_detects_brown(self):
+        for c in ("#8B5A2B", "#6B4F1D", "#808000", "#B8860B"):
+            self.assertTrue(bc.is_brownish(c), c)
+        for c in ("#FF7A45", "#FFC93C", "#5B3FD6", "#FF4D8D", "#E4AF03", "#808080"):
+            self.assertFalse(bc.is_brownish(c), c)
+
+    def test_no_builtin_stop_is_brown(self):
+        for name, stops in bc.BUILTIN_SCHEMES.items():
+            for c in stops:
+                self.assertFalse(bc.is_brownish(c), (name, c))
+
+    def test_no_rendered_colour_is_brown(self):
+        for name, stops in bc.BUILTIN_SCHEMES.items():
+            for light in (False, True):
+                for n in (5, 12):
+                    for c in bc.gradient_colours(stops, n, light):
+                        self.assertFalse(bc.is_brownish(c), (name, light, n, c))
+
+    def test_random_stops_constraints(self):
+        import colorsys
+        import random
+        for seed in range(300):
+            stops = bc.random_stops(random.Random(seed))
+            self.assertTrue(2 <= len(stops) <= 4, stops)
+            for c in stops:
+                self.assertFalse(bc.is_brownish(c), (seed, c))
+                _h, l, s = colorsys.rgb_to_hls(*bc.hex_to_rgb(c))
+                self.assertTrue(0.58 <= s <= 0.92 and 0.48 <= l <= 0.72, (seed, c, s, l))
+            self.assertEqual(stops, bc.random_stops(random.Random(seed)))     # seeded: repeatable
+            self.assertEqual(len(bc.clean_stops(stops, bc.MIN_STOPS)), len(stops))
+
+    def test_kotlin_twin_lists_the_same_schemes(self):
+        import re
+        src = (Path(__file__).resolve().parents[1]
+               / "android/app/src/main/java/app/squigmatch/android/eq/BandColours.kt").read_text(encoding="utf-8")
+        block = src[src.index("val BUILTIN_SCHEMES"):src.index("/** OKLab lightness")]
+        kt = {m.group(1): re.findall(r"#[0-9A-Fa-f]{6}", m.group(2))
+              for m in re.finditer(r'"([^"]+)" to listOf\(([^)]*)\)', block)}
+        self.assertEqual(kt, {k: list(v) for k, v in bc.BUILTIN_SCHEMES.items()})
+        self.assertEqual(list(kt), list(bc.BUILTIN_SCHEMES))
+        self.assertIn(f'const val DEFAULT_SCHEME = "{bc.DEFAULT_SCHEME}"', src)
+
+
 class RampTests(unittest.TestCase):
     def test_lightness_rises_with_frequency_rank(self):
         for name, stops in bc.BUILTIN_SCHEMES.items():
@@ -15,8 +64,8 @@ class RampTests(unittest.TestCase):
                 for n in (2, 5, 10, 12, 30):
                     ls = [bc.lightness(c) for c in bc.gradient_colours(stops, n, light)]
                     self.assertTrue(all(b > a for a, b in zip(ls, ls[1:])), (name, light, n, ls))
-                    self.assertAlmostEqual(ls[0], lo, delta=0.01)
-                    self.assertAlmostEqual(ls[-1], hi, delta=0.01)
+                    self.assertGreaterEqual(ls[0], lo - 0.01)   # warm colours are lifted out of brown
+                    self.assertGreaterEqual(ls[-1], hi - 0.01)
                 for n in (60, 100):                    # tiny steps: monotonic within 8-bit rounding
                     ls = [bc.lightness(c) for c in bc.gradient_colours(stops, n, light)]
                     self.assertTrue(all(b > a - 0.004 for a, b in zip(ls, ls[1:])), (name, light, n))
@@ -70,7 +119,7 @@ class RampTests(unittest.TestCase):
             for c in bc.gradient_colours(stops, 12, False):
                 self.assertGreater(bc.lightness(c) - dark_card, 0.3)
             for c in bc.gradient_colours(stops, 12, True):
-                self.assertGreater(light_card - bc.lightness(c), 0.2)
+                self.assertGreater(light_card - bc.lightness(c), 0.12)   # warm yellows are lifted out of brown
 
     def test_badge_ink(self):
         self.assertEqual(bc.ink_for("#FFFFFF"), bc.INK_DARK)
