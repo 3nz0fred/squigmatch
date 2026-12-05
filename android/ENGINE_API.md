@@ -127,6 +127,58 @@ Attribution to show in the app (both indexes are used under their licences): "On
 and OPRA (CC BY-SA 4.0)", with the links `https://github.com/jaakkopasanen/AutoEq` and
 `https://github.com/opra-project/OPRA`.
 
+## Compare (many curves on one graph)
+One comparison for the whole app (not per kind); the maths is `squigmatch/compare.py` (spec:
+`docs/plans/squig-compare.md`). Errors are raised with a message for people, like everywhere else. `cap` is the
+Android soft limit: pass `10` and the engine refuses a new curve beyond it (`ValueError`); leave it out (`None`) and
+there is no limit. An already-listed curve is never refused, and every call that returns the list takes `cap` only to
+echo it back as `cap` in the result.
+
+A curve (`curves[i]` of `cmp_get`) is `{"id", "kind": "measurement"|"target"|"local", "label", "colour": "#RRGGBB",
+"offset_db", "hidden", "pinned", "rig", "base_url", "model", "variant", "file", "name", "reviewer", "url",
+"loaded": bool, "channels": n files, "channels_available": true when a left and a right file exist}`. Colours are
+taken from a 10-colour palette (`palette` in `cmp_get`, first unused). `cmp_get` also returns `"norm":
+{"mode": "band"|"hz"|"phon", "hz": 500, "phon": 60}` (`band` = the 300-3000 Hz mean is 0 dB, the default; `hz` = 0 dB
+around that frequency; `phon` = squig.link's loudness match, levels land near the phon value), `"baseline_id"`,
+`"smoothing_oct"` (`0` or `1/24`, `1/12`, `1/6`, `1/3`; display only), `"channel"` (`"avg"` = linear-amplitude mean of
+left, right and seatings, `"L"`, `"R"`), `"count"`, `"cap"`, `"channels_available"` (any curve has both channels: enable
+the channel switch), `"smoothings"`, `"norm_hz_range"`, `"norm_phon_range"`, `"offset_range"`.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `cmp_get(cap=None)` | JSON state (above) | |
+| `cmp_add(kind, entry_key, variant=0, cap=None)` | JSON state | *blocking* (downloads; the 30-day cache applies). `entry_key` is JSON `{"id": n}` (a `search` / `browse` id) or `{"base_url", "model", "rig"}`. `variant` is an index into the entry's variants. Raises `ValueError` at the cap or for an unknown entry. |
+| `cmp_add_target(target_id, kind="iem", cap=None)` | JSON state | *blocking*. `target_id` is an id from `target_curves(kind)`, or the JSON reference a profile stores (`{"name", "reviewer", "rig", "base_url", "url"}`). Drawn dashed. |
+| `cmp_add_local(name, text, cap=None)` | JSON state | The text of a REW / squig `.txt` / `.csv` (as `load_local`). Raises `ValueError` if it isn't a frequency response. Local curves cannot be shared or restored from a saved set. |
+| `cmp_set(patch_json, cap=None)` | JSON state | Any subset of `{"norm": {"mode", "hz" 20-20000, "phon" 10-100}, "baseline_id": id or null, "smoothing_oct", "channel", "curves": {id: {"colour", "offset_db" (±60), "hidden", "pinned", "label"}}}`. Nothing changes if any part is invalid (`ValueError`). Variant changes are `cmp_remove` + `cmp_add`. |
+| `cmp_remove(curve_id, cap=None)` | JSON state | Removing the baseline curve clears the baseline. |
+| `cmp_clear(keep_pinned=True, cap=None)` | JSON state | |
+| `cmp_render(points=256, cap=None)` | JSON render result (below) | Fast (no network). With `cap`, only the first `cap` curves are drawn and `truncated` counts the rest. |
+| `cmp_share()` | JSON `{"code": "sm1:...", "squig_link": url or null}` | `code` always round-trips the whole comparison (curves with site, variant, colour, offset, pin, plus the settings) and needs no server. `squig_link` (`<site>/?share=Name_1,Name_2`, what a squig.link graph opens) is only given when every measurement is from one site; a file name that really contains `_` is ambiguous on squig sites. |
+| `cmp_import_share(text, mode="replace", cap=None)` | JSON `{"notes": [...], "state": cmp_get()}` | *blocking* (downloads every curve, six at a time). `text` is a `sm1:` code or a squig link with `?share=` (names are looked up in the loaded index, so load the index first; a link's targets are not resolved). `mode` `"replace"` or `"add"` (adds the curves only). Curves that fail to download stay listed (`loaded: false`, in `missing` when rendering) with a note. `ValueError` for text that is neither, or damaged. |
+| `cmp_csv()` | JSON `{"name", "text"}` | Header `frequency_hz,<label>...`, 479 rows at 1/48 octave from 20 Hz, visible curves only, as drawn (normalised, smoothed, offset, baseline applied). |
+| `cmp_sets_list()` | JSON list `[{"id", "name", "created", "updated", "curves"}]` | Newest first. Stored in `compare-sets.json`; a damaged file is moved to `.bak`. |
+| `cmp_sets_save(name)` | JSON row | The same name (any case) replaces that set. |
+| `cmp_sets_load(set_id, cap=None)` | JSON `{"notes", "state"}` | *blocking*. Replaces the comparison. |
+| `cmp_sets_delete(set_id)` | JSON list (as `cmp_sets_list`) | |
+| `cmp_to_match(curve_id, kind, side)` | JSON state of `kind` | Loads the curve on that side of Match like a normal load (a target curve only as `"target"`; a measurement found in the index keeps its variant list). The comparison is unchanged. |
+
+`cmp_render` result:
+```
+{"freqs": [20.0, ..., 20000.0],                  // `points` log-spaced values
+ "series": [{"id": "a1b2c3d4", "label": "Kiwi Ears Performer 8s — Rev", "colour": "#E4572E", "dashed": false,
+             "kind": "measurement", "db": [0.12, ...], "hidden": false, "pinned": false, "rig": "711",
+             "offset_db": 0.0, "channels_available": true,
+             "imbalance": {"flag": true, "worst_db": 3.0, "lo_hz": 301.0, "hi_hz": 2990.0, "score": 9.6} | null}],
+ "y_range": [-15.0, 15.0], "y_center": 0.0,       // y_center is the phon value in phon mode (and 0 with a baseline)
+ "baseline_id": null,
+ "rig_warning": "",                                // text when the curves are from different rigs
+ "rig_target": "711", "missing": [], "truncated": 0}
+```
+`imbalance.flag` is CrinGraph's "!" (show it next to the label); `worst_db` is the mean left-right difference over the
+worst region (`lo_hz`..`hi_hz`). Curves from different rigs are converted to the first (or the baseline's) rig only when a
+711/5128 compensation curve is installed; otherwise they are drawn as measured and `rig_warning` says so.
+
 ## Device EQ (hardware PEQ over USB)
 The EQ stored inside USB DACs and dongles (`squigmatch/hwpeq/`, spec `docs/device-peq.md`). Kotlin owns the USB
 connection: `device/UsbHidTransport.kt` (`UsbHidTransport(UsbManager, UsbDevice)`, needs USB permission) offers

@@ -49,6 +49,8 @@ class BridgeTests(unittest.TestCase):
         b = self.bridge
         b.load_index("iem")
         k = b._kind("iem")
+        b.cmp_clear(False)
+        k.curve_index = []
         for side in ("source", "target"):  # a clean slate for each test
             k.session.sides[side] = type(k.session.sides[side])()
         k.session.filters, k.session.result = [], None
@@ -410,6 +412,230 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((st["kind"], st["noun"], st["index_count"]), ("headphone", "headphone", 0))
         with self.assertRaises(ValueError):
             self.bridge.state("speaker")
+
+    # ---------------------------------------------------------------------------------------- Compare
+    def cmp_add(self, text, variant=0, cap=None):
+        return json.loads(self.bridge.cmp_add("iem", json.dumps({"id": self.hit(text)["id"]}), variant, cap))
+
+    def with_channels(self):
+        """download_measurement that also keeps a left and a right file (right 3 dB lower in the mids)."""
+        import numpy as np
+        from squigmatch.dsp import FREQ_GRID
+        T = self.T
+
+        def download(e, variant=None, use_cache=True):
+            m = T.fake_download(e, variant, use_cache)
+            right = m.spl - np.where((FREQ_GRID >= 300) & (FREQ_GRID <= 3000), 3.0, 0.0)
+            m.channels_db, m.channel_names = [m.spl.copy(), right], ["L", "R"]
+            return m
+        return mock.patch.object(self.bridge._ctx["squig"], "download_measurement", download)
+
+    def test_compare_add_render_set_remove(self):
+        b = self.bridge
+        self.assertEqual(json.loads(b.cmp_get())["count"], 0)
+        st = self.cmp_add("performer")
+        st = self.cmp_add("monarch", variant=1)
+        self.assertEqual(st["count"], 2)
+        rows = st["curves"]
+        self.assertEqual(rows[1]["variant"], "mode: rumble")
+        self.assertEqual(rows[0]["colour"], st["palette"][0])
+        self.assertNotEqual(rows[0]["colour"], rows[1]["colour"])
+        self.assertTrue(all(r["loaded"] for r in rows))
+        self.assertEqual(self.cmp_add("performer")["count"], 2)              # the same curve is not added twice
+        r = json.loads(b.cmp_render(64))
+        self.assertEqual((len(r["freqs"]), [len(s["db"]) for s in r["series"]]), (64, [64, 64]))
+        self.assertEqual({s["id"] for s in r["series"]}, {x["id"] for x in rows})
+        self.assertIsNone(r["series"][0]["imbalance"])
+        self.assertEqual((r["rig_warning"], r["missing"], r["truncated"]), ("", [], 0))
+        first, second = rows[0]["id"], rows[1]["id"]
+        st = json.loads(b.cmp_set(json.dumps({"baseline_id": first, "smoothing_oct": 1 / 6, "channel": "L",
+                                              "norm": {"mode": "hz", "hz": 1000},
+                                              "curves": {second: {"offset_db": 2, "hidden": True, "colour": "#102030"}}})))
+        self.assertEqual((st["baseline_id"], st["norm"]["mode"], st["channel"]), (first, "hz", "L"))
+        self.assertEqual(st["curves"][1]["colour"], "#102030")
+        r = json.loads(b.cmp_render(32))
+        self.assertTrue(all(abs(v) < 1e-9 for v in r["series"][0]["db"]))     # the baseline is the 0 dB line
+        self.assertTrue(r["series"][1]["hidden"])
+        with self.assertRaises(ValueError):
+            b.cmp_set(json.dumps({"channel": "mono"}))
+        with self.assertRaises(ValueError):
+            b.cmp_set(json.dumps({"baseline_id": "nope"}))
+        self.assertEqual(json.loads(b.cmp_remove(first))["baseline_id"], None)
+        self.assertEqual(json.loads(b.cmp_clear(False))["count"], 0)
+
+    def test_compare_cap_is_enforced_only_when_given(self):
+        b = self.bridge
+        self.cmp_add("performer", cap=2)
+        self.cmp_add("monarch", cap=2)
+        with self.assertRaisesRegex(ValueError, "up to 2 curves"):
+            self.cmp_add("hexa", cap=2)
+        self.assertEqual(self.cmp_add("hexa")["count"], 3)                    # no cap given: no limit
+        self.assertEqual(self.cmp_add("performer", cap=2)["count"], 3)         # already there: nothing to refuse
+        r = json.loads(b.cmp_render(16, 2))
+        self.assertEqual((len(r["series"]), r["truncated"]), (2, 1))
+        self.assertEqual(len(json.loads(b.cmp_render(16))["series"]), 3)
+        self.assertEqual(json.loads(b.cmp_get(10))["cap"], 10)
+
+    def test_compare_pinned_curves_survive_a_clear(self):
+        b = self.bridge
+        a = self.cmp_add("performer")["curves"][0]["id"]
+        self.cmp_add("monarch")
+        b.cmp_set(json.dumps({"curves": {a: {"pinned": True}}}))
+        st = json.loads(b.cmp_clear(True))
+        self.assertEqual([c["id"] for c in st["curves"]], [a])
+
+    def test_compare_channels_and_imbalance(self):
+        b = self.bridge
+        with self.with_channels():
+            st = self.cmp_add("performer")
+        self.assertTrue(st["channels_available"])
+        self.assertEqual(st["curves"][0]["channels"], 2)
+        s0 = json.loads(b.cmp_render(64))["series"][0]
+        self.assertTrue(s0["channels_available"])
+        self.assertTrue(s0["imbalance"]["flag"])                                # 3 dB over 300-3000 Hz
+        b.cmp_set(json.dumps({"channel": "L"}))
+        left = json.loads(b.cmp_render(64))["series"][0]["db"]
+        b.cmp_set(json.dumps({"channel": "R"}))
+        right = json.loads(b.cmp_render(64))["series"][0]["db"]
+        self.assertGreater(max(abs(x - y) for x, y in zip(left, right)), 0.5)
+
+    def test_compare_share_code_and_squig_link_round_trip(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        self.cmp_add("monarch", variant=1)
+        before = json.loads(b.cmp_get())
+        b.cmp_set(json.dumps({"curves": {before["curves"][0]["id"]: {"offset_db": 1.5, "pinned": True}},
+                              "norm": {"mode": "phon", "phon": 65}}))
+        before = json.loads(b.cmp_get())
+        share = json.loads(b.cmp_share())
+        self.assertTrue(share["code"].startswith("sm1:"))
+        self.assertEqual(share["squig_link"], "https://rev.test/?share=Kiwi_Ears_Performer_8s_Default,"
+                                              "ThieAudio_Monarch_MkIV_mode:_rumble")
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_import_share(share["code"]))
+        self.assertEqual(out["notes"], [])
+        after = out["state"]
+        strip = lambda st: [{k: v for k, v in c.items() if k != "label"} for c in st["curves"]]
+        self.assertEqual(strip(after), strip(before))
+        self.assertEqual((after["norm"], after["baseline_id"]), (before["norm"], before["baseline_id"]))
+        # a squig link finds the same curves through the loaded index (new ids, defaults for everything else)
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_import_share(share["squig_link"]))
+        self.assertEqual([c["model"] for c in out["state"]["curves"]], ["Kiwi Ears Performer 8s", "ThieAudio Monarch MkIV"])
+        self.assertEqual(out["state"]["curves"][1]["variant"], "mode: rumble")
+        # "add" keeps what is there; unknown names are reported, not fatal
+        out = json.loads(b.cmp_import_share(share["squig_link"] + ",Nothing_Like_This", mode="add"))
+        self.assertEqual(out["state"]["count"], 2)
+        self.assertEqual(len(out["notes"]), 1)
+        self.assertIn("Nothing Like This", out["notes"][0])
+        for bad in ("hello", "sm1:@@@", "https://rev.test/?share=Nothing"):
+            with self.assertRaises(ValueError):
+                b.cmp_import_share(bad)
+
+    def test_compare_no_squig_link_across_sites(self):
+        self.cmp_add("performer")
+        self.cmp_add("hexa")                                                   # another reviewer's site
+        share = json.loads(self.bridge.cmp_share())
+        self.assertIsNone(share["squig_link"])
+        self.assertTrue(share["code"].startswith("sm1:"))
+
+    def test_compare_cross_rig_warning(self):
+        self.cmp_add("performer")
+        self.cmp_add("z1r")
+        r = json.loads(self.bridge.cmp_render(32))
+        self.assertIn("5128", r["rig_warning"])
+        self.assertIn("711", r["rig_warning"])
+
+    def test_compare_csv(self):
+        self.cmp_add("performer")
+        self.cmp_add("monarch")
+        out = json.loads(self.bridge.cmp_csv())
+        lines = out["text"].splitlines()
+        self.assertTrue(out["name"].endswith(".csv"))
+        self.assertEqual(lines[0].split(",")[0], "frequency_hz")
+        self.assertEqual(len(lines), 480)
+
+    def test_compare_saved_sets(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        self.cmp_add("monarch")
+        b.cmp_set(json.dumps({"smoothing_oct": 1 / 12}))
+        row = json.loads(b.cmp_sets_save("Two IEMs"))
+        self.assertEqual((row["name"], row["curves"]), ("Two IEMs", 2))
+        self.assertEqual([r["name"] for r in json.loads(b.cmp_sets_list())], ["Two IEMs"])
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_sets_load(row["id"]))
+        self.assertEqual((out["state"]["count"], out["state"]["smoothing_oct"], out["notes"]), (2, 1 / 12, []))
+        self.assertTrue(all(c["loaded"] for c in out["state"]["curves"]))
+        with self.assertRaises(ValueError):
+            b.cmp_sets_load("missing")
+        self.assertEqual(json.loads(b.cmp_sets_delete(row["id"])), [])
+
+    def test_compare_failed_download_is_kept_as_missing(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        code = json.loads(b.cmp_share())["code"]
+        b.cmp_clear(False)
+
+        def broken(e, variant=None, use_cache=True):
+            raise FileNotFoundError("gone")
+        with mock.patch.object(b._ctx["squig"], "download_measurement", broken):
+            out = json.loads(b.cmp_import_share(code))
+        self.assertEqual(len(out["notes"]), 1)
+        self.assertIn("gone", out["notes"][0])
+        self.assertFalse(out["state"]["curves"][0]["loaded"])
+        r = json.loads(b.cmp_render(16))
+        self.assertEqual((r["series"], len(r["missing"])), ([], 1))
+
+    def test_compare_local_file_and_target_curve(self):
+        import numpy as np
+        from squigmatch import measurements, target_curves as tc
+        from squigmatch.dsp import FREQ_GRID
+        from tests.util import fr_text, iem_like_curve
+        b, k = self.bridge, self.bridge._kind("iem")
+        st = json.loads(b.cmp_add_local("my file.txt", fr_text(FREQ_GRID, iem_like_curve(5))))
+        self.assertEqual((st["curves"][0]["kind"], st["curves"][0]["name"], st["curves"][0]["rig"]), ("local", "my file", "unknown"))
+        with self.assertRaises(ValueError):
+            b.cmp_add_local("bad.txt", "not a frequency response")
+        curve = {"name": "Harman IE 2019v2", "reviewer": "Rev", "rig": "711", "category": "standard",
+                 "base_url": "https://rev.test/data/", "url": "https://rev.test/data/Harman.txt"}
+        target = measurements.Measurement(spl=iem_like_curve(9), valid=np.ones(FREQ_GRID.size, bool), label="Harman target — Rev",
+                                          model=curve["name"], reviewer="Rev", rig="711", base_url=curve["base_url"], file="Harman.txt")
+        k.curve_index = [curve]
+        with mock.patch.object(tc, "download_curve", lambda c, use_cache=True: target):
+            st = json.loads(b.cmp_add_target(0, "iem"))
+            with self.assertRaises(ValueError):
+                b.cmp_add_target(5, "iem")
+            self.assertEqual(json.loads(b.cmp_add_target(json.dumps({"name": "Harman IE 2019v2", "reviewer": "Rev", "rig": "711",
+                                                                    "base_url": "https://rev.test/data/", "url": ""})))["count"], 2)
+        tgt = next(c for c in st["curves"] if c["kind"] == "target")
+        r = json.loads(b.cmp_render(32))
+        self.assertEqual([s["dashed"] for s in r["series"]], [False, True])
+        self.assertNotEqual(tgt["colour"], st["curves"][0]["colour"])
+        with self.assertRaisesRegex(ValueError, "only be the target"):
+            b.cmp_to_match(tgt["id"], "iem", "source")
+        out = json.loads(b.cmp_to_match(tgt["id"], "iem", "target"))
+        self.assertTrue(out["sides"]["target"]["loaded"])
+        self.assertIn("Harman", out["sides"]["target"]["describe"])
+        self.assertIsNotNone(out["settings"]["target_curve"])
+
+    def test_compare_to_match_fills_the_side_like_a_normal_load(self):
+        b = self.bridge
+        a = self.cmp_add("performer")["curves"][0]["id"]
+        m = self.cmp_add("monarch", variant=1)["curves"][1]["id"]
+        st = json.loads(b.cmp_to_match(a, "iem", "source"))
+        self.assertTrue(st["sides"]["source"]["loaded"])
+        self.assertEqual(st["sides"]["source"]["describe"], "Kiwi Ears Performer 8s by Rev (711)")
+        self.assertEqual(st["sides"]["source"]["variants"], ["Default"])
+        st = json.loads(b.cmp_to_match(m, "iem", "target"))
+        self.assertEqual(st["sides"]["target"]["variants"], ["mode: standard", "mode: rumble"])
+        self.assertEqual(st["sides"]["target"]["variant"], 1)
+        self.assertIn("rumble", st["sides"]["target"]["describe"])
+        self.assertEqual(json.loads(b.cmp_get())["count"], 2)                   # the comparison is untouched
+        with self.assertRaises(ValueError):
+            b.cmp_to_match("nope", "iem", "source")
+        with self.assertRaises(ValueError):
+            b.cmp_to_match(a, "iem", "middle")
 
 
 class FakeJavaTransport:

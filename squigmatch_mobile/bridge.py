@@ -54,7 +54,8 @@ def start(home: str) -> None:
     device_list = devices.load_devices()
     kinds = {k: _Kind(sm.Session(k, lib, device_list)) for k in squig.KINDS}
     freqs = np.geomspace(F_LO, F_HI, N_POINTS)
-    _ctx = {"kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer,
+    cmp_session = sm.CompareSession({k: v.session for k, v in kinds.items()})
+    _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer,
             "version": __version__, "devices": device_list, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
 
@@ -408,6 +409,205 @@ def _load_curve(k: _Kind, ref=None, curve=None) -> str:
         cleared = k.session.set_target_curve(curve, m)
     k.message = f"Target loaded: {curve['name']}." + ("\nThe previous EQ was for another pair: fit again." if cleared else "")
     return state(k.session.kind)
+
+
+# ---------------------------------------------------------------------------------------------- compare
+# One comparison for the whole app (not per kind): squigmatch/compare.py does the maths, session.CompareSession holds
+# the list. Errors are raised (ValueError / FileNotFoundError) with a message for people, like everywhere else.
+def _cmp():
+    if _ctx is None:
+        raise RuntimeError("bridge.start(home) must be called first")
+    return _ctx["cmp"], _ctx["cmp_lock"]
+
+
+def _cmp_state(cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.state(None if cap is None else int(cap)))
+
+
+def cmp_get(cap=None) -> str:
+    """The comparison: JSON `{"curves": [...], "norm", "baseline_id", "smoothing_oct", "channel", "count", "cap", ...}`."""
+    return _cmp_state(cap)
+
+
+def cmp_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
+    """Add one variant of an index entry. `entry_key` is JSON `{"id": n}` (a search / browse id) or
+    `{"base_url", "model", "rig"}`. *Blocking* (downloads, cached 30 days). Raises ValueError at the cap. Returns cmp_get()."""
+    k = _kind(kind)
+    key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    with k.lock:
+        index = k.session.index
+        if "id" in key:
+            if not 0 <= int(key["id"]) < len(index):
+                raise ValueError(f"no {k.session.noun} with id {key['id']} (the index may have been rebuilt; search again)")
+            entry, variant = index[int(key["id"])], int(variant)
+        else:
+            from squigmatch import compare
+            found = compare.find_entry(index, compare.CurveRef(id="x", base_url=str(key.get("base_url", "")),
+                                                              model=str(key.get("model", "")), rig=str(key.get("rig", ""))))
+            if found is None:
+                raise ValueError(f"{key.get('model', 'That item')} is not in the loaded index.")
+            entry, variant = found[0], int(variant)
+    variant = max(0, min(variant, len(entry["variants"]) - 1))
+    k.message = f"Downloading {entry['model']}…"
+    m = k.session.download(entry, variant)[0][0]   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_measurement(m, entry, cap)
+    k.message = f"Added {m.label}."
+    return _cmp_state(cap)
+
+
+def cmp_add_target(target_id, kind: str = "iem", cap=None) -> str:
+    """Add a target curve: `target_id` is an id from `target_curves(kind)` or JSON `{"name", "reviewer", "rig",
+    "base_url", "url"}` (a saved reference). *Blocking*. Returns cmp_get(). Drawn dashed."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    if isinstance(target_id, str) and target_id.strip().startswith("{"):
+        ref = _ctx["sm"].clean_curve_ref(json.loads(target_id))
+        if ref is None:
+            raise ValueError("The target curve reference is damaged.")
+        with k.lock:
+            if not k.curve_index:
+                k.curve_index = tc.load_cached(k.session.kind, max_age_s=float("inf")) or []
+            curve = (tc.find_curve(k.curve_index, ref["name"], ref["rig"] or None, ref["base_url"] or None)
+                     or tc.curve_from_saved(ref["name"], ref["reviewer"], ref["rig"], ref["base_url"], k.session.kind, ref["url"]))
+    else:
+        with k.lock:
+            if not 0 <= int(target_id) < len(k.curve_index):
+                raise ValueError("That target curve is no longer in the list; open the list again.")
+            curve = k.curve_index[int(target_id)]
+    k.message = f"Downloading target curve {curve['name']}…"
+    m = tc.download_curve(curve)   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_target(curve, m, cap)
+    return _cmp_state(cap)
+
+
+def cmp_add_local(name: str, text: str, cap=None) -> str:
+    """Add the text of a REW / squig style `.txt` / `.csv` file (the same text `load_local` takes). Raises ValueError
+    when it is not a frequency response. Local curves cannot be shared and are lost when a saved set is loaded elsewhere."""
+    import hashlib
+    stem = os.path.splitext(os.path.basename(str(name).strip()))[0] or "Imported file"
+    text = str(text).lstrip("﻿")
+    tag = f"imported:{stem}:{hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest()[:12]}"
+    m = _ctx["squig"].local_measurement_from_text(text, stem, tag)
+    cs, lock = _cmp()
+    with lock:
+        cs.add_local(m, cap)
+    return _cmp_state(cap)
+
+
+def cmp_set(patch_json, cap=None) -> str:
+    """Change settings and/or curves: `{"norm": {"mode": "band"|"hz"|"phon", "hz", "phon"}, "baseline_id": id|null,
+    "smoothing_oct": 0|1/24|1/12|1/6|1/3, "channel": "avg"|"L"|"R", "curves": {id: {"colour": "#RRGGBB",
+    "offset_db", "hidden", "pinned", "label"}}}`. Any subset; nothing changes if any part is invalid (ValueError)."""
+    cs, lock = _cmp()
+    patch = json.loads(patch_json) if isinstance(patch_json, str) else dict(patch_json)
+    with lock:
+        cs.patch(patch)
+    return _cmp_state(cap)
+
+
+def cmp_remove(curve_id: str, cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.remove(str(curve_id))
+    return _cmp_state(cap)
+
+
+def cmp_clear(keep_pinned: bool = True, cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.clear(bool(keep_pinned))
+    return _cmp_state(cap)
+
+
+def cmp_render(points: int = 256, cap=None) -> str:
+    """The graph data: `{"freqs", "series": [{"id", "label", "colour", "dashed", "kind", "db", "hidden", "pinned",
+    "rig", "offset_db", "channels_available", "imbalance"}], "y_range", "y_center", "baseline_id", "rig_warning",
+    "rig_target", "missing", "truncated"}`; every curve on `points` log-spaced frequencies (20 Hz - 20 kHz)."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.render(max(2, int(points)), None if cap is None else int(cap)))
+
+
+def cmp_share() -> str:
+    """JSON `{"code": "sm1:...", "squig_link": url | null}`: the code always works in SquigMatch; the link only
+    when every measurement is from one squig site."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.share())
+
+
+def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
+    """Open a SquigMatch code or a squig.link `?share=` link. *Blocking* (downloads every curve). `mode` "replace"
+    makes it the comparison, "add" adds its curves to the current one. Returns JSON `{"notes": [...], "state": cmp_get()}`;
+    curves that could not be found or downloaded are listed in notes. Raises ValueError for text that is neither."""
+    if mode not in ("replace", "add"):
+        raise ValueError(f"unknown mode {mode!r}")
+    cs, lock = _cmp()
+    with lock:
+        cset, notes = cs.parse_share(text)
+    got, failed = cs.fetch_all(cset.curves)   # blocking, no lock held
+    with lock:
+        notes += cs.install(cset, got, failed, None if cap is None else int(cap), mode == "replace")
+        return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
+
+
+def cmp_csv() -> str:
+    """JSON `{"name", "text"}`: the visible curves as the graph shows them, on a 1/48-octave grid (479 rows)."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump({"name": "SquigMatch comparison.csv", "text": cs.csv()})
+
+
+def cmp_sets_list() -> str:
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.sets_list())
+
+
+def cmp_sets_save(name: str) -> str:
+    """Save the current comparison under `name` (the same name replaces it). Returns the list row."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.sets_save(name))
+
+
+def cmp_sets_load(set_id: str, cap=None) -> str:
+    """Replace the comparison with a saved set. *Blocking* (downloads). Returns like cmp_import_share."""
+    cs, lock = _cmp()
+    with lock:
+        cset = cs.store.load(str(set_id))
+        notes = [f"'{c.label or c.name}' was a local file and is not in the saved set." for c in cset.curves if c.kind == "local"]
+        cset.curves = [c for c in cset.curves if c.kind != "local"]
+        if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+            cset.baseline_id = None
+    got, failed = cs.fetch_all(cset.curves)
+    with lock:
+        notes += cs.install(cset, got, failed, None if cap is None else int(cap), True)
+        return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
+
+
+def cmp_sets_delete(set_id: str) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.sets_delete(str(set_id))
+        return _dump(cs.sets_list())
+
+
+def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
+    """Put curve `curve_id` on `side` of the `kind` Match session (a target curve only as the target). Returns
+    `state(kind)`; ValueError if it cannot go there."""
+    k = _kind(kind)
+    _check_side(side)
+    cs, lock = _cmp()
+    with lock, k.lock:
+        out = cs.to_match(str(curve_id), kind, side)
+    return _done(k, f"{side.title()} loaded." + ("\nThe previous EQ was for another pair: fit again." if out["cleared"] else ""))
 
 
 # ---------------------------------------------------------------------------------------------- fitting
