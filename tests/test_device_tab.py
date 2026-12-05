@@ -93,6 +93,24 @@ class DeviceTabTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_send_editor_eq_previews_with_device_and_explains_without(self):
+        self._check("""
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            ed = w.eq_editor
+            ed.model.reset(); ed.model.add(2000.0, "PK", 4.0, 1.5)
+            plans = auto_fit_dialog("cancel")
+            tab.send_editor_eq()
+            wait_for(lambda: len(plans) == 1 and not tab.busy)
+            assert "Nothing was written" in tab.status_lbl.text(), tab.status_lbl.text()
+            w2, tab2, _ = make([])
+            tab2.refresh(); app.processEvents()
+            assert tab2.info() is None
+            tab2.send_editor_eq()
+            assert "ready to write" in tab2.status_lbl.text() and len(plans) == 1
+            print("OK")
+        """)
+
     def test_write_editor_to_slot_after_fit_preview(self):
         self._check("""
             w, tab, sim = make([entry(KA15)])

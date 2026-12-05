@@ -1456,6 +1456,16 @@ class DeviceTab(QWidget):
     def write_editor(self) -> None:
         self._write(self.eq_editor.model, "the EQ editor's EQ")
 
+    def send_editor_eq(self) -> None:
+        """Entry point for the Preset library's Send to DAC: the editor already holds the EQ. With a supported device
+        this is the usual Write flow (fit preview, confirm, write, read back); without one it only says where the EQ is."""
+        info = self.info()
+        if info is None or not info.supported:
+            self.status("The EQ is in the EQ editor, ready to write. Connect a supported device, "
+                        "then press Write to slot.")
+            return
+        self.write_editor()
+
     def write_fit(self, kind: str) -> None:
         ws = self.workspaces.get(kind)
         filters = ws.active_filters() if ws is not None else []

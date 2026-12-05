@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Preset library: "Send to DAC…" loads the selected preset into the EQ editor (one undo step), switches to Device EQ and
+  starts the usual write (fit preview, confirm, write, read back). With no supported device it says the EQ is in the
+  editor ready to write. It replaces the disabled "Write to USER slot".
+
 ## [9.0.4] - 2026-12-05
 
 ### Added
