@@ -126,6 +126,15 @@ fun EqEditorScreen(
     var confirmClear by remember { mutableStateOf(false) }
     val enabled = eq.enabledCount
 
+    // Import file...: an APO / AutoEQ text file into the editor (the Windows editor's Import file).
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { runCatching { app.squigmatch.android.ui.readPickedFile(context, uri) }.getOrNull() }
+            if (file == null) vm.say("Could not read that file.") else vm.importFile(file.first, file.second)
+        }
+    }
+
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val file = pending
         pending = null
@@ -229,6 +238,11 @@ fun EqEditorScreen(
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Import file…") },
+                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
                             )
                             DropdownMenuItem(
                                 text = { Text("Save as preset…") },

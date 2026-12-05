@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android: the EQ editor's menu has "Import file…" (an Equalizer APO / AutoEQ text file), like the PC editor.
+
 ## [9.0.4] - 2026-12-05
 
 ### Added

@@ -262,6 +262,16 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Replaces the EQ with the one in a picked file ([name] is the file's name, for the message). */
+    fun importFile(name: String, text: String) {
+        if (text.isBlank()) return say("$name is empty.")
+        viewModelScope.launch {
+            val doc = bridge { it.eqFromText(text) } ?: return@launch
+            if (doc.bands.isEmpty() && doc.preamp == 0.0) return@launch say("No EQ filters found in $name.")
+            loadDocument(doc, "Imported $name.")
+        }
+    }
+
     /**
      * Loads a preset's EQ (one undo step). A preset with more bands than the editor holds keeps its
      * [MAX_BANDS] strongest, and the message says how many were dropped. [savedCopy] adds a note that
