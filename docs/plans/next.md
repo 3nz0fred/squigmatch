@@ -48,6 +48,14 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
        - all-zero silence routing on some phones;
        - untuned timeouts.
 
+   - **Python/Windows agent: FINISHED.** Branch `worktree-agent-a387e1b1cb1b4628b`, commit 7b0e007, not merged. pytest gave 732 passed / 71 skipped, with 31 new tests in `test_hwpeq_gaia.py`.
+     - New files: `hwpeq/bluetooth.py` (identify_bluetooth, info_from_key_fields), `gaia1.py`, `gaia3.py`, `bt_windows.py`. Windows connections stay pooled for 20 s; Bluetooth devices are shown in `ui/device_tab.py`.
+     - `service.fit_fixed`: a fixed-band gain fit for the BTR17. `compare_eq` gets gain_tol and fc_rel_tol.
+     - PyInstaller hidden imports for bleak and winrt; the requirements are pinned.
+     - **Merge note:** the Android bridge `_hw_info` calls `identify_bluetooth(product, address)`, while this agent suggests `info_from_key_fields(d)`. Both work if the JSON carries `address`; prefer `info_from_key_fields` after merging.
+     - **Unverified:** the BTR17 one-byte reply payloads (get_eq_set, band count, set_eq_set) and the Windows UI look. A full exe build hasn't been run.
+     - Merge order: Python 7b0e007 first, then Android 6f28c99. Expect CHANGELOG conflicts; keep both sides.
+
    On resume:
    - Check each branch (`git log beta..<branch>`). If an agent died partway, finish its work from the brief.
    - Review, merge Python first, then Android, and run all the tests plus `:app:lintVitalAnalyzeRelease`.
