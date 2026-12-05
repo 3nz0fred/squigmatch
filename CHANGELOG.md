@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.0.5] - 2026-12-05
+
 ### Upgrading on Windows
 - Copies at 9.0.2 or earlier can hang on a blank console window when they update themselves (fixed in 9.0.3: the
   replacement step now runs without a console). If yours does, close it and run the new `SquigMatch-Setup.exe` once;
@@ -614,7 +616,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.4...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.5...HEAD
+[9.0.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.5
 [9.0.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.4
 [9.0.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.3
 [9.0.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.2
