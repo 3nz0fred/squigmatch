@@ -106,6 +106,8 @@ data class DeviceUi(
     val message: String? = null,
     /** Text for the screen to put on the clipboard (once), then [DeviceViewModel.clipboardDone]. */
     val clipboardOut: String? = null,
+    /** The finished "Dump for support" text, shown in a sheet until dismissed. */
+    val dump: String? = null,
     val undo: UndoStack = UndoStack(),
 ) {
     val visible: List<AttachedDevice> get() = if (showAll) devices else devices.filter { it.audio }
@@ -433,6 +435,42 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             if (text != null) _ui.update { it.copy(clipboardOut = text) }
         }
     }
+
+    /**
+     * "Dump for support": a read-only probe of the selected device, supported or not. [operate] refuses unsupported
+     * devices (it only serves EQ operations), so this opens the transport itself; nothing is ever written.
+     */
+    fun dumpForSupport() {
+        val d = _ui.value.device ?: return
+        if (!d.permitted) return requestPermission(d)
+        viewModelScope.launch {
+            lock.withLock {
+                _ui.update { it.copy(busy = "Reading the device for support…") }
+                try {
+                    val info = d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }
+                    val probe = withContext(Dispatchers.IO) {
+                        val t = UsbHidTransport(usb, d.usb)
+                        try {
+                            val descriptor = t.reportDescriptor()?.let { java.util.Base64.getEncoder().encodeToString(it) }.orEmpty()
+                            Engine.get(getApplication()).hwProbe(t, info, descriptor)
+                        } finally {
+                            runCatching { t.close() }
+                        }
+                    }
+                    _ui.update { it.copy(dump = probe.text) }
+                } catch (e: Exception) {
+                    say(e.message ?: "Something went wrong.")
+                } finally {
+                    _ui.update { it.copy(busy = null) }
+                }
+            }
+        }
+    }
+
+    /** Puts a finished dump on the clipboard (the screen does the copying). */
+    fun copyDump() = _ui.update { u -> u.dump?.let { u.copy(clipboardOut = it) } ?: u }
+
+    fun dismissDump() = _ui.update { it.copy(dump = null) }
 
     /** The EQ of the shown slot (or the last read) as Equalizer APO text, for the clipboard. */
     fun copyEq() {

@@ -9,6 +9,7 @@ import app.squigmatch.android.device.CatalogueStatusDto
 import app.squigmatch.android.device.DacSpecDto
 import app.squigmatch.android.device.HwKnownDto
 import app.squigmatch.android.device.HwPlanDto
+import app.squigmatch.android.device.HwProbeDto
 import app.squigmatch.android.presets.parseOnlineResults
 import app.squigmatch.android.presets.parsePreset
 import app.squigmatch.android.presets.parsePresetList
@@ -144,6 +145,9 @@ class Engine private constructor(private val bridge: PyObject) {
     /** Downloads the newer device list if one is due (always when [force]); up to ~15 s, so not on the main thread. */
     fun hwCatalogueRefresh(force: Boolean): CatalogueStatusDto =
         json.decodeFromString(call("hw_catalogue_refresh", force))
+    /** Read-only probe of any HID device, supported or not: the text to send for support. Blocks up to ~15 s. */
+    fun hwProbe(transport: Any, infoJson: String, descriptorB64: String): HwProbeDto =
+        json.decodeFromString(call("hw_probe", transport, infoJson, descriptorB64))
 
     /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
