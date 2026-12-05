@@ -15,6 +15,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [Unreleased]
 
 ### Added
+- Android: a Compare tab (a fifth item in the bottom bar) for squig.link-style comparisons of up to 10 curves: add IEMs, headphones, target curves or a local file by search, Browse or import; normalise by loudness, frequency or phon; baseline, smoothing and left/right/average channels (with the "!" imbalance flag); a chart that reads every curve at the touched frequency; per-curve colour, offset, pin, hide and remove; Use as source / target hands a curve to Match, and Match sides have a Compare button; share codes and squig links, saved sets, CSV export, and the last comparison is restored at start-up.
 - Compare (engine): the shared maths and the `cmp_*` bridge calls for a squig.link-style comparison of many curves.
   Left, right and seating files are now kept next to the averaged curve (fits are unchanged), the channel average is in
   linear amplitude like CrinGraph, with its left/right imbalance flag; level match by 300-3000 Hz mean, by frequency, or
