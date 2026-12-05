@@ -131,6 +131,16 @@ fun EqEditorScreen(
     val hasBands = eq.bands.isNotEmpty()
     // The editor's messages (and Undo after a hand-off replaced the EQ) show in the app's snackbar.
 
+    // Import file...: an APO / AutoEQ text file into the editor (the Windows editor's Import file).
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { runCatching { app.squigmatch.android.ui.readPickedFile(context, uri) }.getOrNull() }
+            if (file == null) vm.say("Could not read that file.") else vm.importFile(file.first, file.second)
+        }
+    }
+
+
     val graphActions = remember(vm) {
         EqGraphActions(
             onSelect = vm::select,
@@ -217,6 +227,11 @@ fun EqEditorScreen(
                                 text = { Text("Open a preset…") },
                                 leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
                                 onClick = { toolsOpen = false; onPresets() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Import file…") },
+                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
                             )
                         }
                     }

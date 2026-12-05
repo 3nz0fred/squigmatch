@@ -21,6 +21,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Preset library: "Send to DAC…" loads the selected preset into the EQ editor (one undo step), switches to Device EQ and
   starts the usual write (fit preview, confirm, write, read back). With no supported device it says the EQ is in the
   editor ready to write. It replaces the disabled "Write to USER slot".
+- Android: **Import file…** on each side card uses a REW / squig .txt or .csv measurement as the source or target, replacing the side or adding it to the side's average (it asks when the side already has something), like the PC app.
+- Android: manual stacking on each side card, matching the PC app: **+ Stack** adds the next measurement you pick to the average (same rules: no mixing rigs, no repeats, a target curve is replaced), **Stack all** loads every reviewer's measurement of the model, and the members of the average are listed with a remove button each and **Clear stack**. The curve is the median of the members, as on the PC.
+- Android: **Browse…** on each side card opens the library browser: every index entry or just My IEMs / Favourites, filtered by brand, text, tips, nozzle / mode, rig and "only models with variants", sortable, with Clear filters; picking a row loads it into that side (or adds it to the average after + Stack). It filters the index already on the phone.
+- Android: the EQ editor's menu has "Import file…" (an Equalizer APO / AutoEQ text file), like the PC editor.
 ### Changed
 - Android: the app now has a bottom bar with four labelled tabs, Match, Editor, Presets and Device, instead of five
   unlabelled icons. Each tab keeps its place while you visit another, Back goes back to where you came from (for

@@ -164,6 +164,110 @@ def swap(kind: str) -> str:
     return state(kind)
 
 
+# ---------------------------------------------------------------------------------------------- local files & stacks
+def _done(k: _Kind, text: str) -> str:
+    k.message = text
+    return state(k.session.kind)
+
+
+def load_local(kind: str, side: str, name: str, text: str, mode: str = "replace") -> str:
+    """Use the text of a REW / squig style .txt or .csv file as (part of) a side. `name` is the file's name (its
+    extension is dropped). mode "replace" makes it the whole side; "stack" adds it to the side's stack (the PC app's
+    Import file). Raises ValueError (the file isn't a frequency response; nothing added). Returns the state."""
+    import hashlib
+    k = _kind(kind)
+    _check_side(side)
+    if mode not in ("replace", "stack"):
+        raise ValueError(f"unknown mode {mode!r}")
+    stem = os.path.splitext(os.path.basename(str(name).strip()))[0] or "Imported file"
+    text = str(text).lstrip("﻿")
+    tag = f"imported:{stem}:{hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest()[:12]}"
+    m = _ctx["squig"].local_measurement_from_text(text, stem, tag)   # ValueError: too few points
+    with k.lock:
+        s = k.session
+        out = s.add_measurements(side, [m], replace=mode == "replace" or not s.loaded(side))
+    if not out["added"]:
+        raise ValueError(" ".join(out["notes"]) or f"Nothing was added to the {side}.")
+    return _done(k, _added_message(side, out, m.label))
+
+
+def _added_message(side: str, out: dict, label: str) -> str:
+    msg = f"{side.title()}: {label}"
+    if out["replaced_curve"]:
+        msg += " (it replaces the target curve: a curve isn't averaged with measurements)"
+    if out["cleared"]:
+        msg += "\nThe previous EQ was for another pair: fit again."
+    return msg
+
+
+def stack_add(kind: str, side: str, id: int, variant: int = 0) -> str:
+    """Add index entry `id` (one variant) to the side's stack (+ Stack). On an empty side it just loads it.
+    *Blocking* (downloads). Raises ValueError if nothing was added (another rig, already in the stack)."""
+    k = _kind(kind)
+    _check_side(side)
+    id = int(id)
+    with k.lock:
+        index = k.session.index
+        if not 0 <= id < len(index):
+            raise ValueError(f"no {k.session.noun} with id {id} (the index may have been rebuilt; search again)")
+        entry = index[id]
+    k.message = f"Downloading {entry['model']}…"
+    out = k.session.stack_download(side, entry, int(variant), lock=k.lock)   # blocking; the lock only for the change
+    if not out["added"]:
+        raise ValueError(" ".join(out["notes"]) or f"Nothing was added to the {side}.")
+    return _done(k, _added_message(side, out, out["label"]))
+
+
+def stack_all(kind: str, side: str) -> str:
+    """Stack all: replace the side with every reviewer's measurement of the loaded model, one per database, as
+    `load(..., every=True)` does for the loaded entry. *Blocking*. Needs a side loaded from the index."""
+    k = _kind(kind)
+    _check_side(side)
+    with k.lock:
+        sd = k.session.sides[side]
+        if sd.entry is None:
+            raise ValueError(f"Load a {k.session.noun} from the index first: Stack all needs a model to look up.")
+        entry, variant = sd.entry, sd.variant
+    return _download_into(k, side, entry, variant, True)
+
+
+def stack_remove(kind: str, side: str, index: int) -> str:
+    """Remove member `index` (state.sides[side].stack[i].index) from the side's stack."""
+    k = _kind(kind)
+    _check_side(side)
+    with k.lock:
+        removed = k.session.remove_member(side, int(index))
+    return _done(k, f"Removed {removed.label}.")
+
+
+def stack_clear(kind: str, side: str) -> str:
+    """Empty the side (Clear stack)."""
+    k = _kind(kind)
+    _check_side(side)
+    with k.lock:
+        n = k.session.clear_stack(side)
+    return _done(k, f"Cleared the {side}." if n else f"The {side} was already empty.")
+
+
+# ---------------------------------------------------------------------------------------------- library browser
+def browse(kind: str, filters: str) -> str:
+    """The library browser's rows, from the index already loaded (nothing is downloaded). `filters` is JSON:
+    {"scope": "all"|"owned"|"favourites", "text", "brand", "tips", "nozzle", "rig": ""|"711"|"5128"|…,
+     "variants_only", "sort": "model"|"brand"|"reviewer"|"rig"|"variant"|"fav"|"mine", "desc", "limit"}.
+    Returns {"total", "matched", "rows": [...]}; see ENGINE_API.md."""
+    k = _kind(kind)
+    flt = json.loads(filters) if isinstance(filters, str) else dict(filters)
+    with k.lock:
+        return _dump(k.session.browse(flt))
+
+
+def browse_brands(kind: str, scope: str = "all") -> str:
+    """JSON list of the brands of the browser's scope ("all", "owned" or "favourites")."""
+    k = _kind(kind)
+    with k.lock:
+        return _dump(k.session.browse_brands(scope or "all"))
+
+
 def toggle_list(kind: str, side: str, name: str) -> str:
     k = _kind(kind)
     _check_side(side)
@@ -396,7 +500,8 @@ def _side(s, side: str) -> dict:
     return {"loaded": loaded, "describe": s.describe(side), "short": s.short(side) if loaded else "",
             "variants": [v["name"] for v in sd.entry["variants"]] if sd.entry else [], "variant": sd.variant,
             "every": sd.every_reviewer, "favourite": s.in_list(side, "favourites"), "mine": s.in_list(side, "owned"),
-            "rig": sd.summary.rig if sd.summary else "", "reviewers": len(sd.measurements)}
+            "rig": sd.summary.rig if sd.summary else "", "reviewers": len(sd.measurements),
+            "stack": s.members(side), "stacked": sd.stacked}
 
 
 def _resample(arr):

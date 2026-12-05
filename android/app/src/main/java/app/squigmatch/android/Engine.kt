@@ -153,6 +153,23 @@ class Engine private constructor(private val bridge: PyObject) {
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
         call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
 
+    // ---- local files, stacks and the library browser (bridge.py: load_local .. browse_brands)
+
+    /** Uses a picked .txt / .csv file's [text] as the side ([mode] "replace") or adds it to the side's stack ("stack"). */
+    fun loadLocal(kind: String, side: String, name: String, text: String, mode: String): EngineState =
+        parse(call("load_local", kind, side, name, text, mode))
+    /** Adds index entry [id] (one [variant]) to the side's stack. Blocks (download). */
+    fun stackAdd(kind: String, side: String, id: Int, variant: Int): EngineState =
+        parse(call("stack_add", kind, side, id, variant))
+    /** Replaces the side with every reviewer's measurement of the loaded model. Blocks (downloads). */
+    fun stackAll(kind: String, side: String): EngineState = parse(call("stack_all", kind, side))
+    fun stackRemove(kind: String, side: String, index: Int): EngineState = parse(call("stack_remove", kind, side, index))
+    fun stackClear(kind: String, side: String): EngineState = parse(call("stack_clear", kind, side))
+    /** The browser's rows for [filters] (see [app.squigmatch.android.ui.BrowseFilters]); no network. */
+    fun browse(kind: String, filters: app.squigmatch.android.ui.BrowseFilters, limit: Int? = null): app.squigmatch.android.ui.BrowseResult =
+        app.squigmatch.android.ui.parseBrowseResult(call("browse", kind, filters.toJson(limit).toString()))
+    fun browseBrands(kind: String, scope: String): List<String> = json.decodeFromString(call("browse_brands", kind, scope))
+
     private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()
     } catch (e: PyException) {

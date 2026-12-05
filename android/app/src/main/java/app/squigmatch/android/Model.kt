@@ -31,7 +31,25 @@ data class SideState(
     val mine: Boolean = false,
     val rig: String = "",
     val reviewers: Int = 0,
+    /** The measurements averaged into this side, in order (one for a plain load). */
+    val stack: List<StackMember> = emptyList(),
+    /** True when the stack was built by hand (+ Stack, Import file), not by Every reviewer. */
+    val stacked: Boolean = false,
 )
+
+/** One measurement of a side's stack. [index] is what `stack_remove` takes. */
+@Serializable
+data class StackMember(
+    val index: Int,
+    val name: String = "",
+    val reviewer: String = "",
+    val variant: String = "",
+    val rig: String = "",
+    val local: Boolean = false,
+) {
+    /** "Hexa · R0 · mode: rumble": what the stack list shows. */
+    fun title(): String = listOf(name, reviewer, variant).filter { it.isNotBlank() }.joinToString(" · ")
+}
 
 @Serializable
 data class Prefs(val tilt: Double = 0.0, val bass: Double = 0.0, val treble: Double = 0.0, val eargain: Double = 0.0)
