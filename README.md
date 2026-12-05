@@ -274,7 +274,7 @@ KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pr
 plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then write the EQ editor's
 EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
 read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason, and
-**Copy device report** collects what is needed for a bug report. It needs the optional `hidapi` package
+**Copy device report** collects what is needed for a bug report, and **Dump for support** reads (never writes) what is needed to add a device that isn't listed yet: USB ids, HID descriptor, a few read-only probes and a suggested device-list entry. It needs the optional `hidapi` package
 (`pip install hidapi`); the exe includes it.
 
 On connecting a DAC, SquigMatch reads every slot (and puts the playing slot back). The refresh button looks for

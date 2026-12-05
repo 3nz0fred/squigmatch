@@ -15,6 +15,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [Unreleased]
 
 ### Added
+- Device EQ: "Dump for support" (More menu) for any plugged-in USB device, listed or not: it reads the USB ids, the HID
+  report descriptor and a few read-only protocol answers, then shows a text dump to copy or save plus a suggested
+  device-list entry. It never writes to the device. Android has `hw_probe` for the same.
 - The list of supported USB DACs can now be updated without a new app version: a signed device list
   (`devices/catalogue.json`) is downloaded at most once a day (and from Settings, "Check for new devices"), and
   adds or overrides devices on the FiiO, WalkPlay and KT Micro protocols. It only downloads a public file; it is

@@ -997,6 +997,23 @@ def hw_report(info_json, extra: str = "") -> str:
     return "\n".join(lines)
 
 
+def hw_probe(transport, info_json, descriptor_b64) -> str:
+    """"Dump for support": read-only probes of any plugged-in USB device, supported or not. `info_json` is what
+    Kotlin passes to the other hw_* calls (only vid and pid are required, so an unknown device works);
+    `descriptor_b64` is the HID report descriptor, base64, or "" when unknown. Returns JSON
+    `{"text": str, "suggestion": object|null}`: the human-readable dump (USB ids, parsed descriptor, every packet
+    sent and received, the registry's verdict) and a device-list entry draft (null when nothing answered). Only
+    whitelisted READ packets are sent. Takes a few seconds (up to ~15 s): call it off the main thread. Never raises
+    for a silent or odd device."""
+    from squigmatch.hwpeq import probe
+    d = _hw_info_fields(info_json)
+    key = _hw_info(d).key
+    cand = {k: d.get(k) for k in ("vid", "pid", "product", "manufacturer", "serial", "interface", "usage_page")
+            if d.get(k) is not None}
+    out = probe.dump(cand, probe.descriptor_from_b64(descriptor_b64), _KotlinTransport(transport, key))
+    return _dump({"text": out["text"], "suggestion": out["suggestion"]})
+
+
 def update_expected_sha256(sums_b64: str, signature: str, asset_name: str) -> str:
     """The Android updater's check: `sums_b64` is the release's SHA256SUMS (base64), `signature` its .sig text.
     Returns the sha256 hex the signed list gives for `asset_name`; raises (a message for people) when the list is
