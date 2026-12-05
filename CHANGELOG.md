@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- Android Match: the target curve picker moved from Fit into the target card ("What you want"), as an either/or with the model search; the step headers (1 Pick, 2 Fit, 3 Result, with the part you are in) stay pinned at the top as you scroll; a tiny live graph next to the settings gear jumps to the result; the Fit EQ bar and Stop are normal-sized buttons with a slim progress line.
+- Android Match: the export formats (Wavelet, Wavelet smoothed clone, ParametricEQ, Device PEQ) are shown in step 3 with Save / Share / Copy, instead of behind an Export sheet.
+
 ## [9.1.0-beta.1] - 2026-12-05
 
 ### Added
