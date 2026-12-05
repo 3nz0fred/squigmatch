@@ -74,6 +74,7 @@ object AbPlayer {
         val noisy: BroadcastReceiver,
         val appContext: Context,
     ) {
+        var focusListener: AudioManager.OnAudioFocusChangeListener? = null
         @Volatile var thread: Thread? = null
     }
 
@@ -198,6 +199,7 @@ object AbPlayer {
                 android.os.Handler(android.os.Looper.getMainLooper()).post { stop() }
             }
         }
+        s.focusListener = onFocus
         val granted = if (Build.VERSION.SDK_INT >= 26) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs)
                 .setOnAudioFocusChangeListener(onFocus).build()
@@ -239,7 +241,7 @@ object AbPlayer {
         s.mixer.stopping = true                 // the thread ramps to silence, then stops and releases the track
         runCatching { s.appContext.unregisterReceiver(s.noisy) }
         if (Build.VERSION.SDK_INT >= 26) s.focus?.let { s.audioManager.abandonAudioFocusRequest(it) }
-        else @Suppress("DEPRECATION") s.audioManager.abandonAudioFocus(null)
+        else @Suppress("DEPRECATION") s.audioManager.abandonAudioFocus(s.focusListener)
     }
 
     /** Stop when the app goes to the background (once per process). */
