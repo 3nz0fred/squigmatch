@@ -174,7 +174,7 @@ QLabel#slotBadge {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 6px;
 QLabel#slotBadge[active="true"] {{ background: {style.rgba(c.ACCENT, 0.22)}; color: {c.ACCENT_HOVER}; }}
 QLabel#slotName {{ font-size: 14px; font-weight: 600; }}
 QLabel#slotMeta {{ color: {c.TEXT_3}; font-size: 12px; }}
-QLabel#chipActive {{ background: {c.ACCENT}; color: white; border-radius: 8px; padding: 1px 8px; font-size: 10px;
+QLabel#chipActive {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; border-radius: 8px; padding: 1px 8px; font-size: 10px;
     font-weight: 700; }}
 QLabel#chipShown {{ border: 1px solid {style.rgba(c.ACCENT, 0.7)}; color: {c.ACCENT_HOVER}; border-radius: 8px;
     padding: 0 7px; font-size: 10px; font-weight: 700; }}

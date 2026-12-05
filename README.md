@@ -132,6 +132,14 @@ when you plug a DAC in) lets you choose what to write: the editor EQ, the last I
 Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
 profiles and the one-click updater.
 
+**Colour themes** (Settings, on Android and the PC app): besides light, dark and true black, pick a preset (Colourful,
+Ocean, Forest, Sunset, Mono, High contrast) or build your own from a seed colour (optional secondary and tertiary
+colours, standard / medium / high contrast, light / dark / follow Settings, true black) and save, load, rename,
+duplicate and delete your themes. Surfaces, bars, buttons, chips and highlights are tinted from the seed; graph line
+colours stay as set in Graph colours. On Android 12 and newer, *Wallpaper colours* takes the colours from your wallpaper
+instead (choosing a colour theme turns it off). The PC app applies a theme after a restart. Presets live in one file,
+`squigmatch/data/themes.json`, read by both apps.
+
 ### Building the APK
 
 ```bash

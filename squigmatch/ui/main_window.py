@@ -32,7 +32,7 @@ class MainWindow(QMainWindow):
         progress = progress or (lambda _step: None)
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
-        style.apply(QApplication.instance(), ui_settings.load_theme())   # before any widget is built
+        style.apply(QApplication.instance(), ui_settings.active_theme())   # before any widget is built
         progress("settings")
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs

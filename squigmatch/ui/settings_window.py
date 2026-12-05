@@ -102,7 +102,22 @@ class SettingsWindow(QDialog):
         self.theme_seg.set_current(style.THEMES.index(ui_settings.load_theme()))
         self.theme_seg.clicked.connect(self._on_theme)
         card.add(self.theme_seg)
+        row = QHBoxLayout()
+        row.addWidget(label("Colour theme", "secondary"))
+        self.colour_theme_lbl = label(self._colour_theme_name(), "caption")
+        row.addWidget(self.colour_theme_lbl, stretch=1)
+        self.themes_btn = QPushButton("Themes...")
+        self.themes_btn.setToolTip("Presets (Colourful, Ocean, Forest...) and your own colour themes: save, load, edit")
+        self.themes_btn.clicked.connect(self._open_themes)
+        row.addWidget(self.themes_btn)
+        card.add(row)
         return card
+
+    @staticmethod
+    def _colour_theme_name() -> str:
+        theme_id = ui_settings.load_theme_id()
+        spec = ui_settings.find_theme(theme_id) if theme_id else None
+        return spec["name"] if spec and not spec.get("legacy") else "Standard"
 
     def _build_defaults(self):
         card = Card("Start-up defaults", "used the next time SquigMatch starts")
@@ -310,19 +325,34 @@ class SettingsWindow(QDialog):
         return card
 
     # ------------------------------------------------------------------ appearance
-    def _on_theme(self, index: int) -> None:
-        name = style.THEMES[index]
-        if name == ui_settings.load_theme():
-            return
-        ui_settings.set_setting("theme", name)
+    def _ask_restart(self, what: str) -> None:
         box = QMessageBox(self)
         box.setWindowTitle("Theme saved")
-        box.setText(f"The {style.THEME_LABELS[name]} theme shows when SquigMatch restarts.")
+        box.setText(f"{what} shows when SquigMatch restarts.")
         now = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is now:
             restart_app(self.parent())
+
+    def _on_theme(self, index: int) -> None:
+        name = style.THEMES[index]
+        if name == ui_settings.load_theme():
+            return
+        ui_settings.set_setting("theme", name)
+        self._ask_restart(f"The {style.THEME_LABELS[name]} theme")
+
+    def _open_themes(self) -> None:
+        from .theme_editor import ThemeEditor
+        before = ui_settings.load_theme_id()
+        editor = ThemeEditor(self, before)
+        editor.chosen.connect(self._on_colour_theme)
+        editor.exec()
+        self.colour_theme_lbl.setText(self._colour_theme_name())
+
+    def _on_colour_theme(self, theme_id: str) -> None:
+        self.colour_theme_lbl.setText(self._colour_theme_name())
+        self._ask_restart(f"The {self._colour_theme_name()} colour theme")
 
     # ------------------------------------------------------------------ defaults
     def _save_defaults(self) -> None:
