@@ -38,6 +38,16 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
 
    Their shared contract: report_id 0. BLE payload = the GATT value. SPP payload = the full `FF ver flags len` frame. `identify_bluetooth(name, address)` returns DeviceInfo with params bt / address / needs_audio / gaia. All the facts are in section 10 of `docs/plans/fiio-bluetooth-peq.md`.
 
+   - **Android agent: FINISHED.** Branch `worktree-agent-a11c9151d08007614`, commit 6f28c99, not merged.
+     - Results: pytest 707 passed / 71 skipped; Gradle unit tests, debug build and release lint pass; 15 new JVM tests.
+     - Bridge `hw_identify_bt` was tested against a stub `identify_bluetooth`.
+     - Bluetooth devices appear only after the user ticks "Show Bluetooth devices", which asks for BLUETOOTH_CONNECT. They are not auto-read when the tab opens.
+     - Risks it flagged:
+       - LE pairing prompt on the phone;
+       - the Retro Nano going unreachable after about 10 reconnects (it opens per operation, so it may need a cached connection);
+       - all-zero silence routing on some phones;
+       - untuned timeouts.
+
    On resume:
    - Check each branch (`git log beta..<branch>`). If an agent died partway, finish its work from the brief.
    - Review, merge Python first, then Android, and run all the tests plus `:app:lintVitalAnalyzeRelease`.
