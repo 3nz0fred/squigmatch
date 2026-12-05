@@ -237,10 +237,39 @@ The first real device test was done from the PC with `bleak` 3.1.0 (WinRT). Only
   - Reading a nonexistent band 11 dropped the LE connection. It recovered in about 30 s. Never address bands above the count.
   - Connections often fail in the first seconds. Use retries and a ~1.5 s settle after connecting.
   - After about 10 connect/disconnect cycles, the LE side went UNREACHABLE while classic audio stayed connected. It needs a power cycle. A driver should hold one connection rather than reconnect per operation.
-- **Device state left behind:** the user EQ is ON, bands 1–10 hold the test fit from `t3.py`, and the master gain is untouched. The pre-test state is in `tools/gaia_probe/snapshot_before.json`.
+- **Final state:** user EQ switched back off (as before), bands flat (factory defaults after the power cycle), master gain -9.97 dB (was -10.0).
+
+### 10c. Retro Nano, after a power cycle
+- **Persistence:** the user-EQ on/off flag survived the power cycle. The band values did **not**: they returned to factory flat, even though they were written more than 15 minutes earlier. A driver must re-send the EQ after each power-on (or FiiO uses a save command that only a phone capture would show).
+- **Master gain** (band 0, field 1) is the preamp. It is **written in 1/60 dB but read back in 1/256 dB**: write -2600 reads -11088, both -42.7 dB. The factory value is `0xF600` read = **-10.0 dB**. Writing -600 reads back -9.97 dB. Field 3 writes are rejected (05). The reply always echoes id `01 03` for band 0.
+- **Windows:** after a reconnect, bleak needs `winrt=dict(use_cached_services=False)` or it can't find the GAIA characteristics. Audio endpoints are renumbered after a reconnect, so pick the silence-stream device by name.
+
+### 10d. BTR17: GAIA v3 over classic serial (RFCOMM)
+- **Transport:** two SPP records (RFCOMM channels 11 and 12), both with service name **"GAIA"**. LE advertises (FiiO manufacturer id 0x04A5), but the LE GATT was unreachable from this PC. SPP works without any extra pairing.
+- **Frame:** `FF 03 flags len` + vendor(2) + command(2) + payload, with vendor **0x001D** (Qualcomm v3). The command is `feature<<9 | type<<7 | pdu`; type 0 = command, 2 = response (e.g. `0x0A05` becomes `0x0B05`), 3 = error.
+  - A v1 `GET_API_VERSION` with vendor 0x000A still answers (protocol 3, API 3.1).
+- **Features** (core `get_supported_features 0x0001`): 0x66 v1 (vendor-specific, very likely FiiO), 0x0D v1, 5 music processing v1, 6 DFU v2, 7 handset service v1, 0 core v5.
+- **Music processing** (feature 5; ids from the QCC514x ADK `music_processing_gaia_plugin.h`):
+  - `get_eq_state 0x0A00` returns 0.
+  - `get_available_eq_presets 0x0A01` returns 7 sets: 0, 1, 2, 3, 8, 9, 0x3F.
+  - `get_eq_set 0x0A02` returns **0x3F (the user set)**.
+  - `get_user_set_number_of_bands 0x0A04` returns **10**.
+  - `get_user_eq_set_configuration 0x0A05 [start, end]` (0-based) returns start, end, then 7 bytes per band: freq u16 (Hz×3), Q u16 (×4096), type u8 (13 = PEQ), gain s16 (dB×60). The encoding is identical to the Retro Nano. The bands are 32 Hz…16 kHz, Q 0.710, flat.
+  - `set_user_eq_set_configuration 0x0A06 [start, end, gain s16 × n]` sets **gains only**. A single band and all 10 bands both read back exactly, with no rounding. It works **without audio streaming**. Restored to flat.
+- **Frequency, Q and filter type are not settable** through the stock Qualcomm v3 command. FiiO Control does full PEQ on the BTR17, so that most likely goes through FiiO's feature 0x66, which is undocumented. It needs a phone capture (section 8). Over USB, the existing HID driver already does full PEQ on the BTR17.
+
+### 10e. BTR11
+- Classic audio connects, but there are **no RFCOMM serial records, no LE device at its address, and no LE adverts** (a 12 s scan found the Retro Nano and BTR17 with mfr 0x04A5, but not the BTR11).
+- So there is no Bluetooth control channel to work with. This matches FiiO's release notes not listing it. Confirm on the phone whether FiiO Control offers EQ for it at all.
+
+### 10f. What this means for SquigMatch
+| Device | Read EQ | Write EQ | Transport | Caveats |
+|---|---|---|---|---|
+| Retro Nano (CSR, GAIA v1) | Yes | **Full PEQ** (type, freq, gain, Q, preamp) | BLE GATT, LE pairing needed | Audio must be streaming; EQ lost at power-off; fragile LE link; never ask beyond band 10 |
+| BTR17 (QCC, GAIA v3) | Yes (full PEQ) | **Gains only** (fixed 10 bands) via the stock command; full PEQ is in FiiO feature 0x66 (unknown) | Classic SPP "GAIA" | Full PEQ needs a capture or the USB driver |
+| BTR11 (BES) | No channel found | No | n/a | Check FiiO Control |
 
 **Still to check:**
-1. Master gain (preamp) encoding.
-2. Whether changes survive a power cycle (the ADK saves to flash after an idle timeout).
-3. Whether FiiO Control shows the values SquigMatch wrote.
-4. The BTR11 (`40:ED:98:19:03:67`) and BTR17 (`40:ED:98:1D:2B:4B`). Both are paired to this PC but were not connected during the test.
+1. Whether FiiO Control shows the values SquigMatch wrote, and whether it re-sends the EQ to the Retro Nano on connect (which would explain the lost bands).
+2. The BTR17's FiiO feature 0x66 (full PEQ over Bluetooth): needs an HCI snoop capture of FiiO Control.
+3. The BTR11: does FiiO Control offer EQ for it at all?
