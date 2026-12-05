@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "version": 1,
+  "min_app": "9.0.4",
+  "devices": [
+    {"family": "walkplay", "vid": 13058, "pid": 17384, "name": "TTGK TE-C", "scheme": 16, "verified": false, "note": ""}
+  ]
+}

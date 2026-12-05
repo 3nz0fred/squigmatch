@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import __version__, apo_outputs, export, updates
+from ..hwpeq import catalogue
 from . import style, ui_settings
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, separator
@@ -23,6 +24,19 @@ from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, writ
 
 CHANNEL_LABELS = ("Stable", "Beta")
 CHANNEL_KEYS = ("stable", "beta")
+
+
+def devices_line(status: dict) -> str:
+    """The "Supported devices" line from catalogue.status()."""
+    if status.get("version"):
+        text = f"Supported devices: list v{status['version']}"
+        if status.get("checked"):
+            text += f" (downloaded {str(status['checked'])[:10]})"
+    else:
+        text = "Supported devices: built-in list"
+    if status.get("error"):
+        text += f". {status['error']}"
+    return text
 
 
 def restart_app(main_window=None) -> None:
@@ -285,6 +299,14 @@ class SettingsWindow(QDialog):
         self.check_lbl = label("", "caption", wrap=True)
         check.addWidget(self.check_lbl, stretch=1)
         card.add(check)
+
+        devs = QHBoxLayout()
+        self.devices_lbl = label(devices_line(catalogue.status()), "caption", wrap=True)
+        devs.addWidget(self.devices_lbl, stretch=1)
+        self.devices_btn = QPushButton("Check for new devices")
+        self.devices_btn.clicked.connect(self._check_devices)
+        devs.addWidget(self.devices_btn)
+        card.add(devs)
         return card
 
     # ------------------------------------------------------------------ appearance
@@ -422,6 +444,20 @@ class SettingsWindow(QDialog):
             return
         self._show_update(found)
         self.update_found.emit(found)
+
+    def _check_devices(self) -> None:
+        self.devices_btn.setEnabled(False)
+        self.devices_lbl.setText("Supported devices: checking…")
+        self.runner.start("devices", lambda _report, _stop: catalogue.refresh(force=True),
+                          self._on_devices_checked, self._on_devices_failed)
+
+    def _on_devices_checked(self, status) -> None:
+        self.devices_btn.setEnabled(True)
+        self.devices_lbl.setText(devices_line(status))
+
+    def _on_devices_failed(self, message: str) -> None:
+        self.devices_btn.setEnabled(True)
+        self.devices_lbl.setText(f"Supported devices: could not check: {message}")
 
     def _on_check_failed(self, message: str) -> None:
         self._set_busy(False)

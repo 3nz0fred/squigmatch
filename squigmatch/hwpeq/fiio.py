@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass
 
 from ..devices import DeviceProfile
+from . import catalogue
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -251,8 +252,62 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                               "pregain_step": m.pregain_step, "slot_echo": m.slot_echo})
 
 
+_USER_SETS = {"USERS_A": USERS_A, "USERS_B": USERS_B, "USERS_K": USERS_K}
+_FACTORY_SETS = {"FACTORY": FACTORY, "FACTORY_KA17": FACTORY_KA17}
+_TYPE_SETS = {"TYPES_3": TYPES_3, "TYPES_7": TYPES_7}
+_SAVE_CMDS = {"v1": CMD_SAVE, "v2": CMD_SAVE_V2}
+
+
+def _slot_list(value, key: str, names: dict, default: tuple, most: int, least: int) -> tuple:
+    """A named slot set, or an explicit [[id, name], ...] list."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        if value not in names:
+            raise ValueError(f"'{key}' must be {' or '.join(names)} or a list of [id, name]")
+        return names[value]
+    if not isinstance(value, list) or not least <= len(value) <= most:
+        raise ValueError(f"'{key}' must be a list of {least} to {most} [id, name] pairs")
+    out = []
+    for item in value:
+        if (not isinstance(item, list) or len(item) != 2 or not catalogue._is_int(item[0]) or not 0 <= item[0] <= 255
+                or not isinstance(item[1], str) or not 1 <= len(item[1]) <= 20 or not item[1].isprintable()):
+            raise ValueError(f"'{key}' entries must be [id 0-255, name up to 20 characters]")
+        out.append((item[0], item[1]))
+    return tuple(out)
+
+
+def from_catalogue(entry: dict) -> Model:
+    """A catalogue entry as a Model. ValueError with the reason when it isn't valid."""
+    c = catalogue.common(entry)
+    users = _slot_list(entry.get("users"), "users", _USER_SETS, USERS_A, 16, 1)
+    factory = _slot_list(entry.get("factory"), "factory", _FACTORY_SETS, FACTORY, 16, 0)
+    ids = [i for i, _n in users + factory]
+    if len(set(ids)) != len(ids):
+        raise ValueError("slot ids must be different")
+    off = entry.get("off")
+    if off is not None:
+        off = catalogue.get_int(entry, "off", 0, 255)
+    save = catalogue.get_choice(entry, "save", tuple(_SAVE_CMDS), "v1")
+    note = c["note"] or ("" if c["verified"] else _UNCONFIRMED)
+    step = entry.get("pregain_step", 0.1)
+    if not catalogue._is_num(step) or step not in (0.1, 0.5, 1.0):
+        raise ValueError("'pregain_step' must be 0.1, 0.5 or 1.0")
+    return Model(c["name"], pids=(c["pid"],), tokens=c["tokens"],
+                 report_id=catalogue.get_int(entry, "report_id", 1, 255, 7),
+                 bands=catalogue.get_int(entry, "bands", 1, 31, 10),
+                 gain=catalogue.get_range(entry, "gain", -24.0, 24.0, (-12.0, 12.0)),
+                 types=_TYPE_SETS[catalogue.get_choice(entry, "types", tuple(_TYPE_SETS), "TYPES_3")],
+                 users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save], verified=c["verified"], note=note,
+                 pregain_step=step,
+                 slot_echo=catalogue.get_bool(entry, "slot_echo", False))
+
+
 def match(c: UsbCandidate) -> DeviceInfo | None:
     """Registry hook: a FiiO device, an unsupported FiiO model, or None when it isn't FiiO's."""
+    cat = catalogue.match(FAMILY, c)
+    if cat is not None:
+        return _info(c, cat)
     if c.vid not in FIIO_VIDS:
         return None
     up = c.product.upper()

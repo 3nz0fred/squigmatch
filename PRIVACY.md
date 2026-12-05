@@ -13,6 +13,7 @@ needs them:
 | squig.link and the reviewers' own squig.link sites | The site list, the list of measured IEMs and headphones, measurement files and target curves | When you search or load something, and when a cached index is older than 3 days (measurements: 30 days) |
 | `raw.githubusercontent.com` (AutoEq) and `opra.roonlabs.net` (OPRA) | The lists of published EQ presets, and the preset you open, in *Discover* | When you open *Discover* (the indexes are kept for a week) |
 | `api.github.com` and `github.com` (this project's releases) | Checking for a new version, and downloading it with its signature file | When you press *Check for updates*, and at start if you switched that on in Settings |
+| `github.com` (this project's `devices` release) | The signed list of supported USB DACs (`catalogue.json` and its signature) | When you press *Check for new devices*, and at most once a day at start if you switched update checks on |
 
 Every request carries the usual information any web request does: your IP address, and a User-Agent that says
 `SquigMatch/<version>` (or `SquigMatch-updater`). Those sites may log that, as any website does. Nothing you

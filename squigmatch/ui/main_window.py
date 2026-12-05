@@ -5,6 +5,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
+from ..hwpeq import catalogue
 from . import style, ui_settings
 from .device_tab import DeviceTab
 from .eq_editor import EqEditor
@@ -69,6 +70,10 @@ class MainWindow(QMainWindow):
         self._build_corner()
         if ui_settings.check_updates_on_start():
             self._check_for_update()
+            # The signed device list, at most once a day. The Device EQ tab re-scans every 2 s while it shows, so a
+            # new list is picked up by its next poll; nothing to call here.
+            self.update_runner.start("devices", lambda _report, _stop: catalogue.refresh(force=False),
+                                     lambda _status: None, lambda _msg: None)
 
     # ------------------------------------------------------------------ tabs and the top-right corner
     def current_kind(self) -> str | None:

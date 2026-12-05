@@ -26,6 +26,7 @@ import numpy as np
 
 from .. import dsp
 from ..devices import DeviceProfile
+from . import catalogue
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -236,18 +237,45 @@ def _lookup(vid: int, pid: int):
     return None
 
 
+@dataclass(frozen=True)
+class CatalogueDevice:
+    """A device defined by the downloaded catalogue: one of the built-in schemes under a name."""
+    scheme: Scheme
+    name: str
+    verified: bool = False
+    note: str = ""
+
+
+def from_catalogue(entry: dict) -> CatalogueDevice:
+    """A catalogue entry as a device. ValueError with the reason when it isn't valid."""
+    c = catalogue.common(entry)
+    if c["tokens"]:
+        raise ValueError("'tokens' aren't used for walkplay")
+    no = catalogue.get_int(entry, "scheme", 0, 255)
+    if no not in SCHEMES:
+        raise ValueError(f"unknown scheme {no}")
+    return CatalogueDevice(SCHEMES[no], c["name"], c["verified"], c["note"])
+
+
 def match(c: UsbCandidate) -> DeviceInfo | None:
-    """Registry hook: a WalkPlay-chip device from the scheme table, or None when it isn't one."""
-    if c.vid not in WALKPLAY_VIDS:
-        return None
-    hit = _lookup(c.vid, c.pid)
-    if hit is None:
-        return None
-    sch, name, verified = hit
+    """Registry hook: a WalkPlay-chip device from the catalogue or the scheme table, or None when it isn't one."""
+    extra = ""
+    cat = catalogue.match(FAMILY, c)
+    if cat is not None:
+        sch, name, verified, extra = cat.scheme, cat.name, cat.verified, cat.note
+    else:
+        if c.vid not in WALKPLAY_VIDS:
+            return None
+        hit = _lookup(c.vid, c.pid)
+        if hit is None:
+            return None
+        sch, name, verified = hit
     note = sch.note
     if not verified:
         note = (note + " " if note else "") + "This model's band count and filter types come from its firmware " \
                                               "scheme, not a capture. Every write is read back and checked."
+    if extra:
+        note = (note + " " if note else "") + extra
     lo, hi = sch.pregain
     profile = DeviceProfile(name, max_bands=sch.bands, gain_min=-10.0, gain_max=10.0, q_min=0.1, q_max=10.0,
                             fc_min=20.0, fc_max=20000.0, shelves="LSC" in sch.types, fc_step=1.0, gain_step=0.1,

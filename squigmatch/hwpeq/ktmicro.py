@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass
 
 from ..devices import DeviceProfile
+from . import catalogue
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -155,11 +156,37 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                       note=note, params={"model": m, "pregain_step": 1.0})
 
 
+def from_catalogue(entry: dict) -> Model:
+    """A catalogue entry as a Model. ValueError with the reason when it isn't valid."""
+    c = catalogue.common(entry)
+    bands = catalogue.get_int(entry, "bands", 1, 10, 5)
+    base = catalogue.get_int(entry, "base", 0, 255, BASE_REG)
+    regs = entry.get("regs")
+    if regs is None:
+        if base + 2 * bands > 256:
+            raise ValueError("'base' leaves no room for that many bands")
+    else:
+        if (not isinstance(regs, list) or len(regs) != bands
+                or not all(isinstance(r, list) and len(r) == 2 and all(catalogue._is_int(x) and 0 <= x <= 255 for x in r)
+                           for r in regs)):
+            raise ValueError("'regs' must be one [reg, reg] pair per band, each 0-255, or null")
+        regs = tuple((r[0], r[1]) for r in regs)
+    types = {"PK": PK, "SHELVES": SHELVES}[catalogue.get_choice(entry, "types", ("PK", "SHELVES"), "SHELVES")]
+    return Model(c["name"], (c["pid"],), bands=bands, types=types,
+                 gain=catalogue.get_range(entry, "gain", -24.0, 24.0, (-12.0, 12.0)),
+                 q=catalogue.get_range(entry, "q", 0.01, 50.0, (0.1, 5.0)), regs=regs, base=base,
+                 compensate2x=catalogue.get_bool(entry, "compensate2x", False),
+                 pregain_reg=catalogue.get_bool(entry, "pregain_reg", False),
+                 pregain=catalogue.get_range(entry, "pregain", -24.0, 24.0, (0.0, 0.0)) if "pregain" in entry
+                 else (0.0, 0.0), verified=c["verified"], tokens=c["tokens"], note=c["note"])
+
+
 def match(c: UsbCandidate) -> DeviceInfo | None:
-    """Registry hook: a KT Micro device from the table, or None when it isn't one."""
-    if c.vid != KT_VID:
+    """Registry hook: a KT Micro device from the catalogue or the table, or None when it isn't one."""
+    m = catalogue.match(FAMILY, c)
+    if m is None and c.vid != KT_VID:
         return None
-    m = _find_model(c)
+    m = m or _find_model(c)
     if m is None:
         return None
     if m.blocked:

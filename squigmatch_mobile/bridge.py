@@ -711,6 +711,23 @@ def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str
     return _dump(_hw_info_json(_hw_info(d), d))
 
 
+def hw_catalogue_status() -> str:
+    """JSON `{"version", "source", "devices", "checked", "error", "skipped"}` of the signed device list: version 0
+    and source "built-in" until one was downloaded; `devices` counts its valid entries, `checked` is the ISO time
+    of the last completed download check (or null), `error` is plain words (or null), `skipped` the invalid entries'
+    reasons. Never raises."""
+    from squigmatch.hwpeq import catalogue
+    return _dump(catalogue.status())
+
+
+def hw_catalogue_refresh(force: bool) -> str:
+    """Download, verify and cache a newer signed device list (without `force`, at most once a day), then return
+    hw_catalogue_status's JSON. Blocks on the network (up to ~30 s): call it off the main thread. Never raises;
+    a failure is in "error". Devices are identified from the new list on the next hw_identify."""
+    from squigmatch.hwpeq import catalogue
+    return _dump(catalogue.refresh(bool(force)))
+
+
 def _hw_eq_json(eq) -> dict:
     """A device EQ as the editor's manual EQ JSON, plus "warnings" for what the editor can't show."""
     from squigmatch import manual_eq

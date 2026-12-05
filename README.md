@@ -282,6 +282,14 @@ devices and reads every slot again. Slots a unit doesn't really have are hidden.
 number of bands (the FiiO KA15 keeps 10) are written with flat bands filling the rest. See
 [docs/device-peq.md](docs/device-peq.md).
 
+**The supported-device list updates without a new app version.** Device definitions for the protocols the app
+already has (new USB ids, names, WalkPlay schemes, FiiO and KT Micro limits) come from a signed list,
+`devices/catalogue.json` in this repository. SquigMatch downloads it at most once a day when "Check for updates on
+start" is on, or when you press **Check for new devices** in Settings, and checks its signature (the same key as app
+updates) every time it is loaded; a list that fails the check is ignored. It only downloads a public file; nothing
+about you or your devices is sent. New protocols still need an app update. See
+[docs/device-peq.md](docs/device-peq.md#adding-a-device-the-signed-device-list).
+
 The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) by Jerome O'Flaherty (0BSD) and
 [fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) by SmookeyDev (MIT).
 
