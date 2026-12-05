@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.DeviceInfoDto
 import app.squigmatch.android.Engine
+import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.EqBandDto
 import app.squigmatch.android.EqDocument
 import app.squigmatch.android.HwReadDto
@@ -155,6 +156,23 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         refresh()
+        checkCatalogue()
+    }
+
+    /** Once per app run, if update checks are on: fetch a newer device list and re-identify the devices if it changed. */
+    private fun checkCatalogue() {
+        if (catalogueChecked || !SettingsRepository(getApplication()).settings.value.checkUpdatesOnStart) return
+        catalogueChecked = true
+        viewModelScope.launch {
+            val changed = withContext(Dispatchers.IO) {
+                try {
+                    val engine = Engine.get(getApplication())
+                    val before = engine.hwCatalogueStatus().version
+                    engine.hwCatalogueRefresh(false).version != before
+                } catch (_: Exception) { false }
+            }
+            if (changed) { _ui.update { it.copy(scanned = false) }; refresh() }
+        }
     }
 
     override fun onCleared() {
@@ -411,7 +429,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun copyReport() {
         val d = _ui.value.device ?: return
         viewModelScope.launch {
-            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }, UsbHidTransport.describe(d.usb)) }
+            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }, UsbHidTransport.describe(d.usb) + catalogueNote(it)) }
             if (text != null) _ui.update { it.copy(clipboardOut = text) }
         }
     }
@@ -562,6 +580,10 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun catalogueNote(engine: Engine): String = try {
+        "\n" + catalogueLine(engine.hwCatalogueStatus())
+    } catch (_: Exception) { "" }
+
     private suspend fun <T> io(block: (Engine) -> T): T? = withContext(Dispatchers.IO) {
         try {
             block(Engine.get(getApplication()))
@@ -572,6 +594,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        @Volatile private var catalogueChecked = false
         const val ACTION_PERMISSION = "app.squigmatch.android.USB_PERMISSION"
         private const val SHOW_ALL = "show_all_usb"
     }

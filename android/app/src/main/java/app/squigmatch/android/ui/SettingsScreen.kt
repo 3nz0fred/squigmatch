@@ -48,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
+import app.squigmatch.android.device.catalogueLine
 import app.squigmatch.android.update.UpdateCheck
 import app.squigmatch.android.update.Updater
 
@@ -348,6 +350,23 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
             modifier = Modifier.clickable { openUrl(Updater.REPO_PAGE) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
+        HorizontalDivider()
+
+        val catalogue by vm.catalogue.collectAsState()
+        LaunchedEffect(Unit) { vm.loadCatalogue() }
+        Text("Supported devices", style = MaterialTheme.typography.titleMedium)
+        Text(
+            catalogue.status?.let(::catalogueLine) ?: "Built-in device list",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        catalogue.status?.error?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+        FilledTonalButton(
+            onClick = { vm.checkCatalogue() }, enabled = !catalogue.checking,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Check for new devices") }
+        if (catalogue.checking) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
 
         Text("Update channel", style = MaterialTheme.typography.titleMedium)

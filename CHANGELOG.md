@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android: the supported-devices list can now update itself (checked when Device EQ opens, if update checks are on)
+  and from Settings > "Check for new devices"; the device report names the list version.
+
 ## [9.0.3] - 2026-12-04
 
 ### Fixed
