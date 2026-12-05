@@ -120,8 +120,10 @@ val syncThemes = tasks.register<Sync>("syncThemes") {
 }
 android.sourceSets.getByName("main").assets.srcDir(themeAssets.get().asFile)
 tasks.configureEach {
+    // Everything that reads the app's assets (merge, lint, and the release-only lint-vital model task, which
+    // doesn't start with "lint") must run after the copy, or Gradle refuses the build.
     if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(syncThemes)
-    if (name.startsWith("lint")) dependsOn(syncThemes)
+    if (name.contains("lint", ignoreCase = true)) dependsOn(syncThemes)
 }
 
 dependencies {
