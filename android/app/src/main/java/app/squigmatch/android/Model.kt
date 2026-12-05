@@ -298,6 +298,10 @@ data class DeviceInfoDto(
     val slots: List<DeviceSlotDto> = emptyList(),
     @SerialName("pregain_min") val pregainMin: Double = 0.0,
     @SerialName("pregain_max") val pregainMax: Double = 0.0,
+    /** Bluetooth devices only (`hw_identify_bt`): "ble" or "spp" (the transport), the address, and whether silence must play while talking. */
+    val bt: String = "",
+    val address: String = "",
+    @SerialName("needs_audio") val needsAudio: Boolean = false,
 )
 
 /** `hw_read`: the active slot (null if the device can't say), its EQ in the editor's shape, the device's pre-gain. */

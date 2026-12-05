@@ -114,6 +114,8 @@ class Engine private constructor(private val bridge: PyObject) {
     /** The registry's verdict on one USB device, as raw JSON (parse with [parseDeviceInfo]). */
     fun hwIdentify(vid: Int, pid: Int, product: String, manufacturer: String, serial: String): String =
         call("hw_identify", vid, pid, product, manufacturer, serial)
+    /** The registry's verdict on one bonded Bluetooth device, as raw JSON; null when it isn't a FiiO device. */
+    fun hwIdentifyBt(name: String, address: String): String? = call("hw_identify_bt", name, address).takeIf { it != "null" }
     fun hwRead(transport: Any, infoJson: String): HwReadDto = json.decodeFromString(call("hw_read", transport, infoJson))
     /** Reads every slot (selecting each in turn, then the playing one again) and learns which slots don't exist. */
     fun hwReadAll(transport: Any, infoJson: String): HwReadDto =
