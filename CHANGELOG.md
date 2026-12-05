@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android: Device EQ has a "Dump for support" action (also for devices that are not supported yet): it reads
+  the device's HID report descriptor and runs a read-only probe, then lets you copy or share the text. Nothing is
+  written to the device.
+
 ## [9.0.3] - 2026-12-04
 
 ### Fixed

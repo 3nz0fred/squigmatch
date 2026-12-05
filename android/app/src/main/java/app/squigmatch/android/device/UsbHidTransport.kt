@@ -111,6 +111,18 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         return HidFraming.received(buffer, n)
     }
 
+    /**
+     * The HID report descriptor of the interface this transport opened (a control transfer on endpoint 0, so it
+     * needs no other traffic and doesn't touch the reader thread), or null when the device refuses.
+     */
+    fun reportDescriptor(): ByteArray? {
+        val buffer = ByteArray(DESCRIPTOR_MAX)
+        val n = connection.controlTransfer(
+            DESCRIPTOR_REQUEST_TYPE, DESCRIPTOR_REQUEST, DESCRIPTOR_VALUE, iface.id, buffer, buffer.size, WRITE_TIMEOUT_MS,
+        )
+        return if (n > 0) buffer.copyOf(n) else null
+    }
+
     fun close() {
         open = false
         try {
@@ -131,6 +143,11 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         private const val WRITE_TIMEOUT_MS = 1000
         private const val MIN_READ = 64
         private const val CLOSE_WAIT_MS = 500L
+        // GET_DESCRIPTOR (device-to-host, standard, interface) for the HID report descriptor (type 0x22).
+        private const val DESCRIPTOR_REQUEST_TYPE = 0x81
+        private const val DESCRIPTOR_REQUEST = 0x06
+        private const val DESCRIPTOR_VALUE = 0x2200
+        private const val DESCRIPTOR_MAX = 4096
 
         private fun isInterrupt(e: UsbEndpoint) = e.type == UsbConstants.USB_ENDPOINT_XFER_INT
 

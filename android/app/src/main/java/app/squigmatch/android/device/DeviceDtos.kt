@@ -3,6 +3,7 @@ package app.squigmatch.android.device
 import app.squigmatch.android.EqDocument
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
 
 /**
@@ -51,3 +52,7 @@ data class DacOptionDto(val value: JsonElement, val label: String)
 /** How the desktop names a DAC setting and what it lets the user pick (an empty [options] = a free value). */
 @Serializable
 data class DacSpecDto(val label: String, val options: List<DacOptionDto> = emptyList())
+
+/** `hw_probe`: the read-only dump to send for support, and (when the engine recognised the device) a [suggestion]. */
+@Serializable
+data class HwProbeDto(val text: String = "", val suggestion: JsonObject? = null)

@@ -3,6 +3,7 @@ package app.squigmatch.android.device
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -212,6 +214,19 @@ fun DeviceScreen(
         }
     }
 
+    ui.dump?.let { text ->
+        val d = ui.device
+        val subject = dumpShareSubject(d?.usb?.vendorId ?: 0, d?.usb?.productId ?: 0)
+        DumpSheet(
+            text, subject, onCopy = vm::copyDump, onDismiss = vm::dismissDump,
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(send, subject))
+            },
+        )
+    }
+
     ui.plan?.let { c ->
         FitPreviewSheet(
             c, ui.device?.info?.model.orEmpty(),
@@ -316,6 +331,7 @@ private fun UnsupportedCard(d: AttachedDevice, vm: DeviceViewModel) {
             Text(d.info.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedButton(onClick = vm::copyReport) { Text("Copy device report") }
+        OutlinedButton(onClick = vm::dumpForSupport) { Text("Dump for support") }
     }
 }
 
@@ -444,6 +460,7 @@ private fun DeviceHeader(
                         item("Restore backup", !working) { vm.askRestore() }
                         item("Reset slot to flat", canWrite) { vm.askReset() }
                         item("Copy device report") { vm.copyReport() }
+                        item("Dump for support", !working) { vm.dumpForSupport() }
                     }
                 }
             }
@@ -688,6 +705,31 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The "Dump for support" result: scrollable monospace text to copy or share. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(subject, style = MaterialTheme.typography.titleMedium)
+            Text("Reads only \u2014 nothing is written to the device.", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().height(320.dp).verticalScroll(rememberScrollState()),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onCopy) { Text("Copy") }
+                OutlinedButton(onClick = onShare) { Text("Share") }
+                TextButton(onClick = onDismiss) { Text("Close") }
             }
         }
     }

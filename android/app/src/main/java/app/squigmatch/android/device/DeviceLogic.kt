@@ -202,3 +202,6 @@ fun legendEntries(
     compare.sorted().filter { it != shown && it != active && hasCurve(it) }
         .forEach { add(LegendEntry(it, nameOf(it), LegendKind.COMPARED)) }
 }
+
+/** The subject line of a shared support dump. */
+fun dumpShareSubject(vid: Int, pid: Int): String = "SquigMatch device dump %04X:%04X".format(vid, pid)
