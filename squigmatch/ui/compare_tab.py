@@ -350,7 +350,7 @@ class CompareTab(QWidget):
         self.kind_combo.currentIndexChanged.connect(lambda _i: self._search())
         self.search_edit = QLineEdit()
         self.search_edit.setObjectName("search")
-        self.search_edit.setPlaceholderText("Search to add a curve")
+        self.search_edit.setPlaceholderText("Search to add")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(lambda _t: self._search())
         self.search_edit.returnPressed.connect(self._add_first_result)
@@ -385,7 +385,7 @@ class CompareTab(QWidget):
         left.add(bar)
         bar2 = QHBoxLayout()
         bar2.setSpacing(4)
-        self.clear_btn = button("Clear (keep pinned)", self.clear_curves, "plain", "Remove every curve that is not pinned")
+        self.clear_btn = button("Clear", self.clear_curves, "plain", "Remove every curve that is not pinned (pinned curves stay)")
         self.save_btn = button("Save set…", self.save_set_dialog, "plain", "Keep this comparison under a name")
         self.open_btn = button("Open set…", self.open_set_dialog, "plain", "Open a saved comparison")
         for b in (self.clear_btn, self.save_btn, self.open_btn):

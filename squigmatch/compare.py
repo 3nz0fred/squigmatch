@@ -445,12 +445,23 @@ def _round(a) -> list:
     return [round(float(v), 3) if math.isfinite(v) else None for v in a]
 
 
+def _spread(v: np.ndarray) -> tuple[float, float]:
+    """(low, high) of one curve, ignoring the outermost 1 % of points on each side when there are enough of them:
+    a stray point (some squig files end on a bogus value, e.g. 48 dB below the rest at 20 kHz) must not squash
+    the whole graph. The curve is still drawn there; it just runs off the edge."""
+    if v.size >= 100:
+        lo, hi = np.percentile(v, [1.0, 99.0])
+        return float(lo), float(hi)
+    return float(v.min()), float(v.max())
+
+
 def _nice_range(arrays, pad=3.0, step=5.0, min_span=30.0):
     vals = [np.asarray(a)[np.isfinite(a)] for a in arrays]
     vals = [v for v in vals if v.size]
     if not vals:
         return -15.0, 15.0
-    lo, hi = min(float(v.min()) for v in vals) - pad, max(float(v.max()) for v in vals) + pad
+    spreads = [_spread(v) for v in vals]
+    lo, hi = min(a for a, _b in spreads) - pad, max(b for _a, b in spreads) + pad
     if hi - lo < min_span:
         mid = (hi + lo) / 2
         lo, hi = mid - min_span / 2, mid + min_span / 2
@@ -458,7 +469,7 @@ def _nice_range(arrays, pad=3.0, step=5.0, min_span=30.0):
 
 
 def _symmetric_range(arrays, step=3.0, min_lim=6.0):
-    m = max([float(np.max(np.abs(a[np.isfinite(a)]))) for a in arrays if np.isfinite(a).any()] + [0.0])
+    m = max([max(abs(x) for x in _spread(np.asarray(a)[np.isfinite(a)])) for a in arrays if np.isfinite(a).any()] + [0.0])
     lim = max(min_lim, math.ceil((m + 1.0) / step) * step)
     return -lim, lim
 
@@ -511,6 +522,8 @@ def render(cset: CompareSet, loaded: dict, rig_target: str | None = None) -> dic
         if cset.smoothing_oct > 0:
             db = dsp.smooth_octave(db, cset.smoothing_oct)
         db = db + ref.offset_db
+        if valid is not None and np.shape(valid) == np.shape(db):
+            db = np.where(valid, db, np.nan)       # unmeasured points are not drawn (as in Match)
         imb = None
         if ref.kind == "measurement" and avail:
             sides = [_side(n) for n in names]

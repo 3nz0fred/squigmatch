@@ -227,6 +227,19 @@ class Render(unittest.TestCase):
         np.testing.assert_allclose(a, 0.0, atol=1e-3)
         self.assertAlmostEqual(dsp.band_mean(b, 300, 3000), 2.0, places=2)     # normalised to 0, then +2 dB
 
+    def test_unmeasured_points_are_not_drawn_and_a_stray_point_does_not_set_the_range(self):
+        s, loaded = self.two()
+        loaded["c1"].valid[-10:] = False                 # the file stops short of 20 kHz
+        loaded["c2"].spl[-1] -= 48.0                     # a bogus last point, as some squig files have (EA500)
+        r = compare.render(s, loaded)
+        a, b = (x["db"] for x in r["series"])
+        self.assertTrue(all(v is None for v in a[-10:]))
+        self.assertIsNotNone(a[-11])
+        self.assertIsNotNone(b[-1])                      # still drawn: it runs off the bottom edge
+        lo, hi = r["y_range"]
+        self.assertEqual((lo, hi), compare._nice_range([np.asarray(b[:-1], float), np.zeros(N - 10)]))
+        self.assertGreater(lo, b[-1])
+
     def test_baseline_makes_it_flat_and_the_others_the_difference(self):
         s, loaded = self.two()
         s.apply_patch({"baseline_id": "c2"})
