@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.2] - 2026-12-05
+
 ### Added
 - EQ editor, both platforms: a new default band-colour scheme, **Sunrise** (violet, magenta, coral, orange, warm yellow). It applies to new installs and to anyone who never picked a scheme; a scheme you chose or saved is kept.
 - EQ editor, both platforms: **Randomise** in the colour scheme picker makes a pleasant random gradient (2 to 4 stops spaced in hue, never brown), shown live; Save colours keeps it.
@@ -650,7 +652,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.2...HEAD
+[9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
 [9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1
 [9.0.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.5
 [9.0.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.4
