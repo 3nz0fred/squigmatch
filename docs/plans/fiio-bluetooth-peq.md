@@ -199,3 +199,29 @@ What to record: service UUID, TX/RX UUIDs, write type (with or without response)
 4. Should Windows support be included, or Android first? (Android is the main use case for Bluetooth-only devices.)
 5. Can FiiO Control control the BTR5/BTR17 while the BTR is attached to a PC over USB? Test this and tell me; it decides whether the Windows plan has any value beyond a Bluetooth-only use.
 6. Is the Bluetooth driver acceptable as an experimental, write-after-read-only feature (marked "unverified" until your hardware tests pass)?
+
+## 10. Hardware result: Retro Nano on Windows (2026-12-05)
+
+The first real device test was done from the PC with `bleak` 3.1.0 (WinRT). Only read (GET) commands were sent; nothing was written.
+
+- **Device:** FiiO Retro Nano, `40:ED:98:1D:47:BF`, Qualcomm/CSR chip (BT vendor id 0x000A; USB `0A12:4007`).
+- **Pairing:** the classic audio pairing is not enough. Control writes fail with *Insufficient Authentication* until the LE side is paired as well. This needed the device in pairing mode, then a WinRT custom pairing (ConfirmOnly, Encryption).
+- **Transport:** the standard Qualcomm GAIA GATT service `00001100-d102-11e1-9b23-00025b00a5a5`.
+  - Command (write) `...1101...`; response (notify) `...1102...`.
+  - Subscribe to `...1102...` first.
+- **Frame:** `00 0A` (vendor) + 16-bit command + payload. The reply is `00 0A` + (command | 0x8000) + status byte + payload. Status codes follow `gaia.h`: 00 OK, 01 not supported, 05 invalid parameter, 06 incorrect state.
+- **API:** `GET_API_VERSION 0x0300` returns protocol 1, API 2.5. `GET_APPLICATION_VERSION 0x0304` succeeds. The BTA30-style FiiO command `0x0418` returns status 05.
+- **EQ commands** (from the CSR ADK `gaia.h`, e.g. github.com/stephen-kun/csr8670 `src/lib/gaia/gaia.h`; encoding from Qualcomm GAIA Control `CustomEqualizerGaiaManager.java`):
+  - `GET_EQ_CONTROL 0x0294` (preset/bank) returned 1.
+  - `GET_USER_EQ_CONTROL 0x02A0` (user EQ on/off) returned 0. User EQ was off at the time.
+  - `GET_USER_EQ_PARAMETER 0x029A`, payload `01, (band<<4)|field`.
+    - Fields: 0 = filter type (13 = parametric), 1 = frequency (raw/3 Hz), 2 = gain (signed raw/60 dB), 3 = Q (raw/4096).
+    - The reply payload is status, id hi, id lo, value (big-endian u16/s16).
+  - `SET_USER_EQ_PARAMETER 0x021A`, payload `01, id, value(2), recalc(1 = apply live)`. `SET_USER_EQ_CONTROL 0x0220`. **Not yet sent.**
+- **Read back:** 10 bands, all parametric (filter 13), at 32/64/125/250/500/1k/2k/4k/8k/16k Hz, 0 dB, Q 0.707–0.710. This is a flat user bank with a real parametric layout, so SquigMatch fits can be written as-is (frequency, gain and Q per band).
+- **Unclear:** the master gain query (band 0, field 1) echoed id `01 03` and value `0xF600` (-42.7 dB if read as gain). Its meaning is unconfirmed.
+
+**Next checks:**
+1. Change one band in FiiO Control on the phone, then read again. This confirms FiiO Control uses this same user bank.
+2. A single reversible write: set one band's gain, read it back, then restore it.
+3. Try the same probe on the BTR11 (`40:ED:98:19:03:67`) and the BTR17 (`40:ED:98:1D:2B:4B`). Both are paired to this PC but were not connected during the test.
