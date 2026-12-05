@@ -8,7 +8,9 @@ Last updated: 2026-12-05. Branch: `beta` (published as 9.1.0-beta.1, a GitHub pr
 - Windows: Send to DAC from the preset library.
 - Compare on both platforms (plan: `docs/plans/squig-compare.md`).
 
-## Feedback round 2 (user, 2026-12-05): being built by four agents in worktrees
+## Feedback round 2 (user, 2026-12-05): all four parts merged into beta, not yet released
+The merged beta passes 700 Python tests (71 skipped), the Android unit tests and debug build, and the Windows exe smoke test.
+The next step, when the user asks, is to cut `9.1.0-beta.2`.
 Each item needs Windows/Android parity unless it is Android-only by nature.
 
 1. **Match flow** (DONE, merged 7b50178; only "2 Fit · More options" in the sticky header is missing):
@@ -25,13 +27,16 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - "colours from your wallpaper" actually recolours the app and says what changes;
    - a Colourful Material 3 theme;
    - custom themes with save, load and presets, shared with Windows.
-4. **Compare and rigs:**
+4. **Compare and rigs** (DONE, merged d2621a7; the Windows-only "Build from two databases…" needs the network, while Android only imports a converter file):
    - reference targets kept apart from the compared curves (e.g. JM-1 DF and Super 22 over Performer 5+2 vs DUNU 242);
    - squig-style tilts at the bottom (tilt, bass, treble, ear gain);
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig: they are converted if a converter is installed, shown as-is otherwise.
 
 ## Also still open
+- The sticky header can't show the subsection inside Fit ("2 Fit · More options").
+- True black mode turns wallpaper surfaces grey, and graph line colours don't follow the app theme.
+- The squig tilt numbers on Android can only be changed with the sliders, not typed in.
 - Windows Compare has no library-browser button; it uses search only.
 - Nothing from Android Compare or the redesign has been run on a phone yet.
 
