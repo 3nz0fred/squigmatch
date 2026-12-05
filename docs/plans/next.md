@@ -17,7 +17,7 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - a tiny live graph next to the Settings gear, which jumps to the result;
    - a normal-size Fit EQ / Stop bar;
    - export formats (Wavelet, the clone, ParametricEQ, device table) visible again on the result step. The engine never lost them; the redesign hid them in a sheet.
-2. **EQ editor:**
+2. **EQ editor** (DONE, merged b98abf6; knob gesture and pinned graph need a phone check):
    - Sunrise is the default band colours, with no browns in the presets;
    - a Randomise colours action;
    - Android only: denser knobs that don't change while you scroll, and the graph pinned at the top.
