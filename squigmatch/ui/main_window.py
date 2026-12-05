@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton,
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
 from . import style, ui_settings
+from .compare_tab import CompareTab
 from .device_tab import DeviceTab
 from .eq_editor import EqEditor
 from .preset_window import PresetWindow
@@ -48,6 +49,8 @@ class MainWindow(QMainWindow):
             ws = Workspace(kind, self.audio, self.devices, self.library, is_current=lambda k=kind: self.current_kind() == k)
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
+        self.compare_tab = CompareTab(self.workspaces, show_workspace=self.show_workspace_tab)
+        self.tabs.addTab(self.compare_tab, "Compare")
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         progress("editor")
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
@@ -134,6 +137,12 @@ class MainWindow(QMainWindow):
         self.activateWindow()
         self.device_tab.send_editor_eq()
 
+    def show_workspace_tab(self, kind):
+        """Compare's hand-offs: show the IEMs or Headphones workspace."""
+        self.tabs.setCurrentWidget(self.workspaces[kind])
+        self.raise_()
+        self.activateWindow()
+
     def show_editor_tab(self):
         self.tabs.setCurrentWidget(self.eq_editor)
         self.raise_()
@@ -169,6 +178,7 @@ class MainWindow(QMainWindow):
         for ws in self.workspaces.values():
             ws.shutdown()
         self.device_tab.shutdown()
+        self.compare_tab.shutdown()
         self.eq_editor.save_now()
         try:
             self.audio.stop()

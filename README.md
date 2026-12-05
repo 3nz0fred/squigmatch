@@ -38,6 +38,9 @@ portable app, command line, Android app and a single-file Python script. Free an
   knobs, faders or a table. Band colour schemes, undo and redo, Restore and Reset, and a clipping warning with
   *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000
   published EQs from AutoEQ and OPRA.
+* **Compare** (Windows): a squig.link-style graph of as many curves as you like, from any reviewer, plus target curves
+  and your own files. Level-match them, set one as the 0 dB baseline, smooth, switch between left, right and average,
+  and send any curve straight to Match. See [Compare](#compare-windows).
 * **Device EQ**: reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and KT Micro
   families). It reads every slot when you connect, hides slots a unit doesn't have, and shows a fit preview before
   every write. Each write is backed up first and read back afterwards. New dongles on these chips arrive through a
@@ -245,7 +248,7 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `devices.py` | Device PEQ limits, quantization, `~/.squigmatch/devices.json` |
 | `export.py` | APO / ParametricEQ, Wavelet GraphicEQ, device tables, profile names, Equalizer APO config.txt management |
 | `audio.py` | Real-time A/B with lock-free state swap and loudness-matched bypass |
-| `ui/` | Main window with IEMs, Headphones, EQ editor and Device EQ tabs (`workspace.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
+| `ui/` | Main window with IEMs, Headphones, Compare, EQ editor and Device EQ tabs (`workspace.py`, `compare_tab.py` + `compare_graph.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
 | `hwpeq/` | Device EQ: USB protocols (FiiO, WalkPlay, KT Micro), slots, fit-to-device, backups, the signed device list (`catalogue.py`) and the read-only support dump (`probe.py`). No Qt, shared with Android |
 | `manual_eq.py`, `presets.py`, `online_presets.py` | The EQ editor's model, the preset library, and AutoEQ / OPRA search |
 | `target_curves.py` | Standard and reviewer target curves |
@@ -277,6 +280,24 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   "hd 650"). You can edit the name in the push dialog.
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
+
+## Compare (Windows)
+
+The **Compare** tab sits between Headphones and EQ editor. Search on the left (IEMs or Headphones) and click a result
+to add its curve; **Add target…** adds a standard or reviewer target (drawn dashed) and **Add file…** a measurement of
+your own. Each row has a colour swatch (click to change it), an eye to hide the curve, a pin (pinned curves survive
+*Clear*), a ±20 dB offset, a variant dropdown when the reviewer measured several, and a red **!** when the left and
+right channels differ noticeably. The toolbar sets how curves are levelled (loudness 300–3000 Hz, at one frequency,
+or squig's phon match), a baseline curve (everything is then drawn as the difference from it), smoothing, and left,
+right or average (the left and right choices are available only when a curve has separate channel files). Hover the
+graph for every curve's value at that frequency.
+
+**Share…** gives a SquigMatch code that holds the whole comparison, and a squig.link `?share=` link when every
+measurement is on one site; **Import…** takes either. **Export** saves the graph as PNG or the curves as CSV, and
+**Save set… / Open set…** keep named comparisons. The curves you were looking at come back when you restart.
+From any curve or selection you can **Use as source / target** (opens it in the IEMs or Headphones tab), **Match A to
+B** (first selected is the source, second the target, then it starts the fit) or **Stack** several measurements into
+one side's average.
 
 ## Device EQ
 

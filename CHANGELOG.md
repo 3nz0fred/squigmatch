@@ -21,6 +21,12 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
   linear amplitude like CrinGraph, with its left/right imbalance flag; level match by 300-3000 Hz mean, by frequency, or
   by squig's phon loudness; baseline, smoothing, per-curve offset, rig warning, CSV, saved sets, and share links (a
   squig.link `?share=` link for one-site sets, a self-contained SquigMatch code otherwise). No screens yet.
+- Compare tab (Windows): a squig.link-style graph of many curves between Headphones and EQ editor. Search IEMs or
+  headphones and click to add, add target curves (dashed) and your own files, and give each curve a colour, hide, pin,
+  dB offset and variant. Level match (300-3000 Hz, at a frequency, or phon), baseline, smoothing and left / right /
+  average, a "!" for left-right imbalance, a hover readout of every curve, share codes and squig.link links,
+  PNG and CSV export, saved sets, and the comparison is remembered between runs. Curves hand off to Match: use as
+  source or target, match one to another and start the fit, or stack several measurements.
 
 ## [9.0.5] - 2026-12-05
 
