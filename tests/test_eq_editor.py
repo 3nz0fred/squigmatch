@@ -30,7 +30,7 @@ class EqEditorTests(unittest.TestCase):
             from squigmatch.manual_eq import MAX_BANDS
             w = MainWindow(); w.show()
             ed = w.eq_editor
-            assert w.tabs.tabText(2) == "EQ editor" and w.tabs.widget(2) is ed
+            assert w.tabs.tabText(3) == "EQ editor" and w.tabs.widget(3) is ed and w.tabs.tabText(2) == "Compare"
             assert ed.model.bands == [] and ed.selected == -1
 
             ed.add_band()
