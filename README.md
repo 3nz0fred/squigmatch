@@ -6,6 +6,7 @@ that turns one frequency response into the other. Use it in Equalizer APO, Wavel
 
 **[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows installer and
 portable app, command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
+Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is enabled).
 
 ![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
 
@@ -19,6 +20,18 @@ portable app, command line, Android app and a single-file Python script. Free an
   <img src="docs/screenshots/android-result.png" width="240" alt="Android app: the result graph">
   <img src="docs/screenshots/android-export.png" width="240" alt="Android app: error before and after, and export">
 </p>
+
+## Contents
+
+* [What it does](#what-it-does)
+* [Ways to run it](#ways-to-run-it)
+* [Android app](#android-app)
+* [Command line](#command-line)
+* [Compare (Windows)](#compare-windows)
+* [Device EQ](#device-eq)
+* [How the fit works](#how-the-fit-works)
+* [How it compares](#how-it-compares)
+* [Licence](#licence)
 
 ## What it does
 
@@ -356,6 +369,12 @@ about you or your devices is sent. New protocols still need an app update. See
 
 The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ) by Jerome O'Flaherty (0BSD) and
 [fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control) by SmookeyDev (MIT).
+
+## How it compares
+
+* **SquigMatch vs. Squiglink AutoEQ:** squig.link is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases at once, stacks measurements across reviewers into a median, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, and writes directly to Equalizer APO or supported USB DACs on Windows and Android.
+* **SquigMatch vs. AutoEq (`jaakkopasanen/AutoEq`):** AutoEq provides pre-computed headphone EQs and a Python/web pipeline focused on target curves. SquigMatch is a native desktop and Android app (plus CLI) built around matching any IEM or headphone directly to another model or target, with a Compare tab, interactive EQ editor, and hardware USB DAC PEQ writing—plus *Discover* search across 21,000 published AutoEQ and OPRA presets.
+* **Equalizer APO, Wavelet, Poweramp, and USB DAC workflow:** On Windows, *Push to Equalizer APO* saves and activates a profile per output device in one click. On Android or other players, export ParametricEQ (Poweramp, Peace), Wavelet GraphicEQ, or write the fit straight into FiiO, WalkPlay, and KT Micro USB DACs and dongles.
 
 ## Licence
 
