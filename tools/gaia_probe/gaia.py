@@ -31,12 +31,17 @@ class Gaia:
                         "db":None if v[2] is None else struct.unpack(">h",struct.pack(">H",v[2]))[0]/60,
                         "q":None if v[3] is None else v[3]/4096,"raw":v})
         return out
-def fmt(bs): return "\n".join(f"  b{x['band']:>2} {FILT[x['filter']] if x['filter'] is not None and x['filter']<len(FILT) else x['filter']:>6} {x['hz']:>8.1f} Hz {x['db']:+6.2f} dB Q {x['q']:.3f}" for x in bs)
+def fmt(bs):
+    out=[]
+    for x in bs:
+        if None in x["raw"]: out.append(f"  b{x['band']:>2} unreadable {x['raw']}"); continue
+        f=x["filter"]; out.append(f"  b{x['band']:>2} {FILT[f] if f<len(FILT) else f:>6} {x['hz']:>8.1f} Hz {x['db']:+6.2f} dB Q {x['q']:.3f}")
+    return chr(10).join(out)
 async def session(addr, fn, tries=4):
     from bleak.exc import BleakError
     for i in range(tries):
         try:
-            async with BleakClient(addr, timeout=20) as c:
+            async with BleakClient(addr, timeout=25, winrt=dict(use_cached_services=False)) as c:
                 await asyncio.sleep(1.5)          # let Windows finish LE service setup
                 g=Gaia(c); await g.start(); return await fn(g)
         except (BleakError, OSError, asyncio.TimeoutError) as e:
