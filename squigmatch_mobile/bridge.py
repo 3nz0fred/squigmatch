@@ -47,7 +47,7 @@ def start(home: str) -> None:
         return
     os.environ["SQUIGMATCH_HOME"] = str(home)
     import numpy as np
-    from squigmatch import __version__, devices, dsp, library, optimizer, squig
+    from squigmatch import __version__, devices, dsp, library, optimizer, rigs, squig
 
     from . import session as sm
     lib = library.Library(squig.CONFIG_DIR / "library.json")
@@ -55,7 +55,7 @@ def start(home: str) -> None:
     kinds = {k: _Kind(sm.Session(k, lib, device_list)) for k in squig.KINDS}
     freqs = np.geomspace(F_LO, F_HI, N_POINTS)
     cmp_session = sm.CompareSession({k: v.session for k, v in kinds.items()})
-    _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer,
+    _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer, "rigs": rigs,
             "version": __version__, "devices": device_list, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
 
@@ -472,11 +472,9 @@ def cmp_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
     return _cmp_state(cap)
 
 
-def cmp_add_target(target_id, kind: str = "iem", cap=None) -> str:
-    """Add a target curve: `target_id` is an id from `target_curves(kind)` or JSON `{"name", "reviewer", "rig",
-    "base_url", "url"}` (a saved reference). *Blocking*. Returns cmp_get(). Drawn dashed."""
+def _target_curve_arg(k, target_id) -> dict:
+    """The target-curve index entry for an id from target_curves(kind) or a saved reference (JSON)."""
     from squigmatch import target_curves as tc
-    k = _kind(kind)
     if isinstance(target_id, str) and target_id.strip().startswith("{"):
         ref = _ctx["sm"].clean_curve_ref(json.loads(target_id))
         if ref is None:
@@ -484,13 +482,20 @@ def cmp_add_target(target_id, kind: str = "iem", cap=None) -> str:
         with k.lock:
             if not k.curve_index:
                 k.curve_index = tc.load_cached(k.session.kind, max_age_s=float("inf")) or []
-            curve = (tc.find_curve(k.curve_index, ref["name"], ref["rig"] or None, ref["base_url"] or None)
-                     or tc.curve_from_saved(ref["name"], ref["reviewer"], ref["rig"], ref["base_url"], k.session.kind, ref["url"]))
-    else:
-        with k.lock:
-            if not 0 <= int(target_id) < len(k.curve_index):
-                raise ValueError("That target curve is no longer in the list; open the list again.")
-            curve = k.curve_index[int(target_id)]
+            return (tc.find_curve(k.curve_index, ref["name"], ref["rig"] or None, ref["base_url"] or None)
+                    or tc.curve_from_saved(ref["name"], ref["reviewer"], ref["rig"], ref["base_url"], k.session.kind, ref["url"]))
+    with k.lock:
+        if not 0 <= int(target_id) < len(k.curve_index):
+            raise ValueError("That target curve is no longer in the list; open the list again.")
+        return k.curve_index[int(target_id)]
+
+
+def cmp_add_target(target_id, kind: str = "iem", cap=None) -> str:
+    """Add a target curve: `target_id` is an id from `target_curves(kind)` or JSON `{"name", "reviewer", "rig",
+    "base_url", "url"}` (a saved reference). *Blocking*. Returns cmp_get(). Drawn dashed."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    curve = _target_curve_arg(k, target_id)
     k.message = f"Downloading target curve {curve['name']}…"
     m = tc.download_curve(curve)   # blocking, no lock held
     cs, lock = _cmp()
@@ -524,6 +529,67 @@ def cmp_set(patch_json, cap=None) -> str:
     return _cmp_state(cap)
 
 
+def cmp_ref_add_target(target_id, kind: str = "iem") -> str:
+    """Add a target curve as a REFERENCE (dashed, muted colour, own list, at most 4, not counted toward the curve cap,
+    kept by cmp_clear). `target_id` as in cmp_add_target. *Blocking*. Raises ValueError for a rig-conversion or delta
+    curve and at the cap. Returns cmp_get()."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    curve = _target_curve_arg(k, target_id)
+    k.message = f"Downloading target curve {curve['name']}\u2026"
+    m = tc.download_curve(curve)   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_reference_target(curve, m)
+    return _cmp_state()
+
+
+def cmp_ref_add(kind: str, entry_key, variant: int = 0) -> str:
+    """Add a measurement explicitly "as reference" (same keys as cmp_add). *Blocking*. Returns cmp_get()."""
+    k = _kind(kind)
+    key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    with k.lock:
+        index = k.session.index
+        if "id" in key and int(key["id"]) >= 0:
+            if not 0 <= int(key["id"]) < len(index):
+                raise ValueError(f"no {k.session.noun} with id {key['id']} (search again)")
+            entry, variant = index[int(key["id"])], int(variant)
+        elif "id" in key:
+            entry, variant = _saved_entry(k, -int(key["id"]) - 1)
+        else:
+            from squigmatch import compare
+            found = compare.find_entry(index, compare.CurveRef(id="x", base_url=str(key.get("base_url", "")),
+                                                              model=str(key.get("model", "")), rig=str(key.get("rig", ""))))
+            if found is None:
+                raise ValueError(f"{key.get('model', 'That item')} is not in the loaded index.")
+            entry, variant = found[0], int(variant)
+    variant = max(0, min(int(variant), len(entry["variants"]) - 1))
+    m = k.session.download(entry, variant)[0][0]
+    cs, lock = _cmp()
+    with lock:
+        cs.add_reference_measurement(m, entry)
+    return _cmp_state()
+
+
+def cmp_ref_remove(ref_id: str) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.remove_reference(str(ref_id))
+    return _cmp_state()
+
+
+def cmp_ref_set(patch_json) -> str:
+    """Change references and/or the tilt: `{"references": {id: {"colour", "offset_db", "hidden", "label"}},
+    "tilt": {"tilt_db_oct", "bass_db", "treble_db", "ear_db"} (any subset; "reset": true zeroes it)}`. It is cmp_set
+    restricted to these keys. ValueError (nothing changes) on anything invalid."""
+    cs, lock = _cmp()
+    patch = json.loads(patch_json) if isinstance(patch_json, str) else dict(patch_json)
+    patch = {k: v for k, v in patch.items() if k in ("references", "tilt", "baseline_id")}
+    with lock:
+        cs.patch(patch)
+    return _cmp_state()
+
+
 def cmp_remove(curve_id: str, cap=None) -> str:
     cs, lock = _cmp()
     with lock:
@@ -548,7 +614,7 @@ def cmp_render(points: int = 256, cap=None) -> str:
 
 
 def cmp_share() -> str:
-    """JSON `{"code": "sm1:...", "squig_link": url | null}`: the code always works in SquigMatch; the link only
+    """JSON `{"code": "sm2:...", "squig_link": url | null}`: the code always works in SquigMatch; the link only
     when every measurement is from one squig site."""
     cs, lock = _cmp()
     with lock:
@@ -564,10 +630,30 @@ def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
     cs, lock = _cmp()
     with lock:
         cset, notes = cs.parse_share(text)
-    got, failed = cs.fetch_all(cset.curves)   # blocking, no lock held
+    got, failed = cs.fetch_all(cset.all_refs())   # blocking, no lock held
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), mode == "replace")
         return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
+
+
+# ---- the rig converter (711 <-> 5128): shared by Match and Compare
+def rig_converter() -> str:
+    """JSON `{"installed", "source", "points", "acknowledged", "ack_text"}`."""
+    return _dump(_ctx["rigs"].converter_info())
+
+
+def rig_converter_import(text: str, acknowledged: bool = False) -> str:
+    """Install a compensation curve from the TEXT of a JSON file `{"source", "freqs": [Hz], "db": [5128 minus 711]}`.
+    `acknowledged` must be true: the screen shows `ack_text` first and the user confirms. ValueError (message for people)
+    for a file that is not a plausible converter, or without the acknowledgement. Returns rig_converter()."""
+    _ctx["rigs"].install_converter_text(text, acknowledged is True)
+    return rig_converter()
+
+
+def rig_converter_remove() -> str:
+    """Delete the installed converter and the remembered acknowledgement. Returns rig_converter()."""
+    _ctx["rigs"].remove_converter()
+    return rig_converter()
 
 
 def cmp_csv() -> str:
@@ -597,9 +683,9 @@ def cmp_sets_load(set_id: str, cap=None) -> str:
         cset = cs.store.load(str(set_id))
         notes = [f"'{c.label or c.name}' was a local file and is not in the saved set." for c in cset.curves if c.kind == "local"]
         cset.curves = [c for c in cset.curves if c.kind != "local"]
-        if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+        if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
             cset.baseline_id = None
-    got, failed = cs.fetch_all(cset.curves)
+    got, failed = cs.fetch_all(cset.all_refs())
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), True)
         return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
@@ -755,7 +841,7 @@ def _curves(s) -> dict:
                    for r in s.range_rows(c)] if both else [],
         "history": [[int(n), round(float(r), 3)] for n, r in s.result.history] if s.result is not None else [],
         "notes": s.notes(c),
-        "warn": c["warn"], "fit_ok": bool(c["fit_ok"]),
+        "warn": c["warn"], "fit_ok": bool(c["fit_ok"]), "converted": c.get("converted", ""),
     }
 
 

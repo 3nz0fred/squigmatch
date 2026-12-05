@@ -1441,10 +1441,17 @@ class Workspace(QWidget):
         """(compensation curve to add to the target, warning text, fit allowed?)"""
         s, t = self.summaries["source"], self.summaries["target"]
         zero = np.zeros_like(FREQ_GRID)
+        self.rig_badge = ""
         if s is None or t is None:
             return zero, "", True
         if "mixed" in (s.rig, t.rig):
             return zero, "A stack mixes rigs — remove the odd one out.", False
+        if self.target_curve() is not None:
+            # A TARGET CURVE never blocks a fit over its rig (rigs.target_curve_state): converted when a converter
+            # is installed (711 / 5128), otherwise used as it is with a one-line note.
+            comp, note, self.rig_badge = rigs.target_curve_state(s.rig, t.rig, self.kind == squig.KIND_IEM,
+                                                                 self.comp_chk.isChecked())
+            return comp, note, True
         if rigs.rigs_compatible(s.rig, t.rig):
             if self.kind == squig.KIND_HEADPHONE and s.rig == squig.HEADPHONE_RIG:
                 rs = {m.reviewer for m in self.stacks["source"]}
@@ -1454,6 +1461,7 @@ class Workspace(QWidget):
                                   "the same reviewer for both, or from stacking several reviewers."), True
             return zero, "", True
         if self.kind == squig.KIND_IEM and self.comp_chk.isChecked() and rigs.compensation_available():
+            self.rig_badge = rigs.badge(t.rig, s.rig) if rigs.convertible(t.rig, s.rig) else ""
             return rigs.compensation_db(t.rig, s.rig), f"Source {s.rig} vs target {t.rig}: rig compensation applied (approximate).", True
         if self.kind == squig.KIND_IEM:
             why = "no compensation curve installed" if not rigs.compensation_available() else "compensation is off"
@@ -1472,7 +1480,7 @@ class Workspace(QWidget):
         """Everything the plot, tables and exports need, computed in one place."""
         s, t = self.summaries["source"], self.summaries["target"]
         comp, warn, ok = self._rig_state()
-        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None}
+        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None, "converted": self.rig_badge}
         contour = prefs.preference_contour_db(self.prefs)
         valid = np.ones_like(FREQ_GRID, dtype=bool)
         if s is not None:

@@ -425,10 +425,16 @@ class Session:
         """(compensation to add to the target, warning, fit allowed?)"""
         s, t = self.sides["source"].summary, self.sides["target"].summary
         zero = np.zeros_like(FREQ_GRID)
+        self.rig_badge = ""
         if s is None or t is None:
             return zero, "", True
         if "mixed" in (s.rig, t.rig):
             return zero, "The average mixes rigs.", False
+        if self.target_curve is not None and "mixed" not in (s.rig, t.rig):
+            # A TARGET CURVE never blocks a fit over its rig: it is a shape to aim at, not a second measurement.
+            # Converted when a converter is installed (711 / 5128), otherwise used as it is with a one-line note.
+            comp, note, self.rig_badge = rigs.target_curve_state(s.rig, t.rig, self.kind == squig.KIND_IEM, self.rig_comp)
+            return comp, note, True
         if rigs.rigs_compatible(s.rig, t.rig):
             if self.kind == squig.KIND_HEADPHONE and s.rig == squig.HEADPHONE_RIG:
                 rs = {m.reviewer for m in self.sides["source"].measurements}
@@ -438,6 +444,7 @@ class Session:
                                   "from the same reviewer for both, or from stacking several reviewers."), True
             return zero, "", True
         if self.kind == squig.KIND_IEM and self.rig_comp and rigs.compensation_available():
+            self.rig_badge = rigs.badge(t.rig, s.rig) if rigs.convertible(t.rig, s.rig) else ""
             return rigs.compensation_db(t.rig, s.rig), f"{s.rig} vs {t.rig} rig: approximate compensation applied.", True
         if self.kind == squig.KIND_IEM:
             why = "no compensation curve installed" if not rigs.compensation_available() else "compensation is off"
@@ -480,7 +487,7 @@ class Session:
         """Everything the graph, the numbers and the exports need, level-matched as the Level match setting says."""
         s, t = self.sides["source"].summary, self.sides["target"].summary
         comp, warn, ok = self.rig_state()
-        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None}
+        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None, "converted": self.rig_badge}
         valid = np.ones_like(FREQ_GRID, dtype=bool)
         if s is not None:
             out["src"] = s.spl - self.display_offset(s.spl, s.valid)
@@ -693,7 +700,11 @@ class CompareSession:
             return {**c.to_dict(), "loaded": m is not None, "channels": len(getattr(m, "channels_db", None) or []),
                     "channels_available": "L" in sides and "R" in sides}
         rows = [row(c) for c in self.set.curves]
-        return {"curves": rows, "norm": dict(self.set.norm), "baseline_id": self.set.baseline_id,
+        refs = [row(c) for c in self.set.references]
+        return {"curves": rows, "references": refs, "ref_cap": compare.MAX_REFERENCES,
+                "tilt": dict(self.set.tilt), "tilt_ranges": {k: list(v) for k, v in compare.TILT_RANGES.items()},
+                "ref_palette": list(compare.REF_PALETTE), "converter": rigs.converter_info(),
+                "norm": dict(self.set.norm), "baseline_id": self.set.baseline_id,
                 "smoothing_oct": self.set.smoothing_oct, "channel": self.set.channel, "count": len(rows),
                 "cap": cap, "channels_available": any(r["channels_available"] for r in rows),
                 "smoothings": list(compare.SMOOTHINGS), "palette": list(compare.PALETTE),
@@ -720,16 +731,38 @@ class CompareSession:
     def add_local(self, m, cap=None) -> compare.CurveRef:
         return self._add(compare.ref_from_local(m), m, cap)
 
+    def add_reference_target(self, curve: dict, m) -> compare.CurveRef:
+        """A target curve as a reference (own list and cap; not a compared curve). Rig-conversion and delta
+        curves are refused: they are the difference between two rigs, not something to aim at."""
+        if target_curves.is_rig_conversion(curve["name"]) or target_curves.is_delta(curve["name"]):
+            raise ValueError(f"'{curve['name']}' is a conversion / difference curve, not a target: it can't be a reference. "
+                             "Use Load converter for rig conversions.")
+        ref = self.set.add_reference(compare.ref_from_target(curve, m))
+        self.loaded[ref.id] = m
+        return ref
+
+    def add_reference_measurement(self, m, entry=None) -> compare.CurveRef:
+        """A measurement explicitly added "as reference"."""
+        ref = self.set.add_reference(compare.ref_from_measurement(m, entry))
+        self.loaded[ref.id] = m
+        return ref
+
+    def remove_reference(self, cid: str) -> None:
+        self.set.remove_reference(cid)
+        self.loaded.pop(cid, None)
+
     def patch(self, patch: dict) -> None:
         self.set.apply_patch(patch)
 
     def remove(self, cid: str) -> None:
+        if self.set.get(cid) is None and self.set.get_ref(cid) is not None:
+            return self.remove_reference(cid)
         self.set.remove(cid)
         self.loaded.pop(cid, None)
 
     def clear(self, keep_pinned: bool = True) -> int:
         n = self.set.clear(keep_pinned)
-        self.loaded = {k: v for k, v in self.loaded.items() if self.set.get(k) is not None}
+        self.loaded = {k: v for k, v in self.loaded.items() if self.set.get_any(k) is not None}   # references stay
         return n
 
     # -- drawing, export, sharing
@@ -740,8 +773,8 @@ class CompareSession:
         if cap is not None and len(cset.curves) > int(cap):
             extra = len(cset.curves) - int(cap)
             cset = compare.CompareSet(self.set.curves[:int(cap)], self.set.norm, self.set.baseline_id,
-                                      self.set.smoothing_oct, self.set.channel)
-            if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+                                      self.set.smoothing_oct, self.set.channel, self.set.references, self.set.tilt)
+            if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                 cset.baseline_id = None
         out = compare.render(cset, self.loaded, rig_target)
         if points:
@@ -759,17 +792,17 @@ class CompareSession:
         """(CompareSet, notes) from a SquigMatch code or a squig.link `?share=` link. Local files cannot travel and
         are dropped with a note; a link's names are looked up in the loaded index. Nothing is downloaded."""
         t = str(text).strip()
-        if t.startswith(compare.SHARE_PREFIX):
+        if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset, notes = compare.decode_share(t), []
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
                 notes.append(f"'{c.label or c.name}' was a local file, which cannot be shared.")
-            if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+            if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                 cset.baseline_id = None
             return cset, notes
         link = compare.parse_squig_link(t)
         if link is None:
-            raise ValueError("Paste a SquigMatch share code (sm1:...) or a squig.link link that has ?share= in it.")
+            raise ValueError("Paste a SquigMatch share code (sm2:...) or a squig.link link that has ?share= in it.")
         site, names = link
         cset, notes = compare.CompareSet(), []
         for name in names:
@@ -825,15 +858,15 @@ class CompareSession:
         """Make `cset` (with its downloaded `got`) the comparison, or (replace=False) add its curves to the current
         one. When replacing, curves that failed to download stay in the list (shown as missing). Returns notes."""
         notes = [f"'{r.label or r.name or r.model}' could not be loaded: {failed[r.id]}"
-                 for r in cset.curves if r.id in failed]
+                 for r in cset.all_refs() if r.id in failed]
         if replace:
             if cap is not None and len(cset.curves) > int(cap):
                 notes.append(f"Only the first {int(cap)} of {len(cset.curves)} curves were kept.")
                 cset.curves = cset.curves[:int(cap)]
-                if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+                if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                     cset.baseline_id = None
             self.set, self.loaded = cset, {}
-            for r in cset.curves:
+            for r in cset.all_refs():
                 if r.id in got:
                     self.loaded[r.id] = got[r.id]
                     r.label = got[r.id].label
@@ -846,6 +879,17 @@ class CompareSession:
                 self.check_cap(cap)
             r.label = m.label
             r = self.set.add(r)
+            self.loaded[r.id] = m
+        for r in cset.references:            # references join the reference list (its own cap)
+            m = got.get(r.id)
+            if m is None:
+                continue
+            r.label = m.label
+            try:
+                r = self.set.add_reference(r)
+            except ValueError as e:
+                notes.append(str(e))
+                break
             self.loaded[r.id] = m
         return notes
 
@@ -864,7 +908,7 @@ class CompareSession:
         """Put curve `cid` on `side` of the `kind` Session as a normal load. Returns {"label", "cleared"} (cleared: an
         EQ fitted for the previous pair was dropped). ValueError when it can't go there (a target curve as the
         source, a measurement from another rig than the side's stack...)."""
-        ref = self.set.get(cid)
+        ref = self.set.get_any(cid)
         if ref is None:
             raise ValueError(f"no curve {cid!r} in the comparison")
         m = self.loaded.get(cid)

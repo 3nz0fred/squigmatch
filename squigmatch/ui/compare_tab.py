@@ -90,7 +90,7 @@ class ImportDialog(QDialog):
         self.setWindowTitle("Import a comparison")
         self.resize(520, 260)
         v = QVBoxLayout(self)
-        v.addWidget(label("Paste a SquigMatch share code (sm1:…) or a squig.link link with ?share= in it.", "secondary", wrap=True))
+        v.addWidget(label("Paste a SquigMatch share code (sm2:…) or a squig.link link with ?share= in it.", "secondary", wrap=True))
         self.text = QPlainTextEdit()
         v.addWidget(self.text, stretch=1)
         self.mode = QComboBox()
@@ -869,7 +869,7 @@ class CompareTab(QWidget):
         self.ensure_restored()
         t = str(text).strip()
         notes: list[str] = []
-        if t.startswith(compare.SHARE_PREFIX):
+        if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset = compare.decode_share(t)
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
@@ -879,7 +879,7 @@ class CompareTab(QWidget):
         else:
             link = compare.parse_squig_link(t)
             if link is None:
-                raise ValueError("Paste a SquigMatch share code (sm1:…) or a squig.link link that has ?share= in it.")
+                raise ValueError("Paste a SquigMatch share code (sm2:…) or a squig.link link that has ?share= in it.")
             site, names = link
             cset = compare.CompareSet()
             for name in names:

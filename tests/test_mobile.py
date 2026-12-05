@@ -101,6 +101,30 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(sm.NotReady, "711 rig and the target on a 5128 rig"):
             self.s.prepare_fit()
 
+    def test_a_target_curve_on_another_rig_never_blocks_a_fit(self):
+        from squigmatch import rigs
+        self.load("source", P8)
+        m = fake_download(Z1R_5128)
+        self.s.set_target_curve({"name": "JM-1 DF", "category": "standard"}, m)
+        with mock.patch.object(rigs, "compensation_available", lambda: False):
+            job = self.s.prepare_fit()                                  # no NotReady
+            c = self.s.curves()
+        self.assertTrue(c["fit_ok"])
+        self.assertIn("5128 target; shown as-is on 711", c["warn"])
+        self.assertEqual(c["converted"], "")
+        self.assertIsNotNone(job)
+
+    def test_a_target_curve_is_converted_when_a_converter_is_installed(self):
+        from squigmatch import rigs
+        self.load("source", P8)
+        self.s.set_target_curve({"name": "JM-1 DF", "category": "standard"}, fake_download(Z1R_5128))
+        flat = np.full(FREQ_GRID.size, 2.0)
+        with mock.patch.object(rigs, "compensation_available", lambda: True), \
+                mock.patch.object(rigs, "compensation_db", lambda a, b: flat):
+            c = self.s.curves()
+        self.assertEqual(c["converted"], "converted 5128\u2192711")
+        self.assertTrue(c["fit_ok"])
+
     def test_a_fit_for_a_pair_that_changed_meanwhile_is_dropped(self):
         self.load("source", P8)
         self.load("target", MK4)
