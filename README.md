@@ -48,7 +48,7 @@ portable app, command line, Android app and a single-file Python script. Free an
   click (asking Windows for admin rights if needed). You can use a **different profile per output device**: one for
   your DAC, another for the speakers.
 * **Exports**: Equalizer APO / ParametricEQ (Poweramp, Peace), AutoEQ, Wavelet GraphicEQ, and device tables.
-* **Listen before you commit** (PC): loudness-matched A/B with test signals or your own music.
+* **Listen before you commit**: loudness-matched A/B with test signals or your own music.
 * **My IEMs, Favourites and a library** to filter everything by brand, tips, nozzle and rig.
 * **Graphs you can read**: sound regions (Bass, Mids, Treble and Air), your own curve colours, light, dark and true
   black themes, fullscreen and zoom.
@@ -98,26 +98,30 @@ folder, self-test the installed copy and uninstall it again).
 ## Android app
 
 `SquigMatch.apk` is a native Android app (Kotlin, Jetpack Compose, Material 3 Expressive) on the same matching
-engine as the PC app. It follows your phone's light/dark setting and wallpaper colours (Android 12+), on one
-scrolling page:
+engine as the PC app. It follows your phone's light/dark setting and wallpaper colours (Android 12+). A bar at the
+bottom has four tabs, **Match**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
+and Back returns to where you came from. **Match** walks you through three numbered steps:
 
-1. **What you have** and 2. **What you want:** search squig.link (results appear as you type) or load from your
-   saved IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. *Browse…* opens the library with
+1. **Pick what you have and what you want:** search squig.link (results appear as you type) or load from your saved
+   IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. *Browse…* opens the library with
    brand / tips / nozzle / rig filters, *Import file…* uses your own `.txt` / `.csv` measurement, and *+ Stack* /
    *Stack all* average several measurements by hand (listed with a remove button each). Favourite and Mine save to
    the same kind of lists as the PC app.
-3. **Fit EQ:** 1–100 bands with presets (placebo mode included), a device profile, shelves, *Max out*, and tilt /
-   bass / treble / ear-gain preferences.
-4. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
-   values), the error before and after, and the filter list.
-5. **Export:** *Save* opens Android's own save screen (Downloads, Drive, …); *Share* sends the text to any app;
-   *Copy* puts it on the clipboard. Formats: Wavelet GraphicEQ (or the smoothed clone), ParametricEQ (Poweramp,
-   Equalizer APO, Peace) and a device PEQ table.
+2. **Fit:** the target curve, 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
+   level match, rig conversion and tilt / bass / treble / ear-gain preferences sit under *More options*. The **Fit EQ**
+   bar stays at the bottom of the screen and says what is still missing.
+3. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
+   values), the error before and after, the filter list and a **Listen** card (loudness-matched A/B with test sounds
+   or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor*, *Save as preset* and
+   *Export* (Wavelet GraphicEQ or the smoothed clone, ParametricEQ for Poweramp / Equalizer APO / Peace, or a device
+   PEQ table; Save, Share or Copy).
 
-There is an IEMs / Headphones switch at the top. The first start downloads the squig.link index (about a minute);
-after that it is cached for 3 days. Target curves, the EQ editor, the preset library and Device EQ (USB button in
-the top bar, or plug the device in) are there too. Equalizer APO push and audio preview are
-PC-only. Settings has themes, start-up defaults, profiles and the one-click updater.
+The IEMs / Headphones switch at the top keeps each kind's picks and result. The first start downloads the squig.link
+index (about a minute); after that it is cached for 3 days. **Editor** has Save as preset, Export, Send to DAC and
+Import file; **Presets** can open a preset in the editor or send it straight to the DAC; **Device** (opens by itself
+when you plug a DAC in) lets you choose what to write: the editor EQ, the last IEM or headphone fit, or the clipboard.
+Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
+profiles and the one-click updater.
 
 ### Building the APK
 

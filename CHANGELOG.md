@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Upgrading on Windows
+- Copies at 9.0.2 or earlier can hang on a blank console window when they update themselves (fixed in 9.0.3: the
+  replacement step now runs without a console). If yours does, close it and run the new `SquigMatch-Setup.exe` once;
+  updates from 9.0.3 onwards finish on their own.
+
 ### Added
 - Android: A/B listening. A "Listen" card under the fitted result and in the EQ editor plays test sounds or your own
   audio file through the EQ, in Bypass, EQ or Difference, with the K-weighted loudness match and a level control;
