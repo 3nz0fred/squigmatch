@@ -11,7 +11,7 @@ Last updated: 2026-12-05. Branch: `beta` (published as 9.1.0-beta.1, a GitHub pr
 ## Feedback round 2 (user, 2026-12-05): being built by four agents in worktrees
 Each item needs Windows/Android parity unless it is Android-only by nature.
 
-1. **Match flow** (Android, plus Windows for the target curve):
+1. **Match flow** (DONE, merged 7b50178; only "2 Fit · More options" in the sticky header is missing):
    - move the target curve from Fit into "What you want";
    - sticky step/subsection headers that scroll in smoothly;
    - a tiny live graph next to the Settings gear, which jumps to the result;
