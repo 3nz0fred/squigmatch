@@ -7,6 +7,7 @@ runs them on a worker thread.
 from __future__ import annotations
 
 import urllib.parse
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
@@ -39,6 +40,9 @@ ACOUSTIC_RANGES = [
     ("Sub-bass", 20.0, 60.0), ("Bass", 60.0, 250.0), ("Low mids", 250.0, 500.0), ("Mids", 500.0, 2000.0),
     ("Presence", 2000.0, 4000.0), ("Treble", 4000.0, 10000.0), ("Air", 10000.0, 20000.0),
 ]
+BROWSE_ALL = "all"
+BROWSE_SORTS = ("model", "brand", "reviewer", "rig", "variant", "fav", "mine")
+BROWSE_LIMIT = 300   # rows sent to the phone per call (the match count says how many more there are)
 CURVE_KEYS = ("name", "reviewer", "rig", "base_url", "url")
 PREF_RANGES = {"tilt": (-3.0, 3.0), "bass": (-12.0, 12.0), "treble": (-12.0, 12.0), "eargain": (-8.0, 8.0)}
 
@@ -88,6 +92,7 @@ class Side:
     measurements: list = field(default_factory=list)
     summary: measurements.StackSummary | None = None
     skipped: int = 0  # reviewers whose files couldn't be downloaded when stacking
+    stacked: bool = False  # built by hand (+ Stack / Import file), not by Every reviewer
 
 
 class NotReady(Exception):
@@ -131,6 +136,75 @@ class Session:
     def search(self, text: str, limit=40) -> list[dict]:
         return squig.search_index(self.index, text, limit=limit) if len(text.strip()) >= 2 else []
 
+    # ------------------------------------------------------------------ the library browser
+    # The PC app's library_window.py (_Rows / LibraryWindow.apply / clear_filters) on the same library.Filter.
+    def browse_brands(self, scope: str = BROWSE_ALL) -> list[str]:
+        return library.brands(self.index if scope == BROWSE_ALL else self.library.get(self.kind, scope))
+
+    @staticmethod
+    def _entry_key(item) -> str:
+        return f"{item.base_url}|{item.model.lower()}" if not item.path else item.key
+
+    def browse(self, flt: dict) -> dict:
+        """Filtered, sorted rows of the index (scope "all") or of My IEMs / Favourites ("owned" / "favourites").
+
+        `flt`: scope, text, brand, tips, nozzle, rig, variants_only, sort (one of BROWSE_SORTS), desc, limit.
+        Returns {"total": entries in scope, "matched": rows passing, "rows": first `limit` of them}. A row is a
+        whole model ("3 variants") unless a tips / nozzle filter is on, which lists the matching variants one by
+        one. Index rows carry "id" and "variant" (what `load` takes); saved rows carry "saved_id"."""
+        scope = flt.get("scope") or BROWSE_ALL
+        f = library.Filter(text=str(flt.get("text") or "").strip(), brand=str(flt.get("brand") or ""),
+                           tips=str(flt.get("tips") or "").strip(), nozzle=str(flt.get("nozzle") or "").strip(),
+                           rig=str(flt.get("rig") or ""), variants_only=bool(flt.get("variants_only")))
+        fav = self.library.get(self.kind, library.FAVOURITES)
+        mine = self.library.get(self.kind, library.OWNED)
+        fav_keys = {i.key for i in fav} | {self._entry_key(i) for i in fav}
+        mine_keys = {i.key for i in mine} | {self._entry_key(i) for i in mine}
+        rows = []
+        if scope == BROWSE_ALL:
+            per_variant = bool(f.tips or f.nozzle)
+            for pos, e in enumerate(self.index):
+                keep = library.match_entry(e, f)
+                if keep is None:
+                    continue
+                variants = e.get("variants") or [{"name": squig.DEFAULT_VARIANT, "file": ""}]
+                if per_variant or len(variants) == 1:
+                    for i in (keep if per_variant else [0]):
+                        rows.append(self._browse_row(library.item_from_entry(e, variants[i]), variants[i]["name"],
+                                                     False, fav_keys, mine_keys, id=pos, variant=i,
+                                                     variants=len(variants)))
+                else:
+                    rows.append(self._browse_row(library.item_from_entry(e, variants[0]), f"{len(variants)} variants",
+                                                 True, fav_keys, mine_keys, id=pos, variant=0, variants=len(variants)))
+            total = len(self.index)
+        else:
+            if scope not in (library.OWNED, library.FAVOURITES):
+                raise ValueError(f"unknown scope {scope!r}")
+            items = self.library.get(self.kind, scope)
+            base = 0 if scope == library.OWNED else len(mine)   # saved ids count My IEMs first (state()["saved"])
+            for n, it in enumerate(items):
+                if library.match_item(it, f):
+                    label = "target curve" if it.is_curve else it.variant or squig.DEFAULT_VARIANT
+                    rows.append(self._browse_row(it, label, False, fav_keys, mine_keys, saved_id=base + n))
+            total = len(items)
+        sort = flt.get("sort") or "model"
+        if sort not in BROWSE_SORTS:
+            raise ValueError(f"unknown sort {sort!r}")
+        if sort in ("fav", "mine"):   # marked rows first, as clicking the ★ / Mine column does on the PC
+            key = lambda r: (not r[sort], r["model"].casefold(), r["variant_label"].casefold())  # noqa: E731
+        else:
+            col = "variant_label" if sort == "variant" else sort
+            key = lambda r: (str(r[col]).casefold(), r["model"].casefold(), r["variant_label"].casefold())  # noqa: E731
+        rows.sort(key=key, reverse=bool(flt.get("desc")))
+        limit = max(1, min(int(flt.get("limit") or BROWSE_LIMIT), 2000))
+        return {"total": total, "matched": len(rows), "rows": rows[:limit]}
+
+    def _browse_row(self, item, variant_label, whole, fav_keys, mine_keys, **ids) -> dict:
+        key = self._entry_key(item) if whole else item.key
+        return {"label": item.display(), "model": item.model, "brand": item.brand, "reviewer": item.reviewer,
+                "rig": item.rig, "variant_label": variant_label, "whole": whole, "curve": item.is_curve,
+                "local": item.is_local, "fav": key in fav_keys, "mine": key in mine_keys, **ids}
+
     # ------------------------------------------------------------------ loading
     def download(self, entry: dict, variant_index=0, every_reviewer=False):
         """Blocking: the measurement(s) for one side -> (measurements, number skipped)."""
@@ -160,6 +234,112 @@ class Session:
         had_fit = bool(self.filters)
         self.filters, self.result = [], None
         return had_fit
+
+    # ------------------------------------------------------------------ stacking & local files
+    # Mirrors the PC app's workspace.py: _add_measurements (rig and duplicate checks; a target curve is replaced,
+    # not averaged), _remove_selected, _measurements_changed. The side's curve is measurements.summarize() of the
+    # stack, i.e. the median of the level-aligned members, exactly as on the PC.
+    @staticmethod
+    def identity(m):
+        """What makes two measurements the same curve (None: can't tell, so never treated as a duplicate)."""
+        if m.source_path:
+            return ("file", m.source_path)
+        return ("squig", m.base_url, m.file) if m.base_url and m.file else None
+
+    def _changed(self, side: str) -> bool:
+        """Call after a side's measurements changed: new generation, and the EQ fitted for the old pair is dropped."""
+        self.generation[side] += 1
+        had_fit = bool(self.filters)
+        self.filters, self.result = [], None
+        return had_fit
+
+    def add_measurements(self, side: str, ms, replace: bool) -> dict:
+        """Put `ms` on a side: replace the stack, or add to it. Returns {"added", "notes", "cleared",
+        "replaced_curve"}; added == 0 means nothing changed (the notes say why)."""
+        sd = self.sides[side]
+        notes, replaced_curve = [], False
+        if not replace and side == "target" and self.target_curve is not None:
+            replace = replaced_curve = True   # a target curve isn't averaged with measurements
+        stack = [] if replace else list(sd.measurements)
+        start = len(stack)
+        for m in ms:
+            rigs_in = {x.rig for x in stack} - {"unknown"}
+            if rigs_in and m.rig != "unknown" and m.rig not in rigs_in:
+                notes.append(f"{m.label} was measured on a {m.rig} rig, but the {side} average uses "
+                             f"{sorted(rigs_in)[0]}. Averaging across rigs would smear the treble, so it was not added.")
+                continue
+            ident = self.identity(m)
+            if ident is not None and any(self.identity(x) == ident for x in stack):
+                notes.append(f"{m.label} is already in the {side} average")
+                continue
+            stack.append(m)
+        added = len(stack) - start
+        if added == 0:
+            return {"added": 0, "notes": notes, "cleared": False, "replaced_curve": False}
+        if replace:
+            sd.entry, sd.variant = None, 0   # a hand-made stack has no variant list of its own
+            if side == "target":
+                self.target_curve = None
+        elif sd.entry is not None and stack[0].base_url != sd.entry.get("base_url"):
+            sd.entry = None
+        sd.measurements, sd.summary = stack, measurements.summarize(stack)
+        sd.every_reviewer, sd.skipped, sd.stacked = False, 0, True
+        return {"added": added, "notes": notes, "cleared": self._changed(side), "replaced_curve": replaced_curve}
+
+    def stack_download(self, side: str, entry: dict, variant_index: int = 0, lock=None) -> dict:
+        """Blocking: download one variant of an index entry and add it to the side's stack (on an empty side that
+        is a normal load). Refused if the side changed while it downloaded. The download runs without `lock`
+        (the caller's, if any); only the change to the side is made holding it."""
+        started = self.generation[side]
+        variant = entry["variants"][max(0, min(variant_index, len(entry["variants"]) - 1))]
+        m = squig.download_measurement(entry, variant)
+        with lock or nullcontext():
+            if self.generation[side] != started:
+                raise ValueError(f"Not added: {m.label} arrived after the {side} had changed.")
+            first = not self.sides[side].measurements
+            out = self.add_measurements(side, [m], replace=first)
+            if first and out["added"]:
+                sd = self.sides[side]   # a lone first measurement is a normal load: it keeps its variant list
+                sd.entry, sd.variant, sd.stacked = entry, variant_index, False
+        out["label"] = m.label
+        return out
+
+    def remove_member(self, side: str, index: int):
+        """Take one measurement out of a side's stack (the last one leaves the side empty). Returns it."""
+        sd = self.sides[side]
+        if not 0 <= index < len(sd.measurements):
+            raise ValueError(f"The {side} has no measurement number {index + 1}.")
+        stack = list(sd.measurements)
+        removed = stack.pop(index)
+        if stack:
+            sd.measurements, sd.summary = stack, measurements.summarize(stack)
+            sd.every_reviewer, sd.skipped, sd.stacked = False, 0, True
+            if sd.entry is not None and stack[0].base_url != sd.entry.get("base_url"):
+                sd.entry = None
+        else:
+            self.clear_stack(side)
+            return removed
+        self._changed(side)
+        return removed
+
+    def clear_stack(self, side: str) -> int:
+        """Empty a side. Returns how many measurements it had."""
+        n = len(self.sides[side].measurements)
+        if n:
+            self.sides[side] = Side()
+            if side == "target":
+                self.target_curve = None
+            self._changed(side)
+        return n
+
+    def members(self, side: str) -> list[dict]:
+        """The side's stack for the screen: one row per measurement."""
+        out = []
+        for i, m in enumerate(self.sides[side].measurements):
+            v = m.variant if m.variant and m.variant != squig.DEFAULT_VARIANT else ""
+            out.append({"index": i, "name": m.model, "reviewer": m.reviewer, "variant": v, "rig": m.rig,
+                        "local": bool(m.source_path)})
+        return out
 
     def set_target_curve(self, curve: dict, m) -> bool:
         """Make a downloaded target curve the target (a single-channel response). True if an EQ was cleared."""
@@ -195,10 +375,11 @@ class Session:
         m = s.measurements[0]
         if side == "target" and self.target_curve is not None:
             return f"{m.model}: target curve by {m.reviewer} ({m.rig})"
-        name = m.model + (f" [{m.variant}]" if m.variant and m.variant != squig.DEFAULT_VARIANT else "")
+        name = m.model + (f" [{m.variant}]" if m.variant and m.variant != squig.DEFAULT_VARIANT and not (s.stacked and len(s.measurements) > 1) else "")
         if len(s.measurements) > 1:
             more = f", {s.skipped} unavailable" if s.skipped else ""
-            return f"{name}: median of {len(s.measurements)} reviewers{more} ({s.summary.rig})"
+            what = "measurements" if s.stacked else "reviewers"
+            return f"{name}: median of {len(s.measurements)} {what}{more} ({s.summary.rig})"
         return f"{name} by {m.reviewer} ({m.rig})"
 
     # ------------------------------------------------------------------ My IEMs / Favourites
@@ -221,6 +402,8 @@ class Session:
     def toggle_list(self, side, name) -> bool | None:
         """True if now in the list, False if removed, None if nothing is loaded."""
         item = self.current_item(side)
+        if item is not None and item.is_local:
+            raise NotReady("An imported file isn't saved to the lists on the phone: import it again when you need it.")
         if item is not None and item.is_curve and name == library.OWNED:
             raise NotReady(f"A target curve can be a favourite (star), not one of My {self.noun_plural}.")
         return None if item is None else self.library.toggle(self.kind, name, item)

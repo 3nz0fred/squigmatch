@@ -515,9 +515,17 @@ def download_measurement(entry: dict, variant: dict | None = None, use_cache=Tru
                        base_url=base, file=fname)
 
 
+def local_measurement_from_text(text: str, name: str, source_path: str = "") -> Measurement:
+    """A measurement from the text of a REW / squig style .txt or .csv file called `name` (no extension).
+
+    `source_path` is what tells two imports of the same file apart (the file's path; the phone has no path, so
+    the bridge passes a name and content tag). Raises ValueError when the text has too few frequency points."""
+    spl, valid = dsp.parse_fr_text(text)
+    return Measurement(spl=spl, valid=valid, label=f"{name} [local file]", model=name,
+                       reviewer="Local file", rig="unknown", variant=DEFAULT_VARIANT, channels=1,
+                       short=name, source_path=source_path)
+
+
 def load_local_measurement(path) -> Measurement:
     p = Path(path)
-    spl, valid = dsp.parse_fr_text(p.read_text(encoding="utf-8", errors="ignore"))
-    return Measurement(spl=spl, valid=valid, label=f"{p.stem} [local file]", model=p.stem,
-                       reviewer="Local file", rig="unknown", variant=DEFAULT_VARIANT, channels=1,
-                       short=p.stem, source_path=str(p))
+    return local_measurement_from_text(p.read_text(encoding="utf-8", errors="ignore"), p.stem, str(p))

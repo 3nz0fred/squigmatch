@@ -222,6 +222,55 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(st["sides"]["source"]["reviewers"], 4)  # one reviewer's files are unavailable
         self.assertIn("median of 4 reviewers", st["sides"]["source"]["describe"])
 
+    def test_local_file_stack_and_remove(self):
+        b = self.bridge
+        text = "* REW\n" + "\n".join(f"{f:.2f}, {90 + 3 * (i % 5)}, 0" for i, f in enumerate(
+            b._ctx["np"].geomspace(20, 20000, 50)))
+        st = json.loads(b.load_local("iem", "source", "Left ear.txt", "﻿" + text))
+        s = st["sides"]["source"]
+        self.assertEqual((s["loaded"], s["describe"], s["variants"], s["stack"][0]["local"]),
+                         (True, "Left ear by Local file (unknown)", [], True))
+        with self.assertRaises(ValueError):           # the same file again is not added twice
+            b.load_local("iem", "source", "Left ear.txt", text, "stack")
+        st = json.loads(b.stack_add("iem", "source", self.hit("performer")["id"]))
+        self.assertEqual([m["name"] for m in st["sides"]["source"]["stack"]], ["Left ear", "Kiwi Ears Performer 8s"])
+        self.assertIn("median of 2 measurements", st["sides"]["source"]["describe"])
+        self.assertEqual(st["sides"]["source"]["rig"], "711")   # the file takes the rig of the others
+        st = json.loads(b.stack_remove("iem", "source", 0))
+        self.assertEqual([m["name"] for m in st["sides"]["source"]["stack"]], ["Kiwi Ears Performer 8s"])
+        with self.assertRaises(ValueError):
+            b.load_local("iem", "source", "bad.txt", "just words")
+        with self.assertRaises(ValueError):
+            b.load_local("iem", "source", "x.txt", text, "merge")
+        st = json.loads(b.stack_clear("iem", "source"))
+        self.assertFalse(st["sides"]["source"]["loaded"])
+        self.assertEqual(st["sides"]["source"]["stack"], [])
+
+    def test_stack_all_and_add_a_variant(self):
+        b = self.bridge
+        with self.assertRaises(ValueError):           # nothing loaded yet
+            b.stack_all("iem", "source")
+        monarch = self.hit("monarch")
+        b.stack_add("iem", "target", monarch["id"], 0)
+        st = json.loads(b.stack_add("iem", "target", monarch["id"], 1))
+        self.assertEqual([m["variant"] for m in st["sides"]["target"]["stack"]], ["mode: standard", "mode: rumble"])
+        b.load("iem", "source", self.hit("hexa")["id"])
+        st = json.loads(b.stack_all("iem", "source"))
+        self.assertEqual((st["sides"]["source"]["every"], len(st["sides"]["source"]["stack"])), (True, 4))
+        with self.assertRaises(ValueError):
+            b.stack_remove("iem", "source", 9)
+
+    def test_browse_filters_and_picks_through_the_bridge(self):
+        b = self.bridge
+        out = json.loads(b.browse("iem", json.dumps({"brand": "ThieAudio"})))
+        self.assertEqual((out["total"], out["matched"], out["rows"][0]["variant_label"]), (len(self.T.INDEX), 1, "2 variants"))
+        row = out["rows"][0]
+        st = json.loads(b.load("iem", "target", row["id"], row["variant"]))   # what picking a row does
+        self.assertTrue(st["sides"]["target"]["loaded"])
+        self.assertEqual(json.loads(b.browse_brands("iem", "all"))[:2], ["Kiwi Ears", "Sony"])
+        self.assertEqual(json.loads(b.browse("iem", json.dumps({"scope": "owned"})))["rows"], [])
+        self.assertEqual(json.loads(b.browse("iem", "{\"rig\": \"5128\"}"))["matched"], 1)
+
     def test_manual_eq_from_text(self):
         text = "Preamp: -5.8 dB\r\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\r\nFilter 2: OFF PK Fc 2795 Hz Gain -2.3 dB Q 1.4\r\nFilter 3: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\r\n"
         out = json.loads(self.bridge.eq_from_text(text))

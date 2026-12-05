@@ -22,6 +22,13 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 | `load(kind, side, id, variant=0, every=False)` | JSON state | *blocking*: downloads (every reviewer's median when `every`), then returns `state(kind)`. A negative `id` means saved item `-(id + 1)` (so Variant / Every reviewer work on saved items). |
 | `load_saved(kind, side, saved_id)` | JSON state | *blocking*: load an item from `state.saved`. |
 | `swap(kind)` | JSON state | |
+| `load_local(kind, side, name, text, mode="replace")` | JSON state | Uses the text of a REW / squig style `.txt` or `.csv` file (header lines, `#`/`*` comments, tab / space / comma / semicolon columns and decimal commas are fine; at least 20 points in 10 Hz – 24 kHz) as a side. `name` is the file name (extension dropped; a leading BOM in `text` is ignored). `mode` `"replace"` makes it the whole side; `"stack"` adds it to the side's stack (an empty side, or a target that is a target curve, is replaced instead: a curve isn't averaged with measurements). Raises `ValueError` if the text isn't a frequency response, the file is already in the stack, or its rig differs from the stack's (a file has rig `unknown` and takes on the stack's). The Windows Import file. |
+| `stack_add(kind, side, id, variant=0)` | JSON state | *blocking*: downloads index entry `id` (one variant) and adds it to the side's stack (`+ Stack`; on an empty side it just loads it). Raises `ValueError` for a rig that differs from the stack's, a measurement already in the stack, or a side that changed while it downloaded. |
+| `stack_all(kind, side)` | JSON state | *blocking*: `Stack all`: replaces the side with every reviewer's measurement of the loaded model (same as `load(..., every=True)` on the side's entry). Raises if the side wasn't loaded from the index. |
+| `stack_remove(kind, side, index)` | JSON state | Removes member `index` (`sides[side].stack[i].index`) from the stack; removing the last one empties the side. Any fitted EQ is dropped (it was for another pair). |
+| `stack_clear(kind, side)` | JSON state | Empties the side (`Clear stack`). |
+| `browse(kind, filters)` | JSON `{"total", "matched", "rows"}` | The library browser (the PC library window). Uses the index already loaded; downloads nothing. `filters` is JSON: `{"scope": "all"｜"owned"｜"favourites", "text", "brand", "tips", "nozzle", "rig", "variants_only", "sort": "model"｜"brand"｜"reviewer"｜"rig"｜"variant"｜"fav"｜"mine", "desc", "limit"}` (all optional; `limit` defaults to 300, at most 2000). `text` needs every word in brand, model, reviewer or a variant name; `tips` / `nozzle` need the word in a variant name (when either is set, matching variants are listed one by one, else one row per model); `rig` is exact; `variants_only` keeps models with 2+ variants. `total` = entries in the scope, `matched` = rows passing, `rows` = the first `limit`. A row: `{"label", "model", "brand", "reviewer", "rig", "variant_label", "whole", "curve", "local", "fav", "mine"}` plus `"id"`, `"variant"`, `"variants"` for an index row (`load(kind, side, id, variant)` / `stack_add`) or `"saved_id"` for a saved row (`load_saved`). |
+| `browse_brands(kind, scope="all")` | JSON list | Distinct brands of the scope, case variants merged, for the brand filter. |
 | `toggle_list(kind, side, name)` | JSON state | `name` = `"favourites"` or `"owned"`. |
 
 ## Settings and fitting
@@ -42,9 +49,10 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
   "sides": {
     "source": {"loaded": true, "describe": "AFUL Performer8 by DucBloke (711)", "short": "Performer8",
                "variants": ["Default"], "variant": 0, "every": false, "favourite": false, "mine": true,
-               "rig": "711", "reviewers": 1},
+               "rig": "711", "reviewers": 1, "stacked": false,
+               "stack": [{"index": 0, "name": "AFUL Performer8", "reviewer": "DucBloke", "variant": "", "rig": "711", "local": false}]},
     "target": {"loaded": false, "describe": "No target IEM yet", "short": "", "variants": [], "variant": 0,
-               "every": false, "favourite": false, "mine": false, "rig": "", "reviewers": 0}
+               "every": false, "favourite": false, "mine": false, "rig": "", "reviewers": 0, "stacked": false, "stack": []}
   },
   "settings": {"n_bands": 10, "device": "Equalizer APO / Peace (PC)", "use_shelves": true, "max_out": false,
                "layer_prefs": true, "prefs": {"tilt": 0.0, "bass": 0.0, "treble": 0.0, "eargain": 0.0},

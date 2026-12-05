@@ -237,6 +237,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Windows parity: import a file, stack measurements, browse the library (additive; the SideCard uses these)
+
+    /** A picked .txt / .csv file as the side ([stack] false) or added to the side's average ([stack] true). */
+    fun importLocal(side: String, fileName: String, text: String, stack: Boolean) {
+        load(side, null) { engine!!.loadLocal(kind, side, app.squigmatch.android.ui.fileStem(fileName), text, if (stack) "stack" else "replace") }
+    }
+
+    /** + Stack: adds one variant of an index entry to the side's average (the entry is loaded if the side is empty). */
+    fun stackAdd(side: String, id: Int, variant: Int = 0) {
+        _state.update { s -> s.copy(search = s.search + (side to SearchState())) }
+        load(side, if (_state.value.engine?.side(side)?.loaded == true) loaded[side] else Loaded.Hit(id)) {
+            engine!!.stackAdd(kind, side, id, variant)
+        }
+    }
+
+    /** Stack all: every reviewer's measurement of the loaded model, as a median. */
+    fun stackAll(side: String) = load(side, loaded[side]) { engine!!.stackAll(kind, side) }
+
+    fun stackRemove(side: String, index: Int) = load(side, loaded[side]) { engine!!.stackRemove(kind, side, index) }
+
+    fun stackClear(side: String) {
+        load(side, null) { engine!!.stackClear(kind, side) }
+    }
+
+    /** The library browser's rows (no network); null when the engine failed (the message is shown). */
+    suspend fun browse(filters: app.squigmatch.android.ui.BrowseFilters, limit: Int? = null) =
+        io(report = false) { engine!!.browse(kind, filters, limit) }
+
+    suspend fun browseBrands(scope: String): List<String> = io(report = false) { engine!!.browseBrands(kind, scope) } ?: emptyList()
+
+    /** Picks a browser row for [side]: replaces the side, or adds to its stack when [stack]. */
+    fun pickRow(side: String, row: app.squigmatch.android.ui.BrowseRow, stack: Boolean) {
+        if (row.isSaved) {
+            val item = _state.value.engine?.saved?.firstOrNull { it.id == row.savedId } ?: return
+            if (stack) say("Stack from the index: saved items can only replace the $side.")
+            loadSaved(side, item)
+        } else if (stack) {
+            stackAdd(side, row.id, row.variant)
+        } else {
+            _state.update { s -> s.copy(search = s.search + (side to SearchState())) }
+            load(side, Loaded.Hit(row.id)) { engine!!.load(kind, side, row.id, row.variant, false) }
+        }
+    }
+
     fun swap() {
         val e = _state.value.engine
         if (e?.settings?.targetCurve != null) {   // a target curve can't be the source (there is no IEM to EQ)

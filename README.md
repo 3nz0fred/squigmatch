@@ -102,8 +102,10 @@ engine as the PC app. It follows your phone's light/dark setting and wallpaper c
 scrolling page:
 
 1. **What you have** and 2. **What you want:** search squig.link (results appear as you type) or load from your
-   saved IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. Favourite and Mine save to the
-   same kind of lists as the PC app.
+   saved IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. *Browse…* opens the library with
+   brand / tips / nozzle / rig filters, *Import file…* uses your own `.txt` / `.csv` measurement, and *+ Stack* /
+   *Stack all* average several measurements by hand (listed with a remove button each). Favourite and Mine save to
+   the same kind of lists as the PC app.
 3. **Fit EQ:** 1–100 bands with presets (placebo mode included), a device profile, shelves, *Max out*, and tilt /
    bass / treble / ear-gain preferences.
 4. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
@@ -114,7 +116,7 @@ scrolling page:
 
 There is an IEMs / Headphones switch at the top. The first start downloads the squig.link index (about a minute);
 after that it is cached for 3 days. Target curves, the EQ editor, the preset library and Device EQ (USB button in
-the top bar, or plug the device in) are there too. Equalizer APO push, audio preview and local measurement files are
+the top bar, or plug the device in) are there too. Equalizer APO push and audio preview are
 PC-only. Settings has themes, start-up defaults, profiles and the one-click updater.
 
 ### Building the APK
