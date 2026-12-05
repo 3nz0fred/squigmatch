@@ -31,7 +31,7 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - squig-style tilts at the bottom (tilt, bass, treble, ear gain);
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig: the## IN FLIGHT at the 2026-12-05 wrap-up (resume here)
-1. **TE-C false "didn't answer (band 1)"**: fixed and merged into beta (361c4d1). It adds a KT Micro settle step after saving plus one read retry. It has not been tested on the real dongle. The full pytest run on the merged beta had not finished at wrap-up, so rerun it.
+1. **TE-C false "didn't answer (band 1)"**: fixed and merged into beta (361c4d1). It adds a KT Micro settle step after saving plus one read retry. It has not been tested on the real dongle. A full pytest run on the merged beta stopped at its first failure: 417 passed, 71 skipped, 1 failed. The failure was `test_loading::test_no_stray_windows_flash...`, while two agents were building at the same time. That file passes alone (4/4), so it is flaky under load. Rerun the whole suite without `-x`.
 2. **Bluetooth device EQ**: two sonnet agents were building it in worktrees, both started from beta 1e63002:
    - `worktree-agent-a387e1b1cb1b4628b`: shared drivers `squigmatch/hwpeq/bluetooth.py` plus gaia1/gaia3 families, Windows transports (bleak BLE and WinRT SPP), Windows Device EQ UI, and tests `tests/test_hwpeq_gaia.py`.
    - `worktree-agent-a11c9151d08007614`: Android `BleGaiaTransport` / `SppGaiaTransport`, `BLUETOOTH_CONNECT`, bonded-device discovery, AudioTrack silence, and bridge `hw_identify_bt`.
