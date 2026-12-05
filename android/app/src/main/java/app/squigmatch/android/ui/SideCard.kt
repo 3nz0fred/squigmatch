@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
@@ -207,6 +208,16 @@ fun SideCard(
                     }
                 },
             )
+        }
+
+        // The target is either an IEM / headphone (above) or a target curve (the picker): one or the other.
+        if (side == "target") {
+            HorizontalDivider()
+            Text(
+                "Or use a target curve", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TargetCurvePicker(state, engine, vm)
         }
 
         // The members of the average: one row each with a remove button, and Clear stack.

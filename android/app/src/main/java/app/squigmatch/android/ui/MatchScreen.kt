@@ -45,6 +45,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +82,7 @@ import app.squigmatch.android.presets.SavePresetDialog
  *
  * [onLoadFit], [onSendToDevice] and [onSavePreset] are the hand-offs to the other tabs (the app does them).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MatchScreen(
     state: UiState,
@@ -105,8 +119,18 @@ fun MatchScreen(
             if (firstRun) add("guide")
             add("step1"); add("source"); add("swap"); add("target")
             add("step2"); add("fit")
-            if (hasResult) { add("step3"); add("result"); add("next") }
+            if (hasResult) { add("step3"); add("result"); add("next"); add("export") }
         }
+    }
+    val scope = rememberCoroutineScope()
+    val stepTitles = mapOf(1 to "Pick", 2 to "Fit", 3 to "Result")
+    // The step and subsection on screen, for the pinned header (the first visible item decides).
+    val sticky by remember(keys) {
+        derivedStateOf { stickyLabel(keys, listState.firstVisibleItemIndex, stepTitles) }
+    }
+    val scrollToResult: () -> Unit = {
+        val at = keys.indexOf("step3")
+        if (at >= 0) scope.launch { listState.animateScrollToItem(at) }
     }
 
     // A fit that has just finished: show its result.
@@ -126,6 +150,9 @@ fun MatchScreen(
                 title = { Text("Match") },
                 subtitle = { Text("Make one sound like another") },
                 actions = {
+                    if (thumbnailVisible(state.chart)) {
+                        GraphThumbnail(state.chart, colors, onClick = scrollToResult)
+                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
@@ -147,7 +174,7 @@ fun MatchScreen(
             state = listState,
             modifier = Modifier.fillMaxSize().imePadding(),  // the page ends above the keyboard
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(),
                 bottom = padding.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -182,17 +209,17 @@ fun MatchScreen(
             if (engine != null) {
                 if (firstRun) item(key = "guide") { GuideCard(Modifier.animateItem()) }
 
-                item(key = "step1") { StepHeader(1, "Pick what you have and what you want", summary, done = summary != null, Modifier.animateItem()) }
+                stickyHeader(key = "step1") { StepHeader(1, stepTitles.getValue(1), summary, done = summary != null, sticky.subOf(1)) }
                 item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem(), onCompare = onCompare) }
                 item(key = "swap") { SwapButton(vm::swap, Modifier.animateItem()) }
                 item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem(), onCompare = onCompare) }
                 // Slot for the local measurement import / stacking (step 1 extras) goes here.
 
-                item(key = "step2") { StepHeader(2, "Fit", if (summary != null) "${engine.settings.nBands} bands" else null, done = hasResult, Modifier.animateItem()) }
+                stickyHeader(key = "step2") { StepHeader(2, stepTitles.getValue(2), if (summary != null) "${engine.settings.nBands} bands" else null, done = hasResult, sticky.subOf(2)) }
                 item(key = "fit") { FitCard(state, engine, vm, baseline, Modifier.animateItem()) }
 
                 if (hasResult) {
-                    item(key = "step3") { StepHeader(3, "Result", engine.curves.errorSummary(), done = engine.curves.filters.isNotEmpty(), Modifier.animateItem()) }
+                    stickyHeader(key = "step3") { StepHeader(3, stepTitles.getValue(3), engine.curves.errorSummary(), done = engine.curves.filters.isNotEmpty(), sticky.subOf(3)) }
                     item(key = "result") { ResultCard(state, engine, Modifier.animateItem()) }
                     item(key = "next") {
                         NextSteps(
@@ -202,6 +229,7 @@ fun MatchScreen(
                             modifier = Modifier.animateItem(),
                         )
                     }
+                    item(key = "export") { ExportPanel(engine, vm, say, enabled = engine.curves.filters.isNotEmpty() && !state.fitting, Modifier.animateItem()) }
                 }
             }
         }
@@ -217,10 +245,14 @@ private fun app.squigmatch.android.Curves.errorSummary(): String? {
 
 /** A numbered step's heading: the number, the title and a one-line summary once there is something to say. */
 @Composable
-private fun StepHeader(n: Int, title: String, summary: String?, done: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun StepHeader(n: Int, title: String, summary: String?, done: Boolean, sub: String?, modifier: Modifier = Modifier) {
+    // One line, about 40dp, on the page's own colour so the content slides under it when it is pinned.
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp).background(MaterialTheme.colorScheme.surface),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Surface(
-            shape = CircleShape, modifier = Modifier.size(32.dp),
+            shape = CircleShape, modifier = Modifier.size(28.dp),
             color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -230,12 +262,75 @@ private fun StepHeader(n: Int, title: String, summary: String?, done: Boolean, m
                 )
             }
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (summary != null) {
-                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
+        Text(
+            buildString {
+                append(title)
+                if (sub != null) append(" · ").append(sub)
+            },
+            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (summary != null) {
+            Text(
+                summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
         }
+    }
+}
+
+/** The part after " · " in the pinned label when it is for step [n] ("3 Result · Next steps" gives "Next steps"). */
+private fun String?.subOf(n: Int): String? =
+    if (this != null && startsWith("$n ") && contains(" · ")) substringAfter(" · ") else null
+
+/** A ~56x28dp live miniature of the chart (target, source, result; no axes). Tapping it jumps to the result. */
+@Composable
+private fun GraphThumbnail(chart: app.squigmatch.android.chart.ChartData?, colors: ChartColors, onClick: () -> Unit) {
+    if (chart == null) return
+    val keys = thumbnailKeys(chart)
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        Modifier
+            .padding(horizontal = 4.dp)
+            .size(width = 56.dp, height = 28.dp)
+            .clip(MaterialTheme.shapes.extraSmall)
+            .clickable(role = Role.Button, onClickLabel = "Jump to the graph", onClick = onClick)
+            .semantics { contentDescription = "Jump to the graph" },
+    ) {
+        val curves = keys.mapNotNull { chart.curve(it)?.let { v -> it to v } }
+        val finite = curves.flatMap { (_, v) -> v.filter { it.isFinite() } }
+        if (finite.isEmpty()) return@Canvas
+        val lo = finite.min()
+        val hi = finite.max()
+        drawRect(outline, style = Stroke(1f))
+        curves.forEach { (key, v) ->
+            val pts = thumbnailPoints(chart.freqs, v, lo, hi, size.width, size.height)
+            if (pts.size < 2) return@forEach
+            val path = Path().apply {
+                moveTo(pts.first().first, pts.first().second)
+                pts.drop(1).forEach { lineTo(it.first, it.second) }
+            }
+            drawPath(path, colors.forKey(key), style = Stroke(width = 1.5.dp.toPx()))
+        }
+    }
+}
+
+/** Export formats, all visible: Wavelet, Wavelet clone, ParametricEQ, Device PEQ, then Save / Share / Copy. */
+@Composable
+private fun ExportPanel(engine: app.squigmatch.android.EngineState, vm: MainViewModel, say: (String) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    var formatKey by rememberSaveable { mutableStateOf("") }
+    val formats = engine.formats.map { it.key to it.label }
+    SectionCard(
+        title = "Export", subtitle = "Take the EQ to your player", modifier = modifier,
+        container = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        ExportActions(
+            formats = formats,
+            format = formatKey.ifBlank { formats.firstOrNull()?.first.orEmpty() },
+            onFormat = { formatKey = it },
+            ready = enabled,
+            export = { vm.export(it) },
+            say = say,
+        )
     }
 }
 
@@ -269,10 +364,7 @@ private fun NextSteps(
     onSendToDevice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var exporting by rememberSaveable { mutableStateOf(false) }
     var saving by rememberSaveable { mutableStateOf(false) }
-    var formatKey by rememberSaveable { mutableStateOf("") }
-    val formats = engine.formats.map { it.key to it.label }
     SectionCard(
         title = "Next steps", subtitle = "Use the EQ you just made", modifier = modifier,
         container = MaterialTheme.colorScheme.surfaceContainer,
@@ -291,22 +383,6 @@ private fun NextSteps(
                 Text("Save as preset", Modifier.padding(start = 6.dp), maxLines = 1)
             }
         }
-        FilledTonalButton(onClick = { exporting = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Icon(Icons.Rounded.FileDownload, null, Modifier.size(ButtonDefaults.IconSize))
-            Text("Export", Modifier.padding(start = 8.dp))
-        }
-    }
-    if (exporting) {
-        ExportSheet(
-            title = "Export the fit",
-            formats = formats,
-            format = formatKey.ifBlank { formats.firstOrNull()?.first.orEmpty() },
-            onFormat = { formatKey = it },
-            ready = enabled,
-            export = { vm.export(it) },
-            say = say,
-            onDismiss = { exporting = false },
-        )
     }
     if (saving) {
         SavePresetDialog(

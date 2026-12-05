@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -46,8 +49,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Take an EQ out of the app: pick a [format], then Save (a file), Share (to another app) or Copy (to the clipboard).
- * One sheet for the fit on Match and the EQ in the editor. [export] gives the file text for a format key (or null,
- * having said why); [say] shows a line in the app's snackbar; [onDismiss] closes the sheet.
+ * One sheet for the EQ in the editor (Match shows [ExportActions] inline instead). [export] gives the file text for
+ * a format key (or null, having said why); [say] shows a line in the app's snackbar; [onDismiss] closes the sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -61,9 +64,36 @@ fun ExportSheet(
     say: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            ExportActions(formats, format, onFormat, ready, export, say, onDone = onDismiss, chips = false)
+        }
+    }
+}
+
+/**
+ * The format picker and the Save / Share / Copy buttons, with no frame of their own. [chips] shows every format as
+ * a chip (Match, so no format is hidden); otherwise a dropdown. [onDone] runs after a successful action.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun ExportActions(
+    formats: List<Pair<String, String>>,
+    format: String,
+    onFormat: (String) -> Unit,
+    ready: Boolean,
+    export: suspend (String) -> ExportedFile?,
+    say: (String) -> Unit,
+    onDone: () -> Unit = {},
+    chips: Boolean = true,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val chosen = formats.firstOrNull { it.first == format } ?: formats.firstOrNull()
     var pending by remember { mutableStateOf<ExportedFile?>(null) }
 
@@ -78,7 +108,7 @@ fun ExportSheet(
                     }.isSuccess
                 }
                 say(if (ok) "Saved ${file.name}." else "Could not save ${file.name}.")
-                if (ok) onDismiss()
+                if (ok) onDone()
             }
         }
     }
@@ -88,12 +118,14 @@ fun ExportSheet(
         scope.launch { export(f.first)?.let(action) }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (chips) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                formats.forEach { (key, label) ->
+                    FilterChip(selected = chosen?.first == key, onClick = { onFormat(key) }, label = { Text(label) })
+                }
+            }
+        } else {
             DropdownField(
                 label = "Format",
                 value = chosen?.second ?: "",
@@ -103,46 +135,46 @@ fun ExportSheet(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = formats.isNotEmpty(),
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { withExport { pending = it; saver.launch(it.name) } },
-                    enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                ) {
-                    Icon(Icons.Rounded.Save, null, Modifier.size(ButtonDefaults.IconSize))
-                    Text("Save", Modifier.padding(start = 6.dp), maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = {
-                        withExport { f ->
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, f.name)
-                                putExtra(Intent.EXTRA_TEXT, f.text)
-                            }
-                            context.startActivity(Intent.createChooser(send, f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            say("Shared ${f.name}.")
-                            onDismiss()
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { withExport { pending = it; saver.launch(it.name) } },
+                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            ) {
+                Icon(Icons.Rounded.Save, null, Modifier.size(ButtonDefaults.IconSize))
+                Text("Save", Modifier.padding(start = 6.dp), maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = {
+                    withExport { f ->
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, f.name)
+                            putExtra(Intent.EXTRA_TEXT, f.text)
                         }
-                    },
-                    enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                ) {
-                    Icon(Icons.Rounded.Share, null, Modifier.size(ButtonDefaults.IconSize))
-                    Text("Share", Modifier.padding(start = 6.dp))
-                }
-                FilledTonalButton(
-                    onClick = {
-                        withExport { f ->
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText(f.name, f.text))
-                            say("Copied ${f.name} to the clipboard.")
-                            onDismiss()
-                        }
-                    },
-                    enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, null, Modifier.size(ButtonDefaults.IconSize))
-                    Text("Copy", Modifier.padding(start = 6.dp))
-                }
+                        context.startActivity(Intent.createChooser(send, f.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        say("Shared ${f.name}.")
+                        onDone()
+                    }
+                },
+                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            ) {
+                Icon(Icons.Rounded.Share, null, Modifier.size(ButtonDefaults.IconSize))
+                Text("Share", Modifier.padding(start = 6.dp))
+            }
+            FilledTonalButton(
+                onClick = {
+                    withExport { f ->
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText(f.name, f.text))
+                        say("Copied ${f.name} to the clipboard.")
+                        onDone()
+                    }
+                },
+                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            ) {
+                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(ButtonDefaults.IconSize))
+                Text("Copy", Modifier.padding(start = 6.dp))
             }
         }
     }

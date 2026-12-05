@@ -129,3 +129,67 @@ fun canFit(sourceLoaded: Boolean, targetLoaded: Boolean, targetIsCurve: Boolean,
 /** What the step 1 header says once both sides are chosen: "A → B". Null until then. */
 fun pickSummary(source: String, target: String): String? =
     if (source.isBlank() || target.isBlank()) null else "$source → $target"
+
+// ---- Match page: sticky step headers and the graph thumbnail
+
+/** The step a page item belongs to: the last step header at or before [index] in [keys] ("step1".."step3"), else null. */
+fun stepAt(keys: List<String>, index: Int): Int? {
+    var step: Int? = null
+    for (i in 0..minOf(index, keys.lastIndex)) {
+        val k = keys[i]
+        if (k.length == 5 && k.startsWith("step")) k[4].digitToIntOrNull()?.let { step = it }
+    }
+    return step
+}
+
+/** The subsection name for the page item with key [key], or null when the step has only one part. */
+fun subsectionOf(key: String?): String? = when (key) {
+    "source" -> "What you have"
+    "swap", "target" -> "What you want"
+    "next" -> "Next steps"
+    "export" -> "Export"
+    else -> null
+}
+
+/** The sticky header's line for the first visible item: "2 Fit" or "3 Result · Next steps". Null before step 1. */
+fun stickyLabel(keys: List<String>, index: Int, titles: Map<Int, String>): String? {
+    val step = stepAt(keys, index) ?: return null
+    val title = titles[step] ?: return null
+    val sub = subsectionOf(keys.getOrNull(index))
+    return if (sub == null) "$step $title" else "$step $title · $sub"
+}
+
+/** The tiny chart beside the gear is worth showing only when there is a source, a target or a result to draw. */
+fun thumbnailVisible(chart: app.squigmatch.android.chart.ChartData?): Boolean =
+    chart != null && (chart.src != null || chart.tgt != null || chart.post != null)
+
+/** The curves the thumbnail draws, in drawing order: target, source, then the result if there is one. */
+fun thumbnailKeys(chart: app.squigmatch.android.chart.ChartData?): List<String> {
+    if (chart == null) return emptyList()
+    return buildList {
+        if (chart.tgt != null) add(app.squigmatch.android.chart.SeriesKey.TARGET)
+        if (chart.src != null) add(app.squigmatch.android.chart.SeriesKey.SOURCE)
+        if (chart.post != null) add(app.squigmatch.android.chart.SeriesKey.POST)
+    }
+}
+
+/**
+ * [values] as points in a [w] x [h] box, x by log frequency over [freqs], y between [lo] and [hi] dB (top is hi),
+ * thinned to about [maxPoints]. Non-finite values are skipped.
+ */
+fun thumbnailPoints(freqs: FloatArray, values: FloatArray, lo: Float, hi: Float, w: Float, h: Float, maxPoints: Int = 48): List<Pair<Float, Float>> {
+    val n = minOf(freqs.size, values.size)
+    if (n == 0) return emptyList()
+    val step = maxOf(1, n / maxPoints)
+    val logLo = kotlin.math.log10(app.squigmatch.android.chart.FREQ_MIN)
+    val logHi = kotlin.math.log10(app.squigmatch.android.chart.FREQ_MAX)
+    val span = if (hi > lo) hi - lo else 1f
+    return (0 until n step step).mapNotNull { i ->
+        val v = values[i]
+        val f = freqs[i]
+        if (!v.isFinite() || f <= 0f) return@mapNotNull null
+        val x = ((kotlin.math.log10(f) - logLo) / (logHi - logLo)).coerceIn(0f, 1f) * w
+        val y = (1f - ((v - lo) / span).coerceIn(0f, 1f)) * h
+        x to y
+    }
+}
