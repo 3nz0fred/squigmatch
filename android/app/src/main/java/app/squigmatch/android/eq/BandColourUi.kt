@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -74,7 +75,8 @@ private fun GradientStrip(stops: List<String>, modifier: Modifier = Modifier) {
 
 /**
  * The band colour controls: the scheme drop-down (built-ins, saved ones, Custom) and a menu beside it with
- * Custom colours, Save colours and Delete. The choice is kept between runs.
+ * Randomise, Custom colours, Save colours and Delete. The dice button makes a random gradient (never brown),
+ * shown live on the bands and in the strip; Save colours… keeps it. The choice is kept between runs.
  */
 @Composable
 fun ColourSchemePicker(
@@ -83,6 +85,7 @@ fun ColourSchemePicker(
     onCustom: (List<String>) -> Unit,
     onSave: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onRandomise: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -114,9 +117,11 @@ fun ColourSchemePicker(
                 }
             }
         }
+        IconButton(onClick = onRandomise) { Icon(Icons.Rounded.Casino, contentDescription = "Randomise colours") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Colour scheme options") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Randomise colours") }, onClick = { menu = false; onRandomise() })
                 DropdownMenuItem(text = { Text("Custom colours…") }, onClick = { menu = false; editing = true })
                 DropdownMenuItem(text = { Text("Save colours…") }, onClick = { menu = false; saving = true })
                 colours.saved.keys.forEach { name ->

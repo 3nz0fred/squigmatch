@@ -128,6 +128,8 @@ class SwatchDialog(QDialog):
         row.addWidget(self.minus_btn)
         row.addWidget(self.plus_btn)
         v.addLayout(row)
+        self.random_btn = button("Randomise", self._randomise, "plain", "A random gradient (never brown)")
+        row.insertWidget(row.count() - 2, self.random_btn)
         v.addWidget(label("Preview (12 bands)", "caption"))
         self.preview = RampPreview()
         v.addWidget(self.preview)
@@ -164,6 +166,10 @@ class SwatchDialog(QDialog):
         self.stops[k] = colour.upper()
         self._sync()
 
+    def _randomise(self) -> None:
+        self.stops = bc.random_stops()
+        self._sync()
+
     def _add_stop(self) -> None:
         if len(self.stops) < bc.MAX_STOPS:
             self.stops.append(self.stops[-1])
@@ -195,6 +201,12 @@ class ColourSchemePicker(QWidget):
                               "darker, high bands lighter)")
         self.combo.activated.connect(self._activated)
         h.addWidget(self.combo)
+        self.random_btn = QToolButton()
+        self.random_btn.setText("🎲")
+        self.random_btn.setToolTip("Randomise: a new random gradient, previewed live; use Save colours… to keep it")
+        self.random_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.random_btn.clicked.connect(self.randomise)
+        h.addWidget(self.random_btn)
         self.more_btn = QToolButton()
         self.more_btn.setText("⋯")
         self.more_btn.setToolTip("Custom colours, save and delete colour schemes")
@@ -248,6 +260,7 @@ class ColourSchemePicker(QWidget):
     def _fill_menu(self) -> None:
         m = self.menu
         m.clear()
+        m.addAction("Randomise colours", self.randomise)
         m.addAction("Custom colours…", self.edit_custom)
         m.addAction("Save colours…", self.save_current)
         saved = list(self.state["saved"])
@@ -261,6 +274,12 @@ class ColourSchemePicker(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         return self.set_custom(dlg.stops)
+
+    def randomise(self, _checked: bool = False, rng=None) -> list[str]:
+        """A pleasant random gradient (never brown) as the Custom colours, shown live; Save colours… keeps it."""
+        stops = bc.random_stops(rng)
+        self.set_custom(stops)
+        return stops
 
     def set_custom(self, stops) -> bool:
         try:

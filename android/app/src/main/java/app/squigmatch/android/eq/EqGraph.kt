@@ -110,6 +110,7 @@ fun EqGraph(
     modifier: Modifier = Modifier,
     /** A picture only: no gestures, no band menu (the preset preview uses this). */
     readOnly: Boolean = false,
+    height: androidx.compose.ui.unit.Dp = GRAPH_HEIGHT,
 ) {
     val density = LocalDensity.current
     val bandColours = LocalBandColours.current
@@ -138,7 +139,7 @@ fun EqGraph(
     val sizeNow by rememberUpdatedState(size)
     val actionsNow by rememberUpdatedState(actions)
 
-    Box(modifier.fillMaxWidth().height(GRAPH_HEIGHT)) {
+    Box(modifier.fillMaxWidth().height(height)) {
         Canvas(
             Modifier
                 .fillMaxSize()

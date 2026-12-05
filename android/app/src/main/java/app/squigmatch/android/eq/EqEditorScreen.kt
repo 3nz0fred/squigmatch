@@ -28,6 +28,10 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.rounded.LibraryMusic
 import app.squigmatch.android.presets.SavePresetDialog
 import app.squigmatch.android.ui.ExportSheet
@@ -120,6 +124,7 @@ fun EqEditorScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var view by rememberSaveable { mutableStateOf(EqView.Knobs) }
     var showPair by rememberSaveable { mutableStateOf(true) }
+    var graphCollapsed by rememberSaveable { mutableStateOf(false) }
     var toolsOpen by remember { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
@@ -276,33 +281,25 @@ fun EqEditorScreen(
                 onDismiss = { exporting = false },
             )
         }
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        // The graph stays pinned above the scrolling list, so every change shows on it as it is made.
+        PinnedGraph(
+            eq = eq, chart = chart, showPair = showPair, onShowPair = { showPair = it },
+            collapsed = graphCollapsed, onCollapsed = { graphCollapsed = it }, actions = graphActions,
+        )
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                start = 16.dp, end = 16.dp, top = 8.dp,
                 bottom = padding.calculateBottomPadding() + 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "graph") {
-                EqCard(title = "EQ curve", subtitle = "20 Hz to 20 kHz · drag a point to adjust") {
-                    if (chart?.src != null) {
-                        FilterChip(
-                            selected = showPair,
-                            onClick = { showPair = !showPair },
-                            label = { Text("Show pair") },
-                        )
-                    }
-                    EqGraph(
-                        eq = eq,
-                        overlay = chart,
-                        showPair = showPair && chart != null,
-                        actions = graphActions,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (eq.bands.isEmpty()) {
+            if (eq.bands.isEmpty()) {
+                item(key = "empty") {
+                    EqCard(title = "No bands yet") {
                         Text(
-                            "No bands yet. Double-tap the graph to add one, or start from a fit or a preset.",
+                            "Double-tap the graph to add a band, or start from a fit or a preset.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -344,11 +341,77 @@ fun EqEditorScreen(
                         onCustom = vm::setCustomColours,
                         onSave = vm::saveColours,
                         onDelete = vm::deleteScheme,
+                        onRandomise = vm::randomiseColours,
+                    )
+                }
+            }
+        }
+        }
+    }
+    }
+}
+
+/** The pinned graph's heights: the share of the screen it takes, and the slim strip it collapses to. */
+private const val GRAPH_SCREEN_SHARE = 0.30f
+private val GRAPH_SLIM = 96.dp
+
+/**
+ * The EQ graph above the list: about 30% of the screen, live, with a small handle under it that collapses it
+ * to a slim read-only strip (and brings it back). Show pair sits on the handle row.
+ */
+@Composable
+private fun PinnedGraph(
+    eq: EqState, chart: ChartData?, showPair: Boolean, onShowPair: (Boolean) -> Unit,
+    collapsed: Boolean, onCollapsed: (Boolean) -> Unit, actions: EqGraphActions,
+) {
+    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val full = (screenHeight * GRAPH_SCREEN_SHARE).coerceIn(170.dp, 320.dp)
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            EqGraph(
+                eq = eq,
+                overlay = chart,
+                showPair = showPair && chart != null,
+                actions = actions,
+                modifier = Modifier.fillMaxWidth(),
+                readOnly = collapsed,
+                height = if (collapsed) GRAPH_SLIM else full,
+            )
+            Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (chart?.src != null && !collapsed) {
+                    FilterChip(selected = showPair, onClick = { onShowPair(!showPair) }, label = { Text("Show pair") })
+                }
+                Box(
+                    Modifier.weight(1f).fillMaxSize().clickable { onCollapsed(!collapsed) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                        contentDescription = if (collapsed) "Show the full graph" else "Make the graph smaller",
                     )
                 }
             }
         }
     }
+}
+
+/** The one-time hint for the knobs: what starts a change and what scrolls. Remembered once dismissed. */
+@Composable
+private fun KnobHint() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("eq_hints", Context.MODE_PRIVATE) }
+    var show by remember { mutableStateOf(!prefs.getBoolean("knob_gesture", false)) }
+    if (!show) return
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Turn a knob by dragging it left or right. Swipe up or down, even on a knob, to scroll. " +
+                    "Double-tap a knob to reset it.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { prefs.edit().putBoolean("knob_gesture", true).apply(); show = false }) { Text("Got it") }
+        }
     }
 }
 
@@ -543,6 +606,7 @@ private fun BandControls(
             EqView.Knobs -> if (eq.bands.isEmpty()) {
                 Text("No bands yet.", style = MaterialTheme.typography.bodyMedium)
             } else {
+                KnobHint()
                 KnobBandGrid(eq, vm)
             }
             EqView.Faders -> FaderRow(eq, vm)

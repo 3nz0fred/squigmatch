@@ -238,6 +238,9 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         setColours(next)
     }
 
+    /** A random pleasant gradient (never brown) as the Custom colours; shown live, Save colours keeps it. */
+    fun randomiseColours() = setCustomColours(randomStops())
+
     /** Saves the current colours (the chosen scheme's, or the custom ones) as [name] and chooses them. */
     fun saveColours(name: String) {
         val colours = _ui.value.colours
