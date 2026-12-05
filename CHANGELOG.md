@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Android: A/B listening. A "Listen" card under the fitted result and in the EQ editor plays test sounds or your own
+  audio file through the EQ, in Bypass, EQ or Difference, with the K-weighted loudness match and a level control;
+  edits are heard live and playback stops when you leave the app or unplug headphones.
+
 ## [9.0.4] - 2026-12-05
 
 ### Added

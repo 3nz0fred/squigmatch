@@ -138,6 +138,18 @@ fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {
                 }
             }
         }
+        // --- A/B listening (audio/AbCard.kt): plays this fit's EQ; one self-contained insertion ---
+        if (curves.filters.isNotEmpty()) {
+            HorizontalDivider()
+            app.squigmatch.android.audio.AbCard(
+                owner = "result",
+                bands = remember(curves.filters) {
+                    curves.filters.map { app.squigmatch.android.eq.EqBand(it.type, it.fc, it.gain, it.q) }
+                },
+                preamp = curves.preamp,
+                framed = false,
+            )
+        }
         FilledTonalButton(onClick = onEditByHand, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Icon(Icons.Rounded.Tune, null, Modifier.size(ButtonDefaults.IconSize))
             Text("Edit by hand", Modifier.padding(start = 6.dp))
