@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.1] - 2026-12-05
+
 ### Added
 - Android: a Compare tab (a fifth item in the bottom bar) for squig.link-style comparisons of up to 10 curves: add IEMs, headphones, target curves or a local file by search, Browse or import; normalise by loudness, frequency or phon; baseline, smoothing and left/right/average channels (with the "!" imbalance flag); a chart that reads every curve at the touched frequency; per-curve colour, offset, pin, hide and remove; Use as source / target hands a curve to Match, and Match sides have a Compare button; share codes and squig links, saved sets, CSV export, and the last comparison is restored at start-up.
 - Compare (engine): the shared maths and the `cmp_*` bridge calls for a squig.link-style comparison of many curves.
@@ -630,7 +632,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.5...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.1...HEAD
+[9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1
 [9.0.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.5
 [9.0.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.4
 [9.0.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.3
