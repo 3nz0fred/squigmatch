@@ -10,6 +10,20 @@ pyqtgraph==0.14.0
 sounddevice==0.5.6
 soundfile==0.14.0
 hidapi==0.15.0
+# Bluetooth device EQ, Windows only
+bleak==3.1.0; sys_platform == "win32"
+winrt-runtime==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.Advertisement==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.Rfcomm==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration==3.2.1; sys_platform == "win32"
+winrt-Windows.Devices.Radios==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
+winrt-Windows.Networking==3.2.1; sys_platform == "win32"
+winrt-Windows.Networking.Sockets==3.2.1; sys_platform == "win32"
+winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
 # Not pinned on purpose: requests brings the HTTPS certificate bundle, which should stay current.
 requests>=2.31,<3
 

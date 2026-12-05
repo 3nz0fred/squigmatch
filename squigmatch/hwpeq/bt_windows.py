@@ -1,0 +1,539 @@
+"""Bluetooth transports and discovery for the Windows app (the Android app has its own, written in Kotlin).
+
+Both transports follow the hwpeq Transport protocol (write / read / close, report id always 0) and are synchronous:
+each runs an asyncio loop in a background thread. bleak and the winrt packages are imported when a transport is
+opened, never at import, so SquigMatch starts without them.
+
+    BleGaiaTransport  Retro Nano: GATT write to ...1101..., notifications of ...1102... (one per read)
+    SppGaiaTransport  BTR17: RFCOMM stream socket to the SDP record named "GAIA"; read() gives one whole frame
+
+For a device that needs audio (the Retro Nano's DSP only runs while something plays) a silent output stream is
+open from the moment the transport is created until it is closed.
+Probe scripts these were taken from: tools/gaia_probe/ (gaia.py, gaia_spp.py, sppinfo.py, silence.py).
+"""
+from __future__ import annotations
+
+import asyncio
+import atexit
+import concurrent.futures
+import re
+import sys
+import threading
+import time
+from queue import Empty, Queue
+
+from . import bluetooth
+from .discovery import UsbCandidate
+from .model import DeviceError, DeviceTimeout
+from .transport import PacketLog
+
+CMD_CHAR = "00001101-d102-11e1-9b23-00025b00a5a5"
+RSP_CHAR = "00001102-d102-11e1-9b23-00025b00a5a5"
+
+CONNECT_TRIES = 4
+CONNECT_WAIT_S = 4.0       # between attempts: the first connection often fails
+SETTLE_S = 1.5             # Windows needs this after an LE connect before the services are usable
+CONNECT_TIMEOUT_S = 25.0
+WRITE_TIMEOUT_S = 10.0
+SPP_NAME = "GAIA"
+PATH_PREFIX = "bt:"
+
+
+def available() -> bool:
+    """Bluetooth EQ works on Windows with bleak and the winrt packages installed."""
+    if sys.platform != "win32":
+        return False
+    import importlib.util
+    return all(importlib.util.find_spec(m) is not None for m in ("bleak", "winrt.windows.devices.bluetooth"))
+
+
+MISSING_TEXT = ("Bluetooth EQ needs the 'bleak' and 'winrt' packages (py -m pip install bleak "
+                "winrt-Windows.Devices.Bluetooth winrt-Windows.Devices.Bluetooth.Rfcomm "
+                "winrt-Windows.Devices.Enumeration winrt-Windows.Networking.Sockets winrt-Windows.Storage.Streams "
+                "winrt-Windows.Foundation winrt-Windows.Foundation.Collections). The SquigMatch exe includes them.")
+
+
+class _LoopThread:
+    """An asyncio loop on its own thread, so async Bluetooth calls can be made from synchronous code."""
+
+    def __init__(self):
+        self.loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run, name="bt-loop", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+
+    def run(self, coro, timeout: float):
+        fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
+        try:
+            return fut.result(timeout)
+        except concurrent.futures.TimeoutError as e:
+            fut.cancel()
+            raise DeviceTimeout("Bluetooth didn't answer in time.") from e
+
+    def stop(self):
+        if self.loop.is_running():
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self._thread.join(2.0)
+        if not self.loop.is_running():
+            self.loop.close()
+
+
+# ---------------------------------------------------------------------------------------------- silence
+class SilentStream:
+    """A silent WASAPI output stream on the Bluetooth device's audio endpoint (found by name each time: Windows
+    renumbers the endpoints after a reconnect), written from a thread until closed."""
+
+    def __init__(self, name: str):
+        self._stop = threading.Event()
+        self._thread = None
+        self.error = ""
+        try:
+            import numpy as np
+            import sounddevice as sd
+            want = name.upper()
+
+            def find():
+                return next((i for i, d in enumerate(sd.query_devices())
+                             if want in d["name"].upper() and d["max_output_channels"] > 0
+                             and "WASAPI" in sd.query_hostapis(d["hostapi"])["name"]), None)
+            dev = find()
+            if dev is None:
+                sd._terminate()
+                sd._initialize()    # endpoints appear after a reconnect: re-read the list (only when needed, it
+                dev = find()        # would cut off a stream the app is playing)
+            if dev is None:
+                self.error = f"Windows has no audio output called '{name}'."
+                return
+            rate = int(sd.query_devices(dev)["default_samplerate"])
+            self._stream = sd.OutputStream(device=dev, channels=2, samplerate=rate, dtype="float32")
+            self._stream.start()
+            self._zeros = np.zeros((rate // 10, 2), np.float32)
+        except Exception as e:  # noqa: BLE001 - the EQ may still work if something else is playing
+            self.error = f"Couldn't start a silent audio stream ({e})."
+            return
+        self._thread = threading.Thread(target=self._pump, name="bt-silence", daemon=True)
+        self._thread.start()
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None
+
+    def _pump(self):
+        while not self._stop.is_set():
+            try:
+                self._stream.write(self._zeros)
+            except Exception:  # noqa: BLE001 - the stream died (device left): stop quietly
+                break
+
+    def close(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(2.0)
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._thread = None
+
+
+# ---------------------------------------------------------------------------------------------- BLE
+def _mac_int(address: str) -> int:
+    return int(bluetooth.normalise_address(address).replace(":", ""), 16)
+
+
+class BleGaiaTransport(PacketLog):
+    """GAIA v1 over GATT (Retro Nano). Connects in the constructor, with retries."""
+
+    def __init__(self, address: str, name: str = "", needs_audio: bool = True, tries: int = CONNECT_TRIES):
+        super().__init__()
+        try:
+            from bleak import BleakClient
+        except ImportError as e:
+            raise DeviceError(MISSING_TEXT) from e
+        self.address = bluetooth.normalise_address(address)
+        self._q: Queue = Queue()
+        self._client = None
+        self._silence = SilentStream(name) if needs_audio and name else None
+        self._loop = _LoopThread()
+        self.closed = False
+        try:
+            self._connect(BleakClient, tries)
+        except BaseException:
+            self.close()
+            raise
+
+    def _connect(self, BleakClient, tries: int) -> None:
+        last = None
+        for attempt in range(tries):
+            client = BleakClient(self.address, timeout=CONNECT_TIMEOUT_S, winrt=dict(use_cached_services=False))
+            try:
+                self._loop.run(client.connect(), CONNECT_TIMEOUT_S + 5)
+                time.sleep(SETTLE_S)
+                self._loop.run(client.start_notify(RSP_CHAR, lambda _h, d: self._q.put(bytes(d))), 10)
+                self._client = client
+                return
+            except Exception as e:  # noqa: BLE001 - bleak raises BleakError, OSError, TimeoutError ...
+                last = e
+                try:
+                    self._loop.run(client.disconnect(), 5)
+                except Exception:  # noqa: BLE001
+                    pass
+                if attempt + 1 < tries:
+                    time.sleep(CONNECT_WAIT_S)
+        raise DeviceError(f"Couldn't connect to the Retro Nano over Bluetooth LE ({last}). Make sure it is on, in "
+                          "range and paired in Windows (including its LE side: see Settings > Bluetooth). If it "
+                          "keeps failing, turn it off and on.")
+
+    def write(self, report_id: int, payload: bytes) -> None:
+        payload = bytes(payload)
+        self._log_tx(0, payload)
+        try:
+            self._loop.run(self._client.write_gatt_char(CMD_CHAR, payload, response=True), WRITE_TIMEOUT_S)
+        except DeviceError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            text = str(e)
+            if "authentication" in text.lower() or "access denied" in text.lower():
+                raise DeviceError("Windows refused the write: the Retro Nano's Bluetooth LE side isn't paired yet. "
+                                  "Put it in pairing mode and pair it in Windows Settings > Bluetooth & devices, "
+                                  "then try again.") from e
+            raise DeviceError(f"Writing to the Retro Nano failed ({e}).") from e
+
+    def read(self, timeout_ms: int):
+        try:
+            data = self._q.get_nowait() if timeout_ms <= 0 else self._q.get(timeout=timeout_ms / 1000.0)
+        except Empty:
+            return None
+        self._log_rx(0, data)
+        return 0, data
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self._client is not None:
+                try:
+                    self._loop.run(self._client.disconnect(), 10)
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            self._loop.stop()
+            if self._silence is not None:
+                self._silence.close()
+
+
+# ---------------------------------------------------------------------------------------------- SPP
+def sdp_service_name(raw: bytes) -> str:
+    """The text of an SDP string element (type 4: header 0x25 + 1-byte length, or 0x26 + 2-byte length)."""
+    if len(raw) >= 2 and raw[0] == 0x25:
+        return raw[2:2 + raw[1]].decode("utf-8", "replace")
+    if len(raw) >= 3 and raw[0] == 0x26:
+        return raw[3:3 + ((raw[1] << 8) | raw[2])].decode("utf-8", "replace")
+    return ""
+
+
+def split_frames(buffer: bytearray) -> list[bytes]:
+    """Take every complete GAIA v3 frame off the front of `buffer` (total = 8 + len, +1 with a check byte).
+    Bytes before a 0xFF start byte are dropped."""
+    out = []
+    while True:
+        while buffer and buffer[0] != 0xFF:
+            del buffer[0]
+        if len(buffer) < 4:
+            return out
+        total = 8 + buffer[3] + (1 if buffer[2] & 1 else 0)
+        if len(buffer) < total:
+            return out
+        out.append(bytes(buffer[:total]))
+        del buffer[:total]
+
+
+class SppGaiaTransport(PacketLog):
+    """GAIA v3 over a classic RFCOMM serial port (BTR17). Connects in the constructor. write() takes one complete
+    frame; a reader thread cuts the incoming stream into frames, and read() returns one per call."""
+
+    def __init__(self, address: str, name: str = "", tries: int = 3):
+        super().__init__()
+        try:
+            import winrt.windows.devices.bluetooth  # noqa: F401
+        except ImportError as e:
+            raise DeviceError(MISSING_TEXT) from e
+        self.address = bluetooth.normalise_address(address)
+        self._q: Queue = Queue()
+        self._loop = _LoopThread()
+        self._sock = None
+        self._writer = None
+        self._reader = None
+        self._reader_task = None
+        self.closed = False
+        try:
+            self._connect(tries)
+        except BaseException:
+            self.close()
+            raise
+
+    async def _open(self):
+        from winrt.windows.devices.bluetooth import BluetoothCacheMode, BluetoothDevice
+        from winrt.windows.networking.sockets import StreamSocket
+        from winrt.windows.storage.streams import DataReader, DataWriter, InputStreamOptions
+        dev = await BluetoothDevice.from_bluetooth_address_async(_mac_int(self.address))
+        if dev is None:
+            raise OSError("Windows doesn't know this Bluetooth device. Pair it first.")
+        res = await dev.get_rfcomm_services_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
+        services = [s for s in res.services if str(s.service_id.uuid).startswith("00001101")]
+        chosen = None
+        for s in services:
+            attrs = await s.get_sdp_raw_attributes_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
+            if attrs.has_key(0x0100):
+                buf = attrs.lookup(0x0100)
+                arr = bytearray(buf.length)
+                DataReader.from_buffer(buf).read_bytes(arr)
+                if sdp_service_name(bytes(arr)) == SPP_NAME:
+                    chosen = s
+                    break
+        if chosen is None:
+            raise OSError("The device has no serial port named GAIA.")
+        self._sock = StreamSocket()
+        await self._sock.connect_async(chosen.connection_host_name, chosen.connection_service_name)
+        self._writer = DataWriter(self._sock.output_stream)
+        self._reader = DataReader(self._sock.input_stream)
+        self._reader.input_stream_options = InputStreamOptions.PARTIAL
+        self._reader_task = asyncio.ensure_future(self._read_loop())
+
+    async def _read_loop(self):
+        buffer = bytearray()
+        try:
+            while True:
+                n = await self._reader.load_async(256)
+                if n == 0:
+                    break
+                arr = bytearray(n)
+                self._reader.read_bytes(arr)
+                buffer += arr
+                for f in split_frames(buffer):
+                    self._q.put(f)
+        except Exception:  # noqa: BLE001 - the socket closed (or the device left): reads just stop
+            pass
+
+    def _connect(self, tries: int) -> None:
+        last = None
+        for attempt in range(tries):
+            try:
+                self._loop.run(self._open(), CONNECT_TIMEOUT_S)
+                return
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if attempt + 1 < tries:
+                    time.sleep(2.0)
+        raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({last}). Make sure it is on, paired "
+                          "and connected in Windows, and that no other program (FiiO Control) is using it.")
+
+    def write(self, report_id: int, payload: bytes) -> None:
+        payload = bytes(payload)
+        self._log_tx(0, payload)
+
+        async def send():
+            self._writer.write_bytes(payload)
+            await self._writer.store_async()
+        try:
+            self._loop.run(send(), WRITE_TIMEOUT_S)
+        except DeviceError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise DeviceError(f"Writing to the BTR17 failed ({e}).") from e
+
+    def read(self, timeout_ms: int):
+        try:
+            data = self._q.get_nowait() if timeout_ms <= 0 else self._q.get(timeout=timeout_ms / 1000.0)
+        except Empty:
+            return None
+        self._log_rx(0, data)
+        return 0, data
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self._sock is not None:
+                try:
+                    self._loop.run(self._shutdown(), 5)
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            self._loop.stop()
+
+    async def _shutdown(self):
+        if self._reader_task is not None:
+            self._reader_task.cancel()
+        self._sock.close()
+
+
+# ---------------------------------------------------------------------------------------------- discovery
+_ADDRESS_AT_END = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})$")
+_cache: tuple[float, list] | None = None
+CACHE_S = 10.0
+
+
+async def _paired_async() -> list[tuple[str, str]]:
+    """[(name, address)] of the paired Bluetooth devices, classic and LE."""
+    from winrt.windows.devices.bluetooth import BluetoothDevice, BluetoothLEDevice
+    from winrt.windows.devices.enumeration import DeviceInformation
+    found: dict[str, str] = {}
+    for selector in (BluetoothDevice.get_device_selector_from_pairing_state(True),
+                     BluetoothLEDevice.get_device_selector_from_pairing_state(True)):
+        for d in await DeviceInformation.find_all_async_aqs_filter(selector):
+            m = _ADDRESS_AT_END.search(str(d.id))
+            if m and d.name:
+                found.setdefault(m.group(1).upper(), str(d.name))
+    return [(name, addr) for addr, name in found.items()]
+
+
+def paired_devices() -> list[tuple[str, str]]:
+    """[(name, "AA:BB:CC:DD:EE:FF")] of the paired devices; [] when Bluetooth or the packages aren't there."""
+    if not available():
+        return []
+    try:
+        return asyncio.run(_paired_async())
+    except Exception:  # noqa: BLE001 - discovery must never break the Device EQ tab
+        return []
+
+
+def candidate(info) -> UsbCandidate:
+    """The UsbCandidate the Device EQ tab keeps for a Bluetooth device; `path` says how to open it."""
+    p = info.params
+    return UsbCandidate(0, 0, info.product, "", p["address"], f"{PATH_PREFIX}{p['bt']}:{p['address']}:"
+                        f"{int(bool(p.get('needs_audio')))}", -1, 0)
+
+
+def list_bluetooth(force: bool = False) -> list:
+    """[(UsbCandidate, DeviceInfo)] for every paired FiiO device (cached for a few seconds: the tab polls)."""
+    global _cache
+    now = time.monotonic()
+    if not force and _cache is not None and now - _cache[0] < CACHE_S:
+        return list(_cache[1])
+    out = []
+    for name, address in paired_devices():
+        info = bluetooth.identify_bluetooth(name, address)
+        if info is not None:
+            out.append((candidate(info), info))
+    _cache = (now, out)
+    return list(out)
+
+
+def is_bluetooth(cand) -> bool:
+    return str(getattr(cand, "path", "")).startswith(PATH_PREFIX)
+
+
+IDLE_CLOSE_S = 20.0    # a connection is kept this long after its last use: the Retro Nano's LE side stops
+                       # answering after about ten connect/disconnect cycles, so the tab must not reconnect per click
+
+
+class _Lease:
+    """What the Device EQ tab gets from open_transport: the shared transport of one device, whose close() only
+    starts the idle timer."""
+
+    def __init__(self, pool, key, transport):
+        self._pool, self._key, self._t = pool, key, transport
+
+    def write(self, report_id: int, payload: bytes) -> None:
+        try:
+            self._t.write(report_id, payload)
+        except DeviceError:
+            self._pool.discard(self._key, self._t)   # a broken link is not reused
+            raise
+
+    def read(self, timeout_ms: int):
+        return self._t.read(timeout_ms)
+
+    def report(self) -> str:
+        return self._t.report()
+
+    def close(self) -> None:
+        self._pool.release(self._key, self._t)
+
+
+class _Pool:
+    def __init__(self, idle_s: float = IDLE_CLOSE_S):
+        self.idle_s = idle_s
+        self._lock = threading.Lock()
+        self._items: dict = {}     # key -> [transport, timer or None]
+
+    def acquire(self, key: str, make):
+        with self._lock:
+            item = self._items.get(key)
+            if item is not None:
+                if item[1] is not None:
+                    item[1].cancel()
+                    item[1] = None
+                if not item[0].closed:
+                    return _Lease(self, key, item[0])
+                del self._items[key]
+        transport = make()                # connects: slow, so outside the lock
+        with self._lock:
+            self._items[key] = [transport, None]
+        return _Lease(self, key, transport)
+
+    def release(self, key: str, transport) -> None:
+        with self._lock:
+            item = self._items.get(key)
+            if item is None or item[0] is not transport:
+                return
+            if item[1] is not None:
+                item[1].cancel()
+            timer = threading.Timer(self.idle_s, self._expire, (key, transport))
+            timer.daemon = True
+            item[1] = timer
+            timer.start()
+
+    def discard(self, key: str, transport) -> None:
+        with self._lock:
+            item = self._items.get(key)
+            if item is not None and item[0] is transport:
+                del self._items[key]
+                if item[1] is not None:
+                    item[1].cancel()
+        threading.Thread(target=transport.close, daemon=True).start()
+
+    def _expire(self, key: str, transport) -> None:
+        with self._lock:
+            item = self._items.get(key)
+            if item is None or item[0] is not transport:
+                return
+            del self._items[key]
+        transport.close()
+
+    def close_all(self) -> None:
+        with self._lock:
+            items, self._items = list(self._items.values()), {}
+        for transport, timer in items:
+            if timer is not None:
+                timer.cancel()
+            try:
+                transport.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+POOL = _Pool()
+atexit.register(POOL.close_all)
+
+
+def open_transport(cand):
+    """The transport for a Bluetooth candidate made by candidate(); connects before returning (or reuses the
+    connection still open from the last operation)."""
+    try:
+        _, kind, rest = str(cand.path).split(":", 2)
+        address, needs_audio = rest.rsplit(":", 1)
+    except ValueError as e:
+        raise DeviceError("That isn't a Bluetooth device.") from e
+    if kind == "ble":
+        return POOL.acquire(cand.path, lambda: BleGaiaTransport(address, cand.product, needs_audio == "1"))
+    if kind == "spp":
+        return POOL.acquire(cand.path, lambda: SppGaiaTransport(address, cand.product))
+    raise DeviceError("There is no Bluetooth EQ channel for this device.")
