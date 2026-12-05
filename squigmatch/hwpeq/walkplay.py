@@ -121,6 +121,14 @@ def _reply_ok(d: bytes, n: int, what: str) -> bytes:
     return d
 
 
+def parse_pregain(d: bytes) -> float:
+    """Pre-gain from a `80 03 ...` reply: signed 16-bit little-endian at d[3..4] in 1/256 dB. Writes are whole dB
+    (`01 03 02 00 <int8>`, so d[3] = 0 and this is just d[4]), but a TTGK TE-C (3302:43E8) came from the factory at
+    `c8 07` = 1992/256 = +7.78 dB, which reading d[4] alone showed as +7. Measured 2026-12-05: writing -3 dB read
+    back `00 fd`, and writing `c8 07` read back `00 08` (the device rounds what it is sent to whole dB)."""
+    return round(int.from_bytes(bytes(d[3:5]), "little", signed=True) / 256.0, 2)
+
+
 @dataclass(frozen=True)
 class RawBand:
     idx: int
@@ -199,6 +207,7 @@ EXACT = {
     (0x3302, 0x43CC): (16, "CrinEar Protocol Max", True),
     (0x3302, 0x4367): (16, "Tanchjim Space Pro", True),
     (0x3302, 0x43E6): (16, "EPZ TP35 Pro", True),
+    (0x3302, 0x43E8): (16, "TTGK TE-C", True),   # devicePEQ scheme 16; probed and written on hardware 2026-12-05
     (0x3302, 0x4333): (16, "CS43198-SGM8262-TFT-BLE", True),
     (0x3302, 0x39C3): (18, "NiceHCK Octave", False),
     (None, 0x0883): (20, "WalkPlay (scheme 20)", False),
@@ -333,8 +342,7 @@ class WalkPlayDriver(Driver):
             bands.pop()
         self._send(pregain_read_payload())
         d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain")
-        pregain = d[4] - 256 if d[4] > 127 else d[4]
-        return HwEq(tuple(bands), float(pregain))
+        return HwEq(tuple(bands), parse_pregain(d))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:

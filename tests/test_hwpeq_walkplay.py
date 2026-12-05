@@ -11,7 +11,7 @@ from squigmatch.hwpeq.model import DeviceProtocolError, DeviceTimeout, DeviceUns
 from squigmatch.hwpeq.registry import identify
 from squigmatch.hwpeq.transport import FakeTransport
 from squigmatch.hwpeq.walkplay import (WalkPlayDriver, band_payload, band_read_payload, biquad_ints, enable_payload,
-                                       parse_band, pregain_payload)
+                                       parse_band, parse_pregain, pregain_payload)
 from tests.hwpeq_sim_more import SimWalkPlay, wp_candidate
 
 
@@ -332,3 +332,19 @@ def test_fractional_pregain_rounds_down_to_whole_db_and_verifies():
     assert fitted.pregain == -4.0
     res = service.write_with_backup(d, d.info, fitted, 101)
     assert res["verified"], res["diffs"]
+
+
+def test_pregain_reply_is_16_bit_in_256ths_of_a_db():
+    """Golden replies from a TTGK TE-C (2026-12-05): factory value, after writing -3, after writing +8."""
+    assert parse_pregain(bytes.fromhex("80 03 02 c8 07 00")) == 7.78
+    assert parse_pregain(bytes.fromhex("80 03 02 00 fd ff")) == -3.0
+    assert parse_pregain(bytes.fromhex("80 03 02 00 08 00")) == 8.0
+    assert parse_pregain(bytes.fromhex("80 03 02 00 f9")) == -7.0   # the int8-only form other models send
+
+
+def test_ttgk_te_c_is_a_scheme_16_device():
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    c = UsbCandidate(vid=0x3302, pid=0x43E8, product="TE-C", manufacturer="TTGK Technology", serial="1",
+                     path="", interface=0, usage_page=0x0C)
+    i = walkplay.match(c)
+    assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TTGK TE-C", 10, ("PK", "LSC", "HSC"), 16)

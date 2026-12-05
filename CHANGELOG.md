@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Device EQ: the TTGK TE-C (USB 3302:43E8, a WalkPlay-chip dongle) is supported: 10 bands with shelves.
+  Tested on the device: read, write with read-back, and restore.
+
 ## [9.0.3] - 2026-12-04
 
 ### Fixed
