@@ -81,6 +81,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.DeviceInfoDto
 import app.squigmatch.android.DeviceSlotDto
 import app.squigmatch.android.EqDocument
+import app.squigmatch.android.ui.WriteSource
+import app.squigmatch.android.ui.availableSources
+import app.squigmatch.android.ui.effectiveSource
+import app.squigmatch.android.ui.writeButtonLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,16 +94,23 @@ import java.util.Locale
  * Write), the chart of the shown slot, then one card per slot. Every write shows what the device will really store
  * first, backs up the slot, and is read back; Undo takes back the last action.
  *
- * [fitKind] is kept for the caller's sake (the main page's current kind); both kinds' last fits are in the menu.
+ * What the big Write button writes is the "What to write" selector: [writeSource] is the user's choice (or what the
+ * screen they came from handed over), shown only if it still exists among [editorHasBands], [fitKinds] and the
+ * clipboard. [autoWrite] is a hand-off ("Send to DAC"): once a device and a slot are ready it starts that write
+ * (the preview sheet) by itself, then calls [onAutoWriteHandled]; until then the screen says what is missing.
  * [editorEq] is the EQ editor's current EQ; [onOpenInEditor] loads an EQ (with a name for the message) into the editor.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun DeviceScreen(
     vm: DeviceViewModel,
-    @Suppress("UNUSED_PARAMETER") fitKind: String?,
+    fitKinds: Set<String>,
+    editorHasBands: Boolean,
+    writeSource: WriteSource?,
+    onWriteSource: (WriteSource) -> Unit,
+    autoWrite: WriteSource?,
+    onAutoWriteHandled: () -> Unit,
     editorEq: () -> EqDocument,
-    onBack: () -> Unit,
     onOpenInEditor: (EqDocument, String) -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -108,7 +119,10 @@ fun DeviceScreen(
     val snackbar = remember { SnackbarHostState() }
     var renaming by remember { mutableStateOf<Int?>(null) }
     var pendingEditor by remember { mutableStateOf<Pair<EqDocument, String>?>(null) }
-    BackHandler(onBack = onBack)
+    val clipboardHasText = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .primaryClipDescription?.hasMimeType("text/*") == true
+    val sources = availableSources(editorHasBands, fitKinds, clipboardHasText)
+    val source = effectiveSource(writeSource, sources)
     // Bands the editor can't hold (low-pass, high-pass...) are dropped on the way: say so before opening it.
     val openInEditor: (EqDocument, String) -> Unit = { doc, model ->
         if (editorDropNote(doc.warnings) != null) pendingEditor = doc to model else onOpenInEditor(doc, model)
@@ -132,16 +146,39 @@ fun DeviceScreen(
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (text.isNullOrBlank()) vm.say("The clipboard is empty.") else vm.writePasted(text, slot)
     }
+    // The big Write button and a "Send to DAC" hand-off: both go to the preview sheet, then the write.
+    val startWrite: (WriteSource) -> Unit = { s ->
+        when (s) {
+            WriteSource.EditorEq -> vm.writeEditor(editorEq())
+            WriteSource.IemFit -> vm.writeFit("iem")
+            WriteSource.HeadphoneFit -> vm.writeFit("headphone")
+            WriteSource.Clipboard -> paste(null)
+        }
+    }
+    // What a hand-off waits for, in plain words (null: nothing, the write can start).
+    val d0 = ui.device
+    val missing = when {
+        !ui.scanned || ui.busy != null && ui.read == null -> "Looking for your device…"
+        d0 == null -> "Plug in a USB DAC or dongle (an OTG adapter may be needed)."
+        !d0.permitted -> "Allow access to ${d0.title} below."
+        !d0.info.supported -> "${d0.title} isn't supported yet."
+        targetSlot(d0.info, ui.shownSlot, ui.activeSlot) == null -> "This device has no slot that can be written."
+        ui.working -> "Wait for the device to finish…"
+        else -> null
+    }
+    LaunchedEffect(autoWrite, missing) {
+        if (autoWrite != null && missing == null) {
+            onAutoWriteHandled()
+            startWrite(autoWrite)
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("Device EQ") },
+                title = { Text("Device") },
                 subtitle = { Text("The EQ stored inside a USB DAC or dongle") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                },
                 actions = {
                     IconButton(onClick = vm::refreshAndRead) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices and read every slot again")
@@ -160,6 +197,17 @@ fun DeviceScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (autoWrite != null && missing != null) {
+                item(key = "waiting") {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Ready to send the ${autoWrite.phrase}", style = MaterialTheme.typography.titleSmall)
+                            Text(missing, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = onAutoWriteHandled) { Text("Cancel") }
+                        }
+                    }
+                }
+            }
             val progress = ui.busy ?: ui.planning
             if (progress != null) {
                 item(key = "busy") {
@@ -199,7 +247,7 @@ fun DeviceScreen(
                 when {
                     !d.permitted -> item(key = "permission") { PermissionCard(d, vm) }
                     !d.info.supported -> item(key = "unsupported") { UnsupportedCard(d, vm) }
-                    else -> supportedItems(d, ui, vm, editorEq, openInEditor, paste) { renaming = it }
+                    else -> supportedItems(d, ui, vm, sources, source, onWriteSource, startWrite, openInEditor, paste) { renaming = it }
                 }
             }
             item(key = "showall") {
@@ -371,13 +419,16 @@ private fun LazyListScope.supportedItems(
     d: AttachedDevice,
     ui: DeviceUi,
     vm: DeviceViewModel,
-    editorEq: () -> EqDocument,
+    sources: List<WriteSource>,
+    source: WriteSource?,
+    onSource: (WriteSource) -> Unit,
+    write: (WriteSource) -> Unit,
     onOpenInEditor: (EqDocument, String) -> Unit,
     paste: (Int?) -> Unit,
     rename: (Int) -> Unit,
 ) {
     val info = d.info
-    item(key = "header") { DeviceHeader(d, ui, vm, editorEq, onOpenInEditor, paste) }
+    item(key = "header") { DeviceHeader(d, ui, vm, sources, source, onSource, write, onOpenInEditor, paste) }
     item(key = "chart") { ChartCard(info, ui, vm, onOpenInEditor) }
 
     val users = info.slots.filter { it.writable }
@@ -397,7 +448,10 @@ private fun DeviceHeader(
     d: AttachedDevice,
     ui: DeviceUi,
     vm: DeviceViewModel,
-    editorEq: () -> EqDocument,
+    sources: List<WriteSource>,
+    source: WriteSource?,
+    onSource: (WriteSource) -> Unit,
+    write: (WriteSource) -> Unit,
     onOpenInEditor: (EqDocument, String) -> Unit,
     paste: (Int?) -> Unit,
 ) {
@@ -450,10 +504,11 @@ private fun DeviceHeader(
                         @Composable fun item(text: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
                             text = { Text(text) }, enabled = enabled, onClick = { menu = false; action() },
                         )
-                        item("Write last IEM fit", canWrite) { vm.writeFit("iem") }
-                        item("Write last headphone fit", canWrite) { vm.writeFit("headphone") }
+                        // These also pick the source in "What to write", so the big button shows what was last used.
+                        item("Write last IEM fit", canWrite && WriteSource.IemFit in sources) { onSource(WriteSource.IemFit); write(WriteSource.IemFit) }
+                        item("Write last headphone fit", canWrite && WriteSource.HeadphoneFit in sources) { onSource(WriteSource.HeadphoneFit); write(WriteSource.HeadphoneFit) }
                         item("Copy EQ", eq != null) { vm.copyEq() }
-                        item("Paste EQ", canWrite) { paste(null) }
+                        item("Paste EQ", canWrite) { onSource(WriteSource.Clipboard); paste(null) }
                         item("Open in EQ editor", eq != null) { eq?.let { onOpenInEditor(it, info.model) } }
                         HorizontalDivider()
                         item("Read all slots again", !working) { vm.readAll() }
@@ -464,12 +519,25 @@ private fun DeviceHeader(
                     }
                 }
             }
+            Text("What to write", style = MaterialTheme.typography.labelLarge)
+            if (sources.isEmpty()) {
+                Text(
+                    "Nothing yet: fit an EQ on Match, or open one in the Editor.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    sources.forEach { s ->
+                        FilterChip(selected = s == source, onClick = { onSource(s) }, label = { Text(s.label) })
+                    }
+                }
+            }
             Button(
-                onClick = { vm.writeEditor(editorEq()) },
-                enabled = !working && target != null,
+                onClick = { source?.let(write) },
+                enabled = !working && target != null && source != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (targetName != null) "Write to $targetName" else "No slot can be written")
+                Text(writeButtonLabel(source, targetName), maxLines = 2)
             }
         }
     }

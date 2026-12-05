@@ -60,7 +60,7 @@ import app.squigmatch.android.RangeRow
  * (the chart full screen, zoomable).
  */
 @Composable
-fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {}, modifier: Modifier = Modifier) {
+fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier) {
     val curves = engine.curves
     val context = LocalContext.current
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -149,10 +149,6 @@ fun ResultCard(state: UiState, engine: EngineState, onEditByHand: () -> Unit = {
                 preamp = curves.preamp,
                 framed = false,
             )
-        }
-        FilledTonalButton(onClick = onEditByHand, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Icon(Icons.Rounded.Tune, null, Modifier.size(ButtonDefaults.IconSize))
-            Text("Edit by hand", Modifier.padding(start = 6.dp))
         }
     }
 

@@ -40,6 +40,8 @@ data class EqEditorUi(
     /** The band colour scheme (chosen, custom and saved ones); kept between runs. */
     val colours: BandColourState = BandColourState(),
     val message: String? = null,
+    /** The message replaced an EQ that had bands: its snackbar offers Undo. */
+    val messageUndo: Boolean = false,
 )
 
 /**
@@ -206,9 +208,9 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ messages
 
-    fun say(text: String) = _ui.update { it.copy(message = text) }
+    fun say(text: String, undo: Boolean = false) = _ui.update { it.copy(message = text, messageUndo = undo) }
 
-    fun consumeMessage() = _ui.update { it.copy(message = null) }
+    fun consumeMessage() = _ui.update { it.copy(message = null, messageUndo = false) }
 
     // ------------------------------------------------------------------ engine (load and export)
 
@@ -286,7 +288,20 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves the last fit of [fitKind] to My Library as a preset, without touching the editor's EQ. */
+    fun saveFitAsPreset(fitKind: String, name: String, presetKind: String) {
+        viewModelScope.launch {
+            val doc = bridge { it.eqFromFit(fitKind) } ?: return@launch
+            if (doc.bands.isEmpty()) return@launch say("No ${fitNoun(fitKind)} fit yet: fit an EQ for ${fitNoun(fitKind)} first.")
+            val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
+            val saved = bridge { it.presetsSave(name, json, presetKind) } ?: return@launch
+            say("Saved ${saved.name} to My Library.")
+        }
+    }
+
     private fun loadDocument(doc: EqDocument, message: String) {
+        // Replacing an EQ that has bands: the message offers Undo.
+        val replaced = session.state.bands.isNotEmpty()
         // Low-pass, high-pass and other shapes (a device may hold them) cannot be edited here: leave them out.
         val editable = doc.bands.filter { it.type in BAND_TYPES }
         val bands = editable.map { it.toBand() }
@@ -304,7 +319,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         val left = doc.bands.size - editable.size
         if (left > 0) notes += "$left low-pass, high-pass or other ${bandsWord(left)} can't be edited here and were left out."
         if (bands.size > MAX_BANDS) notes += "Only the first $MAX_BANDS bands were kept."
-        say(if (notes.isEmpty()) message else "$message ${notes.joinToString(" ")}")
+        say(if (notes.isEmpty()) message else "$message ${notes.joinToString(" ")}", undo = replaced)
     }
 
     /** The file text for the chosen format, or null (with a message) when the engine could not write it. */

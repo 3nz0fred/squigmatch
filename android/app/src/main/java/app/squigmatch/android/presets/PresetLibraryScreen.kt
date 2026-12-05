@@ -91,14 +91,14 @@ private const val OPRA_URL = "https://github.com/opra-project/OPRA"
 /**
  * The preset library: My Library, Favourites and Discover online (AutoEQ and OPRA), with search, a detail sheet
  * per preset, and import and export of library files. [onOpenInEditor] receives the preset to load into the EQ
- * editor.
+ * editor (and the app switches to it); [onSendToDevice] gets the same, loads it into the editor and switches to Device.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PresetLibraryScreen(
     vm: PresetsViewModel,
-    onBack: () -> Unit,
     onOpenInEditor: (PresetDto, savedCopy: Boolean) -> Unit,
+    onSendToDevice: (PresetDto, savedCopy: Boolean) -> Unit,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -110,8 +110,6 @@ fun PresetLibraryScreen(
     var deleting by remember { mutableStateOf<PresetDto?>(null) }
     var exportMenu by remember { mutableStateOf(false) }
     val online = ui.tab == PresetTab.Online
-
-    BackHandler(onBack = onBack)
 
     LaunchedEffect(ui.message) {
         val message = ui.message ?: return@LaunchedEffect
@@ -163,13 +161,8 @@ fun PresetLibraryScreen(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("Preset library") },
+                title = { Text("Presets") },
                 subtitle = { Text("${ui.library.size} in My Library") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
                 actions = {
                     IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
                         Icon(Icons.Rounded.Download, contentDescription = "Import presets")
@@ -318,6 +311,7 @@ fun PresetLibraryScreen(
             detail = detail,
             onDismiss = vm::closeDetail,
             onOpenInEditor = { vm.openInEditor(onOpenInEditor) },
+            onSendToDevice = { vm.openInEditor(onSendToDevice) },
             onSaveToLibrary = vm::saveOnline,
             onFavourite = vm::favourite,
             onRename = { renaming = it },

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ui.AppSettings
+import app.squigmatch.android.ui.KindStates
 import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
@@ -82,6 +83,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The device list shown in Settings (loaded when Settings asks for it). */
     val catalogue: StateFlow<CatalogueUi> = _catalogue.asStateFlow()
 
+    /** The kinds that have a fitted EQ right now (the Device screen offers their "last fit" as a source to write). */
+    private val _fitKinds = MutableStateFlow<Set<String>>(emptySet())
+    val fitKinds: StateFlow<Set<String>> = _fitKinds.asStateFlow()
+
+    // Switching IEMs / Headphones keeps the other kind's page as it was (the engine keeps its session too).
+    private val kindStates = KindStates<UiState>()
+    private val kindLoaded = KindStates<Map<String, Loaded>>()
+
     private var engine: Engine? = null
     private val searchJobs = mutableMapOf<String, Job>()
     private val loadJobs = mutableMapOf<String, Job>()
@@ -141,20 +150,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun reindex() = loadIndex(force = true)
 
     fun setKind(newKind: String) {
-        if (newKind == kind) return
+        val old = kind
+        if (newKind == old) return
         searchJobs.values.forEach { it.cancel() }; searchJobs.clear()
         loadJobs.values.forEach { it.cancel() }; loadJobs.clear()
-        loaded.clear()
-        // Per-kind state starts fresh; app-wide state (updates, downloads) carries over.
+        // The page of the kind we leave is kept; a running fit goes on in the engine and shows when we come back.
+        val parked = _state.value.copy(loading = emptySet(), fitting = false, fitProgress = null)
+        val back = kindStates.swap(old, parked, newKind)
+        val backLoaded = kindLoaded.swap(old, loaded.toMap(), newKind)
+        loaded.clear(); backLoaded?.let { loaded.putAll(it) }
+        // Per-kind state comes back (or starts fresh); app-wide state (updates, downloads) carries over.
         _state.update {
-            UiState(
-                kind = newKind, status = "Loading…",
+            (back ?: UiState(kind = newKind, status = "Loading…")).copy(
+                kind = newKind,
                 updateCheck = it.updateCheck, startupUpdate = it.startupUpdate,
                 needsInstallPermission = it.needsInstallPermission, installPending = it.installPending,
                 downloading = it.downloading, downloadProgress = it.downloadProgress, error = it.error,
             )
         }
-        viewModelScope.launch { refresh(); loadIndex() }
+        viewModelScope.launch { refresh(); if (back?.indexReady != true) loadIndex() }
     }
 
     // ------------------------------------------------------------------ choosing
@@ -470,7 +484,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 while (isActive) {
                     val p = io(report = false) { engine!!.fitProgress(k) }
                     // The EQ so far is shown on the chart while the bands are added (the fit's live preview).
-                    if (p != null) _state.update {
+                    if (p != null && k == kind) _state.update {
                         it.copy(fitProgress = p, status = fitStatus(p), chart = it.chart?.withPreviewEq(p.eq) ?: it.chart)
                     }
                     delay(200)
@@ -514,8 +528,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         apply(s, null)
     }
 
-    private fun apply(s: EngineState, message: String?) = _state.update {
-        it.copy(engine = s, chart = s.curves.toChartData(), status = message ?: it.status)
+    private fun apply(s: EngineState, message: String?) {
+        _state.update { it.copy(engine = s, chart = s.curves.toChartData(), status = message ?: it.status) }
+        val k = kind
+        _fitKinds.update { if (s.curves.filters.isNotEmpty()) it + k else it - k }
     }
 
     private fun pollStatus(k: String): Job = viewModelScope.launch {

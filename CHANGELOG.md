@@ -18,6 +18,25 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Android: A/B listening. A "Listen" card under the fitted result and in the EQ editor plays test sounds or your own
   audio file through the EQ, in Bypass, EQ or Difference, with the K-weighted loudness match and a level control;
   edits are heard live and playback stops when you leave the app or unplug headphones.
+### Changed
+- Android: the app now has a bottom bar with four labelled tabs, Match, Editor, Presets and Device, instead of five
+  unlabelled icons. Each tab keeps its place while you visit another, Back goes back to where you came from (for
+  example Presets, Open in editor, Back returns to Presets), and Settings is a gear on Match. Re-index moved to the
+  Match menu.
+- Android: Match is now three numbered steps: 1 pick what you have and what you want (with an "A → B" summary),
+  2 Fit, 3 Result. Fit EQ is a bar fixed above the tab bar that shows progress and Stop, and a finished fit scrolls to
+  the result. Shelf filters, Smooth first, reviewer agreement, Level match, 711 ↔ 5128, Advanced and Your preferences
+  are under "More options" (closed at first, with a "changed" badge when something differs from the defaults). A
+  short "how it works" card shows until you pick something.
+- Android: under the result, "Next steps" are Send to DAC, Edit in editor (was "Edit by hand"), Save as preset and
+  Export (a sheet with the format and Save, Share and Copy). Save as preset saves the fit without opening the editor.
+- Android: switching between IEMs and Headphones keeps the other one's picks, fit and result instead of clearing them.
+- Android: the Editor has Save as preset, Export and Send to DAC in its top bar, and an empty editor offers Load IEM
+  fit, Load headphone fit and Open a preset. Loading a fit, preset or pasted EQ over an EQ that has bands offers Undo.
+- Android: Device has a "What to write" choice (Editor EQ, last IEM fit, last headphone fit, Clipboard; only ones that
+  exist) above the Write button, which now says what goes where. Send to DAC from a result starts the preview as soon
+  as a device and slot are ready, or says what is missing. Presets can now be sent to the DAC too (the disabled
+  "Write to USER slot" button is now "Send to DAC").
 
 ## [9.0.4] - 2026-12-05
 

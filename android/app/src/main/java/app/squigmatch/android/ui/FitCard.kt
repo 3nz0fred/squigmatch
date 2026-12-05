@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,16 +44,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
+import app.squigmatch.android.SOURCE
+import app.squigmatch.android.Settings
+import app.squigmatch.android.TARGET
 import app.squigmatch.android.UiState
 
 private val LEVEL_MATCH = listOf("average" to "Average 300 Hz – 3 kHz", "frequency" to "At a frequency")
 
+/**
+ * Step 2: how the EQ is built. The essentials stay in view (target curve, bands, device, Max out); everything
+ * else is under "More options", closed at first, with a badge when something there differs from [baseline].
+ */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Settings, modifier: Modifier = Modifier) {
     val set = engine.settings
     val placebo = set.nBands > engine.placeboBands
     var advanced by rememberSaveable { mutableStateOf(false) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    val changed = changedMoreOptions(set, baseline)
     SectionCard(title = "Fit", subtitle = "How the EQ is built", modifier = modifier, container = MaterialTheme.colorScheme.surfaceContainer) {
         TargetCurvePicker(state, engine, vm)
 
@@ -94,10 +105,6 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mo
             onSelect = { vm.setDevice(it) },
             modifier = Modifier.fillMaxWidth(),
         )
-
-        SwitchRow("Shelf filters", "Use low and high shelves where they help.", set.useShelves, vm::setShelves)
-        SwitchRow("Smooth first", "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).", set.smoothing, vm::setSmoothing)
-        SwitchRow("Weight by reviewer agreement", "With stacked measurements, trust frequencies where reviewers agree more.", set.agreement, vm::setAgreement)
         SwitchRow(
             "Max out", "Follow the target as closely as the device allows: the most gain and Q it has, no soft limits.",
             set.maxOut, vm::setMaxOut,
@@ -106,72 +113,128 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mo
             Text(maxOutCaption(set.effectiveLimits), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        // Level match and rig compensation
-        DropdownField(
-            label = "Level match",
-            value = LEVEL_MATCH.first { it.first == set.normMode }.second,
-            options = LEVEL_MATCH,
-            optionLabel = { it.second },
-            onSelect = { vm.setNormMode(it.first) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        AnimatedVisibility(visible = set.normMode == "frequency") {
-            NumberField(
-                "Level match at", set.normHz.toDouble(), FitRanges.NORM_HZ, onCommit = { vm.setNormHz(it.toInt()) },
-                unit = " Hz", modifier = Modifier.fillMaxWidth(),
+        HorizontalDivider()
+        TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) {
+            Text("More options")
+            if (changed.isNotEmpty()) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.padding(start = 8.dp)) {
+                    Text(
+                        "changed", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+        }
+        if (changed.isNotEmpty() && !more) {
+            Text(
+                changed.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (state.kind == "iem") {
-            SwitchRow("711 ↔ 5128 compensation", "Correct for the difference between the two IEM measurement rigs (approximate).", set.rigComp, vm::setRigComp)
-        }
+        AnimatedVisibility(visible = more) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SwitchRow("Shelf filters", "Use low and high shelves where they help.", set.useShelves, vm::setShelves)
+                SwitchRow("Smooth first", "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).", set.smoothing, vm::setSmoothing)
+                SwitchRow("Weight by reviewer agreement", "With stacked measurements, trust frequencies where reviewers agree more.", set.agreement, vm::setAgreement)
 
-        // Advanced: the limits of the fit
-        TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (advanced) "Hide advanced" else "Advanced")
-            Icon(if (advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-        }
-        AnimatedVisibility(visible = advanced) { AdvancedLimits(engine, vm) }
+                // Level match and rig compensation
+                DropdownField(
+                    label = "Level match",
+                    value = LEVEL_MATCH.first { it.first == set.normMode }.second,
+                    options = LEVEL_MATCH,
+                    optionLabel = { it.second },
+                    onSelect = { vm.setNormMode(it.first) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AnimatedVisibility(visible = set.normMode == "frequency") {
+                    NumberField(
+                        "Level match at", set.normHz.toDouble(), FitRanges.NORM_HZ, onCommit = { vm.setNormHz(it.toInt()) },
+                        unit = " Hz", modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (state.kind == "iem") {
+                    SwitchRow("711 ↔ 5128 compensation", "Correct for the difference between the two IEM measurement rigs (approximate).", set.rigComp, vm::setRigComp)
+                }
 
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Your preferences", style = MaterialTheme.typography.titleMedium)
-                Text("On top of the target.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Advanced: the limits of the fit
+                TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (advanced) "Hide advanced" else "Advanced")
+                    Icon(if (advanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                }
+                AnimatedVisibility(visible = advanced) { AdvancedLimits(engine, vm) }
+
+                HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Your preferences", style = MaterialTheme.typography.titleMedium)
+                        Text("On top of the target.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = vm::resetPrefs, enabled = set.prefs != app.squigmatch.android.Prefs()) { Text("Reset") }
+                }
+                PrefSlider("Tilt", "dB/oct", set.prefs.tilt, FitRanges.TILT, 0.1, 2, "Pivots around 1 kHz") { vm.setPref("tilt", it) }
+                PrefSlider("Bass", "dB", set.prefs.bass, FitRanges.BASS, 0.5, 1, "Low shelf at 105 Hz") { vm.setPref("bass", it) }
+                PrefSlider("Treble", "dB", set.prefs.treble, FitRanges.TREBLE, 0.5, 1, "High shelf at 4.5 kHz") { vm.setPref("treble", it) }
+                PrefSlider("Ear gain", "dB", set.prefs.eargain, FitRanges.EAR_GAIN, 0.5, 1, "Peak at 2.75 kHz") { vm.setPref("eargain", it) }
+                SwitchRow(
+                    "Add as separate filters",
+                    "On: preferences are extra filters, so they change instantly (up to 7 filters). Off: they're fitted into the target, using the fit's bands; changing them needs a re-fit.",
+                    set.layerPrefs, vm::setLayer,
+                )
             }
-            TextButton(onClick = vm::resetPrefs, enabled = set.prefs != app.squigmatch.android.Prefs()) { Text("Reset") }
         }
-        PrefSlider("Tilt", "dB/oct", set.prefs.tilt, FitRanges.TILT, 0.1, 2, "Pivots around 1 kHz") { vm.setPref("tilt", it) }
-        PrefSlider("Bass", "dB", set.prefs.bass, FitRanges.BASS, 0.5, 1, "Low shelf at 105 Hz") { vm.setPref("bass", it) }
-        PrefSlider("Treble", "dB", set.prefs.treble, FitRanges.TREBLE, 0.5, 1, "High shelf at 4.5 kHz") { vm.setPref("treble", it) }
-        PrefSlider("Ear gain", "dB", set.prefs.eargain, FitRanges.EAR_GAIN, 0.5, 1, "Peak at 2.75 kHz") { vm.setPref("eargain", it) }
-        SwitchRow(
-            "Add as separate filters",
-            "On: preferences are extra filters, so they change instantly (up to 7 filters). Off: they're fitted into the target, using the fit's bands; changing them needs a re-fit.",
-            set.layerPrefs, vm::setLayer,
-        )
+    }
+}
 
-        AnimatedVisibility(visible = state.fitting) {
-            val p = state.fitProgress
-            val total = p?.total ?: 0
-            if (p != null && total > 0) {
-                LinearWavyProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+/**
+ * The Fit action, pinned above the bottom bar: "Fit EQ" when both sides are chosen (else what is missing), and
+ * while a fit runs its progress and Stop.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val set = engine.settings
+    val ready = canFit(
+        engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting,
+    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnimatedVisibility(visible = state.fitting) {
+                val p = state.fitProgress
+                val total = p?.total ?: 0
+                if (p != null && total > 0) {
+                    LinearWavyProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
-        }
-        Button(
-            onClick = vm::fit,
-            enabled = !state.fitting && state.indexReady,
-            modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.LargeContainerHeight),
-            contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight),
-        ) {
-            Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.LargeContainerHeight)))
-            Text(fitButtonLabel(set.nBands, engine.placeboBands), Modifier.padding(start = ButtonDefaults.iconSpacingFor(ButtonDefaults.LargeContainerHeight)), style = MaterialTheme.typography.titleMedium)
-        }
-        AnimatedVisibility(visible = state.fitting) {
-            FilledTonalButton(onClick = vm::stop, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Rounded.Stop, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Stop", Modifier.padding(start = ButtonDefaults.IconSpacing))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = vm::fit,
+                    enabled = ready,
+                    modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.LargeContainerHeight),
+                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight),
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.LargeContainerHeight)))
+                    Text(
+                        if (state.fitting) "Fitting…" else fitButtonLabel(set.nBands, engine.placeboBands),
+                        Modifier.padding(start = ButtonDefaults.iconSpacingFor(ButtonDefaults.LargeContainerHeight)),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                AnimatedVisibility(visible = state.fitting) {
+                    FilledTonalButton(onClick = vm::stop, modifier = Modifier.heightIn(min = ButtonDefaults.LargeContainerHeight)) {
+                        Icon(Icons.Rounded.Stop, null, Modifier.size(ButtonDefaults.IconSize))
+                        Text("Stop", Modifier.padding(start = ButtonDefaults.IconSpacing))
+                    }
+                }
+            }
+            if (!ready && !state.fitting) {
+                Text(
+                    if (!state.indexReady) "Waiting for the database…" else "Pick a source and a target above to fit.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
