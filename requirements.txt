@@ -9,3 +9,15 @@ soundfile>=0.12
 
 # optional, device PEQ (read/write the EQ stored in USB DACs)
 hidapi>=0.14
+
+# optional, Bluetooth device EQ (FiiO Retro Nano, BTR17), Windows only
+bleak>=1.0; sys_platform == "win32"
+winrt-runtime>=3.2; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth>=3.2; sys_platform == "win32"
+winrt-Windows.Devices.Bluetooth.Rfcomm>=3.2; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration>=3.2; sys_platform == "win32"
+winrt-Windows.Foundation>=3.2; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3.2; sys_platform == "win32"
+winrt-Windows.Networking>=3.2; sys_platform == "win32"
+winrt-Windows.Networking.Sockets>=3.2; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.2; sys_platform == "win32"

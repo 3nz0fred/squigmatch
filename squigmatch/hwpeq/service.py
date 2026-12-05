@@ -71,6 +71,8 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
         filters, wanted_pre = eq.to_filters(), eq.preamp
     else:
         filters, wanted_pre = list(eq), None
+    if info.params.get("fixed_bands"):
+        return fit_fixed(filters, info)
     p, warnings = info.profile, []
 
     if len(filters) > p.max_bands:
@@ -95,6 +97,43 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
 
     pre = _pregain_for(fitted, wanted_pre, info, warnings)
     return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), pre), warnings
+
+
+# ---------------------------------------------------------------------------------------------- fixed bands
+FIXED_FIT_ITERATIONS = 4
+FIXED_FIT_RIDGE = 1e-3      # keeps neighbouring bands from fighting (large opposite gains) on a noisy target
+
+
+def fixed_band_list(info: DeviceInfo) -> list[tuple[float, float]]:
+    """[(fc, q)] of a device whose frequencies and Q can't be changed (info.params["fixed_bands"]); [] otherwise."""
+    return [(float(fc), float(q)) for fc, q in info.params.get("fixed_bands") or []]
+
+
+def fit_fixed(filters, info: DeviceInfo) -> tuple[HwEq, list[str]]:
+    """The gains of a device's fixed peaking bands (a graphic EQ over Bluetooth) that best reproduce the response of
+    `filters`: a regularised least-squares fit of the dB curve on the dsp grid, 20 Hz - 16 kHz, a few Gauss-Newton
+    steps because a peaking filter's dB response is only nearly linear in its gain. Gains are clamped to the device's
+    range and rounded to its step; there is no pre-gain, so a warning says when the result boosts."""
+    bands = fixed_band_list(info)
+    p, warnings = info.profile, []
+    if not bands:
+        raise DeviceUnsupported(f"{info.model} has no bands to fit.")
+    mask = dsp.band_mask(20.0, COMPARE_MAX_HZ)
+    target = dsp.cascade_db(list(filters))[mask]
+    unit = np.stack([dsp.cascade_db([dsp.PEQFilter("PK", fc, 1.0, q)])[mask] for fc, q in bands], axis=1)
+    gains = np.zeros(len(bands))
+    ata = unit.T @ unit + FIXED_FIT_RIDGE * len(target) * np.eye(len(bands))
+    for _ in range(FIXED_FIT_ITERATIONS):
+        current = dsp.cascade_db([dsp.PEQFilter("PK", fc, float(g), q) for (fc, q), g in zip(bands, gains)])[mask]
+        gains = np.clip(gains + np.linalg.solve(ata, unit.T @ (target - current)), p.gain_min, p.gain_max)
+    step = p.gain_step if p.gain_step > 0 else 0.1
+    fitted = [dsp.PEQFilter("PK", fc, round(math.floor(float(g) / step + 0.5) * step, 6) + 0.0, q)
+              for (fc, q), g in zip(bands, gains)]
+    peak = dsp.peak_gain_db(fitted)
+    if peak > 0.5:
+        warnings.append(f"{info.model} has no pre-gain over Bluetooth and this EQ boosts by up to {peak:.1f} dB: "
+                        "lower the volume if loud music distorts.")
+    return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), 0.0), warnings
 
 
 # ---------------------------------------------------------------------------------------------- fit preview
@@ -188,6 +227,14 @@ def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
     else:
         filters, wanted_pre = list(eq), None
     original_db = dsp.cascade_db(filters)
+    if info.params.get("fixed_bands"):
+        device, warnings = fit_fixed(filters, info)
+        bands = fixed_band_list(info)
+        reasons = [f"The {info.model} has {len(bands)} fixed bands ({bands[0][0]:g} Hz to {bands[-1][0]:g} Hz) "
+                   "and only their gain can be set, so SquigMatch matched the curve of your EQ with those gains."]
+        rms, mx, at = _compare_curves(original_db, dsp.cascade_db(_hw_filters(device)))
+        return FitPlan(filters, wanted_pre, device, "refit", reasons + warnings, rms, mx, at, original_db,
+                       dsp.cascade_db(_hw_filters(device)))
     problems = _problems(filters, info)
 
     def make(device: HwEq, method: str, reasons: list) -> FitPlan:
@@ -428,6 +475,11 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
         # Q is a shape, not a level: 1 % is inaudible, and some models store it slightly off (Melody: +0.3 %)
         return max(tol(p.q_step), abs(q) * Q_TOLERANCE)
 
+    # Bluetooth devices that round what they store down a little (the Retro Nano reads +3 dB back as +2.97 and
+    # 150 Hz as 149.3) say how much in params.
+    gain_tol = max(tol(p.gain_step), float(info.params.get("gain_tol", 0.0)))
+    fc_rel = float(info.params.get("fc_rel_tol", 0.0))
+
     extra = got.bands[len(wanted.bands):]
     # a model with a fixed band count keeps the rest of its bands, written flat: they change nothing
     padded = len(got.bands) > len(wanted.bands) and all(abs(b.gain) <= tol(p.gain_step) / 2 for b in extra)
@@ -437,8 +489,8 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
         wgain = w.gain if w.enabled else 0.0
         if w.type != g.type:
             diffs.append(f"band {i} type: wrote {w.type}, device has {g.type}")
-        for what, a, b, allowed, unit in (("frequency", w.fc, g.fc, tol(p.fc_step), " Hz"),
-                                          ("gain", wgain, g.gain, tol(p.gain_step), " dB"),
+        for what, a, b, allowed, unit in (("frequency", w.fc, g.fc, max(tol(p.fc_step), abs(w.fc) * fc_rel), " Hz"),
+                                          ("gain", wgain, g.gain, gain_tol, " dB"),
                                           ("Q", w.q, g.q, q_tol(w.q), "")):
             if abs(a - b) > allowed + 1e-9:
                 diffs.append(f"band {i} {what}: wrote {a:g}{unit}, device has {b:g}{unit}")

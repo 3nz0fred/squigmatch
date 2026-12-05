@@ -116,6 +116,14 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
         cmd += ["--exclude-module", m]
     cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
     cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
+    # Bluetooth device EQ (Windows): bleak and the winrt projections are imported lazily, and the winrt packages
+    # are namespace packages PyInstaller can't follow, so collect them whole.
+    for pkg in ("bleak", "winrt.windows.devices.bluetooth", "winrt.windows.devices.bluetooth.rfcomm",
+                "winrt.windows.devices.bluetooth.genericattributeprofile", "winrt.windows.devices.enumeration",
+                "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.networking",
+                "winrt.windows.networking.sockets", "winrt.windows.storage.streams"):
+        cmd += ["--hidden-import", pkg]
+    cmd += ["--collect-submodules", "bleak", "--collect-binaries", "winrt", "--collect-submodules", "winrt"]
     if splash is not None:
         cmd += ["--splash", str(splash)]   # shown by the bootloader while the exe unpacks, before Python starts
         # DPI-aware from the start (Qt makes itself so anyway), so the splash is drawn sharp at 1:1 instead of
