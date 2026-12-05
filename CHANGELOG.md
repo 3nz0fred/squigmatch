@@ -14,6 +14,13 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Compare (engine): the shared maths and the `cmp_*` bridge calls for a squig.link-style comparison of many curves.
+  Left, right and seating files are now kept next to the averaged curve (fits are unchanged), the channel average is in
+  linear amplitude like CrinGraph, with its left/right imbalance flag; level match by 300-3000 Hz mean, by frequency, or
+  by squig's phon loudness; baseline, smoothing, per-curve offset, rig warning, CSV, saved sets, and share links (a
+  squig.link `?share=` link for one-site sets, a self-contained SquigMatch code otherwise). No screens yet.
+
 ## [9.0.5] - 2026-12-05
 
 ### Upgrading on Windows

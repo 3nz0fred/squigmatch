@@ -468,43 +468,54 @@ def _url(base_url: str, name: str) -> str:
 MAX_SAMPLES = 10
 
 
-def _fetch_curves(base, names, use_cache):
-    curves = []
-    for name in names:
+def _fetch_named(base, pairs, use_cache):
+    """[(channel name, file name)] -> [(channel name, (spl, valid))] for the files that exist and parse."""
+    got = []
+    for ch, name in pairs:
         text = cached_get_text(_url(base, name), use_cache=use_cache)
         if text:
             try:
-                curves.append(dsp.parse_fr_text(text))
+                got.append((ch, dsp.parse_fr_text(text)))
             except ValueError:
                 continue
-    return curves
+    return got
+
+
+def _fetch_curves(base, names, use_cache):
+    return [c for _ch, c in _fetch_named(base, [("", n) for n in names], use_cache)]
 
 
 def _fetch_samples(base, fname, use_cache):
-    """Graph tools with num_samples > 1 store several seatings: 'X L1.txt', 'X L2.txt', ..., 'X R1.txt'."""
-    curves = []
+    """Graph tools with num_samples > 1 store several seatings: 'X L1.txt', 'X L2.txt', ..., 'X R1.txt'.
+    Returns [(name, curve)] with names "L1", "L2", ..., "R1"."""
+    out = []
     for ch in ("L", "R"):
         for i in range(1, MAX_SAMPLES + 1):
-            got = _fetch_curves(base, [f"{fname} {ch}{i}.txt"], use_cache)
+            got = _fetch_named(base, [(f"{ch}{i}", f"{fname} {ch}{i}.txt")], use_cache)
             if not got:
                 break
-            curves += got
-    return curves
+            out += got
+    return out
 
 
 def download_measurement(entry: dict, variant: dict | None = None, use_cache=True) -> Measurement:
-    """Download (or read from cache) one variant of an index entry, averaging channels and seatings."""
+    """Download (or read from cache) one variant of an index entry, averaging channels and seatings.
+
+    `spl` is the dB mean of every file, exactly as it always was (fits depend on it). The individual files are
+    kept as well, in the order fetched, in `channels_db` / `channel_names` ("L", "R", or "L1", "L2", ..., "R1"
+    for multi-seating databases; "" for a single combined file) for the Compare view."""
     variant = variant or entry["variants"][0]
     fname = str(variant["file"]).strip()
     base = entry["base_url"]
     if fname.lower().endswith(".txt"):
-        channels = _fetch_curves(base, [fname], use_cache)
+        named = _fetch_named(base, [("", fname)], use_cache)
     else:
-        channels = (_fetch_curves(base, [fname + " L.txt", fname + " R.txt"], use_cache)
-                    or _fetch_curves(base, [fname + ".txt"], use_cache)
-                    or _fetch_samples(base, fname, use_cache))
-    if not channels:
+        named = (_fetch_named(base, [("L", fname + " L.txt"), ("R", fname + " R.txt")], use_cache)
+                 or _fetch_named(base, [("", fname + ".txt")], use_cache)
+                 or _fetch_samples(base, fname, use_cache))
+    if not named:
         raise FileNotFoundError(f"No measurement files found for '{fname}' at {base}")
+    channels = [c for _ch, c in named]
     spl = np.mean([c[0] for c in channels], axis=0)
     valid = np.logical_and.reduce([c[1] for c in channels])
     vname = variant.get("name", DEFAULT_VARIANT)
@@ -512,7 +523,8 @@ def download_measurement(entry: dict, variant: dict | None = None, use_cache=Tru
     return Measurement(spl=spl, valid=valid, label=label, model=entry["model"], reviewer=entry["reviewer"],
                        rig=entry["rig"], variant=vname, channels=len(channels),
                        brand=entry.get("brand", ""), short=entry.get("short") or entry["model"],
-                       base_url=base, file=fname)
+                       base_url=base, file=fname, channels_db=[np.array(c[0]) for c in channels],
+                       channel_names=[ch for ch, _c in named])
 
 
 def local_measurement_from_text(text: str, name: str, source_path: str = "") -> Measurement:
