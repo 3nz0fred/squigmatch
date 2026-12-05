@@ -208,6 +208,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(st["sides"]["source"]["variant"], 1)
         with self.assertRaisesRegex(ValueError, "no saved item"):
             self.bridge.load_saved("iem", "source", 9)
+        # Compare takes a saved item too, by the same negative id as load(): -(saved id + 1)
+        self.bridge.cmp_clear(False)
+        cs = json.loads(self.bridge.cmp_add("iem", json.dumps({"id": -2}), 1))
+        self.assertEqual(cs["count"], 1)
+        self.assertIn("Monarch", cs["curves"][0]["label"])
+        self.bridge.cmp_clear(False)
         st = json.loads(self.bridge.toggle_list("iem", "target", "favourites"))
         self.assertFalse(st["sides"]["target"]["favourite"])
         with self.assertRaises(ValueError):

@@ -432,13 +432,24 @@ def cmp_get(cap=None) -> str:
 
 
 def cmp_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
-    """Add one variant of an index entry. `entry_key` is JSON `{"id": n}` (a search / browse id) or
+    """Add one variant of an index entry. `entry_key` is JSON `{"id": n}` (a search / browse id; negative = saved item -(n + 1), as in load()) or
     `{"base_url", "model", "rig"}`. *Blocking* (downloads, cached 30 days). Raises ValueError at the cap. Returns cmp_get()."""
     k = _kind(kind)
     key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    saved_id = -int(key["id"]) - 1 if "id" in key and int(key["id"]) < 0 else None
+    target_ref = None
     with k.lock:
         index = k.session.index
-        if "id" in key:
+        if saved_id is not None:                   # a saved item (My IEMs / Favourites), as load() takes it
+            item = _saved_item(k, saved_id)
+            if item.is_curve:
+                target_ref = {"name": item.model, "reviewer": item.reviewer, "rig": item.rig,
+                              "base_url": item.base_url,
+                              "url": item.base_url + _ctx["urlquote"](item.file) if item.file else ""}
+            else:
+                entry, _saved_variant = _saved_entry(k, saved_id)
+                variant = int(variant)
+        elif "id" in key:
             if not 0 <= int(key["id"]) < len(index):
                 raise ValueError(f"no {k.session.noun} with id {key['id']} (the index may have been rebuilt; search again)")
             entry, variant = index[int(key["id"])], int(variant)
@@ -449,6 +460,8 @@ def cmp_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
             if found is None:
                 raise ValueError(f"{key.get('model', 'That item')} is not in the loaded index.")
             entry, variant = found[0], int(variant)
+    if target_ref is not None:                     # a saved target curve: drawn dashed like any target
+        return cmp_add_target(json.dumps(target_ref), kind, cap)
     variant = max(0, min(variant, len(entry["variants"]) - 1))
     k.message = f"Downloading {entry['model']}…"
     m = k.session.download(entry, variant)[0][0]   # blocking, no lock held

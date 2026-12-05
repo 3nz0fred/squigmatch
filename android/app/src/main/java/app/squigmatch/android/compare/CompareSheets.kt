@@ -272,12 +272,9 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
             onDismiss = { browsing = false },
             onPick = { row ->
                 browsing = false
-                if (row.isSaved) {
-                    vm.say("Pick it from All $nounPlural to add it here.")
-                } else {
-                    vm.addEntry(ui.addKind, row.id, row.variant, row.label.ifBlank { row.model })
-                    onDismiss()
-                }
+                // A saved row (My IEMs / Favourites) goes by its saved id, negative as the engine's load() takes it.
+                vm.addEntry(ui.addKind, if (row.isSaved) -row.savedId - 1 else row.id, row.variant, row.label.ifBlank { row.model })
+                onDismiss()
             },
             subtitle = "Pick one to add to the comparison",
             loadRows = { filters, limit -> vm.browse(filters, limit) },

@@ -242,8 +242,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun compareRequest(side: String): app.squigmatch.android.compare.CompareAdd? {
         val e = _state.value.engine ?: return null
         if (side == TARGET) e.settings.targetCurve?.let { return app.squigmatch.android.compare.CompareAdd.Target(kind, it) }
-        val hit = loaded[side] as? Loaded.Hit ?: return null
-        return app.squigmatch.android.compare.CompareAdd.Entry(kind, hit.id, e.side(side).variant)
+        val id = loadId(side) ?: return null       // negative = a saved item, which cmp_add takes too
+        return app.squigmatch.android.compare.CompareAdd.Entry(kind, id, e.side(side).variant)
     }
 
     /** "Use as source / target" on a Compare curve: puts it on [side] of the current kind's Match. */
