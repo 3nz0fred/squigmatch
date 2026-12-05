@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.0.4] - 2026-12-05
+
 ### Added
 - Device EQ: "Dump for support" (More menu) for any plugged-in USB device, listed or not: it reads the USB ids, the HID
   report descriptor and a few read-only protocol answers, then shows a text dump to copy or save plus a suggested
@@ -576,7 +578,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.3...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.4...HEAD
+[9.0.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.4
 [9.0.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.3
 [9.0.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.2
 [9.0.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.1
