@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones</title>
+  <meta name="description" content="Free, open-source parametric EQ fitting app for Windows, Android, and CLI. Make one IEM or headphone sound like another using squig.link databases, Equalizer APO, Wavelet, Poweramp, and USB DAC PEQ.">
+  <link rel="canonical" href="https://3nz0fred.github.io/squigmatch/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SquigMatch">
+  <meta property="og:title" content="SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones">
+  <meta property="og:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting for Windows, Android, and CLI using squig.link data, Equalizer APO, Wavelet, Poweramp, and USB DACs.">
+  <meta property="og:url" content="https://3nz0fred.github.io/squigmatch/">
+  <meta property="og:image" content="https://3nz0fred.github.io/squigmatch/screenshots/desktop.png">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones">
+  <meta name="twitter:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting for Windows, Android, and CLI using squig.link data.">
+  <meta name="twitter:image" content="https://3nz0fred.github.io/squigmatch/screenshots/desktop.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "SquigMatch",
+    "description": "Free, open-source parametric EQ fitting app for Windows, Android, and CLI that matches one IEM or headphone frequency response to another using squig.link databases or local measurement files.",
+    "url": "https://3nz0fred.github.io/squigmatch/",
+    "downloadUrl": "https://github.com/3nz0fred/squigmatch/releases/latest",
+    "operatingSystem": "Windows, Android, Cross-platform (Python 3.10+)",
+    "applicationCategory": "MultimediaApplication",
+    "license": "https://github.com/3nz0fred/squigmatch/blob/main/LICENSE",
+    "screenshot": "https://3nz0fred.github.io/squigmatch/screenshots/desktop.png",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --accent-text: #ffffff;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #4493f8;
+        --accent-hover: #6cb6ff;
+        --accent-text: #0d1117;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 16px 0;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 1.15rem;
+      color: var(--text);
+    }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-size: 0.95rem;
+    }
+    .hero {
+      padding: 48px 0 36px;
+      text-align: center;
+    }
+    .hero h1 {
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      line-height: 1.2;
+      margin: 0 0 14px;
+      letter-spacing: -0.02em;
+    }
+    .hero p.lead {
+      max-width: 720px;
+      margin: 0 auto 24px;
+      font-size: 1.1rem;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 32px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn:hover { text-decoration: none; border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .hero-img {
+      width: 100%;
+      height: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      display: block;
+    }
+    section {
+      padding: 36px 0;
+      border-top: 1px solid var(--border);
+    }
+    h2 {
+      font-size: 1.6rem;
+      margin: 0 0 18px;
+      letter-spacing: -0.01em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .gallery-desktop {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .gallery-mobile {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    figure {
+      margin: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+    }
+    figure img {
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+      display: block;
+    }
+    figcaption {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .faq-list {
+      display: grid;
+      gap: 14px;
+    }
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .faq-item h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+    }
+    .faq-item p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="https://3nz0fred.github.io/squigmatch/">SquigMatch</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#faq">How it compares</a>
+        <a href="https://github.com/3nz0fred/squigmatch/releases/latest">Releases</a>
+        <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="border-top: none;">
+      <h1>Make one IEM or headphone sound like another</h1>
+      <p class="lead">
+        SquigMatch is a free, open-source parametric EQ fitting app for Windows, Android, and the command line.
+        Pick what you own and what you want from any squig.link database or your own measurement files,
+        and export directly to Equalizer APO, Wavelet, Poweramp, Peace, or supported USB DACs.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch-Setup.exe">Download for Windows</a>
+        <a class="btn" href="https://github.com/3nz0fred/squigmatch/releases/latest/download/SquigMatch.apk">Download Android APK</a>
+        <a class="btn" href="https://github.com/3nz0fred/squigmatch/releases/latest">All Releases</a>
+        <a class="btn" href="https://github.com/3nz0fred/squigmatch">Source on GitHub</a>
+      </div>
+      <img class="hero-img" src="screenshots/desktop.png" alt="SquigMatch on Windows fitting one IEM to another, showing the frequency response chart with parametric EQ and error underneath" loading="eager">
+    </section>
+
+    <section id="features">
+      <h2>Key features</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Every squig.link database</h3>
+          <p>Search roughly 23,000 IEMs and 3,000 headphones across squig.link reviewers at once, stack measurements into a median, or load your own `.txt` / `.csv` files.</p>
+        </article>
+        <article class="card">
+          <h3>1–100 band parametric EQ</h3>
+          <p>Fits peaking and shelf filters using an L-BFGS-B optimiser with exact gradients, Max out mode, and tilt, bass, treble, and ear-gain taste preferences.</p>
+        </article>
+        <article class="card">
+          <h3>Target curves</h3>
+          <p>Fit to Harman, Diffuse/Free Field, ISO, KEMAR/5128 DF, Etymotic, IEF Neutral, JM-1, or reviewer targets collected from squig.link.</p>
+        </article>
+        <article class="card">
+          <h3>Compare graph</h3>
+          <p>Overlay curves from any reviewer, targets, and local files. Level-match by loudness, frequency, or phon, set a baseline, smooth, and send any curve to Match.</p>
+        </article>
+        <article class="card">
+          <h3>EQ editor &amp; 21,000 presets</h3>
+          <p>Drag filter points on the graph or adjust knobs and faders, with clipping protection, a personal preset library, and Discover search across AutoEQ and OPRA.</p>
+        </article>
+        <article class="card">
+          <h3>USB DAC Device EQ</h3>
+          <p>Read, preview, back up, and write PEQ slots stored inside FiiO, WalkPlay, and KT Micro USB DACs and dongles on both Windows and Android.</p>
+        </article>
+        <article class="card">
+          <h3>Equalizer APO &amp; exports</h3>
+          <p>Push active profiles straight to Equalizer APO per output device on Windows, or export to ParametricEQ (Poweramp, Peace), AutoEQ, Wavelet GraphicEQ, and device tables.</p>
+        </article>
+        <article class="card">
+          <h3>Loudness-matched A/B</h3>
+          <p>Audition your fit before committing with real-time loudness-matched A/B switching using test signals or your own music.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Screenshots</h2>
+      <div class="gallery-desktop">
+        <figure>
+          <img src="screenshots/eq-editor.png" alt="SquigMatch EQ editor with coloured band points on the graph and per-band controls" loading="lazy">
+          <figcaption>Manual EQ editor with interactive graph points and knobs</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/device-eq.png" alt="SquigMatch Device EQ tab showing PEQ slots stored inside a USB DAC" loading="lazy">
+          <figcaption>Device EQ reading and writing hardware PEQ slots on a USB DAC</figcaption>
+        </figure>
+      </div>
+      <div class="gallery-mobile">
+        <figure>
+          <img src="screenshots/android-start.png" alt="SquigMatch Android app start screen for choosing source and target IEMs" loading="lazy">
+          <figcaption>Android: pick source and target</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/android-result.png" alt="SquigMatch Android app showing the fitted frequency response result graph" loading="lazy">
+          <figcaption>Android: fitted response graph</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/android-export.png" alt="SquigMatch Android app showing before and after error and EQ export options" loading="lazy">
+          <figcaption>Android: error summary and export</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>How it compares &amp; FAQ</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>How does SquigMatch compare to Squiglink AutoEQ?</h3>
+          <p>Squiglink is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases in one place, stacks measurements across reviewers, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, and writes directly to Equalizer APO or supported USB DACs offline on Windows and Android.</p>
+        </article>
+        <article class="faq-item">
+          <h3>How does SquigMatch compare to Jaakkopasanen's AutoEq?</h3>
+          <p>AutoEq provides a huge library of pre-computed headphone EQs and a Python/web pipeline focused on target compensation. SquigMatch runs a native desktop and Android GUI (plus CLI) built around matching any IEM or headphone directly to another model or target from squig.link, alongside a Compare tab, interactive EQ editor, and hardware USB DAC PEQ writing. SquigMatch also lets you search 21,000 published AutoEQ and OPRA presets in Discover.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Which EQ apps and USB DACs are supported?</h3>
+          <p>SquigMatch pushes profiles directly to Equalizer APO on Windows (including per-device configs) and exports ParametricEQ files for Peace and Poweramp, GraphicEQ files for Wavelet, AutoEQ profiles, and device tables. For hardware PEQ over USB, Device EQ supports FiiO, WalkPlay, and KT Micro chip families (such as FiiO KA15, KA17, BTR17, Retro Nano, Moondrop Dawn Pro 2, Tanchjim, and Kiwi Ears models).</p>
+        </article>
+        <article class="faq-item">
+          <h3>Is SquigMatch free and private?</h3>
+          <p>Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads public squig.link indexes/measurements, the signed device catalogue, and app updates when requested.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container" style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; width: 100%;">
+      <span>SquigMatch — Open-source IEM &amp; headphone parametric EQ matcher</span>
+      <div class="footer-links">
+        <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>
+        <a href="https://github.com/3nz0fred/squigmatch/releases/latest">Releases</a>
+        <a href="https://github.com/3nz0fred/squigmatch/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/3nz0fred/squigmatch/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/3nz0fred/squigmatch/blob/main/LICENSE">MIT License</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
