@@ -14,6 +14,12 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- The list of supported USB DACs can now be updated without a new app version: a signed device list
+  (`devices/catalogue.json`) is downloaded at most once a day (and from Settings, "Check for new devices"), and
+  adds or overrides devices on the FiiO, WalkPlay and KT Micro protocols. It only downloads a public file; it is
+  verified with the same key as app updates, and a list that fails the check is ignored.
+
 ## [9.0.3] - 2026-12-04
 
 ### Fixed

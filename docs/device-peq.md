@@ -21,6 +21,40 @@ Not supported, with the reason shown in the app:
 
 Unknown dongles are listed with their USB VID:PID, so users can report them.
 
+## Adding a device: the signed device list
+
+The protocols (FiiO, WalkPlay, KT Micro) are code and ship with the app; which USB ids use which protocol and
+parameters is data. Besides the tables built into each family module, the app downloads a signed **device list**
+(`devices/catalogue.json` in this repository, published as the `devices` GitHub release, not an app release) whose
+entries add devices or override built-in ones. **Adding a device on a supported chip means editing
+`devices/catalogue.json` and pushing to `main`; a new protocol needs an app release.**
+
+```json
+{"schema": 1, "version": 2, "min_app": "9.0.4", "devices": [
+  {"family": "walkplay", "vid": 13058, "pid": 17384, "name": "TTGK TE-C", "scheme": 16, "verified": false, "note": ""}]}
+```
+
+- Raise `version` with every change (the app never replaces a list with a lower version); `min_app` is the oldest
+  app that may read it.
+- Common keys: `family` (`walkplay`, `fiio`, `ktmicro`), `vid`, `pid` (numbers; decimal in JSON), `name` (60
+  characters), optional `tokens` (upper-case words of the USB product name; an entry with tokens only matches a
+  device whose name has one of them), `verified` (default false), `note` (300 characters).
+- `walkplay`: `scheme` (one of `walkplay.SCHEMES`). `fiio`: `report_id`, `bands`, `gain`, `types` (`TYPES_3` /
+  `TYPES_7`), `users` (`USERS_A` / `USERS_B` / `USERS_K` or `[[id, name], ...]`), `factory`, `off`, `save` (`v1` /
+  `v2`), `pregain_step`, `slot_echo`. `ktmicro`: `bands`, `types` (`PK` / `SHELVES`), `gain`, `q`, `pregain_reg`,
+  `pregain`, `compensate2x`, `regs`, `base`. The exact ranges are checked in each module's `from_catalogue`.
+- An exact vid+pid entry wins over the built-in tables; then entries matched by `tokens`. An entry is only looked at
+  in its own family's `match`, so it cannot move a device from one family to another.
+- The `Device list` workflow (`.github/workflows/devices.yml`) validates the file, signs it with the release signing
+  key (`packaging/sign_catalogue.py`) and uploads `catalogue.json` and `catalogue.json.sig`. Test a change locally
+  with `python -c "from squigmatch.hwpeq import catalogue; print(catalogue.parse(open('devices/catalogue.json','rb').read(), check_app=False)[2])"`:
+  an empty list means every entry is valid.
+- In the app (`squigmatch/hwpeq/catalogue.py`): the list is cached as `device-catalogue.json` + `.sig` in the config
+  folder, verified against the update key every time it is loaded, and refreshed at most once a day (start-up, when
+  update checks are on) or on demand ("Check for new devices" in Settings; `hw_catalogue_refresh` on Android). A
+  bad signature, another `schema`, a too-new `min_app` or a file over 256 KB ignores the whole list; a single invalid
+  entry is skipped with its reason in the status.
+
 ## What you see on the PC and on Android (9.0.0)
 
 * **Every slot is read on connect.** When you plug a DAC in, or choose it while the Device EQ tab is open,

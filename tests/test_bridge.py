@@ -420,6 +420,14 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertFalse(bad["supported"])
         self.assertTrue(bad["note"])
 
+    def test_catalogue_status_and_refresh(self):
+        st = json.loads(self.bridge.hw_catalogue_status())
+        self.assertEqual((st["version"], st["source"], st["error"]), (0, "built-in", None))
+        self.assertEqual(set(st), {"version", "source", "devices", "checked", "error", "skipped"})
+        with mock.patch("squigmatch.hwpeq.catalogue._fetch", side_effect=OSError("offline")):
+            st = json.loads(self.bridge.hw_catalogue_refresh(True))   # never raises, says why instead
+        self.assertIn("offline", st["error"])
+
     def test_read(self):
         r = json.loads(self.bridge.hw_read(self.tr, self.info))
         self.assertEqual(r["slot"], 7)
