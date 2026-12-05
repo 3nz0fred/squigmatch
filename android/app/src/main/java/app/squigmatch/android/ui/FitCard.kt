@@ -23,7 +23,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -52,7 +54,7 @@ import app.squigmatch.android.UiState
 private val LEVEL_MATCH = listOf("average" to "Average 300 Hz – 3 kHz", "frequency" to "At a frequency")
 
 /**
- * Step 2: how the EQ is built. The essentials stay in view (target curve, bands, device, Max out); everything
+ * Step 2: how the EQ is built. The essentials stay in view (bands, device, Max out); everything
  * else is under "More options", closed at first, with a badge when something there differs from [baseline].
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -64,8 +66,6 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
     var more by rememberSaveable { mutableStateOf(false) }
     val changed = changedMoreOptions(set, baseline)
     SectionCard(title = "Fit", subtitle = "How the EQ is built", modifier = modifier, container = MaterialTheme.colorScheme.surfaceContainer) {
-        TargetCurvePicker(state, engine, vm)
-
         // Bands: a big number, a box to type one (1 to 100), and the presets
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -199,32 +199,27 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
         engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting,
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimatedVisibility(visible = state.fitting) {
-                val p = state.fitProgress
-                val total = p?.total ?: 0
-                if (p != null && total > 0) {
-                    LinearWavyProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = vm::fit,
-                    enabled = ready,
-                    modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.LargeContainerHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight),
-                ) {
-                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.LargeContainerHeight)))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Normal Material 3 buttons (40dp); while fitting, a slim progress line sits between Fit and Stop.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = vm::fit, enabled = ready, modifier = if (state.fitting) Modifier else Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.IconSize))
                     Text(
                         if (state.fitting) "Fitting…" else fitButtonLabel(set.nBands, engine.placeboBands),
-                        Modifier.padding(start = ButtonDefaults.iconSpacingFor(ButtonDefaults.LargeContainerHeight)),
-                        style = MaterialTheme.typography.titleMedium,
+                        Modifier.padding(start = ButtonDefaults.IconSpacing),
                     )
                 }
-                AnimatedVisibility(visible = state.fitting) {
-                    FilledTonalButton(onClick = vm::stop, modifier = Modifier.heightIn(min = ButtonDefaults.LargeContainerHeight)) {
+                if (state.fitting) {
+                    val p = state.fitProgress
+                    val total = p?.total ?: 0
+                    Box(Modifier.weight(1f)) {
+                        if (p != null && total > 0) {
+                            LinearProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                    }
+                    OutlinedButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, null, Modifier.size(ButtonDefaults.IconSize))
                         Text("Stop", Modifier.padding(start = ButtonDefaults.IconSpacing))
                     }

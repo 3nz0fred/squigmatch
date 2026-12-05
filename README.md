@@ -109,15 +109,18 @@ and Back returns to where you came from. **Match** walks you through three numbe
    IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. *Browse…* opens the library with
    brand / tips / nozzle / rig filters, *Import file…* uses your own `.txt` / `.csv` measurement, and *+ Stack* /
    *Stack all* average several measurements by hand (listed with a remove button each). Favourite and Mine save to
-   the same kind of lists as the PC app.
-2. **Fit:** the target curve, 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
+   the same kind of lists as the PC app. The target side also has *Or use a target curve* (Harman, diffuse field,
+   reviewers' own curves): the target is either a model or a curve.
+2. **Fit:** 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
    level match, rig conversion and tilt / bass / treble / ear-gain preferences sit under *More options*. The **Fit EQ**
-   bar stays at the bottom of the screen and says what is still missing.
+   bar stays at the bottom of the screen (a normal-sized button, with progress and *Stop* beside it while it runs) and
+   says what is still missing. The step you are in is pinned at the top as you scroll, and a tiny graph by the
+   settings gear jumps to the result.
 3. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
    values), the error before and after, the filter list and a **Listen** card (loudness-matched A/B with test sounds
-   or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor*, *Save as preset* and
-   *Export* (Wavelet GraphicEQ or the smoothed clone, ParametricEQ for Poweramp / Equalizer APO / Peace, or a device
-   PEQ table; Save, Share or Copy).
+   or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor* and *Save as preset*, and
+   **Export** with every format on show (Wavelet GraphicEQ or the smoothed clone, ParametricEQ for Poweramp /
+   Equalizer APO / Peace, or a device PEQ table; Save, Share or Copy).
 
 The IEMs / Headphones switch at the top keeps each kind's picks and result. The first start downloads the squig.link
 index (about a minute); after that it is cached for 3 days. **Editor** has Save as preset, Export, Send to DAC and
