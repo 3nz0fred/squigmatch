@@ -10,6 +10,7 @@ import app.squigmatch.android.ui.KindStates
 import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
+import app.squigmatch.android.ui.theme.ThemeController
 import app.squigmatch.android.ui.profileSettings
 import app.squigmatch.android.ui.sameCurve
 import app.squigmatch.android.update.Release
@@ -78,6 +79,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The app's own settings (theme, defaults, profiles, updates), saved between launches. */
     val settings: StateFlow<AppSettings> = repo.settings
+
+    /** Colour themes: the built-in presets and the user's own saved ones. */
+    val themes = ThemeController(app)
 
     private val _catalogue = MutableStateFlow(CatalogueUi())
     /** The device list shown in Settings (loaded when Settings asks for it). */
@@ -404,6 +408,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ app settings (saved on this device)
     fun setTheme(theme: String) = repo.update { s -> s.copy(theme = theme) }
     fun setDynamicColour(on: Boolean) = repo.update { s -> s.copy(dynamicColour = on) }
+
+    /** Chooses a colour theme. Picking one other than Default turns wallpaper colours off, which would hide it. */
+    fun setThemeId(id: String) = repo.update { s -> s.copy(themeId = id, dynamicColour = s.dynamicColour && id == "default") }
     fun setUpdateChannel(channel: String) = repo.update { s -> s.copy(updateChannel = channel) }
     fun setCheckUpdatesOnStart(on: Boolean) = repo.update { s -> s.copy(checkUpdatesOnStart = on) }
 

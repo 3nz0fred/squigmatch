@@ -50,6 +50,7 @@ data class Defaults(
 data class AppSettings(
     val theme: String = "system",            // "system" | "light" | "dark" | "black"
     val dynamicColour: Boolean = true,
+    val themeId: String = "default",         // colour theme: "default", a preset id, or "custom:<name>"
     val updateChannel: String = "stable",    // "stable" | "beta"
     val checkUpdatesOnStart: Boolean = true,
     val defaults: Defaults = Defaults(),
@@ -76,6 +77,7 @@ class SettingsRepository(context: Context) {
         AppSettings(
             theme = prefs.getString(KEY_THEME, null)?.takeIf { it in THEMES } ?: "system",
             dynamicColour = prefs.getBoolean(KEY_DYNAMIC, true),
+            themeId = prefs.getString(KEY_THEME_ID, null)?.takeIf { it.isNotBlank() && it.length <= 60 } ?: "default",
             updateChannel = prefs.getString(KEY_CHANNEL, null)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
             checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START, true),
             defaults = Defaults(
@@ -106,6 +108,7 @@ class SettingsRepository(context: Context) {
         prefs.edit().apply {
             putString(KEY_THEME, s.theme)
             putBoolean(KEY_DYNAMIC, s.dynamicColour)
+            putString(KEY_THEME_ID, s.themeId)
             putString(KEY_CHANNEL, s.updateChannel)
             putBoolean(KEY_CHECK_START, s.checkUpdatesOnStart)
             putOptString(KEY_TAB, s.defaults.tab)
@@ -130,6 +133,7 @@ class SettingsRepository(context: Context) {
         private const val PREFS = "squigmatch_settings"
         private const val KEY_THEME = "theme"
         private const val KEY_DYNAMIC = "dynamic_colour"
+        private const val KEY_THEME_ID = "theme_id"
         private const val KEY_CHANNEL = "update_channel"
         private const val KEY_CHECK_START = "check_updates_on_start"
         private const val KEY_TAB = "default_tab"

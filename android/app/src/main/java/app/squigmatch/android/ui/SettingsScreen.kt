@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -196,8 +201,12 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
+    val themes by vm.themes.state.collectAsState()
+    var editing by remember { mutableStateOf(false) }
+    val wallpaperOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     SectionCard(title = "Appearance", container = MaterialTheme.colorScheme.surfaceContainer) {
         Text("Theme", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -208,12 +217,56 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
                 ) { Text(label) }
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SettingsSwitch(
-                "Wallpaper colours", "Take the colours from your wallpaper.",
-                settings.dynamicColour, vm::setDynamicColour,
-            )
+        SettingsSwitch(
+            "Wallpaper colours",
+            if (wallpaperOk) "Buttons, bars, cards and highlights take colours from your wallpaper. Graph line colours stay as set in Graph colours."
+            else "Needs Android 12 or newer. This phone runs Android ${Build.VERSION.RELEASE}, which has no wallpaper colours.",
+            settings.dynamicColour && wallpaperOk, vm::setDynamicColour, enabled = wallpaperOk,
+        )
+        SchemeSwatches()
+        Text("Colour theme", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (settings.dynamicColour && wallpaperOk) "Wallpaper colours are on. Choosing a colour theme turns them off."
+            else "Presets and your own themes. Saved themes appear here.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (themes.presets + themes.custom).forEach { t ->
+                val id = t.id ?: (app.squigmatch.android.ui.theme.CUSTOM_PREFIX + t.name)
+                FilterChip(
+                    selected = settings.themeId == id && !(settings.dynamicColour && wallpaperOk),
+                    onClick = { vm.setThemeId(id) }, label = { Text(t.name) },
+                )
+            }
         }
+        FilledTonalButton(onClick = { editing = true }) { Text("Edit and save themes…") }
+        themes.message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (editing) {
+        app.squigmatch.android.ui.theme.ThemeEditorDialog(
+            state = themes, controller = vm.themes, currentId = settings.themeId,
+            onUse = { vm.setThemeId(it) }, onDismiss = { editing = false; vm.themes.dismissMessage() },
+        )
+    }
+}
+
+/** The colours the app is drawn with right now: primary, secondary, tertiary and surface. */
+@Composable
+private fun SchemeSwatches() {
+    val scheme = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("Primary" to scheme.primary, "Secondary" to scheme.secondary, "Tertiary" to scheme.tertiary, "Surface" to scheme.surfaceContainerHighest)
+            .forEach { (name, colour) ->
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(width = 56.dp, height = 32.dp)
+                        .background(colour, MaterialTheme.shapes.small)
+                        .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.small)
+                        .semantics { contentDescription = "$name colour" },
+                )
+            }
+        Text("Current colours", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -449,11 +502,11 @@ private fun NameDialog(title: String, initial: String, confirm: String, onConfir
 }
 
 @Composable
-private fun SettingsSwitch(title: String, support: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingsSwitch(title: String, support: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(support) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

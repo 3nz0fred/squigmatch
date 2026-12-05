@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.ui.SquigMatchApp
 import app.squigmatch.android.ui.SquigMatchTheme
-import app.squigmatch.android.ui.resolveDark
+import app.squigmatch.android.ui.theme.ThemeSpecs
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -24,8 +24,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
-            SystemBarIcons(resolveDark(settings.theme, isSystemInDarkTheme()))
-            SquigMatchTheme(theme = settings.theme, dynamicColour = settings.dynamicColour) {
+            val themes by viewModel.themes.state.collectAsStateWithLifecycle()
+            val spec = themes.find(settings.themeId)
+            SystemBarIcons(ThemeSpecs.resolveDark(spec, settings.theme, isSystemInDarkTheme()))
+            SquigMatchTheme(theme = settings.theme, dynamicColour = settings.dynamicColour, spec = spec) {
                 SquigMatchApp(viewModel)
             }
         }

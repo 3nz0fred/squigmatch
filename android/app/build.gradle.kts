@@ -111,6 +111,19 @@ tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn(syncEngine)
 }
 
+// The colour presets are shared with the PC app: squigmatch/data/themes.json is packed into the app's assets.
+val themeAssets = layout.buildDirectory.dir("generated/theme-assets")
+val syncThemes = tasks.register<Sync>("syncThemes") {
+    description = "Copies the shared colour-theme presets into the app's assets."
+    from(repoRoot.resolve("squigmatch/data/themes.json"))
+    into(themeAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(themeAssets.get().asFile)
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(syncThemes)
+    if (name.startsWith("lint")) dependsOn(syncThemes)
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
