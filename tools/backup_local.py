@@ -195,7 +195,7 @@ Unzip `untracked-files.zip` into the clone, copy `03-design/` back to `.design/`
     for p in sorted(out.rglob("*")):
         if p.is_file():
             lines.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(out).as_posix()}")
-    (out / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "MANIFEST.sha256").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))  # LF, for sha256sum -c
 
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     index = a.dest / "INDEX.md"

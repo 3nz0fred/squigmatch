@@ -62,7 +62,7 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - Then test on hardware: the Retro Nano and BTR17 are paired with this PC, and the Retro Nano LE side is bonded. Use `tools/gaia_probe/` for reference.
 3. **GitHub: binaries only** (the user said yes on 2026-12-05). Done so far:
    - Created the PRIVATE repo `3nz0fred/squigmatch-src` and pushed beta, main and tags to it.
-   - Locally, `origin` is now the private repo and `public` is the old public repo. **Never push source to `public` again.**
+   - Locally, `origin` is now the private repo and `public` is the old public repo. **Never push source to `public` again.** Pushes to `public` are blocked: its pushurl is set to an invalid address. beta and main track `origin` (private). Step (d) has to restore it on purpose with `git config --unset remote.public.pushurl`.
    - Actions are DISABLED on the private repo, so its tag pushes can't build releases.
 
    Still to do, in order:
