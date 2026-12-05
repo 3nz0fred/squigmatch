@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from .. import squig
-from . import style
+from . import style, themes
 
 GRAPH_KEYS = ("target", "source", "post", "eq", "error")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -114,6 +114,68 @@ def set_setting(key: str, value) -> bool:
 def load_theme() -> str:
     theme = get_setting("theme", style.DEFAULT_THEME)
     return theme if theme in style.THEMES else style.DEFAULT_THEME
+
+
+# ---- colour themes: the choice is "theme_id" ("" = the standard colours, a preset's id, or "custom:<name>");
+# custom themes are saved in ui.json under "custom_themes" as {name: spec} (see themes.clean_spec)
+CUSTOM_PREFIX = "custom:"
+MAX_CUSTOM_THEMES = 50
+
+
+def load_custom_themes(problems: list | None = None) -> dict:
+    """The saved custom themes {name: spec}. Entries that cannot be read are skipped (their names are appended to
+    `problems`, if given), so a damaged file gives the themes that are fine, or none."""
+    raw = get_setting("custom_themes", {})
+    if not isinstance(raw, dict):
+        if problems is not None:
+            problems.append("custom themes")
+        return {}
+    out = {}
+    for name, item in raw.items():
+        spec = themes.clean_spec(dict(item, name=name) if isinstance(item, dict) else None)
+        if spec is None:
+            if problems is not None:
+                problems.append(str(name))
+            continue
+        out[spec["name"]] = {k: v for k, v in spec.items() if k not in ("name", "id")}
+        if len(out) >= MAX_CUSTOM_THEMES:
+            break
+    return out
+
+
+def save_custom_themes(custom: dict) -> bool:
+    return set_setting("custom_themes", custom)
+
+
+def find_theme(theme_id: str) -> dict | None:
+    """The spec (with 'name') of a preset id or "custom:<name>", or None."""
+    if theme_id.startswith(CUSTOM_PREFIX):
+        name = theme_id[len(CUSTOM_PREFIX):]
+        spec = load_custom_themes().get(name)
+        return dict(spec, name=name) if spec else None
+    return next((p for p in themes.load_presets() if p["id"] == theme_id), None)
+
+
+def load_theme_id() -> str:
+    value = get_setting("theme_id", "")
+    return value if isinstance(value, str) and value and find_theme(value) else ""
+
+
+def save_theme_id(theme_id: str) -> bool:
+    return set_setting("theme_id", theme_id)
+
+
+def active_theme() -> str:
+    """The theme to start with: registers the chosen colour theme (if any) with `style` and returns the name for
+    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice."""
+    family = load_theme()
+    spec = find_theme(load_theme_id())
+    if spec is None or spec.get("legacy"):
+        return family
+    drawn = themes.resolve_family(spec, family)
+    theme_id = f"{load_theme_id()}@{drawn}"
+    style.register_theme(theme_id, drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]))
+    return theme_id
 
 
 def clean_defaults(raw) -> dict:

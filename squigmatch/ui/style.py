@@ -24,6 +24,7 @@ _DARK = {
     "TEAL": "#64D2FF", "INDIGO": "#5E5CE6",
     "INK": "#FFFFFF",                 # overlays and hairlines: white on dark, black on light
     "SEGMENT_ON": "#636366", "SEGMENT_ON_TEXT": "#FFFFFF",   # the selected segment / tab
+    "ON_ACCENT": "#FFFFFF",           # text on an accent-coloured button
 }
 _BLACK = dict(_DARK, BG="#000000", CARD="#0A0A0A", CARD_BORDER="#1F1F1F", FILL="#1A1A1A", FILL_HOVER="#262626",
               FILL_PRESSED="#333336", SEPARATOR="#1F1F1F", SEGMENT_ON="#3A3A3C")
@@ -33,16 +34,30 @@ _LIGHT = {
     "TEXT_3": "#8E8E93", "ACCENT": "#007AFF", "ACCENT_HOVER": "#0064D6", "GREEN": "#34C759",
     "ORANGE": "#FF9500", "YELLOW": "#FFCC00", "RED": "#FF3B30", "PINK": "#FF2D55", "PURPLE": "#AF52DE",
     "TEAL": "#30B0C7", "INDIGO": "#5856D6", "INK": "#000000", "SEGMENT_ON": "#FFFFFF",
-    "SEGMENT_ON_TEXT": "#1C1C1E",
+    "SEGMENT_ON_TEXT": "#1C1C1E", "ON_ACCENT": "#FFFFFF",
 }
 PALETTES = {"dark": _DARK, "black": _BLACK, "light": _LIGHT}
+# Generated themes (a preset or a custom theme drawn from a seed colour): id -> (base theme it is drawn in, colours).
+# ui/themes.py makes the colours; register_theme() adds them, then set_theme(id) works like for the three above.
+_GENERATED: dict = {}
+
+
+def register_theme(theme_id: str, family: str, colours: dict) -> None:
+    """Add a generated theme. `family` ("dark", "black" or "light") is the base it is drawn in: code that only needs
+    to know dark from light reads THEME, which is the family."""
+    if family not in PALETTES:
+        raise ValueError(f"unknown base theme {family!r}")
+    _GENERATED[theme_id] = (family, dict(PALETTES[family], **colours))
 
 
 def palette(name: str) -> dict:
     """All colours of one theme, including the curve colours derived from the accents."""
-    if name not in PALETTES:
+    if name in _GENERATED:
+        p = dict(_GENERATED[name][1])
+    elif name in PALETTES:
+        p = dict(PALETTES[name])
+    else:
         raise ValueError(f"unknown theme {name!r}")
-    p = dict(PALETTES[name])
     p.update(SOURCE=p["TEAL"], TARGET=p["ORANGE"], POST=p["GREEN"], EQ=p["PURPLE"], ERROR=p["RED"])
     p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
@@ -50,20 +65,22 @@ def palette(name: str) -> dict:
 
 def set_theme(name: str) -> None:
     """Make `name` the active theme: the module-level colour names (BG, TEXT, ACCENT, ...) change to it."""
-    global THEME
+    global THEME, THEME_ID
     colours = palette(name)
     globals().update(colours)
-    THEME = name
+    THEME = _GENERATED[name][0] if name in _GENERATED else name
+    THEME_ID = name
 
 
-THEME = DEFAULT_THEME
+THEME = DEFAULT_THEME     # the base theme in use: "dark", "black" or "light" (a generated theme reports its base)
+THEME_ID = DEFAULT_THEME  # the theme itself: the same, or a generated theme's id
 # The names the rest of the code reads. They start with the default theme's values; set_theme() overwrites them.
 _NAMES = ("BG CARD CARD_BORDER FILL FILL_HOVER FILL_PRESSED SEPARATOR TEXT TEXT_2 TEXT_3 ACCENT ACCENT_HOVER "
-          "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO INK SEGMENT_ON SEGMENT_ON_TEXT "
+          "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO INK SEGMENT_ON SEGMENT_ON_TEXT ON_ACCENT "
           "SOURCE TARGET POST EQ ERROR").split()
 _p = palette(DEFAULT_THEME)
 (BG, CARD, CARD_BORDER, FILL, FILL_HOVER, FILL_PRESSED, SEPARATOR, TEXT, TEXT_2, TEXT_3, ACCENT, ACCENT_HOVER,
- GREEN, ORANGE, YELLOW, RED, PINK, PURPLE, TEAL, INDIGO, INK, SEGMENT_ON, SEGMENT_ON_TEXT,
+ GREEN, ORANGE, YELLOW, RED, PINK, PURPLE, TEAL, INDIGO, INK, SEGMENT_ON, SEGMENT_ON_TEXT, ON_ACCENT,
  SOURCE, TARGET, POST, EQ, ERROR) = (_p[k] for k in _NAMES)
 SIDE_COLOUR = _p["SIDE_COLOUR"]
 
@@ -140,9 +157,9 @@ QPushButton, QToolButton {{ background: {c.FILL}; border: none; border-radius: 8
 QPushButton:hover, QToolButton:hover {{ background: {c.FILL_HOVER}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
 QPushButton:disabled, QToolButton:disabled {{ color: {c.TEXT_3}; background: {rgba(c.FILL, 0.6)}; }}
-QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: white; font-weight: 600; }}
+QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; font-weight: 600; }}
 QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
-QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba('#FFFFFF', 0.5)}; }}
+QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba(c.ON_ACCENT, 0.5)}; }}
 QPushButton#start {{ font-size: 14px; padding: 10px 18px; border-radius: 10px; }}
 QPushButton#stop {{ background: {rgba(c.RED, 0.16)}; color: {c.RED}; font-weight: 600; font-size: 14px; padding: 10px 18px;
     border-radius: 10px; }}
@@ -208,7 +225,7 @@ def _chevron_file() -> str:
     """The combo-box arrow, as a small SVG file (style sheets can only load images from files)."""
     import tempfile
     from pathlib import Path
-    colour = palette(THEME)["TEXT_2"]
+    colour = palette(THEME_ID)["TEXT_2"]
     path = Path(tempfile.gettempdir()) / f"squigmatch-chevron-{colour.lstrip('#')}.svg"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">'
            f'<path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="{colour}" stroke-width="1.6" '
@@ -237,7 +254,7 @@ def apply(app, theme: str | None = None) -> None:
     roles = {QPalette.ColorRole.Window: BG, QPalette.ColorRole.WindowText: TEXT, QPalette.ColorRole.Base: FILL,
              QPalette.ColorRole.AlternateBase: CARD, QPalette.ColorRole.Text: TEXT, QPalette.ColorRole.Button: FILL,
              QPalette.ColorRole.ButtonText: TEXT, QPalette.ColorRole.Highlight: ACCENT,
-             QPalette.ColorRole.HighlightedText: "#FFFFFF", QPalette.ColorRole.ToolTipBase: FILL,
+             QPalette.ColorRole.HighlightedText: ON_ACCENT, QPalette.ColorRole.ToolTipBase: FILL,
              QPalette.ColorRole.ToolTipText: TEXT, QPalette.ColorRole.PlaceholderText: TEXT_3,
              QPalette.ColorRole.Link: ACCENT_HOVER}
     for role, colour in roles.items():
@@ -248,7 +265,7 @@ def apply(app, theme: str | None = None) -> None:
     font = QFont(FONT)
     font.setPointSizeF(10)
     app.setFont(font)
-    app.setStyleSheet(stylesheet(palette(THEME)).replace("__CHEVRON__", _chevron_file()))
+    app.setStyleSheet(stylesheet(palette(THEME_ID)).replace("__CHEVRON__", _chevron_file()))
     app._squigmatch_styled = True
 
 
@@ -264,7 +281,7 @@ def dark_title_bar(widget) -> None:
         if THEME in ("dark", "black"):
             on = ctypes.c_int(1)
             dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))      # immersive dark mode
-            h = palette(THEME)["BG"].lstrip("#")
+            h = palette(THEME_ID)["BG"].lstrip("#")
             colour = ctypes.c_uint(int(h[4:6] + h[2:4] + h[0:2], 16))                    # COLORREF is 0x00BBGGRR
         else:
             off = ctypes.c_int(0)
