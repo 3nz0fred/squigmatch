@@ -221,7 +221,26 @@ The first real device test was done from the PC with `bleak` 3.1.0 (WinRT). Only
 - **Read back:** 10 bands, all parametric (filter 13), at 32/64/125/250/500/1k/2k/4k/8k/16k Hz, 0 dB, Q 0.707–0.710. This is a flat user bank with a real parametric layout, so SquigMatch fits can be written as-is (frequency, gain and Q per band).
 - **Unclear:** the master gain query (band 0, field 1) echoed id `01 03` and value `0xF600` (-42.7 dB if read as gain). Its meaning is unconfirmed.
 
-**Next checks:**
-1. Change one band in FiiO Control on the phone, then read again. This confirms FiiO Control uses this same user bank.
-2. A single reversible write: set one band's gain, read it back, then restore it.
-3. Try the same probe on the BTR11 (`40:ED:98:19:03:67`) and the BTR17 (`40:ED:98:1D:2B:4B`). Both are paired to this PC but were not connected during the test.
+### 10b. Write tests (user approved; the user will reset the device afterwards)
+- **The DSP must be running.** EQ reads and writes return status 06 (INCORRECT_STATE) unless audio is streaming to the device. The very first reads worked only because audio happened to be playing then. Streaming silence is enough (`silence.py`). A driver must keep a silent stream open while it reads or writes, or tell the user to press play.
+- **Single writes** (`SET_USER_EQ_PARAMETER 0x021A`, recalc 1) all return status 00. Read back:
+  - +3 dB reads back as 178 raw (+2.97 dB);
+  - 150 Hz reads back as 448 raw (149.3 Hz);
+  - Q 2.0 is exact.
+
+  The DSP rounds slightly down.
+- **Full fit:** a 10-band fit with LS2 (10), 8× PEQ (13) and HS2 (11) took **40 writes in 8.4 s**, all status 00. All filter types read back correctly. Worst errors were 0.63% frequency, 0.033 dB gain and 0.0001 Q.
+- **`SET_USER_EQ_CONTROL 0x0220 [1]`** returns 00, and `0x02A0` then reads 1 (user EQ on).
+- **`SET_USER_EQ_GROUP_PARAMETER 0x021B`** with `count(2) + n×(id(2), value(2)) + recalc` returned 05 (invalid parameter). The layout is wrong or the command isn't supported here. Single writes are fast enough.
+- **Band 0 (master gain) is unclear.** Reading field 0 or 2 echoes id `01 02` with value 0. Reading field 1 or 3 echoes id `01 03` with value `0xF600`. Writing it was not tested, because the LE link became unreachable first.
+- **Firmware hazards:**
+  - Reading a nonexistent band 11 dropped the LE connection. It recovered in about 30 s. Never address bands above the count.
+  - Connections often fail in the first seconds. Use retries and a ~1.5 s settle after connecting.
+  - After about 10 connect/disconnect cycles, the LE side went UNREACHABLE while classic audio stayed connected. It needs a power cycle. A driver should hold one connection rather than reconnect per operation.
+- **Device state left behind:** the user EQ is ON, bands 1–10 hold the test fit from `t3.py`, and the master gain is untouched. The pre-test state is in `tools/gaia_probe/snapshot_before.json`.
+
+**Still to check:**
+1. Master gain (preamp) encoding.
+2. Whether changes survive a power cycle (the ADK saves to flash after an idle timeout).
+3. Whether FiiO Control shows the values SquigMatch wrote.
+4. The BTR11 (`40:ED:98:19:03:67`) and BTR17 (`40:ED:98:1D:2B:4B`). Both are paired to this PC but were not connected during the test.
