@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- Android release build: the shared colour-theme presets are copied before every lint step. 9.1.0-beta.2 was tagged but never published because of this; 9.1.0-beta.3 contains the same changes.
+
 ## [9.1.0-beta.2] - 2026-12-05
 
 ### Added
