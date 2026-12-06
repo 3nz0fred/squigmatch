@@ -5,7 +5,7 @@
 that turns one frequency response into the other. Use it in Equalizer APO, Wavelet, Poweramp or your DAC's PEQ app.
 
 **[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows installer and
-portable app, command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
+portable app, command line, Android app and a single-file Python script. Free to use ([freeware](LICENSE)).
 Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is enabled).
 
 ![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
@@ -378,13 +378,13 @@ The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ)
 
 ## Licence
 
-SquigMatch's own code is released under the [MIT License](LICENSE). You can use, change and share it, including
-commercially, as long as the copyright and licence notice are kept.
+From 9.1.0-beta.5 SquigMatch is [freeware](LICENSE): free to use and to share unchanged, source not published.
+Versions up to 9.1.0-beta.4 were released under the MIT License and stay so. Releases (the exes, the installer and
+the APK) are published on the public repository https://github.com/3nz0fred/squigmatch; the source lives in the
+private repository 3nz0fred/squigmatch-src.
 
-The built Windows files (`SquigMatch.exe`, `squigmatch-cli.exe` and `SquigMatch-Setup.exe`) bundle PyQt6 (GPL v3) and
-Qt, so those binaries are distributed under GPL-3.0-compatible terms. The source for everything is in this
-repository. `SquigMatch.py` has no third-party code in it; you install the packages yourself. Every bundled
-component and its licence is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Measurements come from
+The Windows files bundle PySide6 and Qt (LGPL v3) as replaceable libraries. Every bundled component and its
+licence is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Measurements come from
 squig.link and its reviewers and stay their authors' property; SquigMatch downloads them on demand.
 
 What the app sends and stores is in [PRIVACY.md](PRIVACY.md): no accounts, no telemetry, only downloads.
