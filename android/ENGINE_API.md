@@ -225,6 +225,7 @@ after, and run one call at a time (all of these block on the device; errors are 
 | Function | Returns | Notes |
 |---|---|---|
 | `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
+| `hw_identify_bt(name, address)` | JSON device or `null` | One bonded Bluetooth device (`BluetoothDevice.name`, `.address`): `null` when it isn't a FiiO device, else the `hw_identify` JSON (vid and pid 0, family `gaia1` / `gaia3` / `unsupported`, `key` `bt:<address lowercase, no colons>`) plus `"bt"` (`"ble"` = Retro Nano, GAIA v1 over BLE GATT; `"spp"` = BTR17, GAIA v3 over classic RFCOMM; empty when there is no channel, e.g. BTR11 with `supported: false` and a `note`), `"address"` and `"needs_audio"` (the DSP only answers while audio plays: Kotlin streams silence for the whole operation). Pass the JSON back to every other `hw_*` call: infos with `bt`/`address` are re-identified through `squigmatch.hwpeq.bluetooth.identify_bluetooth(product, address)` instead of the USB registry. Needs no transport. |
 | `hw_catalogue_status()` | JSON `{"version", "source", "devices", "checked", "error", "skipped"}` | The signed device list that adds or overrides device definitions without an app release. `source` is `built-in` (version 0) or `downloaded`; `devices` is the number of valid entries; `checked` is the ISO-8601 time of the last completed download check or null; `error` is plain words or null; `skipped` lists why individual entries were ignored. Never raises. No transport. |
 | `hw_catalogue_refresh(force)` | same JSON as `hw_catalogue_status` | Downloads and verifies (Ed25519, same key as app updates) a newer list; without `force` at most once per 24 h. Blocks on the network (up to ~30 s), so call it off the main thread, e.g. at start when update checks are on and from a "Check for new devices" button with `force` true. Never raises: a failure is in `error`. The next `hw_identify` uses the new list; compare `version` before and after to know whether to re-identify. |
 | `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain", "freqs", "curve_db"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB; `curve_db` is the device curve (dB, no pre-gain) at `freqs` (~256 log-spaced points). Also remembers the EQ as what that slot holds (`source` "read"; see `hw_known`). |
@@ -241,6 +242,22 @@ after, and run one call at a time (all of these block on the device; errors are 
 | `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
 | `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |
 | `hw_probe(transport, info_json, descriptor_b64)` | JSON `{"text": str, "suggestion": object\|null}` | "Dump for support" for ANY plugged-in USB device, supported or not. `info_json` is what the other `hw_*` calls take (only `vid` and `pid` are required, so a device `hw_identify` called unsupported works); `descriptor_b64` is the HID report descriptor of the interface the `transport` is open on, base64, or `""` when unknown (the probes are then chosen by USB vendor id). Sends only whitelisted READ packets (WalkPlay band and pre-gain reads, FiiO GET band count / slot / pre-gain / band, KT Micro register reads), never a write, save or reset. Takes up to ~15 s: call it off the main thread. `text` is the human-readable dump to copy, share or save (USB ids and strings, parsed descriptor, every packet sent and received, the registry's verdict, the suggested entry); `suggestion` is a `devices/catalogue.json` entry draft (`family`, `vid`, `pid`, `name`, ..., `verified: false`, `note`) or `null` when nothing answered. Never raises for a silent device. |
+
+### Bluetooth transports
+Same three methods as `UsbHidTransport` (the `device/DeviceTransport.kt` interface; the report id is always 0), so every
+`hw_*` call that takes a `transport` works unchanged. Needs `BLUETOOTH_CONNECT` (runtime permission on Android 12+;
+only bonded devices are used, nothing is scanned). Open one per operation, close it after.
+
+- `BleGaiaTransport(Context, address)` (Retro Nano, GAIA v1): connects GATT over LE (retried), discovers service
+  `00001100-d102-11e1-9b23-00025b00a5a5`, settles ~1 s, enables notifications on `...1102...` before anything is sent.
+  `write` = one write-with-response of exactly the payload to `...1101...` (serialised); each notification is one
+  entry, `read` returns `[0] + value`. The LE side must be paired: an authentication failure says so in plain words.
+- `SppGaiaTransport(Context, address)` (BTR17, GAIA v3): RFCOMM socket to the SPP UUID (secure, then insecure, discovery
+  cancelled first). `write` sends the payload as it is (the driver builds the whole `FF 03 flags len ...` frame);
+  a reader thread cuts the stream into frames (`GaiaFrameSplitter`) and `read` returns `[0] + frame`.
+- `SilencePlayer(Context, address)`: 48 kHz stereo PCM16 zeros on an `AudioTrack` (media, music) pinned to the A2DP
+  output when known, no audio focus requested (the user's music is neither paused nor ducked). Started before the
+  connect, ~1.2 s lead-in, released after the operation. Used when `needs_audio` is true.
 
 ## Updates
 
