@@ -61,6 +61,8 @@ PAD_Q = 0.71
 READ_TIMEOUT_MS = 2000
 MAX_PUMPS = 40          # notifications looked at while waiting for one reply
 RETRIES = 1             # extra sends of a request nobody answered (every command here is safe to repeat)
+DSP_WAKE_S = 6.0        # status 6 right after the silent stream starts: the DSP is still waking up, so keep asking
+DSP_POLL_S = 0.5
 
 DSP_OFF_TEXT = ("The Retro Nano only accepts EQ changes while audio is playing to it. Start playback (silence is "
                 "fine) and try again.")
@@ -68,7 +70,7 @@ NOTE = "EQ resets when the Retro Nano turns off; SquigMatch can re-send it."
 
 
 def make_profile(name: str = "FiiO Retro Nano") -> DeviceProfile:
-    return DeviceProfile(name, max_bands=BANDS, gain_min=-12.0, gain_max=12.0, q_min=0.3, q_max=10.0, fc_min=20.0,
+    return DeviceProfile(name, max_bands=BANDS, gain_min=-12.0, gain_max=12.0, q_min=0.25, q_max=8.0, fc_min=20.0,
                          fc_max=20000.0, shelves=True, fc_step=1 / 3, gain_step=0.05, q_step=0.01, verified=True,
                          note=NOTE)
 
@@ -144,7 +146,9 @@ class GaiaV1Driver(Driver):
         cmd = (packet[2] << 8) | packet[3]
         want = cmd | 0x8000
         self._drain()
-        for attempt in range(RETRIES + 1):
+        waited = 0.0
+        attempt = 0
+        while attempt <= RETRIES:
             self.transport.write(0, packet)
             for _ in range(MAX_PUMPS):
                 r = self.transport.read(self._timeout_ms)
@@ -156,9 +160,19 @@ class GaiaV1Driver(Driver):
                 status, data = v[4], v[5:]
                 if status == ST_OK and accept is not None and not accept(data):
                     continue
+                if status == ST_INCORRECT_STATE and waited < DSP_WAKE_S:
+                    break               # the DSP is still starting on the silent stream: wait and ask again
                 if status != ST_OK:
                     self._raise_status(cmd, status)
                 return data
+            else:
+                attempt += 1
+                continue
+            if r is not None and v[4] == ST_INCORRECT_STATE:
+                self._sleep(DSP_POLL_S)
+                waited += DSP_POLL_S
+                continue                # a DSP wait doesn't use up a retry
+            attempt += 1
         raise DeviceTimeout(f"The {self.info.model} didn't answer (command {cmd:04X}). Is it still on and in range?")
 
     def _raise_status(self, cmd: int, status: int) -> None:
