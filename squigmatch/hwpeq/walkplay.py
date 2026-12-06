@@ -257,8 +257,8 @@ def from_spec(spec, entry: dict) -> CatalogueDevice:
     if no not in SCHEMES:
         raise ValueError(f"unknown scheme {no}")
     devspec.require_types(spec, TYPE_CODES)
-    if spec.tokens:
-        raise ValueError("'tokens' aren't used for walkplay")
+    # schema 2 allows tokens here: they tell apart WalkPlay products sharing one id (3302:43E8 is both the
+    # TTGK TE-C and the TRN Black Pearl). The id still has to match; tokens only narrow it.
     return CatalogueDevice(SCHEMES[no], spec.name, spec.verified, spec.note, spec)
 
 
