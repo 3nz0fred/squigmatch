@@ -1,12 +1,13 @@
 name: Device list
 
-# Signs devices/catalogue.json and publishes it as the "devices" release, which SquigMatch downloads to learn about new
+# Signs devices/catalogue.json (schema 1, read by installed apps) and devices/catalogue-v2.json (schema 2, read first by
+# newer apps) and publishes them as the "devices" release, which SquigMatch downloads to learn about new
 # USB DACs on protocols it already supports. Not an app release: the tag "devices" is not a version, so the updater
 # ignores it. A new protocol still needs an app release.
 on:
   push:
     branches: [main]
-    paths: ["devices/catalogue.json"]
+    paths: ["devices/catalogue.json", "devices/catalogue-v2.json"]
   workflow_dispatch:
 
 permissions:
@@ -28,11 +29,13 @@ jobs:
       - name: Validate and sign the list
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: python packaging/sign_catalogue.py devices/catalogue.json
+        run: |
+          python packaging/sign_catalogue.py devices/catalogue.json
+          python packaging/sign_catalogue.py devices/catalogue-v2.json
 
       - name: Publish the list
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view devices || gh release create devices --prerelease --latest=false --title "Device list" --notes "Signed list of supported USB DACs, read by SquigMatch. Not an app release."
-          gh release upload devices devices/catalogue.json devices/catalogue.json.sig --clobber
+          gh release upload devices devices/catalogue.json devices/catalogue.json.sig devices/catalogue-v2.json devices/catalogue-v2.json.sig --clobber

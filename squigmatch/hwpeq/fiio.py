@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass
 
 from ..devices import DeviceProfile
-from . import catalogue
+from . import catalogue, devspec
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -188,6 +188,7 @@ class Model:
     note: str = ""
     pregain_step: float = 0.1  # dB the device stores pre-gain in; it drops the rest, so writes round down to it
     slot_echo: bool = False   # GET 0x16 echoes the previous reply instead of the active slot (see module doc)
+    spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
@@ -245,11 +246,12 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                             fc_min=20.0, fc_max=20000.0, shelves=True, fc_step=1.0, gain_step=0.1, q_step=0.01,
                             verified=m.verified, note=m.note)
     slots = tuple(Slot(i, n, False) for i, n in m.factory) + tuple(Slot(i, n, True) for i, n in m.users)
-    return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
+    info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types, slots=slots,
                       disabled_slot=m.off, pregain_range=m.gain, note=m.note,
                       params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
                               "pregain_step": m.pregain_step, "slot_echo": m.slot_echo})
+    return devspec.apply(info, m.spec) if m.spec is not None else info
 
 
 _USER_SETS = {"USERS_A": USERS_A, "USERS_B": USERS_B, "USERS_K": USERS_K}
@@ -301,6 +303,31 @@ def from_catalogue(entry: dict) -> Model:
                  users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save], verified=c["verified"], note=note,
                  pregain_step=step,
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False))
+
+
+def from_spec(spec, entry: dict) -> Model:
+    """A schema-2 entry as a Model: the fields only this family needs (report id, slots ...) come from the entry,
+    the limits and filter types from `spec`. ValueError with the reason when it isn't valid."""
+    devspec.require_types(spec, TYPE_CODES)
+    users = _slot_list(entry.get("users"), "users", _USER_SETS, USERS_A, 16, 1)
+    if spec.slots > len(users):
+        raise ValueError(f"'slots' is {spec.slots} but 'users' lists {len(users)}")
+    users = users[:spec.slots]
+    factory = _slot_list(entry.get("factory"), "factory", _FACTORY_SETS, FACTORY, 16, 0)
+    ids = [i for i, _n in users + factory]
+    if len(set(ids)) != len(ids):
+        raise ValueError("slot ids must be different")
+    off = entry.get("off")
+    if off is not None:
+        off = catalogue.get_int(entry, "off", 0, 255)
+    save = catalogue.get_choice(entry, "save", tuple(_SAVE_CMDS), "v1")
+    switch = CMD_SWITCH if catalogue.get_bool(entry, "switch", False) else None
+    note = spec.note or ("" if spec.verified else _UNCONFIRMED)
+    return Model(spec.name, pids=(spec.pid,), tokens=spec.tokens,
+                 report_id=catalogue.get_int(entry, "report_id", 1, 255, 7), bands=spec.bands, gain=spec.gain,
+                 types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
+                 switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
+                 slot_echo=catalogue.get_bool(entry, "slot_echo", False), spec=spec)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:
@@ -418,29 +445,17 @@ class FiioDriver(Driver):
             (data,) = self._ask((CMD_BAND, bytes([idx]), (CMD_BAND, idx), f"band {idx + 1}"))
             _idx, band = decode_band(data)
             if band.fc > 0 or band.gain != 0:  # the 'EQ off' slot reports 0 Hz / 0 dB placeholders (Melody)
-                bands.append(band)
+                bands.append(devspec.decode_band(self.info, band))
         (pregain,) = self._ask((CMD_PREGAIN, b"", CMD_PREGAIN, "pre-gain"))
         return HwEq(tuple(bands), decode_gain(self._need(pregain, 2, "pre-gain")))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
-        info, p = self.info, self.info.profile
+        info = self.info
         s = info.slot(slot)
         if s is None or not s.writable:
             raise DeviceUnsupported(f"Slot {slot} isn't a user slot on {info.model}, so it can't be written.")
-        if len(eq.bands) > p.max_bands:
-            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
-        for i, b in enumerate(eq.bands, 1):
-            if b.type not in info.types:
-                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store "
-                                        f"(it takes {', '.join(info.types)}).")
-            for what, v, lo, hi in (("gain", b.gain, p.gain_min, p.gain_max), ("Q", b.q, p.q_min, p.q_max),
-                                    ("frequency", b.fc, p.fc_min, p.fc_max)):
-                if not lo - 1e-9 <= v <= hi + 1e-9:
-                    raise DeviceUnsupported(f"Band {i}'s {what} {v:g} is outside {info.model}'s {lo:g}..{hi:g}.")
-        lo, hi = info.pregain_range
-        if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
-            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
+        devspec.check_limits(info, eq)
 
     def _kept_count(self) -> int | None:
         """How many bands the device says it holds now, or None if it doesn't answer."""
@@ -454,21 +469,29 @@ class FiioDriver(Driver):
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
         bands = list(eq.bands) or [HwBand("PK", 1000.0, 0.0, 1.0)]  # a device always keeps at least one band
-        packets = [band_packet(i, b) for i, b in enumerate(bands)]  # encode everything before sending anything
+        fill = devspec.pad_to(self.info)   # a device that always holds N bands gets N: the rest flat
+        if fill:
+            bands += [flat_band(i) for i in range(len(bands), fill)]
+        enc = lambda b: devspec.encode_band(self.info, b)   # noqa: E731 - quirks: what goes on the wire
+        packets = [band_packet(i, enc(b)) for i, b in enumerate(bands)]  # encode everything before sending anything
         step = float(self.info.params.get("pregain_step", 0.1))
         pregain = math.floor(eq.pregain / step + 1e-9) * step   # down: the device drops the rest, toward 0 dB
         self._drain()
-        self._set(CMD_PREGAIN, encode_gain(pregain))
+        if devspec.preamp_writable(self.info):
+            self._set(CMD_PREGAIN, encode_gain(pregain))
         self._set(CMD_COUNT, bytes([len(bands)]))
         self._sleep(WAIT_BANDS)
         # Some models (the KA15) keep a fixed number of bands and ignore the count. Bands past the ones written
         # would keep their old boosts and cuts, so they are written flat: the EQ sounds exactly as asked.
         kept = self._kept_count()
         if kept is not None and len(bands) < kept <= self.info.profile.max_bands:
-            packets += [band_packet(i, flat_band(i)) for i in range(len(bands), kept)]
+            packets += [band_packet(i, enc(flat_band(i))) for i in range(len(bands), kept)]
         self._slot_fresh = False
+        pace = devspec.pacing_s(self.info)
         for pkt in packets:
             self.transport.write(self._rid, pkt)
+            if pace:
+                self._sleep(pace)   # K13: faster writes read back fine but don't survive switching it off
         self._sleep(WAIT_BANDS)
         self._set(self.info.params.get("save_cmd", CMD_SAVE), bytes([slot]))
         self._sleep(WAIT_SAVE)
