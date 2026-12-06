@@ -164,7 +164,12 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
             pending = null
             throw IOException("Android refused to start $what.")
         }
-        return wait(f, OPERATION_TIMEOUT_MS, what)
+        try {
+            return wait(f, OPERATION_TIMEOUT_MS, what)
+        } finally {
+            // A callback that arrives after a timeout must not complete the NEXT operation's future.
+            if (pending === f) pending = null
+        }
     }
 
     private fun wait(f: CompletableFuture<Int>, timeoutMs: Long, what: String): Int = try {

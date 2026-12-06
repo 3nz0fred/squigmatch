@@ -540,3 +540,23 @@ def test_connection_pool_reuses_and_expires():
     assert len(made) == 2
     pool.close_all()
     assert made[1].closed
+
+
+def test_a_late_expiry_never_closes_a_connection_handed_out_again():
+    # Timer.cancel() can't stop a callback that has already started: _expire must check it is still the armed
+    # timer, or it closes the transport acquire() just returned.
+    from squigmatch.hwpeq import bt_windows
+
+    class T:
+        closed = False
+
+        def close(self):
+            self.closed = True
+    pool = bt_windows._Pool(idle_s=3600)
+    t = T()
+    pool.acquire("k", lambda: t).close()          # released: a timer is armed
+    stale_timer = pool._items["k"][1]
+    pool.acquire("k", lambda: T())                # handed out again: timer cancelled, item[1] cleared
+    pool._expire("k", t, stale_timer)             # the old callback runs anyway
+    assert not t.closed and pool._items["k"][0] is t
+    pool.close_all()

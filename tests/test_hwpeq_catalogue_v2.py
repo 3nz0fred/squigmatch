@@ -203,7 +203,7 @@ def test_v2_is_preferred_over_v1(cat_dir):
     install(cat_dir, doc1([V1_NEW], version=7), False)
     install(cat_dir, REPO_V2.read_bytes(), True)
     st, det = catalogue.status(), catalogue.details()
-    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, 1, 21, None, None)
+    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, json.loads(REPO_V2.read_bytes())["version"], 21, None, None)
     assert not identify(cand(0x3302, 0x7777)).supported          # the v1-only entry isn't read
 
 
@@ -833,3 +833,70 @@ def test_ttgk_te_c_on_the_black_pearl_id_keeps_its_own_verified_definition(repo)
     assert info.supported and info.family == "walkplay" and info.model == "TRN Black Pearl v1 (TTGK TE-C)"
     pearl = identify(cand(0x3302, 0x43E8, "TRN Black Pearl"))
     assert pearl.model == "TRN Black Pearl v2"
+
+
+# ================================================================== review fixes for 9.1.0-beta.6 (C1-C7)
+def test_c1_a_jcally_name_on_another_kt_id_is_not_the_jm12(repo):
+    # before: the JM12 entry's "JCALLY" token claimed every 31B2 id whose name said JCally
+    other = identify(cand(0x31B2, 0x0999, "JCally JM6"))
+    assert other is None or other.model != "JCally JM12"
+    assert identify(cand(0x31B2, 0x0111, "JCally something")).model == "JCally JM12"   # its own id still works
+
+
+def test_c2_a_wide_device_shelf_q_is_narrowed_to_the_well_behaved_range():
+    from squigmatch import optimizer
+    from squigmatch.devices import DeviceProfile
+    wide = DeviceProfile("X", max_bands=5, shelf_q_min=0.1, shelf_q_max=7.07).apply(optimizer.OptimizerConfig())
+    lo, hi = optimizer.shelf_q_range(wide)
+    assert (lo, hi) == (max(optimizer.SHELF_Q[0], wide.min_q, 0.1), min(optimizer.SHELF_Q[1], 7.07))
+    outside = DeviceProfile("Y", max_bands=5, shelf_q_min=2.0, shelf_q_max=3.0).apply(optimizer.OptimizerConfig())
+    assert optimizer.shelf_q_range(outside) == (2.0, 2.0)          # never past the device's own limit
+
+
+def test_c3_fit_leaves_room_for_the_pregain_a_high_shelf_adds(repo):
+    info = identify(cand(0x3302, 0x12C5, "Moondrop Echo-A"))          # pre-gain -12..0, HS made from LS + pre-gain
+    assert devspec.hs_via_ls(info)
+    hw, warnings = service.fit_for_device([dsp.PEQFilter("HSC", 8000, 4.0, 0.7)], info)
+    dev = devspec.to_device_eq(info, hw)
+    assert dev.pregain == hw.pregain + 4.0 and dev.pregain <= 0.0
+    devspec.check_limits(info, hw)                                     # before: fit OK, then the write was refused
+    big_cut = HwEq((HwBand("HSC", 8000, -8.0, 0.7),), -6.0)            # puts the register at -14 dB
+    with pytest.raises(DeviceUnsupported, match="cut smaller"):
+        devspec.check_limits(info, big_cut)
+
+
+def test_c4_kt_and_walkplay_entries_must_say_whole_db_and_ktmicro_must_have_the_register(cat_dir):
+    wp = dict(repo_entry("TANCHJIM SPACE II"), preamp_step=0.1)
+    kt_step = dict(repo_entry("JCally JM12"), name="KT A", pid=0x0500, preamp=[-10, 0], pregain_reg=True,
+                   quirks={}, preamp_step=0.5)
+    kt_noreg = dict(repo_entry("JCally JM12"), name="KT B", pid=0x0501, preamp=[-10, 0], quirks={}, preamp_step=1.0)
+    install(cat_dir, doc2([wp, kt_step, kt_noreg]), True)
+    st = catalogue.status()
+    assert st["devices"] == 0 and len(st["skipped"]) == 3, st["skipped"]
+    assert any("whole dB" in s for s in st["skipped"]) and any("pregain_reg" in s for s in st["skipped"])
+
+
+def test_c5_walkplay_pregain_is_rounded_down_not_to_nearest():
+    assert walkplay.pregain_payload(-2.5)[4] == (-3) & 0xFF
+    assert walkplay.pregain_payload(-2.4)[4] == (-3) & 0xFF
+    assert walkplay.pregain_payload(-3.0)[4] == (-3) & 0xFF
+
+
+@pytest.mark.parametrize("change,reason", [
+    (dict(filters=["PK", "HSC"]), "LSC and HSC"),
+    (dict(quirks={"fs_hz": 93750, "hs_via_ls_preamp": True, "shelf_gain_scale": 0.5}), "shelf_gain_scale"),
+    (dict(gain=[-10, 6]), "symmetric"),
+])
+def test_c6_bad_hs_via_ls_entries_are_skipped(cat_dir, change, reason):
+    e = dict(repo_entry("Moondrop Echo-A"), **change)
+    install(cat_dir, doc2([e]), True)
+    st = catalogue.status()
+    assert st["devices"] == 0 and reason in st["skipped"][0], st["skipped"]
+
+
+def test_c7_a_high_shelf_rounded_to_whole_db_is_reported(repo):
+    info = identify(cand(0x3302, 0x12C5, "Moondrop Echo-A"))
+    _hw, warnings = service.fit_for_device([dsp.PEQFilter("HSC", 8000, 0.4, 0.7)], info)
+    assert any("no shelf at all" in w for w in warnings), warnings
+    _hw, warnings = service.fit_for_device([dsp.PEQFilter("HSC", 8000, 3.0, 0.7)], info)
+    assert not any("whole dB" in w for w in warnings), warnings

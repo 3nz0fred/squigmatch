@@ -14,6 +14,14 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- Device EQ (Moondrop Echo-A, CrinEar Protocol Micro and other DACs whose high shelf is made from a low shelf plus pre-gain): a fit could pass and then be refused when sent, because the pre-gain the high shelf adds wasn't counted. Fits now leave room for it, and a high shelf that is rounded to whole dB (or to nothing, below 0.5 dB) says so. The refusal message now tells you to reduce a cut when the shelf is a cut, not a boost.
+- Device EQ: a KT Micro DAC with "JCally" in its USB name but another product id was taken for the JCally JM12. Only the JM12's own id is matched now (device list version 2).
+- Device EQ: the optimizer could use shelf Q values far outside the range where a shelf behaves well (0.4 to 1.5) when a device allows a wider range; it now stays inside both.
+- Device EQ (WalkPlay and KT Micro): a pre-gain between whole dB is rounded down (more attenuation) instead of to the nearest dB, so it can't let clipping back. Device-list entries for these families that would lose or misstate the pre-gain, or that describe a high shelf the app can't make, are now rejected with a reason.
+- Windows: closing SquigMatch saves the manual EQ first, closes Bluetooth links before a forced exit, and keeps the self-test's exit code.
+- Bluetooth: a link handed out again just as its idle timer fired could be closed under the operation using it; a failed connection retry no longer leaves the old socket open; Android no longer lets a late Bluetooth LE reply complete the next operation.
+
 ## [9.1.0-beta.5] - 2026-12-06
 
 ### Changed

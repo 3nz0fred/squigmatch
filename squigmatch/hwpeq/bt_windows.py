@@ -328,6 +328,12 @@ class SppGaiaTransport(PacketLog):
                 return
             except Exception as e:  # noqa: BLE001
                 last = e
+                if self._sock is not None:   # a socket from a timed-out attempt: close it before the next one
+                    try:
+                        self._loop.run(self._shutdown(), 5)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._sock = self._writer = self._reader = self._reader_task = None
                 if attempt + 1 < tries:
                     time.sleep(2.0)
         raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({last}). Make sure it is on, paired "
@@ -486,7 +492,7 @@ class _Pool:
                 return
             if item[1] is not None:
                 item[1].cancel()
-            timer = threading.Timer(self.idle_s, self._expire, (key, transport))
+            timer = threading.Timer(self.idle_s, lambda: self._expire(key, transport, timer))
             timer.daemon = True
             item[1] = timer
             timer.start()
@@ -498,12 +504,18 @@ class _Pool:
                 del self._items[key]
                 if item[1] is not None:
                     item[1].cancel()
-        threading.Thread(target=transport.close, daemon=True).start()
+        # Closed here (callers are worker threads), so a reconnect can't start while the old link is still closing.
+        try:
+            transport.close()
+        except Exception:  # noqa: BLE001
+            pass
 
-    def _expire(self, key: str, transport) -> None:
+    def _expire(self, key: str, transport, timer) -> None:
         with self._lock:
             item = self._items.get(key)
-            if item is None or item[0] is not transport:
+            # Only the timer that is still armed may close: acquire() cancels it and clears item[1], but a timer
+            # whose callback already started can't be cancelled and would close a transport just handed out.
+            if item is None or item[0] is not transport or item[1] is not timer:
                 return
             del self._items[key]
         transport.close()

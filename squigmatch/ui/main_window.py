@@ -36,7 +36,11 @@ def destroy_windows() -> None:
     app = QApplication.instance()
     if app is None:
         return
-    for w in QApplication.topLevelWidgets():
+    try:
+        widgets = QApplication.topLevelWidgets()
+    except RuntimeError:   # the application is already being torn down (second call, from atexit)
+        return
+    for w in widgets:
         try:
             w.close()
             w.deleteLater()
@@ -199,6 +203,7 @@ class MainWindow(QMainWindow):
         style.dark_title_bar(self)
 
     def closeEvent(self, event):
+        self.eq_editor.save_now()   # first: nothing below may delay or prevent saving the user's edits
         self.update_runner.shutdown(timeout_ms=16000)
         if self.presets_window is not None:
             self.presets_window.shutdown()
