@@ -169,10 +169,16 @@ def test_missing_and_wrong_typed_family_specific_fields(cat_dir):
     no_scheme = repo_entry("TANCHJIM SPACE II")
     del no_scheme["scheme"]
     bad_scheme = dict(repo_entry("TANCHJIM SPACE II"), scheme=99)
-    walkplay_tokens = dict(repo_entry("TANCHJIM SPACE II"), tokens=["SPACE"])
-    install(cat_dir, doc2([no_scheme, bad_scheme, walkplay_tokens]), True)
+    install(cat_dir, doc2([no_scheme, bad_scheme]), True)
     st = catalogue.status()
-    assert st["devices"] == 0 and len(st["skipped"]) == 3
+    assert st["devices"] == 0 and len(st["skipped"]) == 2
+
+
+def test_walkplay_v2_entries_may_carry_name_tokens(cat_dir):
+    # schema 2 allows tokens on walkplay so two products on one id can be told apart (TE-C vs Black Pearl)
+    tokened = dict(repo_entry("TANCHJIM SPACE II"), tokens=["SPACE"])
+    install(cat_dir, doc2([tokened]), True)
+    assert catalogue.status()["devices"] == 1
 
 
 def test_unknown_fields_are_ignored(cat_dir):
@@ -816,3 +822,13 @@ def test_sign_tool_signs_either_schema_and_prints_no_key(tmp_path, capsys, monke
     bad.write_bytes(doc2(entries))
     assert tool.main([str(bad)]) == 1
     assert not bad.with_name("bad-v2.json.sig").exists()
+
+
+def test_ttgk_te_c_on_the_black_pearl_id_keeps_its_own_verified_definition(repo):
+    """3302:43E8 is used by both the TTGK TE-C (probed and written on the developer's unit) and the TRN Black Pearl.
+    The v2 Black Pearl entry is matched by name only, so a TE-C keeps the built-in TE-C definition (no shelf Q
+    scaling, its own pre-gain range)."""
+    info = identify(cand(0x3302, 0x43E8, "TTGK TE-C"))
+    assert info.supported and info.family == "walkplay" and info.model == "TTGK TE-C"
+    pearl = identify(cand(0x3302, 0x43E8, "TRN Black Pearl"))
+    assert pearl.model == "TRN Black Pearl"
