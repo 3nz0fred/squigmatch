@@ -58,6 +58,18 @@ def list_desktop() -> list:
     return pick_interfaces(found, identify)
 
 
+def list_all_desktop() -> list:
+    """list_desktop() plus the paired Bluetooth devices SquigMatch can talk to (Windows, when bleak and winrt are
+    there). Bluetooth entries have vid = pid = 0, key "bt:..." and a candidate whose path starts with "bt:"."""
+    found = list_desktop()
+    try:
+        from . import bt_windows
+        found += bt_windows.list_bluetooth()
+    except Exception:  # noqa: BLE001 - Bluetooth must never take the USB list down
+        pass
+    return found
+
+
 # ---------------------------------------------------------------------------------------------- audio or not
 AUDIO_WORDS = ("DAC", "AUDIO", "HIFI", "HI-FI", "AMP", "HEADPHONE", "HEADSET", "DSP", "SOUND", "USB-C", "CX3199",
                "ES9", "CS431", "AK44", "TYPE-C")
