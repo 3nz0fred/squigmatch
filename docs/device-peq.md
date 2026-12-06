@@ -194,7 +194,7 @@ in plain words.
 WalkPlay band writes include the RBJ biquad at Fs 96000, scaled by 2^30 (research doc §2). Use `dsp.biquad_coeffs`
 for the maths.
 
-## Desktop (PyQt): new "Device EQ" tab
+## Desktop (PySide6): new "Device EQ" tab
 
 - **Device list:** a Refresh button, then name + family + "supported / not supported (why)". It notices when a
   device is plugged in or unplugged (poll every 2 s while the tab is visible).

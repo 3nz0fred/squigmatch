@@ -66,7 +66,7 @@ class PresetWindowTests(unittest.TestCase):
 
     def test_library_tabs_search_and_actions(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
+            from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton
             app = QApplication(sys.argv)
             from squigmatch.ui import preset_window as pwmod
             from squigmatch.ui.main_window import MainWindow
@@ -157,7 +157,7 @@ class PresetWindowTests(unittest.TestCase):
 
     def test_discover_online_with_fake_indexes(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.main_window import MainWindow
             from squigmatch.ui.preset_window import ONLINE, ROLE_FIELDS
@@ -210,7 +210,7 @@ class PresetWindowTests(unittest.TestCase):
 
     def test_send_to_dac_loads_editor_switches_tab_and_starts_write(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication, QInputDialog
+            from PySide6.QtWidgets import QApplication, QInputDialog
             app = QApplication(sys.argv)
             from squigmatch.ui.main_window import MainWindow
             from squigmatch.ui.preset_window import MY, ROLE_FIELDS
@@ -251,7 +251,7 @@ class PresetWindowTests(unittest.TestCase):
 
     def test_open_in_editor_saves_online_copies_and_loads_bands(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.manual_eq import MAX_BANDS
             from squigmatch.ui.main_window import MainWindow
@@ -309,7 +309,7 @@ class PresetWindowTests(unittest.TestCase):
     def test_import_export_and_write_slot(self):
         self._check("""
             import pathlib, tempfile
-            from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+            from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
             app = QApplication(sys.argv)
             from squigmatch.presets import Library
             from squigmatch.ui.main_window import MainWindow

@@ -75,7 +75,7 @@ class QtSafetyTests(unittest.TestCase):
         r = _run_qt_script("""
             from squigmatch.ui.errors import install_exception_hooks
             install_exception_hooks()
-            from PyQt6.QtCore import QCoreApplication, QTimer
+            from PySide6.QtCore import QCoreApplication, QTimer
             app = QCoreApplication(sys.argv)
             def boom(): raise PermissionError("simulated export failure")
             QTimer.singleShot(10, boom)
@@ -89,7 +89,7 @@ class QtSafetyTests(unittest.TestCase):
     def test_stale_task_results_are_dropped(self):
         r = _run_qt_script("""
             import time
-            from PyQt6.QtCore import QCoreApplication, QTimer
+            from PySide6.QtCore import QCoreApplication, QTimer
             from squigmatch.ui.tasks import TaskRunner
             app = QCoreApplication(sys.argv)
             runner = TaskRunner()
@@ -138,7 +138,7 @@ CURVES = {"iem": target_curves.merge_curves(
 target_curves.build_index = lambda kind="iem", force_refresh=False, progress=None, max_workers=16, dbs=None, verify=True: CURVES[kind]
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
-from PyQt6.QtWidgets import QApplication, QMessageBox, QInputDialog
+from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog
 app = QApplication(sys.argv)
 TAG, NAMES, FAIL = ["DIALOG"], ["Performer 8s to Monarch MkIV", "Second: profile?"], [None]
 ANSWERS = {"Replace this file?": QMessageBox.StandardButton.No}

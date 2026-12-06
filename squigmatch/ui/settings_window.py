@@ -9,8 +9,8 @@ import os
 import sys
 import webbrowser
 
-from PyQt6.QtCore import QProcess, Qt, pyqtSignal
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QProcess, Qt, Signal
+from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMessageBox,
     QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
@@ -54,7 +54,7 @@ class SettingsWindow(QDialog):
     """Modal. `workspace` is the tab that profiles load into and save from; `pending_update` is an update the
     main window already found (shown at once, so the user does not need to press Check now)."""
 
-    update_found = pyqtSignal(object)
+    update_found = Signal(object)
 
     def __init__(self, devices, workspace, pending_update=None, parent=None):
         super().__init__(parent)

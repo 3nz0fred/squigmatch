@@ -1,8 +1,8 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
@@ -25,10 +25,37 @@ def _quiet_update_check(channel, asset):
         return None
 
 
+_exit_cleanup_registered = False
+
+
+def destroy_windows() -> None:
+    """Close and delete every top-level widget while Qt is still fully alive. PySide6 (unlike PyQt6) can crash the
+    process at interpreter exit if widgets are still around when the QApplication is torn down."""
+    from .tasks import end_all_tasks
+    end_all_tasks()
+    app = QApplication.instance()
+    if app is None:
+        return
+    for w in QApplication.topLevelWidgets():
+        try:
+            w.close()
+            w.deleteLater()
+        except RuntimeError:  # already deleted on the C++ side
+            pass
+    app.processEvents()
+    from .tasks import end_all_tasks
+    end_all_tasks()   # anything started while the windows were closing
+
+
 class MainWindow(QMainWindow):
     def __init__(self, progress=None):
         """`progress(step)` (optional) is told as each part of start-up begins, for the loading window."""
         super().__init__()
+        global _exit_cleanup_registered
+        if not _exit_cleanup_registered:   # also covers scripts and tests that just fall off the end
+            import atexit
+            atexit.register(destroy_windows)
+            _exit_cleanup_registered = True
         progress = progress or (lambda _step: None)
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
