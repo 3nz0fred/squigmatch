@@ -23,6 +23,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Windows app: the interface library is now PySide6 (Qt for Python) instead of PyQt6; nothing should look or behave differently.
 
 ### Fixed
+- Device EQ: the FiiO Retro Nano now works over USB. SquigMatch was talking to the wrong one of its USB interfaces, so every write failed; it now picks the right one. The Retro Nano has no pre-gain over USB, so none is read or written, and it is marked as verified.
+- Device EQ: the FiiO KA15 and SnowSky Melody store the pre-gain in whole dB, so it is now shown and written in whole dB (3.4 dB used to read back as 3).
+- Device EQ: corrected the JadeAudio JIEZI (report id, EQ-off slot) and JA11 (user slot 3, EQ-off slot 4, and its pre-gain register that holds the value plus 12 dB).
+- Device EQ: corrected the limits SquigMatch assumes without a downloaded device list: JCally JM12 and Kiwi Ears AD1 (five bands, no pre-gain, shelves up to 6 dB, frequencies halved on the wire), Kiwi Ears Allegro Mini, Moondrop CHU II DSP and CrinEar Protocol Max. The Kiwi Ears AD1 was being treated as a WalkPlay device.
+- Device EQ: the CrinEar Protocol Micro and Moondrop Echo-A have no high-shelf filter, so a high shelf is now written as a low shelf plus pre-gain, in whole dB (not tested on hardware yet).
 - Device EQ: writing to a TRN Black Pearl v1 (it reports itself as "TTGK TE-C") and other WalkPlay and KT Micro dongles no longer reports "didn't answer (band 1)" when the write worked; the chip is given a moment to finish saving and an unanswered read is retried once.
 
 ## [9.1.0-beta.3] - 2026-12-05

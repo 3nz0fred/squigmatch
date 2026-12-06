@@ -19,6 +19,7 @@ import numpy as np
 
 from .. import dsp
 from ..manual_eq import BAND_TYPES, Band, ManualEq, strongest_filters
+from . import devspec
 from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq
 
 TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
@@ -468,6 +469,7 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
     """Differences between what was written and what the device reports, beyond its rounding steps.
     A disabled band is written as 0 dB, so that's what it should read back as."""
     p, diffs = info.profile, []
+    wanted = devspec.to_device_eq(info, wanted)   # what the device was really sent (hs_via_ls_preamp)
 
     def tol(step):
         return step if step > 0 else 1e-6

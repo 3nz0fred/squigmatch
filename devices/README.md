@@ -53,7 +53,12 @@ above the driver works in the user's own terms.
 | `fs_hz` | 8000-384000 | design WalkPlay biquads for this sample rate (Protocol Micro, Echo-A: 93750) | walkplay |
 | `preamp_read_only` | true | never write the pre-gain; send only when the profile's pre-gain equals the DAC's | walkplay |
 | `preamp_must_equal` | number | the pre-gain is fixed at this value, never written (EPZ TP65: 0) | all |
-| `no_preamp` | true | the DAC has no pre-gain (0 dB, never written) | all |
+| `no_preamp` | true | the DAC has no pre-gain (0 dB, never read or written; the Retro Nano never answers the pre-gain request over USB) | all |
+| `preamp_offset_db` | -30 to 30 | the pre-gain register holds the pre-gain plus this many dB: added on write, taken off on read (JA11: 12, so an intended -24..0 dB is stored as -12..12) | fiio |
+| `hs_via_ls_preamp` | true | the DSP has no high shelf. A high shelf of g dB is written as a low shelf of -g dB and g dB is added to the pre-gain (RBJ: a high shelf is the same filter as a low shelf with the gain flipped, times a gain of g). g is rounded to a whole dB because the pre-gain register is whole dB. The write is refused when the resulting pre-gain is outside `preamp`; a read returns the low shelf and the summed pre-gain, and verification compares in those terms. List `HSC` in `filters` for these DACs (Protocol Micro, Echo-A; not tested on hardware yet) | walkplay |
+
+Fiio `users` sets: `USERS_A` (7-9), `USERS_B` (160-169), `USERS_K` (7-16), `USERS_JA11` (3 only; the JA11's "EQ off"
+is slot 4, so give it `"factory": []`) or an explicit `[[id, name], ...]`.
 
 ## Publishing
 

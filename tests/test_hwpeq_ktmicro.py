@@ -73,10 +73,40 @@ def test_identify_products():
     assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).profile.max_bands == 5
 
 
-def test_identify_kt02h20_variant_is_ten_peaks():
+def test_identify_kt02h20_variant_is_the_five_band_jm12_without_pregain():
     for name in ("JCally KT02H20 HIFI Audio", "JCally Something"):
         i = identify(kt_candidate(0x0111, name))
-        assert i.profile.max_bands == 10 and i.types == ("PK",) and i.pregain_range == (-12.0, 0.0)
+        p = i.profile
+        assert i.model == "JCally JM12" and p.max_bands == 5 and i.types == ("PK", "LSC", "HSC")
+        assert i.pregain_range == (0.0, 0.0) and not i.params["model"].pregain_reg and i.params["model"].compensate2x
+        assert (p.limits("PK"), p.limits("LSC")) == ((-12.0, 12.0, 0.2, 10.0), (-6.0, 6.0, 0.7, 1.0))
+
+
+def test_other_0111_devices_keep_working_and_allegro_mini_is_five_peaks_halved():
+    assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).model == "KT Micro 0111 (Allegro / One DSP)"
+    i = identify(kt_candidate(0x0111, "ALLEGRO MINI"))
+    assert (i.model, i.profile.max_bands, i.types, i.pregain_range) == ("Kiwi Ears Allegro Mini", 5, ("PK",), (0.0, 0.0))
+    assert i.params["model"].compensate2x and not i.params["model"].pregain_reg
+
+
+def test_ad1_is_a_ktmicro_with_the_jm12_protocol_not_walkplay():
+    c = dataclasses.replace(kt_candidate(0x20E3, "AD1"), vid=0x3302)
+    i = identify(c)
+    assert (i.family, i.model, i.profile.max_bands, i.pregain_range) == ("ktmicro", "Kiwi Ears AD1", 5, (0.0, 0.0))
+    assert i.profile.limits("HSC") == (-6.0, 6.0, 0.7, 1.0) and i.params["model"].compensate2x
+    d, sim, _ = make(c)
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 2.0, 1.0),), 0.0), 3)
+    assert hexb(sim.log[0]) == "26 00 00 00 57 00 14 00 F4 01"   # report 0x4B, base 0x26, 1000 Hz written as 500
+    assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
+    assert identify(dataclasses.replace(kt_candidate(0x0113, "x"), vid=0x3302)).family == "unsupported"
+
+
+def test_chu2_has_five_bands_wider_peak_q_shelf_limits_and_no_halving():
+    i = identify(kt_candidate(0x0113, ""))
+    m = i.params["model"]
+    assert i.profile.max_bands == 5 and not m.compensate2x and not m.pregain_reg and i.pregain_range == (0.0, 0.0)
+    assert i.profile.limits("PK") == (-12.0, 12.0, 0.1, 10.0) and i.profile.limits("HSC") == (-6.0, 6.0, 0.7, 1.0)
+    assert (i.profile.fc_min, i.profile.fc_max) == (10.0, 20000.0)
 
 
 def test_unconfirmed_register_table_models_are_listed_but_blocked():
@@ -121,12 +151,19 @@ def test_no_pregain_written_on_internal_pregain_models():
     assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
 
 
-def test_pregain_register_on_kt02h20():
+def test_kt02h20_jm12_never_writes_the_pregain_register_and_refuses_a_pregain():
     d, sim, _ = make(kt_candidate(0x0111, "JCally KT02H20"))
-    d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), -4.0), 3)
-    assert any(hexb(p) == "66 00 00 00 57 00 FC 00 00 00" for p in sim.log)
-    assert len(sim.log) == 10 * 2 + 1 + 1 + 1
-    assert d.read_eq().pregain == -4.0
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0), 3)
+    assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
+    assert len(sim.log) == 5 * 2 + 1 + 1
+    assert hexb(sim.log[0]) == "26 00 00 00 57 00 0A 00 F4 01"   # 1000 Hz is stored as 500
+    assert d.read_eq().bands[0].fc == 1000.0 and d.read_eq().pregain == 0.0
+    with pytest.raises(DeviceUnsupported):
+        d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), -4.0), 3)
+    with pytest.raises(DeviceUnsupported):   # shelves stop at 6 dB and Q 1.0
+        d.write_eq(HwEq((HwBand("LSC", 100.0, 7.0, 0.7),), 0.0), 3)
+    with pytest.raises(DeviceUnsupported):
+        d.write_eq(HwEq((HwBand("HSC", 8000.0, 3.0, 1.5),), 0.0), 3)
 
 
 def test_read_roundtrip_drops_pads():
@@ -166,7 +203,7 @@ def test_timeout_when_no_reply():
 
 
 def test_check_refuses_bad_input():
-    d, *_ = make(kt_candidate(0x0111, "JCally KT02H20"))
+    d, *_ = make(kt_candidate(0x0111, "Kiwi Ears Allegro Mini"))
     with pytest.raises(DeviceUnsupported):
         d.write_eq(NEW, 3)  # HSC on a peak-only model
     with pytest.raises(DeviceUnsupported):
