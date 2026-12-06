@@ -274,7 +274,7 @@ class SettingsWindow(QDialog):
         head = QHBoxLayout()
         head.addWidget(label(f"SquigMatch {__version__}", "cardTitle"))
         head.addStretch(1)
-        link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption")
+        link = label('Freeware · <a href="https://github.com/3nz0fred/squigmatch/releases">Downloads</a>', "caption")
         link.setOpenExternalLinks(True)
         head.addWidget(link)
         card.add(head)

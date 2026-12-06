@@ -396,7 +396,7 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
         )
         ListItem(
             headlineContent = { Text("Licence") },
-            supportingContent = { Text("MIT") },
+            supportingContent = { Text("Freeware (free to use and share unchanged)") },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
         ListItem(
