@@ -17,7 +17,7 @@ from ..devices import DeviceProfile
 from .discovery import UsbCandidate
 from .model import DeviceInfo, device_key
 
-FAMILY_MODULES = ("fiio", "walkplay", "ktmicro")
+FAMILY_MODULES = ("fiio", "walkplay", "ktmicro", "gaia1", "gaia3")   # gaia1/gaia3: Bluetooth only (bluetooth.py)
 
 TOPPING_VID = 0x152A
 CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
@@ -25,8 +25,8 @@ CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
 def families() -> list:
     """The family modules, in FAMILY_MODULES order. Imported here rather than at the top because each family
     imports unsupported() from this module."""
-    from . import fiio, ktmicro, walkplay
-    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro}
+    from . import fiio, gaia1, gaia3, ktmicro, walkplay
+    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro, "gaia1": gaia1, "gaia3": gaia3}
     return [by_name[n] for n in FAMILY_MODULES]
 
 

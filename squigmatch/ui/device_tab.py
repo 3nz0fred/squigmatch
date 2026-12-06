@@ -39,7 +39,8 @@ from .widgets import Card, Segmented, StatTile, Switch, button, label, repolish
 
 CHANNEL = "device"
 SCAN_CHANNEL = "device-scan"  # the background device scan, apart from device operations
-FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "unsupported": "Unknown"}
+FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "gaia1": "FiiO Bluetooth",
+                "gaia3": "FiiO Bluetooth", "unsupported": "Unknown"}
 HID_MISSING = ("Device EQ needs the 'hidapi' package, which isn't installed. Install it with "
                "'py -m pip install hidapi' and restart SquigMatch. (The SquigMatch exe already includes it.)")
 NO_DAC = "No USB DAC with a built-in EQ found. Plug one in, or show all USB devices."
@@ -52,6 +53,23 @@ DUMP_TIP = ("Collects what is needed to add this device (USB ids, HID report des
 
 
 @functools.lru_cache(maxsize=1)
+def open_device(cand):
+    """The transport of a listed device: Bluetooth (a candidate with a "bt:" path) or USB HID."""
+    from ..hwpeq import bt_windows
+    if bt_windows.is_bluetooth(cand):
+        return bt_windows.open_transport(cand)
+    return HidapiTransport(cand.path)
+
+
+def is_bluetooth(info) -> bool:
+    return info.key.startswith("bt:")
+
+
+def ids_text(info) -> str:
+    """Where the device is connected: its USB ids, or Bluetooth."""
+    return "Bluetooth" if is_bluetooth(info) else f"{info.vid:04X}:{info.pid:04X}"
+
+
 def hid_installed() -> bool:
     """Whether hidapi is importable. Looked up once: the search costs ~3 ms and _sync asks on every click."""
     return importlib.util.find_spec("hid") is not None
@@ -442,8 +460,8 @@ class DeviceTab(QWidget):
         self.eq_editor = eq_editor
         self.workspaces = workspaces
         self.open_editor = open_editor or (lambda: None)
-        self._discover = discover or discovery.list_desktop
-        self._open = open_transport or (lambda cand: HidapiTransport(cand.path))
+        self._discover = discover or discovery.list_all_desktop
+        self._open = open_transport or open_device
         self._list_interfaces = list_interfaces or probe.desktop_interfaces
         if hid_available is None:
             hid_available = (lambda: True) if discover is not None else hid_installed
@@ -959,14 +977,15 @@ class DeviceTab(QWidget):
         self.device_combo.clear()
         for _c, info in self.entries:
             fam = FAMILY_NAMES.get(info.family, info.family)
+            mark = "  (Bluetooth)" if is_bluetooth(info) else ""
             if info.supported:
-                self.device_combo.addItem(info.model)
-                tip = f"{info.vid:04X}:{info.pid:04X}  {info.product}  ({fam})"
+                self.device_combo.addItem(info.model + mark)
+                tip = f"{ids_text(info)}  {info.product}  ({fam})"
             else:
-                self.device_combo.addItem(f"{info.model}  (not supported)")
+                self.device_combo.addItem(f"{info.model}{mark}  (not supported)")
                 self.device_combo.setItemData(self.device_combo.count() - 1, QColor(style.TEXT_3),
                                               Qt.ItemDataRole.ForegroundRole)
-                tip = f"Not supported: {info.note}\n{info.vid:04X}:{info.pid:04X}  {info.product}"
+                tip = f"Not supported: {info.note}\n{ids_text(info)}  {info.product}"
             self.device_combo.setItemData(self.device_combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         self._populating = False
         keys = [i.key for _c, i in self.entries]
@@ -1006,7 +1025,7 @@ class DeviceTab(QWidget):
             self.status(f"{info.model} can't be used: {info.note}")
             self._sync()
             return
-        self.status(f"{info.model}: {info.vid:04X}:{info.pid:04X}, {len(self.slots_of(info))} slot(s), up to "
+        self.status(f"{info.model}: {ids_text(info)}, {len(self.slots_of(info))} slot(s), up to "
                     f"{info.profile.max_bands} bands.")
         self._sync()
         self.read_all()   # a newly connected or chosen device: read every slot, not just the playing one
@@ -1020,7 +1039,7 @@ class DeviceTab(QWidget):
         if info.supported:
             self.conn_lbl.setText("● Connected")
             self.conn_lbl.setProperty("state", "ok")
-            self.conn_lbl.setToolTip(f"{info.vid:04X}:{info.pid:04X}, {len(info.slots)} slot(s), up to "
+            self.conn_lbl.setToolTip(f"{ids_text(info)}, {len(info.slots)} slot(s), up to "
                                      f"{info.profile.max_bands} bands")
         else:
             self.conn_lbl.setText("● Not supported")
@@ -1644,7 +1663,7 @@ class DeviceTab(QWidget):
         info, cand = self.info(), self.candidate()
         if info is None or cand is None:
             return "No device selected."
-        lines = [f"Device: {info.model}", f"VID:PID: {info.vid:04X}:{info.pid:04X}", f"Product: {info.product}",
+        lines = [f"Device: {info.model}", f"VID:PID: {ids_text(info)}", f"Product: {info.product}",
                  f"Manufacturer: {cand.manufacturer}", f"Family: {info.family}",
                  f"Supported: {'yes' if info.supported else 'no'}" + (f" ({info.note})" if info.note else ""),
                  f"HID interface: {cand.interface}, usage page 0x{cand.usage_page:04X}",
@@ -1660,6 +1679,9 @@ class DeviceTab(QWidget):
         """Gather the support dump of the selected device (supported or not) off the UI thread and show it."""
         cand = self.candidate()
         if cand is None or self.busy:
+            return
+        if cand.path.startswith("bt:"):
+            self.status("The support dump is for USB devices. Use Copy device report for a Bluetooth device.")
             return
         self.busy = True
         self.status("Reading the device for a support dump (a few seconds)...")

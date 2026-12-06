@@ -442,6 +442,29 @@ class DeviceTabTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_bluetooth_device_is_listed_read_and_written(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows
+            from tests.test_hwpeq_gaia import SimRetro
+            info = bluetooth.identify_bluetooth("RETRO NANO", "40:ED:98:1D:47:BF")
+            bt = [(bt_windows.candidate(info), info)]
+            retro = SimRetro()
+            w = MainWindow()
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: bt,
+                            open_transport=lambda cand: FakeTransport(retro), poll_ms=0)
+            loaded(tab)
+            assert "Retro Nano" in tab.device_combo.itemText(0) and "Bluetooth" in tab.device_combo.itemText(0)
+            assert "Bluetooth" in tab.device_report() and "0000:0000" not in tab.device_report()
+            assert len(tab.entries) == 1 and tab.current is not None and len(tab.current.bands) == 10
+            ed = w.eq_editor
+            ed.model.reset(); ed.model.add(2000.0, "PK", 4.0, 1.5)
+            auto_fit_dialog("write")
+            tab.send_editor_eq()
+            wait_for(lambda: retro.eq_on == 1 and not tab.busy)
+            assert retro.params[(1, 2)] == 240 and retro.params[(1, 1)] == 6000, retro.params
+            print("OK")
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()
