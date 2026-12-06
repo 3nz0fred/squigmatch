@@ -673,7 +673,7 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/releases
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
 [9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
 [9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1

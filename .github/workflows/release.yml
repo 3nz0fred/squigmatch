@@ -1,8 +1,9 @@
 name: Release
 
-# Pushing a tag like v7.2.0 builds SquigMatch.exe, SquigMatch-Setup.exe (installer), squigmatch-cli.exe,
-# SquigMatch.py and SquigMatch.apk and
-# publishes them as a GitHub Release, with notes taken from CHANGELOG.md.
+# Pushing a tag like v7.2.0 to the PRIVATE source repo builds SquigMatch.exe, SquigMatch-Setup.exe (installer),
+# squigmatch-cli.exe and SquigMatch.apk and publishes them as a GitHub Release on the PUBLIC repo
+# 3nz0fred/squigmatch (binaries only, no source), with notes taken from CHANGELOG.md. Installed apps read their
+# updates from that public repo. SquigMatch.py is still built for the smoke test but is never published (it is source).
 # "Run workflow" (manual) is a dry run: it builds and uploads the files as artifacts but publishes nothing.
 on:
   push:
@@ -114,11 +115,14 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish the GitHub release
+      - name: Publish the GitHub release (on the public binaries-only repo)
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Fine-grained token: Contents read/write on 3nz0fred/squigmatch only.
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PUBLIC_REPO: 3nz0fred/squigmatch
         run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::PUBLIC_RELEASE_TOKEN secret missing"; exit 1; fi
           version="${GITHUB_REF_NAME#v}"
           # Betas (tags like v8.2.0-beta.1) are published as GitHub pre-releases, so they never show as "Latest".
           case "$version" in
@@ -126,8 +130,9 @@ jobs:
             *) title="SquigMatch $version"; prerelease="" ;;
           esac
           python3 packaging/release.py notes "$version" > release-notes.md
-          files="dist/SquigMatch-Setup.exe dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.py dist/SquigMatch.apk"
+          files="dist/SquigMatch-Setup.exe dist/SquigMatch.exe dist/squigmatch-cli.exe dist/SquigMatch.apk"
           # Signed hashes: the updaters refuse any download that is not listed here with the same hash.
           python3 packaging/sign_release.py $files
-          gh release create "$GITHUB_REF_NAME" $files dist/SHA256SUMS dist/SHA256SUMS.sig \
-            --title "$title" --notes-file release-notes.md --verify-tag $prerelease
+          # The tag is created on the public repo's default branch (a README-only branch): no source goes there.
+          gh release create "$GITHUB_REF_NAME" $files dist/SHA256SUMS dist/SHA256SUMS.sig -R "$PUBLIC_REPO" \
+            --title "$title" --notes-file release-notes.md $prerelease
