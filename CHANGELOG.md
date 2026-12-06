@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.6] - 2026-12-06
+
 ### Fixed
 - Device EQ (Moondrop Echo-A, CrinEar Protocol Micro and other DACs whose high shelf is made from a low shelf plus pre-gain): a fit could pass and then be refused when sent, because the pre-gain the high shelf adds wasn't counted. Fits now leave room for it, and a high shelf that is rounded to whole dB (or to nothing, below 0.5 dB) says so. The refusal message now tells you to reduce a cut when the shelf is a cut, not a boost.
 - Device EQ: a KT Micro DAC with "JCally" in its USB name but another product id was taken for the JCally JM12. Only the JM12's own id is matched now (device list version 2).
@@ -693,6 +695,7 @@ First version.
   impulse (.wav).
 
 [Unreleased]: https://github.com/3nz0fred/squigmatch/releases
+[9.1.0-beta.6]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.6
 [9.1.0-beta.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.5
 [9.1.0-beta.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.4
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
