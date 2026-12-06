@@ -148,7 +148,7 @@ def test_driver_for():
 
 
 # ------------------------------------------------------------------ driver
-EQ = HwEq((HwBand("PK", 100.0, 3.0, 1.0), HwBand("LSC", 105.0, -2.5, 0.7), HwBand("HSC", 8000.0, 1.5, 0.71)), -3.4)
+EQ = HwEq((HwBand("PK", 100.0, 3.0, 1.0), HwBand("LSC", 105.0, -2.5, 0.7), HwBand("HSC", 8000.0, 1.5, 0.71)), -4.0)
 
 
 def test_write_then_read_round_trip():

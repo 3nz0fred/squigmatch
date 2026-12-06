@@ -19,6 +19,7 @@ frequency the user set. Everything here is hostile input: unknown quirk names an
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field, replace
 
 from ..devices import DeviceProfile
@@ -62,6 +63,12 @@ QUIRKS = {
                                    "equals the one the DAC reports"),
     "preamp_must_equal": Quirk("num", -30.0, 30.0, _ALL, "the pre-gain is fixed at this value and can't be written"),
     "no_preamp": Quirk("bool", families=_ALL, what="the DAC has no pre-gain: it is 0 dB and is never written"),
+    "preamp_offset_db": Quirk("num", -30.0, 30.0, frozenset({"fiio"}),
+                              "the pre-gain register holds the pre-gain plus this many dB (JA11: +12): added on "
+                              "write, taken off again on read"),
+    "hs_via_ls_preamp": Quirk("bool", families=frozenset({"walkplay"}),
+                              what="the DSP has no high shelf: a high shelf is written as a low shelf with the gain "
+                                   "negated, and its gain (whole dB) is added to the pre-gain"),
 }
 SCALE_RANGE = (0.25, 4.0)
 
@@ -286,6 +293,40 @@ def pacing_s(info: DeviceInfo) -> float:
     return float(quirks_of(info).get("write_pacing_ms", 0)) / 1000.0
 
 
+def has_preamp(info: DeviceInfo) -> bool:
+    """False when the device has no pre-gain register to read or write (the no_preamp quirk, or a built-in model
+    that never answers the pre-gain GET)."""
+    return bool(info.params.get("has_preamp", True)) and not quirks_of(info).get("no_preamp")
+
+
+def preamp_offset(info: DeviceInfo) -> float:
+    """dB the device's pre-gain register holds on top of the pre-gain the user means (0 for nearly every model)."""
+    return float(quirks_of(info).get("preamp_offset_db", info.params.get("preamp_offset", 0.0)))
+
+
+def hs_via_ls(info: DeviceInfo) -> bool:
+    return bool(quirks_of(info).get("hs_via_ls_preamp"))
+
+
+def to_device_eq(info: DeviceInfo, eq):
+    """`eq` in the device's own terms. Only the hs_via_ls_preamp quirk changes anything: with H_HS(A) =
+    A^2 * H_LS(1/A) (RBJ), a high shelf of g dB is the same filter as a low shelf of -g dB plus g dB of pre-gain.
+    g is rounded to a whole dB (the pre-gain register is whole dB) and a disabled band becomes a flat low shelf.
+    The returned pre-gain is the user's plus the sum of those g."""
+    from .model import HwEq
+    if not hs_via_ls(info) or not any(b.type == "HSC" for b in eq.bands):
+        return eq
+    bands, added = [], 0.0
+    for b in eq.bands:
+        if b.type != "HSC":
+            bands.append(b)
+            continue
+        g = float(math.floor(b.gain + 0.5)) if b.enabled else 0.0
+        added += g
+        bands.append(dataclasses.replace(b, type="LSC", gain=-g if g else 0.0))
+    return HwEq(tuple(bands), eq.pregain + added)
+
+
 def preamp_writable(info: DeviceInfo) -> bool:
     return bool(info.params.get("preamp_writable", True))
 
@@ -310,6 +351,15 @@ def check_limits(info: DeviceInfo, eq) -> None:
     """DeviceUnsupported for the first band or the pre-gain that doesn't fit the device (per-type ranges)."""
     from .model import DeviceUnsupported
     p = info.profile
+    if hs_via_ls(info):
+        dev = to_device_eq(info, eq)
+        if dev is not eq and not (info.pregain_range[0] - 1e-9 <= dev.pregain <= info.pregain_range[1] + 1e-9):
+            lo, hi = info.pregain_range
+            raise DeviceUnsupported(
+                f"{info.model} has no high shelf: it is made from a low shelf plus the pre-gain, which would put "
+                f"the pre-gain at {dev.pregain:g} dB (the device takes {lo:g}..{hi:g} dB). Lower the high shelf's "
+                "boost, or lower the pre-gain.")
+        eq = dev
     if len(eq.bands) > p.max_bands:
         raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
     for i, b in enumerate(eq.bands, 1):

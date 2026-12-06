@@ -61,6 +61,17 @@ class HidFramingTest {
     }
 
     @Test
+    fun chooseTakesTheHigherInterfaceWhenTwoVendorOnesLookAlike() {
+        // Retro Nano (0A12:4007): interface 2 has vendor page 0xFFA0 and rejects the FiiO reports, interface 3 has
+        // 0xFF00 and answers them. Both have IN and OUT endpoints, so the tie-break (higher interface number) must
+        // land on 3, whatever order Android lists them in.
+        val two = IfaceInfo(2, 3, hasInterruptIn = true, hasInterruptOut = true)
+        val three = IfaceInfo(3, 3, hasInterruptIn = true, hasInterruptOut = true)
+        assertEquals(3, HidFraming.choose(listOf(two, three))!!.id)
+        assertEquals(3, HidFraming.choose(listOf(three, two))!!.id)
+    }
+
+    @Test
     fun chooseIsNullWithoutHid() {
         assertNull(HidFraming.choose(listOf(IfaceInfo(0, 1, true, true))))
         assertNull(HidFraming.choose(emptyList()))

@@ -165,6 +165,7 @@ def _users(ids, first=1):
 
 USERS_A = _users((7, 8, 9))                  # KA15, BTR13, BT11 ...
 USERS_B = _users(range(160, 170))            # QX13, Retro Nano, Melody, BTR17, K13, Oak Nano
+USERS_JA11 = _users((3,))                    # JA11: one user slot, id 3 ("EQ off" is 4)
 USERS_K = _users(range(7, 17))               # K15, K17, K19
 FACTORY = tuple(enumerate(FACTORY_NAMES))
 FACTORY_KA17 = ((0, "Jazz"), (1, "Pop"), (2, "Rock"), (3, "Dance"), (5, "Classic"), (7, "Hip-hop"))
@@ -187,6 +188,9 @@ class Model:
     verified: bool = False    # real capture exists in devicePEQ
     note: str = ""
     pregain_step: float = 0.1  # dB the device stores pre-gain in; it drops the rest, so writes round down to it
+    preamp: tuple | None = None   # pre-gain range when it isn't the gain range (JA11: -24..0)
+    preamp_offset: float = 0.0    # dB the device's pre-gain register holds on top of the pre-gain (JA11: 12)
+    pregain: bool = True      # False: the device never answers the pre-gain GET (Retro Nano), so it is neither read nor written
     slot_echo: bool = False   # GET 0x16 echoes the previous reply instead of the active slot (see module doc)
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
 
@@ -195,19 +199,27 @@ _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. E
 
 # Order matters for name matching: first hit wins, so specific words come before generic ones.
 MODELS = (
-    Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True),
+    Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True, pregain_step=1.0),
     Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, users=_users((4, 8, 9)),
           factory=FACTORY_KA17, verified=True,
           note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
     Model("FiiO QX13", pids=(0x0128,), tokens=("QX13",), gain=(-24.0, 12.0), users=USERS_B, off=240, verified=True),
     Model("SnowSky Melody", pids=(0x0126,), tokens=("MELODY",), users=USERS_B, off=240, verified=True,
           pregain_step=1.0, slot_echo=True),
-    Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11", "JIEZI"), report_id=2, bands=5,
-          note="JA11's slot ids aren't confirmed, and its 'EQ off' slot isn't known."),
+    # JA11: USER1 is slot 3 and "EQ off" is slot 4 (register reads from the Contour protocol notes). Its pre-gain
+    # register holds the pre-gain plus 12 dB, in 0.1 dB steps.
+    Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11",), report_id=2, bands=5, users=USERS_JA11, factory=(),
+          off=4, preamp=(-24.0, 0.0), preamp_offset=12.0,
+          note="JA11's slots come from the vendor protocol notes, not from a capture here. Every write is read "
+               "back and checked."),
+    # JIEZI: report 7, USER1-3 are slots 160-162, EQ off is 240; whole-dB pre-gain written as is.
+    Model("JadeAudio JIEZI", pids=(0x0151,), tokens=("JIEZI",), types=TYPES_7, users=USERS_B[:3], off=240,
+          preamp=(-12.0, 12.0), pregain_step=1.0, note=_UNCONFIRMED),
     Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
-    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11,
-          note="Tested on a real Retro Nano: it didn't answer the FiiO USB EQ commands. It may need a different "
-               "interface; please send a device report if Read works for you."),
+    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, verified=True,
+          pregain=False,
+          note="Works over USB when the Retro Nano is in a USB mode: bands read and write and read back exactly. "
+               "It has no pre-gain over USB. Its 'EQ off' slot (11) isn't confirmed."),
     Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
           note=_UNCONFIRMED),
     Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
@@ -248,13 +260,16 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
     slots = tuple(Slot(i, n, False) for i, n in m.factory) + tuple(Slot(i, n, True) for i, n in m.users)
     info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types, slots=slots,
-                      disabled_slot=m.off, pregain_range=m.gain, note=m.note,
+                      disabled_slot=m.off, pregain_range=(m.preamp or m.gain) if m.pregain else (0.0, 0.0), note=m.note,
                       params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
-                              "pregain_step": m.pregain_step, "slot_echo": m.slot_echo})
+                              "pregain_step": m.pregain_step, "slot_echo": m.slot_echo,
+                              "preamp_offset": m.preamp_offset,
+                              **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
+                                                       "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
 
 
-_USER_SETS = {"USERS_A": USERS_A, "USERS_B": USERS_B, "USERS_K": USERS_K}
+_USER_SETS = {"USERS_A": USERS_A, "USERS_B": USERS_B, "USERS_K": USERS_K, "USERS_JA11": USERS_JA11}
 _FACTORY_SETS = {"FACTORY": FACTORY, "FACTORY_KA17": FACTORY_KA17}
 _TYPE_SETS = {"TYPES_3": TYPES_3, "TYPES_7": TYPES_7}
 _SAVE_CMDS = {"v1": CMD_SAVE, "v2": CMD_SAVE_V2}
@@ -446,8 +461,11 @@ class FiioDriver(Driver):
             _idx, band = decode_band(data)
             if band.fc > 0 or band.gain != 0:  # the 'EQ off' slot reports 0 Hz / 0 dB placeholders (Melody)
                 bands.append(devspec.decode_band(self.info, band))
+        if not devspec.has_preamp(self.info):   # the device never answers this GET: don't wait for it
+            return HwEq(tuple(bands), 0.0)
         (pregain,) = self._ask((CMD_PREGAIN, b"", CMD_PREGAIN, "pre-gain"))
-        return HwEq(tuple(bands), decode_gain(self._need(pregain, 2, "pre-gain")))
+        raw = decode_gain(self._need(pregain, 2, "pre-gain"))
+        return HwEq(tuple(bands), round(raw - devspec.preamp_offset(self.info), 4))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
@@ -477,8 +495,8 @@ class FiioDriver(Driver):
         step = float(self.info.params.get("pregain_step", 0.1))
         pregain = math.floor(eq.pregain / step + 1e-9) * step   # down: the device drops the rest, toward 0 dB
         self._drain()
-        if devspec.preamp_writable(self.info):
-            self._set(CMD_PREGAIN, encode_gain(pregain))
+        if devspec.has_preamp(self.info) and devspec.preamp_writable(self.info):
+            self._set(CMD_PREGAIN, encode_gain(pregain + devspec.preamp_offset(self.info)))
         self._set(CMD_COUNT, bytes([len(bands)]))
         self._sleep(WAIT_BANDS)
         # Some models (the KA15) keep a fixed number of bands and ignore the count. Bands past the ones written
