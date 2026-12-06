@@ -552,7 +552,7 @@ def test_ember_round_trip_shows_the_users_gain(repo):
 
 def test_black_pearl_shelf_q_scale_and_no_other_quirks(repo):
     d, info, tr, *_ = wp_driver(0x3302, 0x43E8, "TRN Black Pearl")
-    assert info.model == "TRN Black Pearl" and info.types == ("PK", "LSC", "HSC")
+    assert info.model == "TRN Black Pearl v2" and info.types == ("PK", "LSC", "HSC")
     d.write_eq(HwEq((HwBand("LSC", 100, 3.0, 0.71), HwBand("PK", 1000, 3.0, 0.71)), -3.0), 101)
     p = band_payloads(tr)
     q = lambda i: int.from_bytes(p[i][29:31], "little") / 256  # noqa: E731
@@ -829,6 +829,6 @@ def test_ttgk_te_c_on_the_black_pearl_id_keeps_its_own_verified_definition(repo)
     The v2 Black Pearl entry is matched by name only, so a TE-C keeps the built-in TE-C definition (no shelf Q
     scaling, its own pre-gain range)."""
     info = identify(cand(0x3302, 0x43E8, "TTGK TE-C"))
-    assert info.supported and info.family == "walkplay" and info.model == "TTGK TE-C"
+    assert info.supported and info.family == "walkplay" and info.model == "TRN Black Pearl v1 (TTGK TE-C)"
     pearl = identify(cand(0x3302, 0x43E8, "TRN Black Pearl"))
-    assert pearl.model == "TRN Black Pearl"
+    assert pearl.model == "TRN Black Pearl v2"
