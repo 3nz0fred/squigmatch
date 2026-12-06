@@ -1,6 +1,6 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-05 (late). **Source is now private: see 'GitHub: binaries only' below.** Branch: `beta` (published as 9.1.0-beta.3, a GitHub pre-release; beta.2 was tagged but its Android build failed, so it was never published). `main` = 9.0.5 (Latest).
+Last updated: 2026-12-06. **Source is private (origin = 3nz0fred/squigmatch-src); public repo = binaries only.** Branch: `beta` (last PUBLISHED: 9.1.0-beta.3; beta.4 tagged privately, never published). `main` = 9.0.5 (Latest).
 
 ## Done and released in 9.1.0-beta.1
 - Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
@@ -30,49 +30,97 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - reference targets kept apart from the compared curves (e.g. JM-1 DF and Super 22 over Performer 5+2 vs DUNU 242);
    - squig-style tilts at the bottom (tilt, bass, treble, ear gain);
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
-   - target curves are never blocked by rig: the## IN FLIGHT at the 2026-12-05 wrap-up (resume here)
-1. **TE-C false "didn't answer (band 1)"**: fixed and merged into beta (361c4d1). It adds a KT Micro settle step after saving plus one read retry. It has not been tested on the real dongle. A full pytest run on the merged beta stopped at its first failure: 417 passed, 71 skipped, 1 failed. The failure was `test_loading::test_no_stray_windows_flash...`, while two agents were building at the same time. That file passes alone (4/4), so it is flaky under load. Rerun the whole suite without `-x`.
-2. **Bluetooth device EQ**: two sonnet agents were building it in worktrees, both started from beta 1e63002:
-   - `worktree-agent-a387e1b1cb1b4628b`: shared drivers `squigmatch/hwpeq/bluetooth.py` plus gaia1/gaia3 families, Windows transports (bleak BLE and WinRT SPP), Windows Device EQ UI, and tests `tests/test_hwpeq_gaia.py`.
-   - `worktree-agent-a11c9151d08007614`: Android `BleGaiaTransport` / `SppGaiaTransport`, `BLUETOOTH_CONNECT`, bonded-device discovery, AudioTrack silence, and bridge `hw_identify_bt`.
+   - target curves are never blocked by rig.
 
-   Their shared contract: report_id 0. BLE payload = the GATT value. SPP payload = the full `FF ver flags len` frame. `identify_bluetooth(name, address)` returns DeviceInfo with params bt / address / needs_audio / gaia. All the facts are in section 10 of `docs/plans/fiio-bluetooth-peq.md`.
+## IN FLIGHT at the 2026-12-06 wrap-up (resume here)
+Everything is committed on `beta` and pushed to `origin` (PRIVATE `3nz0fred/squigmatch-src`). No unmerged agent
+branches matter (all merged; leftover `worktree-agent-*` branches can be deleted). `main` = 9.0.5.
 
-   - **Android agent: FINISHED.** Branch `worktree-agent-a11c9151d08007614`, commit 6f28c99, not merged.
-     - Results: pytest 707 passed / 71 skipped; Gradle unit tests, debug build and release lint pass; 15 new JVM tests.
-     - Bridge `hw_identify_bt` was tested against a stub `identify_bluetooth`.
-     - Bluetooth devices appear only after the user ticks "Show Bluetooth devices", which asks for BLUETOOTH_CONNECT. They are not auto-read when the tab opens.
-     - Risks it flagged:
-       - LE pairing prompt on the phone;
-       - the Retro Nano going unreachable after about 10 reconnects (it opens per operation, so it may need a cached connection);
-       - all-zero silence routing on some phones;
-       - untuned timeouts.
+### 1. CI hang at exit blocks the next release (the ONLY blocker)
+- `release.yml` on the private repo fails in "Run the tests" (Windows runner, `python -m unittest discover`). 2-3
+  GUI tests that create a MainWindow in a subprocess hang at interpreter exit. It never happens locally. The
+  failing tests vary each run, e.g. `test_eq_editor` colour schemes / push to APO, `test_device_tab`, and
+  `test_hardening_core` load_fit.
+- The thread dumps (faulthandler, now in `tests/test_audio_and_ui._run_qt_script`, 150 s) show the main thread in
+  `concurrent.futures.thread._python_exit` (threading._shutdown). GUI `Task` QThreads are still running
+  `squig.build_index` / `target_curves.build_index` (the startup index downloads), some blocked in
+  `ThreadPoolExecutor.submit` / `Thread.start`.
+- Fix 1 (done, commit "Fix a hang at exit"): `tasks.py` imports `concurrent.futures.thread` first, so
+  `end_all_tasks` runs before `_python_exit`. A test checks the order. It **did not cure CI**: the tasks are
+  still alive after `end_all_tasks` (request_stop, then terminate()).
+- Diagnostic run in flight: dry run `gh run view 47605584754 -R 3nz0fred/squigmatch-src --log-failed`. The
+  tests set `SQUIGMATCH_EXIT_DEBUG=1`, so `[exit] ...` lines in stderr show how many tasks `end_all_tasks` saw
+  and whether `terminate()` worked. Read them first.
+- Likely real fixes, pick by the log:
+  (a) make the startup index downloads stop cooperatively, using a stop flag checked between requests plus
+      `executor.shutdown(cancel_futures=True)`;
+  (b) the downloads use their own daemon-thread pool instead of concurrent.futures, so `_python_exit` never
+      joins them;
+  (c) `_live` is a WeakSet: check that running tasks really stay in it.
+  This is a real-user bug too: closing the app mid-download can hang or crash under PySide6. Once fixed, remove
+  the debug env and keep faulthandler.
+- Then cut **9.1.0-beta.5** (`py -3.10 packaging/release.py cut 9.1.0-beta.5 --push`). beta.4 was tagged
+  privately but never published, because its tests failed. beta.5 is the first freeware version.
+- After it publishes, check the public release page `gh release view v9.1.0-beta.5 -R 3nz0fred/squigmatch`.
+  Assets must be exactly: SquigMatch-Setup.exe, SquigMatch.exe, squigmatch-cli.exe, SquigMatch.apk,
+  SHA256SUMS(.sig). There must be no SquigMatch.py.
 
-   - **Python/Windows agent: FINISHED.** Branch `worktree-agent-a387e1b1cb1b4628b`, commit 7b0e007, not merged. pytest gave 732 passed / 71 skipped, with 31 new tests in `test_hwpeq_gaia.py`.
-     - New files: `hwpeq/bluetooth.py` (identify_bluetooth, info_from_key_fields), `gaia1.py`, `gaia3.py`, `bt_windows.py`. Windows connections stay pooled for 20 s; Bluetooth devices are shown in `ui/device_tab.py`.
-     - `service.fit_fixed`: a fixed-band gain fit for the BTR17. `compare_eq` gets gain_tol and fc_rel_tol.
-     - PyInstaller hidden imports for bleak and winrt; the requirements are pinned.
-     - **Merge note:** the Android bridge `_hw_info` calls `identify_bluetooth(product, address)`, while this agent suggests `info_from_key_fields(d)`. Both work if the JSON carries `address`; prefer `info_from_key_fields` after merging.
-     - **Unverified:** the BTR17 one-byte reply payloads (get_eq_set, band count, set_eq_set) and the Windows UI look. A full exe build hasn't been run.
-     - Merge order: Python 7b0e007 first, then Android 6f28c99. Expect CHANGELOG conflicts; keep both sides.
+### 2. GitHub binaries-only: status
+- Done:
+  - PySide6 instead of PyQt6 (merged 451d9d1; LGPL notes in THIRD_PARTY_NOTICES.md).
+  - CI publishes to public. `release.yml` and `devices.yml` use the secret `PUBLIC_RELEASE_TOKEN` (the user's
+    fine-grained PAT: Contents RW on the public repo only) with `-R 3nz0fred/squigmatch`. SquigMatch.py is no
+    longer published.
+  - The private repo has the secrets PUBLIC_RELEASE_TOKEN, UPDATE_SIGNING_KEY, ANDROID_KEYSTORE_B64 and
+    ANDROID_KEYSTORE_PASSWORD (set by the user 2026-12-06), and Actions are ENABLED there.
+  - `release.py`: the changelog link is now `/releases`, and the "building" message points at the private
+    Actions.
+  - Licence (the user chose freeware): new LICENSE from 9.1.0-beta.5 (earlier versions stay MIT). The about
+    screens (Windows settings_window, Android SettingsScreen), README Licence section and CHANGELOG are updated.
+    The LICENSE text is Claude's draft, not reviewed by a lawyer.
+  - The public-repo README is ready at `packaging/public-repo/README.md`.
+- Still to do:
+  - **(d) Wipe the public repo's source. ASK THE USER RIGHT BEFORE; it is destructive and irreversible.** Only
+    do it after beta.5 has published correctly.
+  - Plan for (d):
+    - Make an orphan commit with README.md (from packaging/public-repo), LICENSE and THIRD_PARTY_NOTICES.md.
+    - `git config --unset remote.public.pushurl`, force-push it as public `main`, delete public `beta` and
+      every other branch, then re-set the pushurl block.
+    - Tags on public: releases need their tags. Existing tags point at old source commits, so their "Source
+      code" zips stay downloadable. Decide with the user whether to recreate the tags on the orphan commit.
+      That means deleting and re-creating each release, which would break updaters mid-way, so think hard.
+      The alternative is to accept that old MIT source stays reachable through old tags; it was already MIT
+      anyway.
+  - The SquigMatch.py users' updater gets no new asset. That's expected; say so in the release notes.
 
-   On resume:
-   - Check each branch (`git log beta..<branch>`). If an agent died partway, finish its work from the brief.
-   - Review, merge Python first, then Android, and run all the tests plus `:app:lintVitalAnalyzeRelease`.
-   - Then test on hardware: the Retro Nano and BTR17 are paired with this PC, and the Retro Nano LE side is bonded. Use `tools/gaia_probe/` for reference.
-3. **GitHub: binaries only** (the user said yes on 2026-12-05). Done so far:
-   - Created the PRIVATE repo `3nz0fred/squigmatch-src` and pushed beta, main and tags to it.
-   - Locally, `origin` is now the private repo and `public` is the old public repo. **Never push source to `public` again.** Pushes to `public` are blocked: its pushurl is set to an invalid address. beta and main track `origin` (private). Step (d) has to restore it on purpose with `git config --unset remote.public.pushurl`.
-   - Actions are DISABLED on the private repo, so its tag pushes can't build releases.
-
-   Still to do, in order:
-   a. **Swap PyQt6 (GPL) for PySide6 (LGPL)**, or buy a PyQt commercial licence. A closed-source exe can't ship GPL PyQt. A subworker can do it mechanically: imports, `pyqtSignal`→`Signal`, `pyqtSlot`→`Slot`, enum and exec differences; pyqtgraph supports PySide6. Run the full suite plus a Windows build and smoke test.
-   b. Change the release CI in the private repo to publish assets to the PUBLIC repo (`gh release create -R 3nz0fred/squigmatch` with a fine-grained PAT secret that only has contents:write on the public repo). Assets: the exe, installer, apk, cli exe, SHA256SUMS and .sig. **Drop SquigMatch.py** (it's source). Update `packaging/release.py` (`REPO_URL`, the push remote) to match. Updaters keep reading `3nz0fred/squigmatch` releases, so existing installs keep updating.
-   c. Re-enable Actions on the private repo and cut a test beta.
-   d. Only after (b) and (c) work: replace the public repo's contents with a README and the release pages. That means an orphan commit, force-pushed main, beta deleted, and no source history left. Confirm with the user right before this step (it's destructive).
-   e. Change the "MIT licence · GitHub" line in `squigmatch/ui/settings_window.py` and the Android about screen, the LICENSE (new terms for future versions), and the README. Code already published stays MIT.
-
-ing on the user's answers (which models, phone, HCI snoop capture).
+### 3. Device work done this session (all merged, pushed)
+- **Catalogue v2** (`devices/catalogue-v2.json`, schema 2, 21 DACs from the user's "dac notes.txt" list): it is
+  **signed and PUBLISHED** on the public repo's `devices` release (verified: signature OK with the app key, 21
+  entries). Re-publish with `gh workflow run devices.yml -R 3nz0fred/squigmatch-src --ref beta`. It also runs
+  on push of the catalogue files to main/beta.
+- TRN Black Pearl: v1 = the user's unit, which reports "TTGK TE-C" (built-in, verified). v2 = the catalogue
+  entry, which has different electronics, the same 3302:43E8 id, and is matched by its "BLACK PEARL" product
+  string.
+- Hardware facts (2026-12-06):
+  - The KA15 and Melody pre-gain registers store whole dB only, truncating toward 0. They accept -30..+13
+    without clamping.
+  - Retro Nano over USB:
+    - The FiiO protocol works only on HID interface 3 (usage page 0xFF00); discovery now prefers 0xFF00.
+    - It never answers the pre-gain GET, so it is treated as having no pre-gain.
+    - Slot 160 is writable (verified write and read-back).
+    - Selecting 0-6, 8-11 and 160 sticks; 7 and 240 don't. It was on slot 8, meaning unknown; off=11 is
+      unconfirmed.
+- From the fact-check (devicePEQ + Contour PROTOCOL.md):
+  - JIEZI uses report 7, off 240.
+  - JA11 uses user slot 3, off 4, with a +12 dB pre-gain offset quirk.
+  - JM12 and AD1: 5 bands, no pre-gain, ×0.5 frequency; AD1 is KT Micro, not WalkPlay.
+  - CHU II: shelves ±6 at Q 0.7-1, 10 Hz.
+  - Protocol Max: ±12, pre-gain -30..0, LP/HP.
+  - Allegro ×0.5 (the sources conflict; went with the measurement).
+  - Micro and Echo-A: HS emulated as LS plus pre-gain (quirk `hs_via_ls_preamp`). Untested on hardware, and
+    the fitter doesn't know about it (a write with an HS boost is refused unless the pre-gain allows it).
+- Bluetooth EQ (Retro Nano GAIA v1 BLE, BTR17 GAIA v3 SPP) works on Windows hardware. Android Bluetooth and
+  the TE-C fix are NOT yet tested on a phone.
 
 ## Also still open
 - The sticky header can't show the subsection inside Fit ("2 Fit · More options").
