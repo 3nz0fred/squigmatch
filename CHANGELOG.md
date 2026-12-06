@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.5] - 2026-12-06
+
 ### Changed
 - SquigMatch is now freeware: free to use and to share unchanged; the source is no longer published. Releases (exes, installer, APK) stay on the public GitHub page. Versions up to 9.1.0-beta.4 remain under the MIT License. The single-file SquigMatch.py is no longer published.
 
@@ -683,6 +685,7 @@ First version.
   impulse (.wav).
 
 [Unreleased]: https://github.com/3nz0fred/squigmatch/releases
+[9.1.0-beta.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.5
 [9.1.0-beta.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.4
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
 [9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
