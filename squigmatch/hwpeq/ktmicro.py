@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 
 from ..devices import DeviceProfile
-from . import catalogue
+from . import catalogue, devspec
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -108,6 +108,7 @@ class Model:
     tokens: tuple = ()               # upper-case words of the product name this variant needs
     blocked: str = ""                # non-empty: listed but not written to, with this reason
     note: str = ""
+    spec: object = None              # schema 2: the devspec.Spec (limits, filter types, quirks such as freq_scale)
 
     def band_regs(self, i: int) -> tuple[int, int]:
         if self.regs is not None:
@@ -152,10 +153,37 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
     profile = DeviceProfile(m.name, max_bands=m.bands, gain_min=m.gain[0], gain_max=m.gain[1], q_min=m.q[0],
                             q_max=m.q[1], fc_min=20.0, fc_max=20000.0, shelves="LSC" in m.types, fc_step=1.0,
                             gain_step=0.1, q_step=0.01, verified=m.verified, note=note)
-    return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
+    info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types,
                       slots=(Slot(SLOT_ON, "Custom", True),), disabled_slot=SLOT_OFF, pregain_range=m.pregain,
                       note=note, params={"model": m, "pregain_step": 1.0})
+    return devspec.apply(info, m.spec) if m.spec is not None else info
+
+
+def from_spec(spec, entry: dict) -> Model:
+    """A schema-2 entry as a Model. The frequency compensation of the older chips is the `freq_scale` quirk
+    (0.5 = v1's compensate2x); the register layout comes from the entry. ValueError when it isn't valid."""
+    devspec.require_types(spec, TYPE_CODES)
+    bands = spec.bands
+    if bands > 10:
+        raise ValueError("ktmicro holds at most 10 bands")
+    base = catalogue.get_int(entry, "base", 0, 255, BASE_REG)
+    regs = entry.get("regs")
+    if regs is None:
+        if base + 2 * bands > 256:
+            raise ValueError("'base' leaves no room for that many bands")
+    else:
+        if (not isinstance(regs, list) or len(regs) != bands
+                or not all(isinstance(r, list) and len(r) == 2 and all(catalogue._is_int(x) and 0 <= x <= 255 for x in r)
+                           for r in regs)):
+            raise ValueError("'regs' must be one [reg, reg] pair per band, each 0-255, or null")
+        regs = tuple((r[0], r[1]) for r in regs)
+    pregain_reg = catalogue.get_bool(entry, "pregain_reg", False)
+    if pregain_reg and spec.quirks.get("no_preamp"):
+        raise ValueError("'pregain_reg' and the no_preamp quirk contradict each other")
+    return Model(spec.name, (spec.pid,), bands=bands, types=tuple(spec.filters), gain=spec.gain, q=spec.q, regs=regs,
+                 base=base, pregain_reg=pregain_reg, pregain=spec.preamp, verified=spec.verified, tokens=spec.tokens,
+                 note=spec.note, spec=spec)
 
 
 def from_catalogue(entry: dict) -> Model:
@@ -251,8 +279,9 @@ class KtMicroDriver(Driver):
             gf_reg, qt_reg = m.band_regs(i)
             gain, fc = decode_gain_freq(self._read_reg(gf_reg, f"band {i + 1}"), m.compensate2x)
             q, type_ = decode_q_type(self._read_reg(qt_reg, f"band {i + 1}"))
-            bands.append(HwBand(type_, fc, gain, q))
-        while bands and bands[-1] == pad_band():
+            bands.append(devspec.decode_band(self.info, HwBand(type_, fc, gain, q)))
+        pad = devspec.decode_band(self.info, devspec.encode_band(self.info, pad_band()))
+        while bands and bands[-1] == pad:
             bands.pop()
         pregain = 0.0
         if m.pregain_reg:
@@ -262,22 +291,10 @@ class KtMicroDriver(Driver):
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
-        info, p = self.info, self.info.profile
+        info = self.info
         if slot != SLOT_ON:
             raise DeviceUnsupported(f"{info.model} has one slot ({SLOT_ON}, Custom); slot {slot} can't be written.")
-        if len(eq.bands) > p.max_bands:
-            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
-        for i, b in enumerate(eq.bands, 1):
-            if b.type not in info.types:
-                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store "
-                                        f"(it takes {', '.join(info.types)}).")
-            for what, v, lo, hi in (("gain", b.gain, p.gain_min, p.gain_max), ("Q", b.q, p.q_min, p.q_max),
-                                    ("frequency", b.fc, p.fc_min, p.fc_max)):
-                if not lo - 1e-9 <= v <= hi + 1e-9:
-                    raise DeviceUnsupported(f"Band {i}'s {what} {v:g} is outside {info.model}'s {lo:g}..{hi:g}.")
-        lo, hi = info.pregain_range
-        if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
-            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
+        devspec.check_limits(info, eq)
 
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
@@ -285,6 +302,7 @@ class KtMicroDriver(Driver):
         bands = list(eq.bands) + [pad_band()] * (m.bands - len(eq.bands))
         packets = []
         for i, b in enumerate(bands):
+            b = devspec.encode_band(self.info, b)   # quirks: freq_scale, shelf/peak Q ...
             gf_reg, qt_reg = m.band_regs(i)
             gain = b.gain if b.enabled else 0.0  # a disabled band is sent as 0 dB
             packets.append(packet(gf_reg, OP_WRITE, encode_gain_freq(gain, b.fc, m.compensate2x)))
@@ -292,8 +310,11 @@ class KtMicroDriver(Driver):
         if m.pregain_reg:
             packets.append(packet(REG_PREGAIN, OP_WRITE, bytes([_clamp_int(eq.pregain, -128, 127) & 0xFF])))
         self._drain()
+        pace = devspec.pacing_s(self.info)
         for pkt in packets:  # no ACK is waited for; service.write_with_backup verifies by reading back
             self._send(pkt)
+            if pace:
+                self._sleep(pace)
         self._send(commit_packet())
         self._sleep(WAIT_COMMIT)
         self.select_slot(slot)
