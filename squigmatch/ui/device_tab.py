@@ -52,7 +52,6 @@ DUMP_TIP = ("Collects what is needed to add this device (USB ids, HID report des
             "written, saved or reset.")
 
 
-@functools.lru_cache(maxsize=1)
 def open_device(cand):
     """The transport of a listed device: Bluetooth (a candidate with a "bt:" path) or USB HID."""
     from ..hwpeq import bt_windows
@@ -70,6 +69,7 @@ def ids_text(info) -> str:
     return "Bluetooth" if is_bluetooth(info) else f"{info.vid:04X}:{info.pid:04X}"
 
 
+@functools.lru_cache(maxsize=1)
 def hid_installed() -> bool:
     """Whether hidapi is importable. Looked up once: the search costs ~3 ms and _sync asks on every click."""
     return importlib.util.find_spec("hid") is not None

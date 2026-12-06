@@ -468,3 +468,17 @@ class DeviceTabTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenDeviceTests(unittest.TestCase):
+    def test_every_operation_opens_a_fresh_transport(self):
+        # Regression: the lru_cache of hid_installed had slid onto open_device, so the second operation on a
+        # device got the transport the first one had already closed.
+        from unittest import mock
+        from squigmatch.hwpeq.discovery import UsbCandidate
+        from squigmatch.ui import device_tab
+        cand = UsbCandidate(0x2972, 0x0104, "FiiO KA15", "FiiO", "", "path", 0, 0xFF00)
+        with mock.patch.object(device_tab, "HidapiTransport", side_effect=lambda path: object()):
+            self.assertIsNot(device_tab.open_device(cand), device_tab.open_device(cand))
+        self.assertFalse(hasattr(device_tab.open_device, "cache_info"))
+        self.assertTrue(hasattr(device_tab.hid_installed, "cache_info"))
