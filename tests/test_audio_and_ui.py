@@ -70,7 +70,8 @@ def _run_qt_script(body: str, **env):
             "sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body))
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
                           encoding="utf-8", errors="replace",
-                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", **env})
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8",
+                               "SQUIGMATCH_EXIT_DEBUG": "1", **env})
 
 
 class QtSafetyTests(unittest.TestCase):

@@ -30,7 +30,12 @@ _exit_hook_registered = False
 def end_all_tasks(wait_ms: int = 1500) -> None:
     """Stop every worker thread that is still running, ending any that ignore the request. Destroying a running
     QThread (what happens to them when the interpreter exits) aborts the process under PySide6."""
+    import os
+    import sys
+    debug = os.environ.get("SQUIGMATCH_EXIT_DEBUG") == "1"
+    say = (lambda m: print(f"[exit] {m}", file=sys.stderr, flush=True)) if debug else (lambda m: None)
     tasks = [t for t in list(_live) if t.isRunning()]
+    say(f"end_all_tasks: {len(tasks)} running of {len(_live)} known")
     for t in tasks:
         t.request_stop()
     deadline = time.monotonic() + wait_ms / 1000.0
@@ -38,8 +43,10 @@ def end_all_tasks(wait_ms: int = 1500) -> None:
         t.wait(max(0, int((deadline - time.monotonic()) * 1000)))
     for t in tasks:
         if t.isRunning():
+            say(f"terminating {getattr(t.fn, '__qualname__', t.fn)!r}")
             t.terminate()
-            t.wait(1000)
+            ok = t.wait(1000)
+            say(f"  terminated: {ok}, still running: {t.isRunning()}")
 
 
 class Task(QThread):
