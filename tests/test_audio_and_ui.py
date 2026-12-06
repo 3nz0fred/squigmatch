@@ -64,7 +64,10 @@ class AudioEngineTests(unittest.TestCase):
 
 
 def _run_qt_script(body: str, **env):
-    code = "import sys; sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body)
+    # A hang prints every thread's stack (stderr) and ends the script before the 180 s timeout, so a stuck test
+    # says where it is stuck instead of just timing out.
+    code = ("import sys, faulthandler; faulthandler.dump_traceback_later(150, exit=True)\n"
+            "sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body))
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
                           encoding="utf-8", errors="replace",
                           env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", **env})
