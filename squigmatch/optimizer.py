@@ -71,6 +71,9 @@ class OptimizerConfig:
     fs: float = dsp.FS_DEFAULT
     polish_iters: int = 60
     final_iters: int = 400
+    # A device whose shelves have their own limits (set by DeviceProfile.apply): (lo, hi), or None = like a peak.
+    shelf_gain_limit: tuple | None = None
+    shelf_q_limit: tuple | None = None
 
 
 @dataclass
@@ -113,6 +116,11 @@ def _q_range(cfg: OptimizerConfig):
 def shelf_q_range(cfg: OptimizerConfig):
     """Shelf Q: the usable shelf range, inside the config's own Q limits (a device's always win)."""
     q_lo, q_hi = _q_range(cfg)
+    if cfg.shelf_q_limit is not None:
+        q_lo, q_hi = max(q_lo, cfg.shelf_q_limit[0]), min(q_hi, cfg.shelf_q_limit[1])
+        if q_lo > q_hi:
+            q_lo = q_hi = min(max(cfg.shelf_q_limit[0], 1e-3), cfg.shelf_q_limit[1])
+        return q_lo, q_hi
     lo, hi = max(SHELF_Q[0], q_lo), min(SHELF_Q[1], q_hi)
     if lo > hi:  # the device can't do a well-behaved shelf: use its limit nearest to one
         lo = hi = min(max(SHELF_Q_START, q_lo), q_hi)
@@ -141,6 +149,8 @@ def max_out(cfg: OptimizerConfig) -> OptimizerConfig:
 def _bounds_for(code: int, cfg: OptimizerConfig):
     gain = (cfg.max_cut_db, cfg.max_boost_db)
     if code in (1, 2):
+        if cfg.shelf_gain_limit is not None:
+            gain = (max(gain[0], cfg.shelf_gain_limit[0]), min(gain[1], cfg.shelf_gain_limit[1]))
         q_lo, q_hi = shelf_q_range(cfg)
         q = (math.log10(q_lo), math.log10(q_hi))
         if code == 1:

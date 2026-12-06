@@ -196,7 +196,16 @@ class RejectTests(CatalogueCase):
 class RefreshTests(CatalogueCase):
     def served(self, raw, sig=None):
         sig = sign(raw) if sig is None else sig
-        return lambda url, limit: raw if url == catalogue.CATALOGUE_URL else sig.encode()
+
+        def fetch(url, limit):
+            if "catalogue-v2" in url:
+                raise OSError("404: schema 2 isn't published")   # these tests are about the schema-1 file
+            return raw if url == catalogue.CATALOGUE_URL else sig.encode()
+        return fetch
+
+    @staticmethod
+    def v1_calls(f) -> int:
+        return sum("catalogue-v2" not in c.args[0] for c in f.call_args_list)
 
     def refresh(self, raw, sig=None, force=True):
         with mock.patch.object(catalogue, "_fetch", side_effect=self.served(raw, sig)) as f:
@@ -237,15 +246,15 @@ class RefreshTests(CatalogueCase):
     def test_throttled_to_once_a_day_unless_forced(self):
         raw = doc([NEW])
         f = self.refresh(raw, force=False)
-        self.assertEqual(f.call_count, 2)           # catalogue + signature
+        self.assertEqual(self.v1_calls(f), 2)       # catalogue + signature
         f = self.refresh(raw, force=False)
         self.assertEqual(f.call_count, 0)
         f = self.refresh(raw, force=True)
-        self.assertEqual(f.call_count, 2)
+        self.assertEqual(self.v1_calls(f), 2)
         catalogue.reset()                           # the timestamp is kept on disk, so a restart is throttled too
         self.assertEqual(self.refresh(raw, force=False).call_count, 0)
         with mock.patch.object(catalogue.time, "time", return_value=__import__("time").time() + 25 * 3600):
-            self.assertEqual(self.refresh(raw, force=False).call_count, 2)
+            self.assertEqual(self.v1_calls(self.refresh(raw, force=False)), 2)
 
     def test_network_error_is_status_not_exception(self):
         with mock.patch.object(catalogue, "_fetch", side_effect=OSError("offline")):
