@@ -151,7 +151,7 @@ def test_bad_fiio_entries_are_skipped_with_a_reason(cat_dir, label, mutate, reas
     raw = doc2([good, bad])
     install(cat_dir, raw, True)
     st = catalogue.status()
-    assert (st["schema"], st["devices"], len(st["skipped"])) == (2, 1, 1), st
+    assert (catalogue.details()["schema"], st["devices"], len(st["skipped"])) == (2, 1, 1), st
     assert reason in st["skipped"][0], st["skipped"]
     assert identify(cand(0x2972, 0x0104, "FiiO KA15")).supported     # the good entry still loads
 
@@ -196,15 +196,15 @@ def test_file_level_rejections_for_schema_2(cat_dir):
 def test_v2_is_preferred_over_v1(cat_dir):
     install(cat_dir, doc1([V1_NEW], version=7), False)
     install(cat_dir, REPO_V2.read_bytes(), True)
-    st = catalogue.status()
-    assert (st["schema"], st["version"], st["devices"], st["error"], st["fallback"]) == (2, 1, 21, None, None)
+    st, det = catalogue.status(), catalogue.details()
+    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, 1, 21, None, None)
     assert not identify(cand(0x3302, 0x7777)).supported          # the v1-only entry isn't read
 
 
 def test_v1_alone_still_works(cat_dir):
     install(cat_dir, doc1([V1_NEW], version=4), False)
-    st = catalogue.status()
-    assert (st["schema"], st["version"], st["devices"], st["error"], st["fallback"]) == (1, 4, 1, None, None)
+    st, det = catalogue.status(), catalogue.details()
+    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (1, 4, 1, None, None)
     assert identify(cand(0x3302, 0x7777)).family == "walkplay"
 
 
@@ -224,9 +224,9 @@ def test_unusable_v2_falls_back_to_v1(cat_dir, what):
         install(cat_dir, doc2([], schema=1), True)
     else:
         install(cat_dir, raw, True, sign(raw, bytes(32)))
-    st = catalogue.status()
-    assert (st["schema"], st["version"], st["devices"], st["error"]) == (1, 4, 1, None)
-    assert st["fallback"], "the status says why v2 wasn't used"
+    st, det = catalogue.status(), catalogue.details()
+    assert (det["schema"], st["version"], st["devices"], st["error"]) == (1, 4, 1, None)
+    assert det["fallback"], "the details say why v2 wasn't used"
     assert identify(cand(0x3302, 0x7777)).supported
 
 
@@ -239,11 +239,11 @@ def test_both_unusable_is_a_status_error_and_built_in(cat_dir):
     assert identify(cand(0x2972, 0x0104, "FiiO KA15")).model == "FiiO KA15"       # built-ins untouched
 
 
-def test_status_keeps_the_keys_android_reads(repo):
+def test_status_keeps_exactly_the_keys_the_apps_read(repo):
     st = catalogue.status()
-    for key in ("version", "source", "devices", "checked", "error", "skipped"):
-        assert key in st
+    assert set(st) == {"version", "source", "devices", "checked", "error", "skipped"}
     assert st["source"] == "downloaded"
+    assert catalogue.details()["planned"] == ["Moondrop Dawn Pro 2", "Moondrop FreeDSP Mini", "Moondrop DUSK-SP"]
 
 
 class Served:
@@ -267,18 +267,18 @@ def test_refresh_downloads_v2_and_keeps_v1_current(cat_dir, monkeypatch):
     served = Served(v2=REPO_V2.read_bytes(), v1=doc1([V1_NEW], version=3))
     monkeypatch.setattr(catalogue, "_fetch", served)
     st = catalogue.refresh(True)
-    assert (st["schema"], st["devices"], st["error"]) == (2, 21, None)
+    assert (catalogue.details()["schema"], st["devices"], st["error"]) == (2, 21, None)
     assert served.calls[0] == catalogue.CATALOGUE_V2_URL
     assert (cat_dir / catalogue.FILE_NAME_V2).exists() and (cat_dir / catalogue.SIG_NAME_V2).exists()
     assert (cat_dir / catalogue.FILE_NAME).exists()
     catalogue.reset()                       # survives a restart and is verified again
-    assert catalogue.status()["schema"] == 2
+    assert catalogue.details()["schema"] == 2
 
 
 def test_refresh_without_v2_published_uses_v1(cat_dir, monkeypatch):
     monkeypatch.setattr(catalogue, "_fetch", Served(v1=doc1([V1_NEW], version=3)))
     st = catalogue.refresh(True)
-    assert (st["schema"], st["version"], st["error"]) == (1, 3, None)
+    assert (catalogue.details()["schema"], st["version"], st["error"]) == (1, 3, None)
     assert not (cat_dir / catalogue.FILE_NAME_V2).exists()
 
 
@@ -287,7 +287,7 @@ def test_refresh_with_a_badly_signed_v2_keeps_the_v1(cat_dir, monkeypatch):
     monkeypatch.setattr(catalogue, "_fetch", Served(v2=raw, v1=doc1([V1_NEW], version=3),
                                                     v2_sig=sign(raw, bytes(32))))
     st = catalogue.refresh(True)
-    assert (st["schema"], st["version"], st["error"]) == (1, 3, None)
+    assert (catalogue.details()["schema"], st["version"], st["error"]) == (1, 3, None)
     assert not (cat_dir / catalogue.FILE_NAME_V2).exists()      # nothing unverified touches the disk
 
 

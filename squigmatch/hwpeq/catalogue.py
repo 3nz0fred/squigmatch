@@ -366,9 +366,8 @@ def _read_checked() -> float | None:
 
 
 def status() -> dict:
-    """{"version", "schema", "source", "devices", "checked", "error", "skipped", "fallback"}; see the module
-    docstring. "schema" is the format of the file in use (0 = none), "fallback" says why the schema-2 file wasn't
-    used when the schema-1 one is."""
+    """{"version", "source", "devices", "checked", "error", "skipped"}; see the module docstring. The keys are
+    the ones the desktop UI and the Android app read: new information goes in details(), not here."""
     with _lock:
         try:
             _load_cached()
@@ -377,10 +376,22 @@ def status() -> dict:
                             "fallback": None})
         checked = _net["checked"] or _read_checked()
         v = _loaded["version"]
-        return {"version": v, "schema": _loaded["schema"], "source": "downloaded" if v else "built-in",
-                "devices": len(_loaded["entries"]), "checked": _iso(checked),
-                "error": _net["error"] or _loaded["error"], "skipped": list(_loaded["skipped"][:MAX_STATUS_SKIPPED]),
-                "fallback": _loaded["fallback"]}
+        return {"version": v, "source": "downloaded" if v else "built-in", "devices": len(_loaded["entries"]),
+                "checked": _iso(checked), "error": _net["error"] or _loaded["error"],
+                "skipped": list(_loaded["skipped"][:MAX_STATUS_SKIPPED])}
+
+
+def details() -> dict:
+    """What status() leaves out: {"schema": the format of the file in use (0 = none, built-in only), "fallback": why
+    the schema-2 file wasn't used when the schema-1 one is (None otherwise), "planned": names of the devices that are
+    recognised but have no driver yet}."""
+    with _lock:
+        try:
+            _load_cached()
+        except Exception:  # noqa: BLE001
+            return {"schema": 0, "fallback": None, "planned": []}
+        return {"schema": _loaded["schema"], "fallback": _loaded["fallback"],
+                "planned": [e.spec.name for e in _loaded["entries"] if e.planned]}
 
 
 # ---------------------------------------------------------------------------------------------- download
