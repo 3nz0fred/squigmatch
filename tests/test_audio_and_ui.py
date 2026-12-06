@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -407,9 +408,39 @@ class ExitOrderTests(unittest.TestCase):
             t = tasks.Task(1, lambda: None)
             import concurrent.futures.thread as cft
             names = [getattr(getattr(f, "func", f), "__name__", "") for f in threading._threading_atexits]
-            assert "_python_exit" in names and "end_all_tasks" in names, names
-            assert names.index("end_all_tasks") > names.index("_python_exit"), names
+            assert "_python_exit" in names and "_exit_hook" in names, names
+            assert names.index("_exit_hook") > names.index("_python_exit"), names
             print("OK")
         """)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("OK", r.stdout)
+
+    def _stuck_tasks_script(self, tail: str):
+        return _run_qt_script(textwrap.dedent("""
+            import time
+            from concurrent.futures import ThreadPoolExecutor
+            from PySide6.QtCore import QCoreApplication
+            app = QCoreApplication([])
+            from squigmatch.ui import tasks
+            def asleep(progress, stopped):           # stuck in a call that never looks at the stop flag
+                time.sleep(60)
+            def pools(progress, stopped):            # keeps submitting to thread pools, like the index downloads
+                while True:
+                    with ThreadPoolExecutor(4) as ex:
+                        list(ex.map(lambda x: time.sleep(0.01), range(8)))
+            running = [tasks.Task(i, fn) for i, fn in enumerate((asleep, pools, pools))]
+            for t in running:
+                t.start()
+            time.sleep(0.5)
+            print("end of script", flush=True)
+        """) + tail)
+
+    def test_exit_with_stuck_tasks_is_quick_and_keeps_the_exit_code(self):
+        t0 = time.monotonic()
+        r = self._stuck_tasks_script("")
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("end of script", r.stdout)
+        self.assertLess(time.monotonic() - t0, 30)
+        r = self._stuck_tasks_script("\nraise SystemError('boom')\n")
+        self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+        self.assertIn("boom", r.stderr)

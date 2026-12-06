@@ -438,7 +438,10 @@ class PresetWindow(QDialog):
         if value in self._fetched:
             self._show(self._fetched[value])
             return
-        result = self._online_by_key[value]
+        result = self._online_by_key.get(value)
+        if result is None:   # a result from the previous search, selected while the list is being refilled
+            self._show(None)
+            return
         self._show(None, f"Downloading {result['label']}…")
         self._run("detail", lambda _report, _stop: online_presets.fetch(result),
                   lambda preset: self._fetch_done(value, preset))
