@@ -212,7 +212,9 @@ EXACT = {
     (0x3302, 0x43CC): (16, "CrinEar Protocol Max", True),
     (0x3302, 0x4367): (16, "Tanchjim Space Pro", True),
     (0x3302, 0x43E6): (16, "EPZ TP35 Pro", True),
-    (0x3302, 0x43E8): (16, "TTGK TE-C", True),   # devicePEQ scheme 16; probed and written on hardware 2026-12-05
+    (0x3302, 0x43E8): (16, "TRN Black Pearl v1 (TTGK TE-C)", True),   # scheme 16; probed and written on hardware 2026-12-05.
+    # The chip reports "TTGK TE-C"; TRN sells it as the Black Pearl. The v2 Black Pearl (different electronics,
+    # same id) is the catalogue entry matched by its "BLACK PEARL" product string.
     (0x3302, 0x4333): (16, "CS43198-SGM8262-TFT-BLE", True),
     (0x3302, 0x39C3): (18, "NiceHCK Octave", False),
     (None, 0x0883): (20, "WalkPlay (scheme 20)", False),
@@ -258,7 +260,7 @@ def from_spec(spec, entry: dict) -> CatalogueDevice:
         raise ValueError(f"unknown scheme {no}")
     devspec.require_types(spec, TYPE_CODES)
     # schema 2 allows tokens here: they tell apart WalkPlay products sharing one id (3302:43E8 is both the
-    # TTGK TE-C and the TRN Black Pearl). The id still has to match; tokens only narrow it.
+    # Black Pearl v1, which reports "TTGK TE-C", and the Black Pearl v2). The id still has to match; tokens narrow it.
     return CatalogueDevice(SCHEMES[no], spec.name, spec.verified, spec.note, spec)
 
 

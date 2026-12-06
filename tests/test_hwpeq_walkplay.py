@@ -347,7 +347,7 @@ def test_ttgk_te_c_is_a_scheme_16_device():
     c = UsbCandidate(vid=0x3302, pid=0x43E8, product="TE-C", manufacturer="TTGK Technology", serial="1",
                      path="", interface=0, usage_page=0x0C)
     i = walkplay.match(c)
-    assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TTGK TE-C", 10, ("PK", "LSC", "HSC"), 16)
+    assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TRN Black Pearl v1 (TTGK TE-C)", 10, ("PK", "LSC", "HSC"), 16)
 
 
 # ------------------------------------------------------------------ TE-C false "didn't answer (band 1)"
