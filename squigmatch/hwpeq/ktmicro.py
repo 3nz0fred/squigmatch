@@ -104,6 +104,10 @@ class Model:
     compensate2x: bool = False       # older chips store half the frequency
     pregain_reg: bool = False        # no internal pre-gain: write it to 0x66
     pregain: tuple = (0.0, 0.0)
+    shelf_gain: tuple | None = None  # shelves may have a narrower gain range than peaks (JM12: +-6 dB)
+    shelf_q: tuple | None = None     # and a narrower Q range (JM12: 0.7-1.0)
+    freq: tuple = (20.0, 20000.0)
+    vid: int | None = None           # None = KT_VID
     verified: bool = False           # real capture exists in devicePEQ
     tokens: tuple = ()               # upper-case words of the product name this variant needs
     blocked: str = ""                # non-empty: listed but not written to, with this reason
@@ -120,11 +124,19 @@ _UNCONFIRMED = "Band registers and filter types for this model haven't been conf
 
 # Order matters: a variant with tokens comes before the plain entry sharing its pid.
 MODELS = (
-    Model("JCally KT02H20", (0x0111,), bands=10, types=PK, pregain_reg=True, pregain=(-12.0, 0.0), verified=True,
-          tokens=("KT02H20",),
-          note="Ten peaking bands, no shelves. Pre-gain is written to register 0x66 (unconfirmed)."),
+    # JM12 (the chip reports KT02H20): five bands, no pre-gain register (0x66 is never written), shelves limited to
+    # +-6 dB and Q 0.7-1.0, and the frequency is stored halved. Its AD1 sibling (3302:20E3) speaks the same protocol.
+    Model("JCally JM12", (0x0111,), bands=5, types=SHELVES, q=(0.2, 10.0), shelf_gain=(-6.0, 6.0),
+          shelf_q=(0.7, 1.0), compensate2x=True, verified=True, tokens=("KT02H20",),
+          note="Five bands. Peaks go up to 12 dB, shelves up to 6 dB. It has no pre-gain."),
+    Model("Kiwi Ears AD1", (0x20E3,), bands=5, types=SHELVES, q=(0.2, 10.0), shelf_gain=(-6.0, 6.0),
+          shelf_q=(0.7, 1.0), compensate2x=True, vid=0x3302,
+          note="Five bands. Peaks go up to 12 dB, shelves up to 6 dB. It has no pre-gain."),
+    Model("Kiwi Ears Allegro Mini", (0x0111,), bands=5, types=PK, q=(0.1, 10.0), freq=(40.0, 20000.0),
+          compensate2x=True, tokens=("ALLEGRO MINI",), note="Five peaking bands. It has no pre-gain."),
     Model("KT Micro 0111 (Allegro / One DSP)", (0x0111,), verified=True),
-    Model("Chu2 DSP", (0x0113,), verified=True),
+    Model("Moondrop CHU II DSP", (0x0113,), bands=5, types=SHELVES, q=(0.1, 10.0), shelf_gain=(-6.0, 6.0),
+          shelf_q=(0.7, 1.0), freq=(10.0, 20000.0), verified=True, note="Five bands, no pre-gain."),
     Model("Tanchjim Bunny", (0x1112,), verified=True),
     Model("Tanchjim Fission", (0x1119,), verified=True),
     # Explicit tables: the research doc lists only four pairs of the table, so these two aren't written to yet.
@@ -139,7 +151,7 @@ MODELS = (
 
 def _find_model(c: UsbCandidate) -> Model | None:
     up = c.product.upper()
-    cands = [m for m in MODELS if c.pid in m.pids]
+    cands = [m for m in MODELS if c.pid in m.pids and (m.vid or KT_VID) == c.vid]
     for m in cands:
         if m.tokens and any(t in up or (t == "KT02H20" and "JCALLY" in up) for t in m.tokens):
             return m
@@ -151,8 +163,12 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
     if not m.verified and not m.blocked and note != _UNCONFIRMED:
         note = (note + " " if note else "") + _UNCONFIRMED
     profile = DeviceProfile(m.name, max_bands=m.bands, gain_min=m.gain[0], gain_max=m.gain[1], q_min=m.q[0],
-                            q_max=m.q[1], fc_min=20.0, fc_max=20000.0, shelves="LSC" in m.types, fc_step=1.0,
-                            gain_step=0.1, q_step=0.01, verified=m.verified, note=note)
+                            q_max=m.q[1], fc_min=m.freq[0], fc_max=m.freq[1], shelves="LSC" in m.types, fc_step=1.0,
+                            gain_step=0.1, q_step=0.01, verified=m.verified, note=note,
+                            shelf_gain_min=None if m.shelf_gain is None else m.shelf_gain[0],
+                            shelf_gain_max=None if m.shelf_gain is None else m.shelf_gain[1],
+                            shelf_q_min=None if m.shelf_q is None else m.shelf_q[0],
+                            shelf_q_max=None if m.shelf_q is None else m.shelf_q[1])
     info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types,
                       slots=(Slot(SLOT_ON, "Custom", True),), disabled_slot=SLOT_OFF, pregain_range=m.pregain,
@@ -214,9 +230,8 @@ def from_catalogue(entry: dict) -> Model:
 def match(c: UsbCandidate) -> DeviceInfo | None:
     """Registry hook: a KT Micro device from the catalogue or the table, or None when it isn't one."""
     m = catalogue.match(FAMILY, c)
-    if m is None and c.vid != KT_VID:
-        return None
-    m = m or _find_model(c)
+    if m is None:
+        m = _find_model(c)   # by (vid, pid): KT_VID unless the model names another vendor id
     if m is None:
         return None
     if m.blocked:

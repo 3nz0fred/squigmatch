@@ -71,7 +71,7 @@ def test_fit_pregain_limited_by_device_range_warns():
 
 def test_fit_pregain_is_headroom_only_for_cuts_and_never_positive():
     eq, _ = service.fit_for_device([PEQFilter("PK", 1000, -4, 1)], KA15)
-    assert -0.1 <= eq.pregain <= 0.0  # dsp.preamp_for keeps 0.1 dB of headroom
+    assert -1.0 <= eq.pregain <= 0.0  # the KA15 stores whole dB, so the 0.1 dB of headroom rounds down to -1
     assert service.fit_for_device([], KA15)[0].pregain == 0.0
 
 
@@ -153,7 +153,7 @@ def test_verify_tolerates_the_devices_rounding_step():
 
 def test_verify_notices_wrong_band_count_and_pregain():
     d, sim = driver()
-    sim.tamper = lambda eq: HwEq(eq.bands[:1], eq.pregain - 1)
+    sim.tamper = lambda eq: HwEq(eq.bands[:1], eq.pregain - 2)
     diffs = service.write_with_backup(d, KA15, NEW, 7)["diffs"]
     assert any("band count" in x for x in diffs) and any("pre-gain" in x for x in diffs)
 
