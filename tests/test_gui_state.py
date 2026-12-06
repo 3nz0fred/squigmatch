@@ -38,8 +38,8 @@ squig.download_measurement = fake_download
 
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QMessageBox, QFileDialog
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QFileDialog
 app = QApplication(sys.argv)
 ANSWER = {"q": QMessageBox.StandardButton.No}
 QMessageBox.question = staticmethod(lambda *a, **k: ANSWER["q"])

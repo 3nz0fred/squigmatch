@@ -7,26 +7,55 @@
 """
 from __future__ import annotations
 
+import atexit
 import itertools
 import threading
 import time
 import traceback
+import weakref
 
-from PyQt6.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
+from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from .errors import log_exception
 
 
+_live: "weakref.WeakSet[Task]" = weakref.WeakSet()
+_exit_hook_registered = False
+
+
+def end_all_tasks(wait_ms: int = 1500) -> None:
+    """Stop every worker thread that is still running, ending any that ignore the request. Destroying a running
+    QThread (what happens to them when the interpreter exits) aborts the process under PySide6."""
+    tasks = [t for t in list(_live) if t.isRunning()]
+    for t in tasks:
+        t.request_stop()
+    deadline = time.monotonic() + wait_ms / 1000.0
+    for t in tasks:
+        t.wait(max(0, int((deadline - time.monotonic()) * 1000)))
+    for t in tasks:
+        if t.isRunning():
+            t.terminate()
+            t.wait(1000)
+
+
 class Task(QThread):
-    done = pyqtSignal(int, object)
-    failed = pyqtSignal(int, str)
-    progress = pyqtSignal(int, object)
+    done = Signal(int, object)
+    failed = Signal(int, str)
+    progress = Signal(int, object)
 
     def __init__(self, req_id: int, fn):
         super().__init__()
         self.req_id = req_id
         self.fn = fn
         self._stop = threading.Event()
+        global _exit_hook_registered
+        if not _exit_hook_registered:
+            try:   # runs before concurrent.futures' own exit hook, so a task can't be left submitting to a dead pool
+                threading._register_atexit(end_all_tasks)
+            except AttributeError:
+                atexit.register(end_all_tasks)
+            _exit_hook_registered = True
+        _live.add(self)
 
     def request_stop(self):
         self._stop.set()
@@ -72,25 +101,25 @@ class TaskRunner(QObject):
             return entry
         return None
 
-    @pyqtSlot(int, object)
+    @Slot(int, object)
     def _on_done(self, rid, result):
         entry = self._current(rid)
         if entry is not None:
             _safe_call(entry[2], result)
 
-    @pyqtSlot(int, str)
+    @Slot(int, str)
     def _on_failed(self, rid, message):
         entry = self._current(rid)
         if entry is not None and entry[3] is not None:
             _safe_call(entry[3], message)
 
-    @pyqtSlot(int, object)
+    @Slot(int, object)
     def _on_progress(self, rid, info):
         entry = self._current(rid)
         if entry is not None and entry[4] is not None:
             _safe_call(entry[4], info)
 
-    @pyqtSlot()
+    @Slot()
     def _on_finished(self):
         task = self.sender()
         if isinstance(task, Task):
@@ -115,6 +144,12 @@ class TaskRunner(QObject):
         deadline = time.monotonic() + timeout_ms / 1000.0
         for task in tasks:
             task.wait(max(0, int((deadline - time.monotonic()) * 1000)))
+        # A thread stuck in a network call can't be asked to stop. Destroying a running QThread aborts the process
+        # under PySide6, so as the app is closing, end any such thread instead (nothing it did matters any more).
+        for task in tasks:
+            if task.isRunning():
+                task.terminate()
+                task.wait(1000)
 
 
 def _safe_call(fn, arg):
