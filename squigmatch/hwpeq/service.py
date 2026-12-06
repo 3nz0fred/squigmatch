@@ -89,8 +89,8 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
     fitted = p.quantize(filters)
     for i, (a, b) in enumerate(zip(filters, fitted), 1):
         for what, x, y, unit in (("gain", a.gain, b.gain, " dB"), ("Q", a.q, b.q, ""), ("frequency", a.fc, b.fc, " Hz")):
-            lo, hi = {"gain": (p.gain_min, p.gain_max), "Q": (p.q_min, p.q_max),
-                      "frequency": (p.fc_min, p.fc_max)}[what]
+            glo, ghi, qlo, qhi = p.limits(a.type)   # shelves may have their own gain / Q range
+            lo, hi = {"gain": (glo, ghi), "Q": (qlo, qhi), "frequency": (p.fc_min, p.fc_max)}[what]
             if not lo - 1e-9 <= x <= hi + 1e-9:
                 warnings.append(f"Band {i}: {what} {x:g}{unit} is outside {info.model}'s {lo:g}..{hi:g}{unit}; "
                                 f"using {y:g}{unit}.")
@@ -181,7 +181,8 @@ def _problems(filters, info: DeviceInfo) -> list[str]:
         if f.type not in info.types:
             out.append(f"Band {i} is a {TYPE_WORDS.get(f.type, f.type)} filter, which the {model} can't store.")
             continue
-        for what, v, lo, hi, unit in (("gain", f.gain, p.gain_min, p.gain_max, " dB"), ("Q", f.q, p.q_min, p.q_max, ""),
+        glo, ghi, qlo, qhi = p.limits(f.type)
+        for what, v, lo, hi, unit in (("gain", f.gain, glo, ghi, " dB"), ("Q", f.q, qlo, qhi, ""),
                                       ("frequency", f.fc, p.fc_min, p.fc_max, " Hz")):
             fmt = "+g" if what == "gain" else "g"
             if v > hi + 1e-9:

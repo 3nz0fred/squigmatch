@@ -26,7 +26,7 @@ import numpy as np
 
 from .. import dsp
 from ..devices import DeviceProfile
-from . import catalogue
+from . import catalogue, devspec
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -70,14 +70,15 @@ def _clamp_int(v: float, lo: int, hi: int) -> int:
     return max(lo, min(hi, int(round(v))))
 
 
-def biquad_ints(type_: str, fc: float, gain: float, q: float) -> bytes:
-    """The 20 biquad bytes: b0, b1, b2, -a1, -a2 divided by a0, x 2^30, int32 LE (RBJ cookbook at 96 kHz)."""
-    fc = min(max(fc, 1.0), FS / 2 - 1.0)
+def biquad_ints(type_: str, fc: float, gain: float, q: float, fs: float = FS) -> bytes:
+    """The 20 biquad bytes: b0, b1, b2, -a1, -a2 divided by a0, x 2^30, int32 LE (RBJ cookbook at `fs`, 96 kHz
+    unless the device's `fs_hz` quirk says otherwise: the Protocol Micro and Echo-A run at 93 750 Hz)."""
+    fc = min(max(fc, 1.0), fs / 2 - 1.0)
     q = max(q, 0.01)
     if type_ in DSP_CODES:
-        b0, b1, b2, a0, a1, a2 = (float(np.asarray(x)) for x in dsp.biquad_coeffs(fc, gain, q, DSP_CODES[type_], FS))
+        b0, b1, b2, a0, a1, a2 = (float(np.asarray(x)) for x in dsp.biquad_coeffs(fc, gain, q, DSP_CODES[type_], fs))
     else:
-        w0 = 2.0 * math.pi * fc / FS
+        w0 = 2.0 * math.pi * fc / fs
         cw, alpha = math.cos(w0), math.sin(w0) / (2.0 * q)
         a0, a1, a2 = 1.0 + alpha, -2.0 * cw, 1.0 - alpha
         if type_ == "LPQ":
@@ -89,10 +90,10 @@ def biquad_ints(type_: str, fc: float, gain: float, q: float) -> bytes:
                     for v in vals)
 
 
-def band_payload(idx: int, band: HwBand, slot: int = CUSTOM_SLOT) -> bytes:
+def band_payload(idx: int, band: HwBand, slot: int = CUSTOM_SLOT, fs: float = FS) -> bytes:
     """The 37-byte band write. A disabled band is sent as 0 dB: the old gain would stay active otherwise."""
     gain = band.gain if band.enabled else 0.0
-    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, band.fc, gain, band.q)
+    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, band.fc, gain, band.q, fs)
             + _clamp_int(band.fc, 0, 65535).to_bytes(2, "little")
             + _clamp_int(band.q * 256, 0, 65535).to_bytes(2, "little")
             + _clamp_int(gain * 256, -32768, 32767).to_bytes(2, "little", signed=True)
@@ -247,6 +248,18 @@ class CatalogueDevice:
     name: str
     verified: bool = False
     note: str = ""
+    spec: object = None   # schema 2: the devspec.Spec
+
+
+def from_spec(spec, entry: dict) -> CatalogueDevice:
+    """A schema-2 entry as a device: one of the built-in schemes (the encoding) with the entry's own limits."""
+    no = catalogue.get_int(entry, "scheme", 0, 255)
+    if no not in SCHEMES:
+        raise ValueError(f"unknown scheme {no}")
+    devspec.require_types(spec, TYPE_CODES)
+    if spec.tokens:
+        raise ValueError("'tokens' aren't used for walkplay")
+    return CatalogueDevice(SCHEMES[no], spec.name, spec.verified, spec.note, spec)
 
 
 def from_catalogue(entry: dict) -> CatalogueDevice:
@@ -264,8 +277,9 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     """Registry hook: a WalkPlay-chip device from the catalogue or the scheme table, or None when it isn't one."""
     extra = ""
     cat = catalogue.match(FAMILY, c)
+    spec = None
     if cat is not None:
-        sch, name, verified, extra = cat.scheme, cat.name, cat.verified, cat.note
+        sch, name, verified, extra, spec = cat.scheme, cat.name, cat.verified, cat.note, cat.spec
     else:
         if c.vid not in WALKPLAY_VIDS:
             return None
@@ -283,10 +297,11 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     profile = DeviceProfile(name, max_bands=sch.bands, gain_min=-10.0, gain_max=10.0, q_min=0.1, q_max=10.0,
                             fc_min=20.0, fc_max=20000.0, shelves="LSC" in sch.types, fc_step=1.0, gain_step=0.1,
                             q_step=0.01, verified=verified, note=note)
-    return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
+    info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=name, profile=profile, types=sch.types,
                       slots=(Slot(CUSTOM_SLOT, "Custom", True),), disabled_slot=None, pregain_range=(lo, hi),
                       note=note, params={"scheme": sch.no, "probe_max": sch.probe_max, "pregain_step": 1.0})
+    return devspec.apply(info, spec) if spec is not None else info
 
 
 # ---------------------------------------------------------------------------------------------- driver
@@ -297,6 +312,7 @@ class WalkPlayDriver(Driver):
         self._timeout_ms = timeout_ms
         self._got: dict = {}
         self._count: int | None = None   # real band count once known
+        self._fs = float(devspec.quirks_of(info).get("fs_hz", FS))
 
     # -- plumbing
     def _send(self, payload: bytes) -> None:
@@ -379,40 +395,45 @@ class WalkPlayDriver(Driver):
         bands = [HwBand(CODE_TYPES[r.type_code], float(r.fc), r.gain, r.q) for r in raws]
         while bands and _is_pad(len(bands) - 1, bands[-1]):
             bands.pop()
+        bands = [devspec.decode_band(self.info, b) for b in bands]
         self._send(pregain_read_payload())
         d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain")
         return HwEq(tuple(bands), parse_pregain(d))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
-        info, p = self.info, self.info.profile
+        info = self.info
         if slot != CUSTOM_SLOT:
             raise DeviceUnsupported(f"{info.model} has one slot ({CUSTOM_SLOT}, Custom); slot {slot} can't be written.")
-        if len(eq.bands) > p.max_bands:
-            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
-        for i, b in enumerate(eq.bands, 1):
-            if b.type not in info.types:
-                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store "
-                                        f"(it takes {', '.join(info.types)}).")
-            for what, v, lo, hi in (("gain", b.gain, p.gain_min, p.gain_max), ("Q", b.q, p.q_min, p.q_max),
-                                    ("frequency", b.fc, p.fc_min, p.fc_max)):
-                if not lo - 1e-9 <= v <= hi + 1e-9:
-                    raise DeviceUnsupported(f"Band {i}'s {what} {v:g} is outside {info.model}'s {lo:g}..{hi:g}.")
-        lo, hi = info.pregain_range
-        if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
-            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
+        devspec.check_limits(info, eq)
+
+    def _read_pregain(self) -> float:
+        self._drain()
+        self._send(pregain_read_payload())
+        return parse_pregain(_reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain"))
+
+    def _pace(self) -> None:
+        self._sleep(max(WAIT_WRITE, devspec.pacing_s(self.info)))
 
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
+        if devspec.quirks_of(self.info).get("preamp_read_only"):
+            now = self._read_pregain()
+            if abs(now - eq.pregain) > 0.5:
+                raise DeviceUnsupported(f"{self.info.model}'s pre-gain can't be changed (it is {now:g} dB), so a "
+                                        f"profile with a pre-gain of {eq.pregain:g} dB can't be sent. Set the "
+                                        f"pre-gain to {now:g} dB, or use cuts instead of boosts.")
         count = max(self.band_count(), len(eq.bands))
-        bands = list(eq.bands) + [pad_band(i) for i in range(len(eq.bands), count)]
-        packets = [band_payload(i, b) for i, b in enumerate(bands)]  # encode everything before sending anything
+        wire = [devspec.encode_band(self.info, b) for b in eq.bands]
+        bands = wire + [pad_band(i) for i in range(len(eq.bands), count)]
+        packets = [band_payload(i, b, fs=self._fs) for i, b in enumerate(bands)]  # encode everything before sending
         self._drain()
         for pkt in packets:
             self._send(pkt)
-            self._sleep(WAIT_WRITE)
+            self._pace()
         self._sleep(WAIT_BANDS)
-        self._send(pregain_payload(eq.pregain))
+        if devspec.preamp_writable(self.info):
+            self._send(pregain_payload(eq.pregain))
         self._send(TEMP_WRITE_PAYLOAD)
         self._sleep(WAIT_APPLY)
         self._send(FLASH_PAYLOAD)
