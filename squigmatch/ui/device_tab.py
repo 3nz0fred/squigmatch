@@ -18,9 +18,9 @@ from datetime import datetime
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QPointF, QRectF, QSize, QTimer, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QPointF, QRectF, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMenu,
     QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedLayout, QStackedWidget, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
@@ -276,11 +276,11 @@ class SlotThumb(QWidget):
 class SlotCard(QFrame):
     """One slot: number badge, name, ACTIVE / SHOWN chips, a thumbnail of its curve and COMPARE / ACTIVATE / PASTE."""
 
-    clicked = pyqtSignal(int)
-    compare_toggled = pyqtSignal(int, bool)
-    activate_clicked = pyqtSignal(int)
-    paste_clicked = pyqtSignal(int)
-    rename_requested = pyqtSignal(int)
+    clicked = Signal(int)
+    compare_toggled = Signal(int, bool)
+    activate_clicked = Signal(int)
+    paste_clicked = Signal(int)
+    rename_requested = Signal(int)
 
     def __init__(self, slot_id: int, number: str, name: str, eq: HwEq | None, *, active: bool, selected: bool,
                  compared: bool, writable: bool, can_activate: bool, can_paste: bool, parent=None):
@@ -390,7 +390,7 @@ class SlotCard(QFrame):
 class LegendChip(QFrame):
     """A coloured entry of the graph legend; `removed` fires from its x (compared slots only)."""
 
-    removed = pyqtSignal()
+    removed = Signal()
 
     def __init__(self, text: str, colour: str, dashed: bool = False, removable: bool = False, parent=None):
         super().__init__(parent)

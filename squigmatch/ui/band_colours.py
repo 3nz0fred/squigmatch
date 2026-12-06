@@ -6,9 +6,9 @@ the scheme really changes; the editor then computes the band colours once (never
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (
     QColorDialog, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QMenu, QMessageBox, QToolButton,
     QVBoxLayout, QWidget,
 )
@@ -47,7 +47,7 @@ def gradient_icon(stops, w: int = 44, h: int = 14) -> QIcon:
 class Swatch(QWidget):
     """One clickable colour stop."""
 
-    clicked = pyqtSignal()
+    clicked = Signal()
 
     def __init__(self, colour: str, parent=None):
         super().__init__(parent)
@@ -184,7 +184,7 @@ class SwatchDialog(QDialog):
 class ColourSchemePicker(QWidget):
     """[scheme ▾] [⋯]: the scheme drop-down and the menu with Custom colours…, Save colours… and Delete."""
 
-    changed = pyqtSignal()   # the stops changed: read `stops`
+    changed = Signal()   # the stops changed: read `stops`
 
     def __init__(self, parent=None):
         super().__init__(parent)

@@ -5,8 +5,8 @@ compared curves. The tilt is squig.link's Preference Adjustments (tilt dB/oct, b
 to references and to compared target curves; the formulas are in compare.py (tilt_response_db)."""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
     QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout,
     QWidget,
 )
@@ -72,8 +72,8 @@ class RefRow(QWidget):
 class TiltPanel(QFrame):
     """Four sliders with number boxes and Reset. Emits `changed(dict)` with the changed field(s) only."""
 
-    changed = pyqtSignal(dict)
-    reset = pyqtSignal()
+    changed = Signal(dict)
+    reset = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)

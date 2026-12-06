@@ -20,7 +20,7 @@ def main(argv=None) -> int:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SquigMatch.App")
         except (AttributeError, OSError):
             pass
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     from .icon import app_icon
 
     app = QApplication(sys.argv)
@@ -31,7 +31,10 @@ def main(argv=None) -> int:
         from .main_window import MainWindow
         return _self_test(app, MainWindow(), report_path)
     win = _start_with_loading_window(app)
-    return app.exec()
+    code = app.exec()
+    from .main_window import destroy_windows
+    destroy_windows()   # PySide6 can crash at exit if widgets outlive the QApplication
+    return code
 
 
 def _close_splash() -> None:

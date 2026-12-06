@@ -1,4 +1,4 @@
-"""Crash-proofing. PyQt6 aborts the whole process on an unhandled exception in a slot
+"""Crash-proofing. PySide6 aborts the whole process on an unhandled exception in a slot
 (on Windows: exit code 0xC0000409, no traceback). These hooks log and show it instead."""
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def log_exception(exc_type, exc, tb):
 
 def show_error(title: str, message: str):
     try:
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication, QMessageBox
         if isinstance(QApplication.instance(), QApplication):  # widgets need a QApplication, not QCoreApplication
             QMessageBox.critical(QApplication.activeWindow(), title, message)
     except Exception:  # noqa: BLE001 - the error dialog itself must never raise

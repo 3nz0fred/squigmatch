@@ -24,7 +24,7 @@ response into a target's, using any squig.link database or your own measurement 
     python SquigMatch.py                    open the app
     python SquigMatch.py match "A" "B"      command line (python SquigMatch.py --help)
 
-Needs Python 3.10+ and:  pip install numpy scipy requests PyQt6 pyqtgraph sounddevice soundfile
+Needs Python 3.10+ and:  pip install numpy scipy requests PySide6 pyqtgraph sounddevice soundfile
 (sounddevice/soundfile are only needed for the listening panel). Rename to SquigMatch.pyw to start
 the app without a console window.
 
@@ -72,7 +72,7 @@ class _EmbeddedImporter(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
 sys.meta_path.insert(0, _EmbeddedImporter())
 
-_REQUIRED = {{"numpy": "numpy", "scipy": "scipy", "requests": "requests", "PyQt6": "PyQt6", "pyqtgraph": "pyqtgraph"}}
+_REQUIRED = {{"numpy": "numpy", "scipy": "scipy", "requests": "requests", "PySide6": "PySide6", "pyqtgraph": "pyqtgraph"}}
 
 
 def _missing_dependencies():

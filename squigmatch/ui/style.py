@@ -243,7 +243,7 @@ def apply(app, theme: str | None = None) -> None:
 
     `theme` (optional) is passed to set_theme first. Applying a second time does nothing.
     """
-    from PyQt6.QtGui import QColor, QFont, QPalette
+    from PySide6.QtGui import QColor, QFont, QPalette
 
     if getattr(app, "_squigmatch_styled", False):
         return
