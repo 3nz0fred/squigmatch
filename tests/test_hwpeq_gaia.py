@@ -246,6 +246,26 @@ def test_gaia1_status_6_is_the_audio_message():
         assert type(e.value) is DeviceError
 
 
+def test_gaia1_waits_for_the_dsp_to_wake_before_giving_up():
+    """Right after the silent stream starts the DSP still answers 6 for a moment (seen on the real Retro Nano):
+    the driver keeps asking for up to DSP_WAKE_S, then answers normally."""
+    answers = {"n": 0}
+
+    def wake_after_three(r, p):
+        answers["n"] += 1
+        status = 6 if answers["n"] <= 3 else 0
+        return [(0, bytes([0, 0x0A, p[2] | 0x80, p[3], status]) + (b"" if status == 0 else b""))]
+    slept = []
+    drv = gaia1.GaiaV1Driver(RETRO, FakeTransport(wake_after_three), sleep=slept.append, timeout_ms=1)
+    assert drv.read_slot() == 1
+    assert answers["n"] == 4 and len(slept) == 3
+
+
+def test_gaia1_profile_q_range_matches_the_dsp():
+    p = gaia1.make_profile()
+    assert (p.q_min, p.q_max) == (0.25, 8.0)    # the Retro Nano refuses Q outside 0.25..8
+
+
 def test_gaia1_other_statuses():
     def answer(status):
         return lambda r, p: [(0, bytes([0, 0x0A, p[2] | 0x80, p[3], status]))]
