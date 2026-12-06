@@ -8,6 +8,10 @@
 from __future__ import annotations
 
 import atexit
+# Imported here, before end_all_tasks is registered: threading runs its exit hooks newest first, so
+# concurrent.futures' own hook (which joins the pool threads) must be registered BEFORE ours, or it runs first and
+# deadlocks against tasks still submitting work to a pool (seen on CI: Python hung at exit mid-download).
+import concurrent.futures.thread  # noqa: F401
 import itertools
 import threading
 import time

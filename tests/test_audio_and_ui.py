@@ -392,3 +392,23 @@ class GuiIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitOrderTests(unittest.TestCase):
+    def test_tasks_are_stopped_before_the_thread_pools_are_joined(self):
+        # threading runs its exit hooks newest first: end_all_tasks must come after concurrent.futures' hook in the
+        # list, or the pools are joined while tasks still submit to them and Python hangs at exit.
+        r = _run_qt_script("""
+            import threading
+            from PySide6.QtCore import QCoreApplication
+            app = QCoreApplication([])
+            from squigmatch.ui import tasks
+            t = tasks.Task(1, lambda: None)
+            import concurrent.futures.thread as cft
+            names = [getattr(getattr(f, "func", f), "__name__", "") for f in threading._threading_atexits]
+            assert "_python_exit" in names and "end_all_tasks" in names, names
+            assert names.index("end_all_tasks") > names.index("_python_exit"), names
+            print("OK")
+        """)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout)
