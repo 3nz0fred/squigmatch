@@ -34,6 +34,8 @@ def main(argv=None) -> int:
     code = app.exec()
     from .main_window import destroy_windows
     destroy_windows()   # PySide6 can crash at exit if widgets outlive the QApplication
+    from . import tasks
+    tasks.exit_code = code   # kept if the exit hook has to end the process around a stuck download
     return code
 
 

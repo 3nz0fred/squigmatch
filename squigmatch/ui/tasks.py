@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import atexit
-# Imported here, before end_all_tasks is registered: threading runs its exit hooks newest first, so
+# Imported here, before _exit_hook is registered: threading runs its exit hooks newest first, so
 # concurrent.futures' own hook (which joins the pool threads) must be registered BEFORE ours, or it runs first and
 # deadlocks against tasks still submitting work to a pool (seen on CI: Python hung at exit mid-download).
 import concurrent.futures.thread  # noqa: F401
@@ -24,29 +24,81 @@ from .errors import log_exception
 
 
 _live: "weakref.WeakSet[Task]" = weakref.WeakSet()
+# Tasks still running when their runner shut down. Held here so a running QThread is never destroyed (that aborts the
+# process under PySide6); they end on their own, or the process exit hook below ends the process around them.
+_abandoned: "set[Task]" = set()
 _exit_hook_registered = False
+exit_code: int | None = None   # set by the app's main() so a hard exit keeps the real exit code
 
 
-def end_all_tasks(wait_ms: int = 1500) -> None:
-    """Stop every worker thread that is still running, ending any that ignore the request. Destroying a running
-    QThread (what happens to them when the interpreter exits) aborts the process under PySide6."""
+def _say(msg: str) -> None:
     import os
     import sys
-    debug = os.environ.get("SQUIGMATCH_EXIT_DEBUG") == "1"
-    say = (lambda m: print(f"[exit] {m}", file=sys.stderr, flush=True)) if debug else (lambda m: None)
+    if os.environ.get("SQUIGMATCH_EXIT_DEBUG") == "1":
+        print(f"[exit] {msg}", file=sys.stderr, flush=True)
+
+
+def end_all_tasks(wait_ms: int = 1500) -> list:
+    """Ask every running task to stop and wait for them (one shared deadline). Returns the ones still running.
+
+    Threads are never killed: a thread killed while it holds one of Python's locks (a thread pool's, the import
+    lock...) leaves it held forever, which hung or crashed the process at exit (seen on CI). A task stuck in a
+    network call is left to finish; at process exit, _exit_hook ends the process around it."""
     tasks = [t for t in list(_live) if t.isRunning()]
-    say(f"end_all_tasks: {len(tasks)} running of {len(_live)} known")
     for t in tasks:
         t.request_stop()
     deadline = time.monotonic() + wait_ms / 1000.0
     for t in tasks:
         t.wait(max(0, int((deadline - time.monotonic()) * 1000)))
-    for t in tasks:
-        if t.isRunning():
-            say(f"terminating {getattr(t.fn, '__qualname__', t.fn)!r}")
-            t.terminate()
-            ok = t.wait(1000)
-            say(f"  terminated: {ok}, still running: {t.isRunning()}")
+    stuck = [t for t in tasks if t.isRunning()]
+    _abandoned.update(stuck)
+    _say(f"end_all_tasks: {len(tasks)} running, {len(stuck)} still running after {wait_ms} ms")
+    return stuck
+
+
+def _died_at_top_level() -> bool:
+    """True when the main script ended with an uncaught exception (Python then exits with code 1). sys.last_* alone
+    can't tell: PySide also sets them for an exception in a slot, which the app logs and survives. The outermost
+    frame of the traceback says which: module level of __main__ for the script, a function for a slot."""
+    import sys
+    tb = getattr(sys, "last_traceback", None)
+    if tb is None:
+        return False
+    frame = tb.tb_frame
+    return frame.f_code.co_name == "<module>" and frame.f_globals.get("__name__") == "__main__"
+
+
+def _exit_hook() -> None:
+    """Runs at interpreter exit, before Python joins its thread pools (threading exit hooks run newest first; see
+    the import above). With tasks still running, the normal shutdown would deadlock against them (a task holding
+    a thread pool's lock) or crash (a QThread running Python while the interpreter is torn down). So in that case
+    the process ends now, with its exit code, after flushing logs and output. The other exit handlers are skipped
+    on purpose: PySide's own destroys the QApplication, which Qt aborts on while QThreads still run. Windows are
+    already closed and settings saved by then (app.main calls destroy_windows after the event loop)."""
+    stuck = end_all_tasks()
+    if not stuck:
+        return
+    import logging
+    import os
+    import sys
+    code = exit_code if exit_code is not None else (1 if _died_at_top_level() else 0)
+    _say(f"{len(stuck)} task(s) still running at exit: ending the process (code {code})")
+    try:
+        logging.shutdown()
+    finally:
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except Exception:  # noqa: BLE001
+                pass
+        if sys.platform == "win32":
+            # os._exit still runs every DLL's detach code (ExitProcess), and Qt's crashes while one of its threads
+            # is mid-call (0xC0000005). TerminateProcess ends the process without it. Output is flushed above.
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.TerminateProcess(ctypes.c_void_p(k32.GetCurrentProcess()), code)
+        os._exit(code)
 
 
 class Task(QThread):
@@ -62,9 +114,9 @@ class Task(QThread):
         global _exit_hook_registered
         if not _exit_hook_registered:
             try:   # runs before concurrent.futures' own exit hook, so a task can't be left submitting to a dead pool
-                threading._register_atexit(end_all_tasks)
+                threading._register_atexit(_exit_hook)
             except AttributeError:
-                atexit.register(end_all_tasks)
+                atexit.register(_exit_hook)
             _exit_hook_registered = True
         _live.add(self)
 
@@ -155,12 +207,10 @@ class TaskRunner(QObject):
         deadline = time.monotonic() + timeout_ms / 1000.0
         for task in tasks:
             task.wait(max(0, int((deadline - time.monotonic()) * 1000)))
-        # A thread stuck in a network call can't be asked to stop. Destroying a running QThread aborts the process
-        # under PySide6, so as the app is closing, end any such thread instead (nothing it did matters any more).
-        for task in tasks:
-            if task.isRunning():
-                task.terminate()
-                task.wait(1000)
+        # A thread stuck in a network call can't be asked to stop, and killing it can leave a Python lock held
+        # forever. Keep it referenced (destroying a running QThread aborts the process under PySide6) and let it
+        # finish; at process exit, tasks._exit_hook ends the process around it.
+        _abandoned.update(task for task in tasks if task.isRunning())
 
 
 def _safe_call(fn, arg):

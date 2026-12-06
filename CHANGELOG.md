@@ -17,6 +17,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ### Changed
 - SquigMatch is now freeware: free to use and to share unchanged; the source is no longer published. Releases (exes, installer, APK) stay on the public GitHub page. Versions up to 9.1.0-beta.4 remain under the MIT License. The single-file SquigMatch.py is no longer published.
 
+### Fixed
+- Windows: closing SquigMatch while it was still downloading (for example the squig.link index at start-up) could hang or crash on exit. It now always closes promptly; an unfinished download is simply dropped.
+- Windows preset library: starting a new online search while a result was selected could log an error; the old selection is now cleared quietly.
+
 ## [9.1.0-beta.4] - 2026-12-06
 
 ### Added
