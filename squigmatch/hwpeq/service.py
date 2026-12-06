@@ -52,9 +52,19 @@ def _pregain_for(fitted, wanted_pre, info: DeviceInfo, warnings: list) -> float:
     pre = needed if wanted_pre is None else min(needed, wanted_pre)
     pre = math.floor(pre / step + 1e-9) * step  # down, never up: rounding up could bring clipping back
     lo, hi = info.pregain_range
+    # A device with no high shelf stores one as a low shelf plus whole dB of pre-gain (devspec.to_device_eq), so the
+    # register then holds pre + shift: the range left for our own pre-gain moves down by that shift.
+    shift = 0.0
+    if devspec.hs_via_ls(info):
+        shift = sum(float(math.floor(f.gain + 0.5)) for f in fitted
+                    if f.type == "HSC" and getattr(f, "enabled", True))
+    lo, hi = lo - shift, hi - shift
     if pre < lo:
         warnings.append(f"Avoiding clipping needs {pre:.1f} dB of pre-gain but {info.model} only goes down to "
-                        f"{lo:g} dB; it may clip on loud music.")
+                        f"{lo:g} dB here; it may clip on loud music.")
+    if shift and pre > hi:
+        warnings.append(f"{info.model} makes its high shelf from a low shelf plus {shift:g} dB of pre-gain, which "
+                        f"leaves room for at most {hi:g} dB of pre-gain; using {hi:g} dB.")
     pre = round(min(max(pre, lo), hi), 1) + 0.0  # + 0.0 turns -0.0 into 0.0
     return pre
 
@@ -96,6 +106,13 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
                 warnings.append(f"Band {i}: {what} {x:g}{unit} is outside {info.model}'s {lo:g}..{hi:g}{unit}; "
                                 f"using {y:g}{unit}.")
 
+    if devspec.hs_via_ls(info):
+        for i, f in enumerate(fitted, 1):
+            whole = float(math.floor(f.gain + 0.5))
+            if f.type == "HSC" and abs(f.gain - whole) > 1e-9:
+                warnings.append(f"Band {i}: {info.model} makes its high shelf from a low shelf plus pre-gain, in whole "
+                                f"dB, so {f.gain:g} dB is sent as {whole:g} dB"
+                                + (" (no shelf at all)." if whole == 0 else "."))
     pre = _pregain_for(fitted, wanted_pre, info, warnings)
     return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), pre), warnings
 

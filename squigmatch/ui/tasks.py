@@ -84,6 +84,12 @@ def _exit_hook() -> None:
     code = exit_code if exit_code is not None else (1 if _died_at_top_level() else 0)
     _say(f"{len(stuck)} task(s) still running at exit: ending the process (code {code})")
     try:
+        bt = sys.modules.get("squigmatch.hwpeq.bt_windows")
+        if bt is not None:   # release Bluetooth links (its own atexit handler won't run after a hard exit)
+            try:
+                bt.POOL.close_all()
+            except Exception:  # noqa: BLE001
+                pass
         logging.shutdown()
     finally:
         for stream in (sys.stdout, sys.stderr):

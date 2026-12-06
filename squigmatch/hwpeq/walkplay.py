@@ -105,7 +105,8 @@ def band_read_payload(idx: int) -> bytes:
 
 
 def pregain_payload(db: float) -> bytes:
-    return bytes([WRITE, CMD_PREGAIN, 0x02, 0x00, _clamp_int(db, -128, 127) & 0xFF])
+    # Whole dB, rounded DOWN (more attenuation): rounding up could bring back the clipping the pre-gain removes.
+    return bytes([WRITE, CMD_PREGAIN, 0x02, 0x00, _clamp_int(math.floor(db + 1e-9), -128, 127) & 0xFF])
 
 
 def pregain_read_payload() -> bytes:
@@ -271,6 +272,18 @@ def from_spec(spec, entry: dict) -> CatalogueDevice:
     if no not in SCHEMES:
         raise ValueError(f"unknown scheme {no}")
     devspec.require_types(spec, TYPE_CODES)
+    if spec.preamp != (0.0, 0.0) and spec.preamp_step != 1.0:
+        raise ValueError("walkplay writes the pre-gain in whole dB: 'preamp_step' must be 1.0")
+    if spec.quirks.get("hs_via_ls_preamp"):
+        # A high shelf of g dB is stored as a low shelf of -g dB (devspec.to_device_eq): that needs a low shelf, an
+        # unscaled shelf gain, and a shelf gain range that holds -g whenever it holds g.
+        if "HSC" not in spec.filters or "LSC" not in spec.filters:
+            raise ValueError("'hs_via_ls_preamp' needs both LSC and HSC in 'filters'")
+        if spec.quirks.get("shelf_gain_scale", 1.0) != 1.0:
+            raise ValueError("'hs_via_ls_preamp' can't be combined with 'shelf_gain_scale'")
+        glo, ghi = spec.shelf_gain or spec.gain
+        if abs(glo + ghi) > 1e-9:
+            raise ValueError("'hs_via_ls_preamp' needs a symmetric shelf gain range (like [-10, 10])")
     # schema 2 allows tokens here: they tell apart WalkPlay products sharing one id (3302:43E8 is both the
     # Black Pearl v1, which reports "TTGK TE-C", and the Black Pearl v2). The id still has to match; tokens narrow it.
     return CatalogueDevice(SCHEMES[no], spec.name, spec.verified, spec.note, spec)

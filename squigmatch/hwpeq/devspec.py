@@ -355,10 +355,11 @@ def check_limits(info: DeviceInfo, eq) -> None:
         dev = to_device_eq(info, eq)
         if dev is not eq and not (info.pregain_range[0] - 1e-9 <= dev.pregain <= info.pregain_range[1] + 1e-9):
             lo, hi = info.pregain_range
+            fix = ("Lower the high shelf's boost, or lower the pre-gain." if dev.pregain > hi else
+                   "Make the high shelf's cut smaller, or raise the pre-gain.")
             raise DeviceUnsupported(
                 f"{info.model} has no high shelf: it is made from a low shelf plus the pre-gain, which would put "
-                f"the pre-gain at {dev.pregain:g} dB (the device takes {lo:g}..{hi:g} dB). Lower the high shelf's "
-                "boost, or lower the pre-gain.")
+                f"the pre-gain at {dev.pregain:g} dB (the device takes {lo:g}..{hi:g} dB). {fix}")
         eq = dev
     if len(eq.bands) > p.max_bands:
         raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")

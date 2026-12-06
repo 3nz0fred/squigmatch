@@ -29,7 +29,10 @@ def main(argv=None) -> int:
     if report_path is not None:
         _close_splash()
         from .main_window import MainWindow
-        return _self_test(app, MainWindow(), report_path)
+        code = _self_test(app, MainWindow(), report_path)
+        from . import tasks
+        tasks.exit_code = code   # kept if the exit hook has to end the process around a stuck download
+        return code
     win = _start_with_loading_window(app)
     code = app.exec()
     from .main_window import destroy_windows

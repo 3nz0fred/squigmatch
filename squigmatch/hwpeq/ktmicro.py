@@ -17,6 +17,7 @@ service.write_with_backup does. After the writes a commit is sent and the driver
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 
@@ -197,6 +198,11 @@ def from_spec(spec, entry: dict) -> Model:
     pregain_reg = catalogue.get_bool(entry, "pregain_reg", False)
     if pregain_reg and spec.quirks.get("no_preamp"):
         raise ValueError("'pregain_reg' and the no_preamp quirk contradict each other")
+    if spec.preamp != (0.0, 0.0) and spec.preamp_writable:
+        if not pregain_reg:
+            raise ValueError("a writable 'preamp' range needs 'pregain_reg': without it the pre-gain is never sent")
+        if spec.preamp_step != 1.0:
+            raise ValueError("ktmicro writes the pre-gain in whole dB: 'preamp_step' must be 1.0")
     return Model(spec.name, (spec.pid,), bands=bands, types=tuple(spec.filters), gain=spec.gain, q=spec.q, regs=regs,
                  base=base, pregain_reg=pregain_reg, pregain=spec.preamp, verified=spec.verified, tokens=spec.tokens,
                  note=spec.note, spec=spec)
@@ -323,7 +329,9 @@ class KtMicroDriver(Driver):
             packets.append(packet(gf_reg, OP_WRITE, encode_gain_freq(gain, b.fc, m.compensate2x)))
             packets.append(packet(qt_reg, OP_WRITE, encode_q_type(b.q, b.type)))
         if m.pregain_reg:
-            packets.append(packet(REG_PREGAIN, OP_WRITE, bytes([_clamp_int(eq.pregain, -128, 127) & 0xFF])))
+            # whole dB, rounded down (more attenuation, never less), like walkplay
+            packets.append(packet(REG_PREGAIN, OP_WRITE,
+                                  bytes([_clamp_int(math.floor(eq.pregain + 1e-9), -128, 127) & 0xFF])))
         self._drain()
         pace = devspec.pacing_s(self.info)
         for pkt in packets:  # no ACK is waited for; service.write_with_backup verifies by reading back

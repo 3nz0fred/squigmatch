@@ -22,7 +22,7 @@ Family fields are the same as in schema 1 (`scheme` for walkplay; `report_id`, `
 | Field | Meaning |
 |---|---|
 | `name`, `vid`, `pid` | display name and USB ids (whole numbers) |
-| `tokens` | upper-case words of the USB product name, matched as whole words. Used to tell devices that share an id apart (31B2:0111 is the Allegro Mini, `ALLEGRO MINI`, or the JM12, `KT02H20`), or to match by name (Retro Nano on 0A12:4007). Not used for walkplay |
+| `tokens` | upper-case words of the USB product name, matched as whole words. Used to tell devices that share an id apart (31B2:0111 is the Allegro Mini, `ALLEGRO MINI`, or the JM12, `KT02H20`), or to match by name (Retro Nano on 0A12:4007). For walkplay (schema 2 only) they just narrow an exact id match: a name alone never claims a walkplay device, because its vendor ids are shared by many makers |
 | `family` | `walkplay`, `fiio`, `ktmicro`; or, with `status: "planned"`, `moondrop`, `moondrop_freedsp1` |
 | `status`, `reason` | `supported` (default) or `planned`: recognised, no driver yet. A planned entry needs a plain `reason`; the app shows the device as recognised and refuses to write |
 | `bands` | how many bands the DAC stores |
