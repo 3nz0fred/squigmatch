@@ -12,9 +12,9 @@ from __future__ import annotations
 import threading
 import time
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, QVariantAnimation
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen
+from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 WIDTH, HEIGHT = 520, 450
 SPLASH_ICON = 256          # the splash icon's size in screen pixels (the exe is DPI-aware, so 1:1)

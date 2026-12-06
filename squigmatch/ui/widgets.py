@@ -1,9 +1,9 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, Property, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
     QVBoxLayout, QWidget,
 )
@@ -67,7 +67,7 @@ class Switch(QCheckBox):
         self._pos = v
         self.update()
 
-    knob = pyqtProperty(float, _get_knob, _set_knob)
+    knob = Property(float, _get_knob, _set_knob)
 
     def _animate(self, on):
         self._anim.stop()
@@ -126,7 +126,7 @@ class Switch(QCheckBox):
 class Segmented(QFrame):
     """A row of mutually exclusive segments. `clicked(index)` fires when the user picks one."""
 
-    clicked = pyqtSignal(int)
+    clicked = Signal(int)
 
     def __init__(self, labels, parent=None, exclusive=True):
         super().__init__(parent)

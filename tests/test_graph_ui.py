@@ -62,7 +62,7 @@ class GraphUiTests(unittest.TestCase):
 
     def test_colour_change_applies_to_curve_pen_and_persists(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             import random
             from squigmatch.ui import ui_settings as us
@@ -89,7 +89,7 @@ class GraphUiTests(unittest.TestCase):
         self._check("""
             import math
             import numpy as np
-            from PyQt6.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.dsp import FREQ_GRID
             from squigmatch.ui.graph import ResponseGraph, X_MIN, X_MAX
@@ -116,7 +116,7 @@ class GraphUiTests(unittest.TestCase):
 
     def test_fullscreen_moves_graph_to_window_and_back(self):
         self._check("""
-            from PyQt6.QtWidgets import QApplication
+            from PySide6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.graph import ResponseGraph
             from squigmatch.ui.widgets import Card
