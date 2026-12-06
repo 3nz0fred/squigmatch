@@ -16,6 +16,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ### Added
 - Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
+- Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
 
 ### Fixed
 - KT Micro dongles (TTGK TE-C and similar): writing an EQ no longer reports "didn't answer (band 1)" when the write worked; the chip is given a moment to finish saving and an unanswered read is retried once.
