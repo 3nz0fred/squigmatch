@@ -348,3 +348,31 @@ def test_ttgk_te_c_is_a_scheme_16_device():
                      path="", interface=0, usage_page=0x0C)
     i = walkplay.match(c)
     assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TTGK TE-C", 10, ("PK", "LSC", "HSC"), 16)
+
+
+# ------------------------------------------------------------------ TE-C false "didn't answer (band 1)"
+def test_first_read_swallowed_after_a_save_is_retried():
+    """A TTGK TE-C (3302:43E8, WalkPlay) reported a write that worked as "didn't answer (band 1)": right after the
+    flash save the chip ignored the first read-back request. The driver now settles and resends once."""
+    drv, tr, sim, sleeps = make()
+    swallowed = {"done": False}
+    inner = tr.responder
+
+    def swallow_first_band_read(rid, payload):
+        if not swallowed["done"] and payload[0] == walkplay.READ and payload[1] == walkplay.CMD_BAND:
+            swallowed["done"] = True
+            return []
+        return inner(rid, payload)
+    tr.responder = swallow_first_band_read
+    eq = HwEq((HwBand("PK", 1000.0, 3.0, 1.0),), 0.0)
+    drv.write_eq(eq, walkplay.CUSTOM_SLOT)
+    assert walkplay.WAIT_SETTLE in sleeps
+    got = drv.read_eq()
+    assert swallowed["done"] and abs(got.bands[0].gain - 3.0) < 0.05
+
+
+def test_unplugged_walkplay_still_times_out_after_one_retry():
+    drv, tr, sim, sleeps = make()
+    tr.responder = lambda rid, payload: []
+    with pytest.raises(DeviceTimeout, match="band 1"):
+        drv.read_eq()
