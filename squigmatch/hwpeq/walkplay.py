@@ -56,6 +56,9 @@ WAIT_READ = 0.05     # between band reads
 WAIT_BANDS = 0.1     # after the last band, before pregain/TEMP_WRITE
 WAIT_APPLY = 0.05    # TEMP_WRITE -> FLASH
 WAIT_DAC = 0.7       # the codec drops HID writes for ~600-700 ms after a DAC setting write
+WAIT_SETTLE = 0.5    # after FLASH + enable: the chip is still saving and can ignore the first read-back request
+READ_RETRIES = 1     # an unanswered read is sent once more before giving up (a TTGK TE-C reported a write that
+                     # worked as "didn't answer (band 1)"; re-reading a second later showed the new EQ)
 READ_TIMEOUT_MS = 1000
 MAX_PUMPS = 64
 
@@ -307,12 +310,19 @@ class WalkPlayDriver(Driver):
                 break
         self._got.clear()
 
-    def _await(self, key, what: str) -> bytes:
+    def _await(self, key, what: str, resend=None) -> bytes:
+        """The reply stored under `key`. If nothing answers and `resend` is given, the request is sent again
+        (READ_RETRIES times) before giving up; a device that is gone still times out."""
+        tries = READ_RETRIES if resend is not None else 0
         for _ in range(MAX_PUMPS):
             if key in self._got:
                 return self._got.pop(key)
             r = self.transport.read(self._timeout_ms)
             if r is None:
+                if tries > 0:
+                    tries -= 1
+                    resend()
+                    continue
                 raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
                                     "use by another program?")
             d = r[1]
@@ -322,8 +332,9 @@ class WalkPlayDriver(Driver):
         raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
 
     def _request_band(self, idx: int) -> RawBand:
-        self._send(band_read_payload(idx))
-        raw = parse_band(self._await((CMD_BAND, idx), f"band {idx + 1}"))
+        pkt = band_read_payload(idx)
+        self._send(pkt)
+        raw = parse_band(self._await((CMD_BAND, idx), f"band {idx + 1}", resend=lambda: self._send(pkt)))
         self._sleep(WAIT_READ)
         return raw
 
@@ -407,6 +418,7 @@ class WalkPlayDriver(Driver):
         self._send(FLASH_PAYLOAD)
         self._sleep(WAIT_BANDS)
         self.select_slot(slot)
+        self._sleep(WAIT_SETTLE)
 
     def select_slot(self, slot: int) -> None:
         if slot != CUSTOM_SLOT:
