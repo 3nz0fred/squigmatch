@@ -120,7 +120,8 @@ def test_unset_band_is_junk():
 def test_identify_exact_pids():
     i = identify(wp_candidate(0x3302, 0x43CC))
     assert (i.family, i.model, i.profile.max_bands) == ("walkplay", "CrinEar Protocol Max", 10)
-    assert i.types == ("PK", "LSC", "HSC") and i.profile.verified
+    assert i.types == ("PK", "LSC", "HSC", "LPQ", "HPQ") and i.profile.verified
+    assert (i.profile.gain_min, i.profile.gain_max, i.pregain_range) == (-12.0, 12.0, (-30.0, 0.0))
     i = identify(wp_candidate(0x3302, 0x12CA))
     assert i.profile.max_bands == 8 and "HSC" not in i.types and "LPQ" in i.types
     i = identify(wp_candidate(0x35D8, 0x011C, "MOONDROP Marigold"))
@@ -231,11 +232,11 @@ def test_check_refuses_bad_input():
     with pytest.raises(DeviceUnsupported):
         d.write_eq(NEW, 5)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((HwBand("LPQ", 500, 0, 1),)), 101)
+        d.write_eq(HwEq((HwBand("BP", 500, 0, 1),)), 101)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((HwBand("PK", 500, 11, 1),)), 101)
+        d.write_eq(HwEq((HwBand("PK", 500, 13, 1),)), 101)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((), -11.0), 101)
+        d.write_eq(HwEq((), -31.0), 101)
     with pytest.raises(DeviceUnsupported):
         d.write_eq(HwEq(tuple(HwBand("PK", 500, 0, 1) for _ in range(11))), 101)
 

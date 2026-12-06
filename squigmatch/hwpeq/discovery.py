@@ -28,8 +28,11 @@ def _candidate(d: dict) -> UsbCandidate:
 
 def _rank(c: UsbCandidate) -> int:
     """Lower is better. A PEQ interface is a vendor-defined HID collection (usage page >= 0xFF00); the consumer
-    and generic-desktop collections are what the OS already owns."""
-    return 0 if c.usage_page >= 0xFF00 else 1
+    and generic-desktop collections are what the OS already owns. Page 0xFF00 itself beats the other vendor pages:
+    the Retro Nano has 0xFF00 on interface 3 and 0xFFA0 on interface 2, and only 0xFF00 takes the EQ reports."""
+    if c.usage_page == 0xFF00:
+        return 0
+    return 1 if c.usage_page > 0xFF00 else 2
 
 
 def pick_interfaces(candidates, identify) -> list:

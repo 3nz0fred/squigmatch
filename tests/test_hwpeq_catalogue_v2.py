@@ -337,9 +337,11 @@ def test_ad1_on_a_walkplay_vendor_id_is_a_kt_micro_device(repo):
     assert isinstance(driver_for(info, FakeTransport()), ktmicro.KtMicroDriver)
 
 
-def test_ad1_without_the_catalogue_is_misread_as_walkplay():
-    """Known gap of the built-in tables (reported, not changed): the WalkPlay pid range 0x2000-0x20FF claims it."""
-    assert identify(cand(0x3302, 0x20E3, "AD1")).family == "walkplay"
+def test_ad1_without_the_catalogue_is_ktmicro_not_walkplay():
+    """The WalkPlay pid range 0x2000-0x20FF used to claim it; 0x20E3 is excluded and the built-in ktmicro table has it."""
+    info = identify(cand(0x3302, 0x20E3, "AD1"))
+    assert (info.family, info.model) == ("ktmicro", "Kiwi Ears AD1")
+    assert identify(cand(0x3302, 0x20E4, "")).family == "walkplay"   # the rest of the range is unchanged
 
 
 def test_builtin_devices_still_identify_without_a_catalogue():
@@ -349,7 +351,8 @@ def test_builtin_devices_still_identify_without_a_catalogue():
 
 def test_catalogue_beats_builtin_numbers_for_the_same_device(cat_dir):
     before = identify(cand(0x3302, 0x43CC, ""))
-    assert (before.profile.gain_max, before.pregain_range) == (10.0, (-10.0, 10.0))   # built-in scheme 16
+    assert (before.profile.gain_max, before.pregain_range) == (12.0, (-30.0, 0.0))   # built-in override
+    assert before.profile.shelf_q_max is None   # the catalogue adds the shelf Q limit
     install(cat_dir, REPO_V2.read_bytes(), True)
     after = identify(cand(0x3302, 0x43CC, ""))
     assert (after.profile.gain_max, after.pregain_range, after.types) == (12.0, (-30.0, 0.0),
@@ -588,12 +591,10 @@ def test_biquad_matches_the_response_at_its_design_rate():
         assert 20 * math.log10(abs(h)) == pytest.approx(6.0, abs=0.05)
 
 
-def test_micro_pregain_goes_down_to_minus_30_and_hs_is_not_offered(repo):
+def test_micro_pregain_goes_down_to_minus_30_and_hs_is_offered_via_a_low_shelf(repo):
     d, info, tr, *_ = wp_driver(0x3302, 0xC20F, "CrinEar Protocol Micro")
-    assert info.pregain_range == (-30.0, 0.0) and "HSC" not in info.types
+    assert info.pregain_range == (-30.0, 0.0) and "HSC" in info.types
     d.write_eq(HwEq((HwBand("PK", 1000, 1.0, 1.0),), -25.0), 101)
-    with pytest.raises(DeviceUnsupported, match="HSC filter"):
-        d.write_eq(HwEq((HwBand("HSC", 1000, 1.0, 1.0),), 0.0), 101)
     with pytest.raises(DeviceUnsupported, match="Pre-gain"):
         d.write_eq(HwEq((HwBand("PK", 1000, 1.0, 1.0),), -31.0), 101)
 

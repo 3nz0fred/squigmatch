@@ -223,7 +223,7 @@ EXACT = {
 }
 # (low pid, high pid, scheme)
 RANGES = (
-    (0x2000, 0x20FF, 17),
+    (0x2000, 0x20FF, 17),   # except 0x20E3: the Kiwi Ears AD1 is a KT Micro chip (EXCLUDED)
     (0x2300, 0x23FF, 19),
     (0x60C0, 0x60CF, 13),
     (0x1320, 0x132F, 13),
@@ -232,8 +232,20 @@ RANGES = (
 )
 
 
+# Ids inside a range above that belong to another family (ktmicro.py claims them).
+EXCLUDED = {(0x3302, 0x20E3)}
+
+# Built-in per-device limits that differ from the scheme's: (vid, pid) -> {"gain", "pregain", "types"}.
+OVERRIDES = {
+    # CrinEar Protocol Max: gain +-12 dB, whole-dB pre-gain down to -30, and low/high-pass filters.
+    (0x3302, 0x43CC): {"gain": (-12.0, 12.0), "pregain": (-30.0, 0.0), "types": ("PK", "LSC", "HSC", "LPQ", "HPQ")},
+}
+
+
 def _lookup(vid: int, pid: int):
     """(scheme, name, verified) or None."""
+    if (vid, pid) in EXCLUDED:
+        return None
     hit = EXACT.get((vid, pid)) or EXACT.get((None, pid))
     if hit:
         return SCHEMES[hit[0]], hit[1], hit[2]
@@ -296,11 +308,15 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     if extra:
         note = (note + " " if note else "") + extra
     lo, hi = sch.pregain
-    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=-10.0, gain_max=10.0, q_min=0.1, q_max=10.0,
-                            fc_min=20.0, fc_max=20000.0, shelves="LSC" in sch.types, fc_step=1.0, gain_step=0.1,
+    over = OVERRIDES.get((c.vid, c.pid), {}) if cat is None else {}
+    lo, hi = over.get("pregain", (lo, hi))
+    types = over.get("types", sch.types)
+    glo, ghi = over.get("gain", (-10.0, 10.0))
+    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=glo, gain_max=ghi, q_min=0.1, q_max=10.0,
+                            fc_min=20.0, fc_max=20000.0, shelves="LSC" in types, fc_step=1.0, gain_step=0.1,
                             q_step=0.01, verified=verified, note=note)
     info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
-                      family=FAMILY, model=name, profile=profile, types=sch.types,
+                      family=FAMILY, model=name, profile=profile, types=types,
                       slots=(Slot(CUSTOM_SLOT, "Custom", True),), disabled_slot=None, pregain_range=(lo, hi),
                       note=note, params={"scheme": sch.no, "probe_max": sch.probe_max, "pregain_step": 1.0})
     return devspec.apply(info, spec) if spec is not None else info
@@ -419,6 +435,7 @@ class WalkPlayDriver(Driver):
 
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
+        eq = devspec.to_device_eq(self.info, eq)   # no high shelf on some DSPs: a low shelf plus pre-gain
         if devspec.quirks_of(self.info).get("preamp_read_only"):
             now = self._read_pregain()
             if abs(now - eq.pregain) > 0.5:
