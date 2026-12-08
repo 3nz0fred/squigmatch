@@ -27,3 +27,6 @@ android/.kotlin/
 
 # Design reference screenshots of other apps (not ours to publish)
 .design/
+
+# brainstorming mockups (local only)
+.superpowers/
