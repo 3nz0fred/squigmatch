@@ -18,14 +18,14 @@ import time
 import traceback
 import weakref
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PyQt6.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
 
 from .errors import log_exception
 
 
 _live: "weakref.WeakSet[Task]" = weakref.WeakSet()
 # Tasks still running when their runner shut down. Held here so a running QThread is never destroyed (that aborts the
-# process under PySide6); they end on their own, or the process exit hook below ends the process around them.
+# process); they end on their own, or the process exit hook below ends the process around them.
 _abandoned: "set[Task]" = set()
 _exit_hook_registered = False
 exit_code: int | None = None   # set by the app's main() so a hard exit keeps the real exit code
@@ -58,7 +58,7 @@ def end_all_tasks(wait_ms: int = 1500) -> list:
 
 def _died_at_top_level() -> bool:
     """True when the main script ended with an uncaught exception (Python then exits with code 1). sys.last_* alone
-    can't tell: PySide also sets them for an exception in a slot, which the app logs and survives. The outermost
+    can't tell: an exception in a slot sets them too, which the app logs and survives. The outermost
     frame of the traceback says which: module level of __main__ for the script, a function for a slot."""
     import sys
     tb = getattr(sys, "last_traceback", None)
@@ -73,7 +73,7 @@ def _exit_hook() -> None:
     the import above). With tasks still running, the normal shutdown would deadlock against them (a task holding
     a thread pool's lock) or crash (a QThread running Python while the interpreter is torn down). So in that case
     the process ends now, with its exit code, after flushing logs and output. The other exit handlers are skipped
-    on purpose: PySide's own destroys the QApplication, which Qt aborts on while QThreads still run. Windows are
+    on purpose: Qt's own cleanup destroys the QApplication, which Qt aborts on while QThreads still run. Windows are
     already closed and settings saved by then (app.main calls destroy_windows after the event loop)."""
     stuck = end_all_tasks()
     if not stuck:
@@ -108,9 +108,9 @@ def _exit_hook() -> None:
 
 
 class Task(QThread):
-    done = Signal(int, object)
-    failed = Signal(int, str)
-    progress = Signal(int, object)
+    done = pyqtSignal(int, object)
+    failed = pyqtSignal(int, str)
+    progress = pyqtSignal(int, object)
 
     def __init__(self, req_id: int, fn):
         super().__init__()
@@ -170,25 +170,25 @@ class TaskRunner(QObject):
             return entry
         return None
 
-    @Slot(int, object)
+    @pyqtSlot(int, object)
     def _on_done(self, rid, result):
         entry = self._current(rid)
         if entry is not None:
             _safe_call(entry[2], result)
 
-    @Slot(int, str)
+    @pyqtSlot(int, str)
     def _on_failed(self, rid, message):
         entry = self._current(rid)
         if entry is not None and entry[3] is not None:
             _safe_call(entry[3], message)
 
-    @Slot(int, object)
+    @pyqtSlot(int, object)
     def _on_progress(self, rid, info):
         entry = self._current(rid)
         if entry is not None and entry[4] is not None:
             _safe_call(entry[4], info)
 
-    @Slot()
+    @pyqtSlot()
     def _on_finished(self):
         task = self.sender()
         if isinstance(task, Task):
@@ -214,7 +214,7 @@ class TaskRunner(QObject):
         for task in tasks:
             task.wait(max(0, int((deadline - time.monotonic()) * 1000)))
         # A thread stuck in a network call can't be asked to stop, and killing it can leave a Python lock held
-        # forever. Keep it referenced (destroying a running QThread aborts the process under PySide6) and let it
+        # forever. Keep it referenced (destroying a running QThread aborts the process) and let it
         # finish; at process exit, tasks._exit_hook ends the process around it.
         _abandoned.update(task for task in tasks if task.isRunning())
 

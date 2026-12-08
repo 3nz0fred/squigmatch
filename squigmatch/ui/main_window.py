@@ -1,8 +1,8 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
@@ -29,7 +29,7 @@ _exit_cleanup_registered = False
 
 
 def destroy_windows() -> None:
-    """Close and delete every top-level widget while Qt is still fully alive. PySide6 (unlike PyQt6) can crash the
+    """Close and delete every top-level widget while Qt is still fully alive. Qt can crash the
     process at interpreter exit if widgets are still around when the QApplication is torn down."""
     from .tasks import end_all_tasks
     end_all_tasks()

@@ -24,7 +24,7 @@ class EqEditorTests(unittest.TestCase):
 
     def test_tab_inspector_views_limits_and_undo(self):
         self._check("""
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.main_window import MainWindow
             from squigmatch.manual_eq import MAX_BANDS
@@ -103,7 +103,7 @@ class EqEditorTests(unittest.TestCase):
 
     def test_add_remove_remember_and_gap_placement(self):
         self._check("""
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.eq_editor import largest_gap_fc
             from squigmatch.ui.main_window import MainWindow
@@ -148,7 +148,7 @@ class EqEditorTests(unittest.TestCase):
 
     def test_reset_restore_and_band_reset(self):
         self._check("""
-            from PySide6.QtWidgets import QApplication, QMessageBox
+            from PyQt6.QtWidgets import QApplication, QMessageBox
             app = QApplication(sys.argv)
             asked = []
             def question(*a, **k):
@@ -160,7 +160,7 @@ class EqEditorTests(unittest.TestCase):
             ed = w.eq_editor
             assert not ed.restore_btn.isEnabled()                    # nothing differs at start
             text = "Preamp: -4.00 dB\\nFilter 1: ON PK Fc 100 Hz Gain 3.00 dB Q 1.20\\nFilter 2: ON HS Fc 8000 Hz Gain -2.5 dB Q 0.70\\n"
-            from PySide6.QtGui import QGuiApplication
+            from PyQt6.QtGui import QGuiApplication
             QGuiApplication.clipboard().setText(text)
             ed.paste()                                               # a load: this is what Restore brings back
             loaded = ed.model.to_dict()
@@ -221,7 +221,7 @@ class EqEditorTests(unittest.TestCase):
 
     def test_sorted_add_and_clear_all_bring_back(self):
         self._check("""
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.main_window import MainWindow
             w = MainWindow(); w.show()
@@ -271,7 +271,7 @@ class EqEditorTests(unittest.TestCase):
 
     def test_colour_schemes_picker_and_persistence(self):
         self._check("""
-            from PySide6.QtWidgets import QApplication, QInputDialog
+            from PyQt6.QtWidgets import QApplication, QInputDialog
             app = QApplication(sys.argv)
             from squigmatch import band_colours as bc
             from squigmatch.ui.main_window import MainWindow
@@ -329,8 +329,8 @@ class EqEditorTests(unittest.TestCase):
 
     def test_load_from_fit_paste_export_and_persistence(self):
         self._check("""
-            from PySide6.QtGui import QGuiApplication
-            from PySide6.QtWidgets import QApplication, QFileDialog
+            from PyQt6.QtGui import QGuiApplication
+            from PyQt6.QtWidgets import QApplication, QFileDialog
             app = QApplication(sys.argv)
             from squigmatch import dsp
             from squigmatch.dsp import PEQFilter
@@ -391,7 +391,7 @@ class EqEditorTests(unittest.TestCase):
     def test_push_to_apo_writes_profile_into_a_temp_folder(self):
         self._check("""
             import pathlib
-            from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+            from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
             app = QApplication(sys.argv)
             from squigmatch.ui import workspace as wsmod
             from squigmatch.ui.main_window import MainWindow
@@ -428,9 +428,9 @@ if __name__ == "__main__":
 class GrabSliderTests(unittest.TestCase):
     def test_fader_grabs_anywhere_fine_drag_and_double_click(self):
         r = _run_qt_script(HEADER + textwrap.dedent("""
-            from PySide6.QtCore import QPoint, QPointF, Qt
-            from PySide6.QtTest import QTest
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtCore import QPoint, QPointF, Qt
+            from PyQt6.QtTest import QTest
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch.ui.main_window import MainWindow
             w = MainWindow(); w.show()
@@ -450,8 +450,8 @@ class GrabSliderTests(unittest.TestCase):
             assert 0 < mid < top, (mid, top)
             assert len(ed.model._undo) == steps + 1, "press + drag + release is one undo step"
             # Shift drag moves a tenth as far
-            from PySide6.QtGui import QMouseEvent
-            from PySide6.QtCore import QEvent
+            from PyQt6.QtGui import QMouseEvent
+            from PyQt6.QtCore import QEvent
             def move(y, mods):
                 p = QPointF(20, y)
                 app.sendEvent(s, QMouseEvent(QEvent.Type.MouseMove, p, s.mapToGlobal(p), Qt.MouseButton.NoButton,

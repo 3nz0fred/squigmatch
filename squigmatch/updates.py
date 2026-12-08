@@ -249,7 +249,7 @@ RESET_ENV = "PYINSTALLER_RESET_ENVIRONMENT"
 def independent_env(base=None) -> dict:
     """The environment for a new, independent copy of SquigMatch. Without RESET_ENV, a process started from
     the one-file exe counts as a helper of this copy and reuses its unpacked files, which are deleted as this
-    copy exits: the new copy then dies on its next import (seen as 'No module named PySide6.QtOpenGL')."""
+    copy exits: the new copy then dies on its next import (seen as 'No module named PyQt6.QtOpenGL')."""
     env = dict(os.environ if base is None else base)
     env[RESET_ENV] = "1"
     return env

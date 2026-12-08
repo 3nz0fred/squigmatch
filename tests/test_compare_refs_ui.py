@@ -46,7 +46,7 @@ target_curves.download_curve = fake_curve
 
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMessageBox
 app = QApplication(sys.argv)
 DIALOGS = []
 for name in ("warning", "information", "critical", "question"):
@@ -212,7 +212,7 @@ print("ALL_DONE")
 
 class CompareRefsUiTests(unittest.TestCase):
     def test_references_tilt_and_converter(self):
-        r = _run_qt_script(SCRIPT + "\nsys.stdout.flush(); sys.stderr.flush()\n")  # no os._exit(0): under PySide6 it crashes while Qt threads exist
+        r = _run_qt_script(SCRIPT + "\nsys.stdout.flush(); sys.stderr.flush()\n")  # no os._exit(0): it can crash while Qt threads exist
         out = r.stdout[-3000:] + r.stderr[-3500:]
         self.assertEqual(r.returncode, 0, out)
         for marker in ("OK references", "OK tilt", "OK persistence", "OK converter dialog flow", "OK compare converter",
