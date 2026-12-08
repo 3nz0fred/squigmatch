@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- EQ editor (Windows and Android): **Add band** now adds bands at 12 fixed set points, band 1 to band 12 (20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12 and 16 kHz), first to last, filling the lowest free one. A new **Remove band** button takes bands off last to first. Deleting a particular band from its card still works. Removed bands are no longer brought back by Add band; Undo does that.
+
 ### Added
 - A richer device list (format 2, `devices/catalogue-v2.json`): each USB DAC carries its own limits (shelf gain and Q, minimum frequency, preamp range), its tested status and named corrections (shelf Q, shelf gain, frequency scale, filler bands, write pacing, filter sample rate), so fits respect them; Moondrop DACs without a driver yet are recognised and say so. The old list stays for older versions.
 - Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
