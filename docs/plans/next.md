@@ -1,6 +1,6 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-06. **Source is private (origin = 3nz0fred/squigmatch-src); public repo = binaries only.** Branch: `beta` (last PUBLISHED: 9.1.0-beta.3; beta.4 tagged privately, never published). `main` = 9.0.5 (Latest).
+Last updated: 2026-12-08. `origin` = 3nz0fred/squigmatch. Branch: `beta` (last published: 9.1.0-beta.7). `main` = 9.0.5 (Latest).
 
 ## Done and released in 9.1.0-beta.1
 - Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
@@ -32,71 +32,32 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig.
 
-## IN FLIGHT at the 2026-12-06 wrap-up (resume here)
-Everything is committed on `beta` and pushed to `origin` (PRIVATE `3nz0fred/squigmatch-src`). No unmerged agent
-branches matter (all merged; leftover `worktree-agent-*` branches can be deleted). `main` = 9.0.5.
+## IN FLIGHT at the 2026-12-08 session (resume here)
 
-### 1. CI hang at exit blocks the next release (the ONLY blocker)
-- `release.yml` on the private repo fails in "Run the tests" (Windows runner, `python -m unittest discover`). 2-3
-  GUI tests that create a MainWindow in a subprocess hang at interpreter exit. It never happens locally. The
-  failing tests vary each run, e.g. `test_eq_editor` colour schemes / push to APO, `test_device_tab`, and
-  `test_hardening_core` load_fit.
-- The thread dumps (faulthandler, now in `tests/test_audio_and_ui._run_qt_script`, 150 s) show the main thread in
-  `concurrent.futures.thread._python_exit` (threading._shutdown). GUI `Task` QThreads are still running
-  `squig.build_index` / `target_curves.build_index` (the startup index downloads), some blocked in
-  `ThreadPoolExecutor.submit` / `Thread.start`.
-- Fix 1 (done, commit "Fix a hang at exit"): `tasks.py` imports `concurrent.futures.thread` first, so
-  `end_all_tasks` runs before `_python_exit`. A test checks the order. It **did not cure CI**: the tasks are
-  still alive after `end_all_tasks` (request_stop, then terminate()).
-- Diagnostic run in flight: dry run `gh run view 47605584754 -R 3nz0fred/squigmatch-src --log-failed`. The
-  tests set `SQUIGMATCH_EXIT_DEBUG=1`, so `[exit] ...` lines in stderr show how many tasks `end_all_tasks` saw
-  and whether `terminate()` worked. Read them first.
-- Likely real fixes, pick by the log:
-  (a) make the startup index downloads stop cooperatively, using a stop flag checked between requests plus
-      `executor.shutdown(cancel_futures=True)`;
-  (b) the downloads use their own daemon-thread pool instead of concurrent.futures, so `_python_exit` never
-      joins them;
-  (c) `_live` is a WeakSet: check that running tasks really stay in it.
-  This is a real-user bug too: closing the app mid-download can hang or crash under PySide6. Once fixed, remove
-  the debug env and keep faulthandler.
-- Then cut **9.1.0-beta.5** (`py -3.10 packaging/release.py cut 9.1.0-beta.5 --push`). beta.4 was tagged
-  privately but never published, because its tests failed. beta.5 is the first freeware version.
-- After it publishes, check the public release page `gh release view v9.1.0-beta.5 -R 3nz0fred/squigmatch`.
-  Assets must be exactly: SquigMatch-Setup.exe, SquigMatch.exe, squigmatch-cli.exe, SquigMatch.apk,
-  SHA256SUMS(.sig). There must be no SquigMatch.py.
+### 1. What happened 2026-12-06..08
+- Unpublished betas 4-6 were folded into **9.1.0-beta.7** (one changelog section); their local tags were never pushed.
+- Self-review fixes C1-C7 etc. (findings + evidence: `Documents/SquigMatch Local Releases/9.1.0-beta.6_37696c7/REVIEW.md`).
+  The user and two external AIs are reviewing beta.6; act on their findings when they arrive.
+- Band set points: Add band fills 20, 32, 63, 125, 250, 500, 1k, 2k, 4k, 8k, 12k, 16k first to last; "Remove band"
+  removes the last band (Windows + Android).
+- The CI exit hang: fixed locally (tasks are never terminated; hard exit around stuck tasks). Check it held on CI in
+  the beta.7 release run.
+- Rust: feasibility study `docs/plans/rust-feasibility.md` (Stage 0 = vectorise the fit objective in numpy first;
+  baseline `py -3.10 tools/bench_fit.py` ≈ 3.2 s per 10-band fit).
 
-### 2. GitHub binaries-only: status
-- Done:
-  - PySide6 instead of PyQt6 (merged 451d9d1; LGPL notes in THIRD_PARTY_NOTICES.md).
-  - CI publishes to public. `release.yml` and `devices.yml` use the secret `PUBLIC_RELEASE_TOKEN` (the user's
-    fine-grained PAT: Contents RW on the public repo only) with `-R 3nz0fred/squigmatch`. SquigMatch.py is no
-    longer published.
-  - The private repo has the secrets PUBLIC_RELEASE_TOKEN, UPDATE_SIGNING_KEY, ANDROID_KEYSTORE_B64 and
-    ANDROID_KEYSTORE_PASSWORD (set by the user 2026-12-06), and Actions are ENABLED there.
-  - `release.py`: the changelog link is now `/releases`, and the "building" message points at the private
-    Actions.
-  - Licence (the user chose freeware): new LICENSE from 9.1.0-beta.5 (earlier versions stay MIT). The about
-    screens (Windows settings_window, Android SettingsScreen), README Licence section and CHANGELOG are updated.
-    The LICENSE text is Claude's draft, not reviewed by a lawyer.
-  - The public-repo README is ready at `packaging/public-repo/README.md`.
-- Still to do:
-  - **(d) Wipe the public repo's source. ASK THE USER RIGHT BEFORE; it is destructive and irreversible.** Only
-    do it after beta.5 has published correctly.
-  - Plan for (d):
-    - Make an orphan commit with README.md (from packaging/public-repo), LICENSE and THIRD_PARTY_NOTICES.md.
-    - `git config --unset remote.public.pushurl`, force-push it as public `main`, delete public `beta` and
-      every other branch, then re-set the pushurl block.
-    - Tags on public: releases need their tags. Existing tags point at old source commits, so their "Source
-      code" zips stay downloadable. Decide with the user whether to recreate the tags on the orphan commit.
-      That means deleting and re-creating each release, which would break updaters mid-way, so think hard.
-      The alternative is to accept that old MIT source stays reachable through old tags; it was already MIT
-      anyway.
-  - The SquigMatch.py users' updater gets no new asset. That's expected; say so in the release notes.
+### 2. Backlog from the user's list (2026-12-08), not started
+- Debug Bluetooth further; Bluetooth LE mode; USB + Bluetooth on the same dongle (combo dongles). Needs hardware
+  plugged in (user: none yet).
+- DAC icons: imported photos with attribution vs coloured stencils (decide with the user).
+- Code shakedown start to finish (internal); structure/layout shakedown by Gemini / Codex (external, user-run).
+- Themes: a flat and a colourful mode for both apps. Keep refining the layout; optimise sliders, knobs, "balls"
+  (graph handles).
+- Rust conversion: only after Stage 0/1 gates in the study.
 
 ### 3. Device work done this session (all merged, pushed)
 - **Catalogue v2** (`devices/catalogue-v2.json`, schema 2, 21 DACs from the user's "dac notes.txt" list): it is
   **signed and PUBLISHED** on the public repo's `devices` release (verified: signature OK with the app key, 21
-  entries). Re-publish with `gh workflow run devices.yml -R 3nz0fred/squigmatch-src --ref beta`. It also runs
+  entries). Re-publish with `gh workflow run devices.yml -R 3nz0fred/squigmatch --ref beta` (version 2 published 2026-12-08). It also runs
   on push of the catalogue files to main/beta.
 - TRN Black Pearl: v1 = the user's unit, which reports "TTGK TE-C" (built-in, verified). v2 = the catalogue
   entry, which has different electronics, the same 3302:43E8 id, and is matched by its "BLACK PEARL" product
@@ -117,8 +78,8 @@ branches matter (all merged; leftover `worktree-agent-*` branches can be deleted
   - CHU II: shelves ±6 at Q 0.7-1, 10 Hz.
   - Protocol Max: ±12, pre-gain -30..0, LP/HP.
   - Allegro ×0.5 (the sources conflict; went with the measurement).
-  - Micro and Echo-A: HS emulated as LS plus pre-gain (quirk `hs_via_ls_preamp`). Untested on hardware, and
-    the fitter doesn't know about it (a write with an HS boost is refused unless the pre-gain allows it).
+  - Micro and Echo-A: HS emulated as LS plus pre-gain (quirk `hs_via_ls_preamp`). Untested on hardware;
+    the fit now leaves room for the pre-gain it adds (beta.7).
 - Bluetooth EQ (Retro Nano GAIA v1 BLE, BTR17 GAIA v3 SPP) works on Windows hardware. Android Bluetooth and
   the TE-C fix are NOT yet tested on a phone.
 
