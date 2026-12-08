@@ -68,7 +68,7 @@ Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is ena
 * **My IEMs, Favourites and a library** to filter everything by brand, tips, nozzle and rig.
 * **Graphs you can read**: sound regions (Bass, Mids, Treble and Air), your own curve colours, light, dark and true
   black themes, fullscreen and zoom.
-* **Two native apps on one engine**: a macOS-style PC app (PySide6) and an Android app in Material 3 Expressive
+* **Two native apps on one engine**: a macOS-style PC app (PyQt6) and an Android app in Material 3 Expressive
   (Jetpack Compose), both running the same tested Python matching engine. The Android app has the same fitting, target
   curves, EQ editor, preset library and Device EQ (over USB).
 * **Updates inside the app**: choose the Stable or Beta channel in Settings. Every release is signed, and the
