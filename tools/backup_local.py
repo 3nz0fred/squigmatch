@@ -177,7 +177,7 @@ git clone "01-code/squigmatch-all-branches.bundle" SquigMatch
 cd SquigMatch
 git branch -a                                     # every branch is there under origin/
 git checkout -b beta origin/beta                  # then any agent branch the same way
-git remote set-url origin https://github.com/3nz0fred/squigmatch-src.git   # the private source repo
+git remote set-url origin https://github.com/3nz0fred/squigmatch.git       # the source repo
 git apply ../01-code/uncommitted.patch            # if it isn't empty
 ```
 Unzip `untracked-files.zip` into the clone, copy `03-design/` back to `.design/`, and copy
