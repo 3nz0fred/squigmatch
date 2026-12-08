@@ -14,7 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
-## [9.1.0-beta.6] - 2026-12-06
+### Added
+- A richer device list (format 2, `devices/catalogue-v2.json`): each USB DAC carries its own limits (shelf gain and Q, minimum frequency, preamp range), its tested status and named corrections (shelf Q, shelf gain, frequency scale, filler bands, write pacing, filter sample rate), so fits respect them; Moondrop DACs without a driver yet are recognised and say so. The old list stays for older versions.
+- Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
+- Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
 
 ### Fixed
 - Device EQ (Moondrop Echo-A, CrinEar Protocol Micro and other DACs whose high shelf is made from a low shelf plus pre-gain): a fit could pass and then be refused when sent, because the pre-gain the high shelf adds wasn't counted. Fits now leave room for it, and a high shelf that is rounded to whole dB (or to nothing, below 0.5 dB) says so. The refusal message now tells you to reduce a cut when the shelf is a cut, not a boost.
@@ -23,21 +26,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Device EQ (WalkPlay and KT Micro): a pre-gain between whole dB is rounded down (more attenuation) instead of to the nearest dB, so it can't let clipping back. Device-list entries for these families that would lose or misstate the pre-gain, or that describe a high shelf the app can't make, are now rejected with a reason.
 - Windows: closing SquigMatch saves the manual EQ first, closes Bluetooth links before a forced exit, and keeps the self-test's exit code.
 - Bluetooth: a link handed out again just as its idle timer fired could be closed under the operation using it; a failed connection retry no longer leaves the old socket open; Android no longer lets a late Bluetooth LE reply complete the next operation.
-
-## [9.1.0-beta.5] - 2026-12-06
-
-### Fixed
 - Windows: closing SquigMatch while it was still downloading (for example the squig.link index at start-up) could hang or crash on exit. It now always closes promptly; an unfinished download is simply dropped.
 - Windows preset library: starting a new online search while a result was selected could log an error; the old selection is now cleared quietly.
-
-## [9.1.0-beta.4] - 2026-12-06
-
-### Added
-- A richer device list (format 2, `devices/catalogue-v2.json`): each USB DAC carries its own limits (shelf gain and Q, minimum frequency, preamp range), its tested status and named corrections (shelf Q, shelf gain, frequency scale, filler bands, write pacing, filter sample rate), so fits respect them; Moondrop DACs without a driver yet are recognised and say so. The old list stays for older versions.
-- Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
-- Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
-
-### Fixed
 - Device EQ: the FiiO Retro Nano now works over USB. SquigMatch was talking to the wrong one of its USB interfaces, so every write failed; it now picks the right one. The Retro Nano has no pre-gain over USB, so none is read or written, and it is marked as verified.
 - Device EQ: the FiiO KA15 and SnowSky Melody store the pre-gain in whole dB, so it is now shown and written in whole dB (3.4 dB used to read back as 3).
 - Device EQ: corrected the JadeAudio JIEZI (report id, EQ-off slot) and JA11 (user slot 3, EQ-off slot 4, and its pre-gain register that holds the value plus 12 dB).
@@ -688,10 +678,7 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.6...HEAD
-[9.1.0-beta.6]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.6
-[9.1.0-beta.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.5
-[9.1.0-beta.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.4
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.3...HEAD
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
 [9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
 [9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1
