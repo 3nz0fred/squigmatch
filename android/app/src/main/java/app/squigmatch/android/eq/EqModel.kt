@@ -1,5 +1,6 @@
 package app.squigmatch.android.eq
 
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
@@ -84,6 +85,18 @@ data class EqState(
         val band = EqBand(type = type, fc = fc, gain = gain, q = q).clamped()
         val next = bands + band
         return copy(bands = next, selected = next.lastIndex)
+    }
+
+    /**
+     * Adds a band just before the first band with a higher frequency (so a list ordered by frequency stays
+     * ordered; the other bands keep their order), and selects it. Mirrors ManualEq.insert_sorted.
+     * Refused (no change) when the EQ is full.
+     */
+    fun insertSorted(fc: Double, gain: Double = 0.0, type: String = "PK", q: Double = 1.0): EqState {
+        if (isFull) return this
+        val band = EqBand(type = type, fc = fc, gain = gain, q = q).clamped()
+        val i = bands.indexOfFirst { it.fc > band.fc }.let { if (it < 0) bands.size else it }
+        return copy(bands = bands.toMutableList().apply { add(i, band) }, selected = i)
     }
 
     fun remove(i: Int): EqState {
@@ -215,3 +228,18 @@ fun EqState.suggestFrequency(): Double {
     }
     return best
 }
+
+/** The 12 fixed set points "Add band" fills, band 1 to band 12 (Hz). Mirrors manual_eq.SET_POINTS. */
+val SET_POINTS: List<Double> = listOf(
+    20.0, 32.0, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 12000.0, 16000.0,
+)
+
+/** A set point counts as taken when a band sits within this many octaves of it. Mirrors manual_eq.COLLIDE_OCTAVES. */
+const val COLLIDE_OCTAVES = 1.0 / 6.0
+
+/** The Q of a flat peak one octave wide: q_for_octaves(1.0) on the PC. */
+val Q_ONE_OCTAVE: Double = sqrt(2.0)
+
+/** The lowest set point with no band within [COLLIDE_OCTAVES] of it, or null when every one is taken. */
+fun nextSetPoint(fcs: List<Double>): Double? =
+    SET_POINTS.firstOrNull { sp -> fcs.all { f -> f <= 0.0 || abs(ln(sp / f) / ln(2.0)) >= COLLIDE_OCTAVES } }

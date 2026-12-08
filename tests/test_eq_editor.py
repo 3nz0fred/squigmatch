@@ -44,7 +44,7 @@ class EqEditorTests(unittest.TestCase):
             assert ed.model.bands[0].type == "LSC"
             ed.shape_combo.setCurrentIndex(0); ed.shape_combo.activated.emit(0)
             ed._step("q", 0.05)                                  # the +/- buttons
-            assert abs(ed.model.bands[0].q - 1.05) < 1e-9
+            assert abs(ed.model.bands[0].q - 1.4642) < 1e-2
             ed.bypass_switch.setChecked(True)
             assert ed.model.bands[0].enabled is False
             ed.bypass_switch.setChecked(False)
@@ -101,7 +101,7 @@ class EqEditorTests(unittest.TestCase):
             print("OK")
         """)
 
-    def test_add_remove_remember_and_gap_placement(self):
+    def test_add_remove_set_points_and_gap_placement(self):
         self._check("""
             from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
@@ -109,40 +109,34 @@ class EqEditorTests(unittest.TestCase):
             from squigmatch.ui.main_window import MainWindow
             w = MainWindow(); w.show()
             ed = w.eq_editor
+            ed.model.reset(); ed.refresh()
             assert largest_gap_fc([]) == 1000.0
             assert 20 < largest_gap_fc([1000]) < 1000 and abs(largest_gap_fc([1000]) - 141.4) < 1.0   # widest side: 20..1000
-            # brand-new bands fill the widest gaps (0 dB, Q 1) instead of all landing at 1 kHz
-            for _ in range(5):
-                ed.add_band()
-            fcs = sorted(b.fc for b in ed.model.bands)
-            assert len(set(round(f) for f in fcs)) == 5, fcs
-            assert all(b.gain == 0.0 and b.q == 1.0 and b.type == "PK" for b in ed.model.bands)
-            for a, b in zip(fcs, fcs[1:]):
-                assert b / a > 1.2, fcs
-            # remove a tweaked band: Add band brings it back with the same values, as one undo step
-            ed.model.set_field(2, "gain", 5.5); ed.model.set_field(2, "q", 2.5); ed.model.set_field(2, "type", "HSC")
-            ed.model.set_field(2, "enabled", False)
-            gone = ed.model.bands[2]
-            gone = (gone.type, gone.fc, gone.gain, gone.q, gone.enabled)
-            ed.refresh()
+            assert not ed.remove_btn.isEnabled()
+            ed.add_band(); ed.add_band()
+            assert [b.fc for b in ed.model.bands] == [20.0, 32.0], ed.model.bands
+            assert all(b.gain == 0.0 and abs(b.q - 1.414) < 0.01 and b.type == "PK" for b in ed.model.bands)
+            assert ed.selected == 1 and ed.remove_btn.isEnabled()
+            ed.add_band(); ed.add_band()
+            assert [b.fc for b in ed.model.bands] == [20.0, 32.0, 63.0, 125.0]
+            # Remove band takes the last one, one undo step; at 0 bands it is disabled
             n_undo = len(ed.model._undo)
-            ed.remove_band(2)
-            assert len(ed.model.bands) == 4 and len(ed.model._undo) == n_undo + 1
-            ed.add_band()
-            b = ed.model.bands[ed.selected]                     # back in its frequency-sorted place, selected
-            assert (b.type, b.fc, b.gain, b.q, b.enabled) == gone, (b, gone)
-            assert ed.selected == 2
-            assert len(ed.model._undo) == n_undo + 2
+            ed.remove_btn.click()
+            assert [b.fc for b in ed.model.bands] == [20.0, 32.0, 63.0] and len(ed.model._undo) == n_undo + 1
             ed.undo(); assert len(ed.model.bands) == 4
-            # two removed: the newest comes back first; one that now collides is skipped
-            ed.remove_band(0)
-            ed.remove_band(0)
-            assert len(ed.model.bands) == 2
-            ed.model.add(ed._removed[-1].fc * 1.05, "PK", 0.0, 1.0)         # within 1/6 octave of the newest
-            ed.refresh()
-            older = ed._removed[-2]
+            for _ in range(4):
+                ed.remove_btn.click()
+            assert ed.model.bands == [], ed.model.bands
+            assert not ed.remove_btn.isEnabled()
+            # a band deleted from its row leaves a hole, which Add refills; no bring-back of its settings
+            for _ in range(4):
+                ed.add_band()
+            ed.model.set_field(1, "gain", 5.5); ed.refresh()
+            ed.remove_band(1)
+            assert [b.fc for b in ed.model.bands] == [20.0, 63.0, 125.0]
             ed.add_band()
-            assert abs(ed.model.bands[ed.selected].fc - older.fc) < 1e-9, (ed.model.bands, older)
+            b = ed.model.bands[ed.selected]
+            assert (b.fc, b.gain) == (32.0, 0.0) and ed.selected == 1
             print("OK")
         """)
 
@@ -219,7 +213,7 @@ class EqEditorTests(unittest.TestCase):
             print("OK")
         """)
 
-    def test_sorted_add_and_clear_all_bring_back(self):
+    def test_sorted_add_and_clear_all(self):
         self._check("""
             from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
@@ -239,24 +233,15 @@ class EqEditorTests(unittest.TestCase):
             assert fcs == sorted(fcs) and len(fcs) == 5 and ed.model.bands[ed.selected].gain == 0.0, fcs
             assert len(ed._cards) == 5 and [c.fc_lbl.text() for c in ed._cards] == [f"{f:.0f}" for f in fcs]
 
-            # Clear all, then Add band brings the bands back one at a time, lowest first, in order, as they were
-            ed.model.set_field(3, "q", 3.0); ed.model.set_field(3, "type", "HSC"); ed.refresh()
-            old = [(b.type, b.fc, b.gain, b.q, b.enabled) for b in ed.model.bands]
+            # Clear all forgets nothing but is one undo step; Add band then starts again at the first set point
             n = len(ed.model._undo)
             acts = {a.text(): a for a in ed.tools_btn.menu().actions() if a.text()}
             acts["Clear all bands (no bands, preamp 0 dB)"].trigger()
             assert ed.model.bands == [] and len(ed.model._undo) == n + 1 and "Cleared 5 bands" in ed.status_lbl.text()
-            got = []
-            for k in range(5):
+            ed.add_band()
+            assert [b.fc for b in ed.model.bands] == [20.0]
+            for _ in range(5):
                 ed.add_band()
-                b = ed.model.bands[ed.selected]
-                got.append((b.type, b.fc, b.gain, b.q, b.enabled))
-                fcs = [x.fc for x in ed.model.bands]
-                assert fcs == sorted(fcs), fcs
-            assert got == old, (got, old)                             # lowest first, with their old settings
-            assert [(b.type, b.fc, b.gain, b.q, b.enabled) for b in ed.model.bands] == old
-            ed.add_band()                                             # then brand-new bands again
-            assert len(ed.model.bands) == 6 and ed.model.bands[ed.selected].gain == 0.0
             # Clear all is one undo step and the bands' colours follow the frequency order
             acts["Clear all bands (no bands, preamp 0 dB)"].trigger(); ed.undo()
             assert len(ed.model.bands) == 6

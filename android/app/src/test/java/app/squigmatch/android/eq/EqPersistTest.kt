@@ -67,16 +67,17 @@ class EqPersistTest {
     }
 
     @Test
-    fun clearAllRemembersTheBandsLowestFirst() {
+    fun clearAllForgetsNothingButUndoRecoversEverything() {
         val session = EqSession(EqState(bands = listOf(EqBand(fc = 5000.0), EqBand(fc = 100.0), EqBand(fc = 800.0)), preamp = -3.0))
         assertEquals(3, session.clearAll())
         assertTrue(session.state.bands.isEmpty())
         assertEquals(0.0, session.state.preamp)
-        assertEquals(100.0, session.nextRemoved()?.fc)
         session.addBand()
-        assertEquals(listOf(100.0), session.state.bands.map { it.fc })
-        session.addBand()
-        assertEquals(listOf(100.0, 800.0), session.state.bands.map { it.fc })
+        assertEquals(listOf(20.0), session.state.bands.map { it.fc })   // starts again at the first set point
+        session.undo()
+        session.undo()
+        assertEquals(3, session.state.bands.size)
+        assertEquals(-3.0, session.state.preamp)
         assertEquals(0, EqSession().clearAll())
     }
 

@@ -573,6 +573,10 @@ private fun BandControls(
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                 Text("Add band", Modifier.padding(start = 6.dp))
             }
+            OutlinedButton(onClick = vm::removeLastBand, enabled = eq.bands.isNotEmpty(), modifier = Modifier.padding(start = 8.dp)) {
+                Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp))
+                Text("Remove band", Modifier.padding(start = 6.dp))
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(onClick = vm::undo, enabled = canUndo, contentPadding = ACTION_PADDING) {

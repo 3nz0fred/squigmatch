@@ -132,11 +132,11 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         say("Reset $n ${bandsWord(n)}: flat peaks spread from 20 Hz to 20 kHz$q, preamp 0 dB. Undo brings your settings back.")
     }
 
-    /** No bands, preamp 0 dB (one undo step). Add band brings the cleared bands back, lowest first. */
+    /** No bands, preamp 0 dB (one undo step). */
     fun clearAll() {
         var n = 0
         act { n = clearAll() }
-        if (n > 0) say("Cleared $n ${bandsWord(n)}. “Add band” brings them back one at a time, lowest first; Undo brings them all back.")
+        if (n > 0) say("Cleared $n ${bandsWord(n)}. Undo brings them back.")
     }
 
     /** A flat band at the typed [text] (Hz, 20 to 20 000). Says why when it cannot. */
@@ -169,17 +169,15 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun avoidClipping() = act { avoidClipping() }
 
-    /** The band removed last comes back at its old values; otherwise a flat band in the widest gap. */
+    /** A flat peak at the lowest empty set point (20, 32, 63 ... 16 000 Hz). */
     fun addBand() {
-        val back = session.nextRemoved()
-        when (session.addBand()) {
-            AddResult.Full -> return say(fullMessage())
-            AddResult.BroughtBack -> if (back != null) {
-                say("Brought back the band you removed: ${shapeName(back.type)}, ${formatHz(back.fc)} Hz, ${formatDb(back.gain)} dB.")
-            }
-            AddResult.Added -> {}
-        }
+        if (session.addBand() == AddResult.Full) return say(fullMessage())
         publish()
+    }
+
+    /** Removes the highest-numbered band (one undo step). */
+    fun removeLastBand() {
+        if (session.removeLast()) publish()
     }
 
     /** A band at [freq] Hz with [gain] dB (double-tap on the graph). */
@@ -188,7 +186,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
         publish()
     }
 
-    /** Removes band [i]; it is remembered for the next Add band. */
+    /** Removes band [i] (one undo step). */
     fun remove(i: Int) = act { remove(i) }
 
     fun duplicate(i: Int) {

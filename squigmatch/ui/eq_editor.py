@@ -28,7 +28,10 @@ from PyQt6.QtWidgets import (
 from .. import __version__, dsp, export, presets, squig
 from .. import band_colours as bcol
 from ..dsp import FREQ_GRID
-from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, strongest_filters
+from ..manual_eq import (
+    COLLIDE_OCTAVES, FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, next_set_point, q_for_octaves,
+    strongest_filters,
+)
 from . import style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
@@ -46,15 +49,13 @@ HIT_PX = 12          # a node is grabbed within this many pixels
 SELECT_WHEEL_PX = 40  # the wheel changes Q of the selected band within this distance
 Q_PER_NOTCH = 1.05
 MAX_BANDS_TEXT = f"A manual EQ holds at most {MAX_BANDS} bands."
-ADD_TEXT = ("Add a band: brings back the band you removed last (after Clear all: the cleared bands, lowest "
-            "first), or else a new one at 0 dB in the widest empty stretch of the frequency axis. Bands are kept "
-            "in frequency order.")
+ADD_TEXT = ("Add a flat band (0 dB, one octave wide) at the lowest of the 12 set points that has no band near it: "
+            "20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12, 16 kHz. Bands are kept in frequency order.")
+REMOVE_TEXT = "Remove the highest-numbered band (one undo step)"
 RESET_TEXT = ("Reset every band but keep how many there are: flat peaks (0 dB) spread evenly from 20 Hz to 20 kHz, "
               "low to high, with a matching Q; preamp 0 dB (asks first, one undo step)")
 CARD_MIN_W, CARD_MAX_W = 176, 252      # a Knobs card (shadow margins included)
 FADER_MIN_W, FADER_MAX_W = 72, 180
-COLLIDE_OCTAVES = 1.0 / 6.0            # a brought-back band is skipped when it would sit this close to another
-REMEMBER_REMOVED = max(24, 2 * MAX_BANDS)   # removed bands "Add band" can bring back
 
 
 def band_colour(i: int) -> str:
@@ -880,7 +881,6 @@ class EqEditor(QWidget):
         self._audio_timer.setInterval(33)
         self._audio_timer.timeout.connect(self._audio_tick)
         self._audio_dirty = False
-        self._removed: list = []                   # bands taken out this session, newest last ("Add band" brings them back)
         self._loaded = self._snapshot()            # the EQ as last loaded (start, preset, fit, device, file): Restore
         self._last_counts = None
         self._colours: list[str] = []              # one per band, by frequency rank (see _update_colours)
@@ -1130,6 +1130,8 @@ class EqEditor(QWidget):
         self.count_lbl.setVisible(True)
         self.add_btn = button("+ Add band", self.add_band, "tinted", ADD_TEXT)
         self.band_card.header.addWidget(self.add_btn)
+        self.remove_btn = button("− Remove band", self.remove_last_band, "tinted", REMOVE_TEXT)
+        self.band_card.header.addWidget(self.remove_btn)
         self.view_seg = Segmented(["Knobs", "Faders", "Table"])
         self.view_seg.clicked.connect(self._show_view)
         self.band_card.header.addWidget(self.view_seg)
@@ -1297,6 +1299,7 @@ class EqEditor(QWidget):
             full = n >= MAX_BANDS
             self.add_btn.setEnabled(not full)
             self.add_btn.setToolTip(MAX_BANDS_TEXT if full else ADD_TEXT)
+            self.remove_btn.setEnabled(n > 0)
 
     def _rebuild_views(self) -> None:
         """The band views for the current band count (only when the count changes; values update in place)."""
@@ -1448,23 +1451,17 @@ class EqEditor(QWidget):
         if len(self.model.bands) >= MAX_BANDS:
             self._status(MAX_BANDS_TEXT)
             return
-        fc, kind, gain, q, enabled, brought_back = self._next_band()
-        i = self._do(self.model.insert_sorted, fc, kind, gain, q, enabled)
+        fc = next_set_point([b.fc for b in self.model.bands])
+        if fc is None:                       # bands dragged over every set point: the widest gap instead
+            fc = largest_gap_fc([b.fc for b in self.model.bands])
+        i = self._do(self.model.insert_sorted, fc, "PK", 0.0, q_for_octaves(1.0))
         if i is not None:
             self.select(i)
-            if brought_back:
-                self._status(f"Brought back the band you removed: {SHAPE_NAME[kind]}, {fc:.0f} Hz, {gain:+.1f} dB.")
 
-    def _next_band(self) -> tuple:
-        """What "Add band" adds: the band removed last (skipping any whose frequency now sits within 1/6 octave of
-        a band that is there), or else a flat peak in the middle of the widest empty stretch of the axis."""
-        fcs = [b.fc for b in self.model.bands]
-        for k in range(len(self._removed) - 1, -1, -1):
-            r = self._removed[k]
-            if all(abs(math.log2(r.fc / f)) >= COLLIDE_OCTAVES for f in fcs):
-                del self._removed[k]
-                return r.fc, r.type, r.gain, r.q, r.enabled, True
-        return largest_gap_fc(fcs), "PK", 0.0, 1.0, True, False
+    def remove_last_band(self) -> None:
+        """"- Remove band": takes out the highest-numbered band (the last in the list), one undo step."""
+        if self.model.bands:
+            self.remove_band(len(self.model.bands) - 1)
 
     def _add_at(self, fc: float, gain: float) -> None:
         if len(self.model.bands) >= MAX_BANDS:
@@ -1475,9 +1472,6 @@ class EqEditor(QWidget):
             self.select(i)
 
     def remove_band(self, i: int) -> None:
-        if 0 <= i < len(self.model.bands):
-            self._removed.append(replace(self.model.bands[i]))     # remembered for the next "Add band"
-            del self._removed[:-REMEMBER_REMOVED]
         self._do(self.model.remove, i)
         self.selected = min(i, len(self.model.bands) - 1)
         self.refresh()
@@ -1672,17 +1666,11 @@ class EqEditor(QWidget):
         self._status("Reset every band to 0 dB, Q 1.0 and the preamp to 0 dB.")
 
     def clear_all(self) -> None:
-        """No bands, preamp 0 dB (one undo step). The cleared bands are remembered so that "Add band" brings them
-        back one at a time, lowest frequency first, each in its place."""
-        bands = self.model.bands
-        if bands:
-            self._removed.extend(replace(b) for b in sorted(bands, key=lambda b: b.fc, reverse=True))
-            del self._removed[:-REMEMBER_REMOVED]
-        n = len(bands)
+        """No bands, preamp 0 dB (one undo step)."""
+        n = len(self.model.bands)
         self._do(self.model.reset)
         if n:
-            self._status(f"Cleared {n} band{'s' if n != 1 else ''}. “Add band” brings them back one at a time, "
-                         "lowest first; Undo brings them all back.")
+            self._status(f"Cleared {n} band{'s' if n != 1 else ''}. Undo brings them back.")
 
     def reset_band(self, i: int) -> None:
         """One band back to 0 dB and Q 1.0 (frequency, shape and bypass stay): one undo step."""

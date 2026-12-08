@@ -4,7 +4,8 @@ import numpy as np
 
 from squigmatch import dsp, export
 from squigmatch.dsp import FREQ_GRID, PEQFilter
-from squigmatch.manual_eq import MAX_BANDS, MAX_UNDO, Band, ManualEq, q_for_octaves, spread_bands
+from squigmatch.manual_eq import (MAX_BANDS, MAX_UNDO, SET_POINTS, Band, ManualEq, next_set_point, q_for_octaves,
+                                  spread_bands)
 
 APO_SAMPLE = """# Headphone EQ (Equalizer APO export)
 # Preamp is set so the peaks do not clip
@@ -494,3 +495,16 @@ def test_strongest_filters_ranks_a_notch_above_16_khz_last():
     kept = strongest_filters(f, 2)
     assert [x.fc for x in kept] == [1000, 18000]    # the shelf is broad and audible; the 19.6 kHz notch isn't
     assert strongest_filters(f, 4) == f             # nothing dropped: order and content untouched
+
+
+def test_next_set_point():
+    assert len(SET_POINTS) == 12 and list(SET_POINTS) == sorted(SET_POINTS)
+    assert next_set_point([]) == 20.0
+    assert next_set_point([20.0]) == 32.0
+    assert next_set_point([20.0, 32.0]) == 63.0
+    assert next_set_point([66.0, 20.0, 32.0]) == 125.0       # 66 Hz is within 1/6 octave of 63: taken
+    assert next_set_point([32.0, 63.0]) == 20.0              # a hole after a row delete is refilled
+    assert next_set_point([20.0, 63.0, 125.0]) == 32.0
+    assert next_set_point(list(SET_POINTS)) is None
+    assert next_set_point([f * 1.05 for f in SET_POINTS]) is None
+    assert next_set_point(list(SET_POINTS[1:])) == 20.0
