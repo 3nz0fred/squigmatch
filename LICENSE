@@ -1,25 +1,21 @@
-SquigMatch Freeware Licence
+MIT License
 
-Copyright (c) 2026 3nz0fred. All rights reserved.
+Copyright (c) 2026 3nz0fred
 
-This licence covers SquigMatch version 9.1.0-beta.5 and later: the Windows programs (SquigMatch.exe,
-SquigMatch-Setup.exe, squigmatch-cli.exe) and the Android app (SquigMatch.apk).
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-1. You may download, install and use SquigMatch free of charge, for personal or commercial purposes, on any
-   number of devices.
-2. You may share copies of SquigMatch with others, as long as each copy is complete and unchanged (including this
-   licence and the third-party notices) and you don't charge for it.
-3. You may not sell SquigMatch, modify it, decompile, disassemble or reverse engineer it, or distribute modified
-   copies, except where the law allows it regardless of this licence, or where a third-party licence for a
-   bundled component allows it for that component (see THIRD_PARTY_NOTICES.md).
-4. SquigMatch bundles third-party components (including Qt for Python / PySide6 and Qt under the LGPL v3). They are
-   licensed under their own terms, listed in THIRD_PARTY_NOTICES.md, and nothing in this licence limits your
-   rights under those terms.
-5. SquigMatch is provided "as is", without warranty of any kind, express or implied, including fitness for a
-   particular purpose and non-infringement. In no event shall the author be liable for any claim, damages or other
-   liability arising from the use of SquigMatch, including damage to audio equipment or hearing. Writing EQ to a
-   device changes its settings: use sensible volume and keep a backup of your settings.
-6. Measurements shown in SquigMatch come from squig.link and its reviewers and remain their authors' property.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-Earlier versions (up to and including 9.1.0-beta.4) were released under the MIT License. Copies of those
-versions remain available under the MIT License; this licence applies only to the versions named above.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -8,9 +8,9 @@ with (`requirements-lock.txt`) and the Android app is made with (`android/app/bu
 
 The exes are made with PyInstaller. They contain the Python interpreter and the libraries below, so the whole
 program is distributed under the terms of the components below. The interface library is PySide6 (Qt for Python),
-which is available under the LGPL v3, so SquigMatch's own code does not have to be GPL. SquigMatch itself is
-freeware (see LICENSE); its source is not published. Nothing in SquigMatch's licence limits your rights under the
-licences below.
+which is available under the LGPL v3, so SquigMatch's own code does not have to be GPL. SquigMatch's own source code is still MIT, and the full source is in
+this repository. `SquigMatch.py` (the single-file script) does not contain any third-party code; it needs the
+packages to be installed separately.
 
 | Component | Used for | Licence |
 |---|---|---|
