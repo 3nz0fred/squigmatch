@@ -24,8 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO_URL = "https://github.com/3nz0fred/squigmatch"          # public: releases only (exe, installer, apk), no source
-SOURCE_URL = "https://github.com/3nz0fred/squigmatch-src"    # private: the source; its Actions build the releases
+REPO_URL = "https://github.com/3nz0fred/squigmatch"
 VERSION_FILE = Path("squigmatch") / "__init__.py"
 PYPROJECT_FILE = Path("pyproject.toml")  # kept in step too if a pyproject.toml is ever added (optional)
 CHANGELOG_FILE = Path("CHANGELOG.md")
@@ -135,7 +134,7 @@ def cut(changelog: str, version: str, date: str, repo_url: str = REPO_URL) -> st
     head = next(m for m in _HEADING_RE.finditer(changelog) if m.group(1) == UNRELEASED)
     text = changelog[:head.start()] + f"## [{UNRELEASED}]\n\n## [{version}] - {date}" + changelog[head.end():]
 
-    unreleased_link = f"[{UNRELEASED}]: {repo_url}/releases"   # the public repo has no source to compare
+    unreleased_link = f"[{UNRELEASED}]: {repo_url}/compare/v{version}...HEAD"
     version_link = f"[{version}]: {repo_url}/releases/tag/v{version}"
     link = re.search(rf"^\[{UNRELEASED}\]: \S+[ \t]*$", text, re.M)
     if link:
@@ -237,7 +236,7 @@ def cut_release(version: str, root: Path = ROOT, push: bool = False, skip_tests:
     say(f"Committed 'Release {version}' and created the tag {tag}.")
     if push:
         _git(root, "push", "--atomic", "origin", branch, tag)
-        say(f"Pushed. GitHub is now building the release: {SOURCE_URL}/actions (published on {REPO_URL}/releases)")
+        say(f"Pushed. GitHub is now building the release: {REPO_URL}/actions")
     else:
         say(f"To publish it, run:  {push_cmd}")
     return tag

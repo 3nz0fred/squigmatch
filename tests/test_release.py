@@ -67,7 +67,7 @@ class ReleaseToolTests(unittest.TestCase):
                          [("Unreleased", None), ("7.2.0", "2026-12-01"), ("7.1.0", "2026-11-08")])
         self.assertEqual(rel.notes_for(out, "7.2.0"), "### Added\n- A new thing — with a dash.")
         self.assertEqual(rel.sections(out)[0][2], "")  # fresh, empty Unreleased
-        self.assertIn("[Unreleased]: https://example.test/repo/releases\n"
+        self.assertIn("[Unreleased]: https://example.test/repo/compare/v7.2.0...HEAD\n"
                       "[7.2.0]: https://example.test/repo/releases/tag/v7.2.0\n"
                       "[7.1.0]: https://example.test/repo/releases/tag/v7.1.0", out)
         self.assertEqual(rel.latest_release(out), "7.2.0")

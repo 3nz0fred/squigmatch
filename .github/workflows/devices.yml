@@ -6,7 +6,7 @@ name: Device list
 # ignores it. A new protocol still needs an app release.
 on:
   push:
-    branches: [main, beta]
+    branches: [main]
     paths: ["devices/catalogue.json", "devices/catalogue-v2.json"]
   workflow_dispatch:
 
@@ -35,9 +35,7 @@ jobs:
 
       - name: Publish the list
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}   # the list is published on the public binaries-only repo
-          GH_REPO: 3nz0fred/squigmatch
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::PUBLIC_RELEASE_TOKEN secret missing"; exit 1; fi
           gh release view devices || gh release create devices --prerelease --latest=false --title "Device list" --notes "Signed list of supported USB DACs, read by SquigMatch. Not an app release."
           gh release upload devices devices/catalogue.json devices/catalogue.json.sig devices/catalogue-v2.json devices/catalogue-v2.json.sig --clobber
