@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.7] - 2026-12-08
+
 ### Changed
 - EQ editor (Windows and Android): **Add band** now adds bands at 12 fixed set points, band 1 to band 12 (20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12 and 16 kHz), first to last, filling the lowest free one. A new **Remove band** button takes bands off last to first. Deleting a particular band from its card still works. Removed bands are no longer brought back by Add band; Undo does that.
 
@@ -681,7 +683,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.7...HEAD
+[9.1.0-beta.7]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.7
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
 [9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
 [9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1
