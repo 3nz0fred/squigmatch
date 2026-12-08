@@ -118,7 +118,7 @@ class QtThemeTests(unittest.TestCase):
             assert style.ON_ACCENT == roles["onPrimary"]
             sheet = app.styleSheet()
             assert roles["primary"] in sheet and roles["surface"] in sheet
-            from PySide6.QtGui import QPalette
+            from PyQt6.QtGui import QPalette
             assert app.palette().color(QPalette.ColorRole.Highlight).name().upper() == roles["primary"]
             # "default" keeps the original palette; a light base follows the Settings choice
             us.save_theme_id("default"); assert us.active_theme() == "dark"

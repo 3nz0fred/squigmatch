@@ -19,8 +19,8 @@ class LoadingWindowTests(unittest.TestCase):
 
     def test_start_shows_loader_then_main_window(self):
         self._check("""
-            from PySide6.QtCore import QTimer
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtCore import QTimer
+            from PyQt6.QtWidgets import QApplication
             from squigmatch.ui import app as appmod, loading
             app = QApplication(sys.argv)
             seen = {}
@@ -56,7 +56,7 @@ class LoadingWindowTests(unittest.TestCase):
 
     def test_splash_image_size(self):
         self._check("""
-            from PySide6.QtGui import QGuiApplication
+            from PyQt6.QtGui import QGuiApplication
             app = QGuiApplication(sys.argv)
             from squigmatch.ui import loading
             img = loading.splash_image()
@@ -70,8 +70,8 @@ class LoadingWindowTests(unittest.TestCase):
         """A widget made visible before it has a parent opens as its own little window for a moment: the
         flicker seen at start-up. Only the loading window and the main window may appear."""
         self._check("""
-            from PySide6.QtCore import QEvent, QObject, QTimer
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtCore import QEvent, QObject, QTimer
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             shown = []
             class Watch(QObject):

@@ -12,7 +12,7 @@ HEADER = r"""
 import os, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["SQUIGMATCH_HOME"] = tempfile.mkdtemp(prefix="sm-settings-ui-")
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
 app = QApplication.instance() or QApplication(sys.argv)
 from squigmatch import updates, squig
 updates.fetch_releases = lambda timeout=15.0: []                       # never touch the network

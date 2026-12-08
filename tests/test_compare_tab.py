@@ -52,7 +52,7 @@ target_curves.download_curve = fake_curve
 
 from squigmatch.ui.errors import install_exception_hooks
 install_exception_hooks()
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMessageBox
 app = QApplication(sys.argv)
 for name in ("warning", "information", "critical", "question"):
     setattr(QMessageBox, name, staticmethod(lambda *a, **k: print("DIALOG", a[1:3], flush=True)))
@@ -268,7 +268,7 @@ print("ALL_DONE")
 
 class CompareTabTests(unittest.TestCase):
     def test_compare_tab(self):
-        r = _run_qt_script(SCRIPT + "\nsys.stdout.flush(); sys.stderr.flush()\n")  # no os._exit(0): under PySide6 it crashes while Qt threads exist
+        r = _run_qt_script(SCRIPT + "\nsys.stdout.flush(); sys.stderr.flush()\n")  # no os._exit(0): it can crash while Qt threads exist
         self.assertEqual(r.returncode, 0, r.stdout[-2500:] + r.stderr[-3000:])
         for marker in ("OK three curves, target dashed", "OK hide", "OK baseline", "OK normalise", "OK channels",
                        "OK variant", "OK error and retry", "OK share", "OK export", "OK use as source/target",

@@ -6,9 +6,9 @@ theme" saves the choice and the Settings window offers the restart.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QMessageBox, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
@@ -83,7 +83,7 @@ class Preview(QFrame):
 class ThemeEditor(QDialog):
     """Edit, save and choose colour themes. Emits `chosen(theme_id)` when the user presses "Use this theme"."""
 
-    chosen = Signal(str)
+    chosen = pyqtSignal(str)
 
     def __init__(self, parent=None, current_id: str = ""):
         super().__init__(parent)
