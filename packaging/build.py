@@ -30,19 +30,19 @@ EXCLUDES = [
     "torch", "torchvision", "tensorflow", "cupy", "cupyx", "cupy_backends", "numba", "llvmlite", "OpenGL",
     "pyqtgraph.opengl", "pyqtgraph.examples", "pyqtgraph.jupyter", "jupyter_rfb",
     "matplotlib", "pandas", "IPython", "jupyter", "notebook", "tkinter", "_tkinter",
-    # the app uses PySide6 (LGPL); never let a GPL PyQt binding that happens to be installed get bundled
-    "PyQt5", "PyQt6", "PySide2", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
+    # the app uses PyQt6; never let another Qt binding that happens to be installed get bundled
+    "PyQt5", "PySide2", "PySide6", "shiboken6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
     "pytest", "psutil", "pynvml", "serial",
-    # Qt modules the app never uses (PySide6 pulls these in only if something imports them)
-    "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick", "PySide6.QtWebChannel",
-    "PySide6.Qt3DCore", "PySide6.Qt3DRender", "PySide6.Qt3DInput", "PySide6.Qt3DLogic", "PySide6.Qt3DAnimation",
-    "PySide6.Qt3DExtras", "PySide6.QtMultimedia", "PySide6.QtMultimediaWidgets", "PySide6.QtQml", "PySide6.QtQuick",
-    "PySide6.QtQuickWidgets", "PySide6.QtQuick3D", "PySide6.QtPdf", "PySide6.QtPdfWidgets", "PySide6.QtCharts",
-    "PySide6.QtDataVisualization", "PySide6.QtDesigner", "PySide6.QtHelp", "PySide6.QtSql", "PySide6.QtTest",
-    "PySide6.QtBluetooth", "PySide6.QtNfc", "PySide6.QtPositioning", "PySide6.QtLocation", "PySide6.QtSensors",
-    "PySide6.QtSerialPort", "PySide6.QtSerialBus", "PySide6.QtRemoteObjects", "PySide6.QtScxml",
-    "PySide6.QtSpatialAudio", "PySide6.QtTextToSpeech", "PySide6.QtWebSockets", "PySide6.QtWebView",
-    "PySide6.QtGraphs", "PySide6.QtGraphsWidgets", "PySide6.QtHttpServer", "PySide6.QtStateMachine",
+    # Qt modules the app never uses (PyQt6 pulls these in only if something imports them)
+    "PyQt6.QtWebEngineCore", "PyQt6.QtWebEngineWidgets", "PyQt6.QtWebEngineQuick", "PyQt6.QtWebChannel",
+    "PyQt6.Qt3DCore", "PyQt6.Qt3DRender", "PyQt6.Qt3DInput", "PyQt6.Qt3DLogic", "PyQt6.Qt3DAnimation",
+    "PyQt6.Qt3DExtras", "PyQt6.QtMultimedia", "PyQt6.QtMultimediaWidgets", "PyQt6.QtQml", "PyQt6.QtQuick",
+    "PyQt6.QtQuickWidgets", "PyQt6.QtQuick3D", "PyQt6.QtPdf", "PyQt6.QtPdfWidgets", "PyQt6.QtCharts",
+    "PyQt6.QtDataVisualization", "PyQt6.QtDesigner", "PyQt6.QtHelp", "PyQt6.QtSql", "PyQt6.QtTest",
+    "PyQt6.QtBluetooth", "PyQt6.QtNfc", "PyQt6.QtPositioning", "PyQt6.QtLocation", "PyQt6.QtSensors",
+    "PyQt6.QtSerialPort", "PyQt6.QtSerialBus", "PyQt6.QtRemoteObjects", "PyQt6.QtScxml",
+    "PyQt6.QtSpatialAudio", "PyQt6.QtTextToSpeech", "PyQt6.QtWebSockets", "PyQt6.QtWebView",
+    "PyQt6.QtGraphs", "PyQt6.QtGraphsWidgets", "PyQt6.QtHttpServer", "PyQt6.QtStateMachine",
 ]
 
 VERSION_TEMPLATE = """VSVersionInfo(
@@ -69,7 +69,7 @@ def app_version() -> str:
 
 def make_icon(path: Path) -> Path:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtGui import QGuiApplication
+    from PyQt6.QtGui import QGuiApplication
     _app = QGuiApplication.instance() or QGuiApplication(["build"])  # noqa: F841 - keeps Qt alive
     from squigmatch.ui.icon import write_ico
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -88,7 +88,7 @@ DPI_MANIFEST = (
 def make_splash(path: Path) -> Path:
     """The picture the GUI exe shows while it unpacks, drawn by the app's own loading-window code."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtGui import QGuiApplication
+    from PyQt6.QtGui import QGuiApplication
     _app = QGuiApplication.instance() or QGuiApplication(["build"])  # noqa: F841 - keeps Qt alive
     from squigmatch import __version__
     from squigmatch.ui.loading import splash_image
@@ -125,7 +125,7 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
            "--specpath", str(BUILD / "pyinstaller")]
     for m in EXCLUDES:
         cmd += ["--exclude-module", m]
-    # the notices (Qt/PySide6 LGPL etc.) travel inside the exe, next to the unpacked libraries
+    # the notices (Qt, PyQt6 etc.) travel inside the exe, next to the unpacked libraries
     cmd += ["--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}{os.pathsep}."]
     cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
     cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported

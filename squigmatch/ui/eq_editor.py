@@ -13,12 +13,12 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (
+from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import (
     QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QShortcut,
 )
-from PySide6.QtWidgets import (
+from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel,
     QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget,
@@ -167,13 +167,13 @@ class _EqViewBox(pg.ViewBox):
 class EqGraph(QWidget):
     """The response graph: total curve, the selected band's own curve, numbered nodes, optional pair overlay."""
 
-    band_selected = Signal(int)
-    drag_started = Signal()
-    band_dragged = Signal(int, float, float)   # index, fc (Hz), gain (dB)
-    drag_finished = Signal()
-    q_wheel = Signal(int, float)               # index, factor
-    band_added = Signal(float, float)          # fc, gain at the double-click
-    band_menu = Signal(int, object)            # index, global QPoint
+    band_selected = pyqtSignal(int)
+    drag_started = pyqtSignal()
+    band_dragged = pyqtSignal(int, float, float)   # index, fc (Hz), gain (dB)
+    drag_finished = pyqtSignal()
+    q_wheel = pyqtSignal(int, float)               # index, factor
+    band_added = pyqtSignal(float, float)          # fc, gain at the double-click
+    band_menu = pyqtSignal(int, object)            # index, global QPoint
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -603,7 +603,7 @@ class Knob(QWidget):
 class Badge(QWidget):
     """The numbered colour dot of a band. Clicking it emits `clicked`. Repaints only when its state changes."""
 
-    clicked = Signal()
+    clicked = pyqtSignal()
 
     def __init__(self, size: int = 26, parent=None):
         super().__init__(parent)
@@ -850,8 +850,8 @@ class FaderColumn(RaisedFrame):
 class EqEditor(QWidget):
     """The manual EQ tab: header (undo, load, tools, presets, push), graph and inspector, band views, preamp, status."""
 
-    presets_requested = Signal()   # the Presets button was pressed: the main window opens the library window
-    presets_changed = Signal()     # a preset was saved from here: an open library window should reload
+    presets_requested = pyqtSignal()   # the Presets button was pressed: the main window opens the library window
+    presets_changed = pyqtSignal()     # a preset was saved from here: an open library window should reload
 
     def __init__(self, audio_engine, workspaces: dict, pair_source, parent=None):
         super().__init__(parent)

@@ -20,7 +20,7 @@ def main(argv=None) -> int:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SquigMatch.App")
         except (AttributeError, OSError):
             pass
-    from PySide6.QtWidgets import QApplication
+    from PyQt6.QtWidgets import QApplication
     from .icon import app_icon
 
     app = QApplication(sys.argv)
@@ -36,7 +36,7 @@ def main(argv=None) -> int:
     win = _start_with_loading_window(app)
     code = app.exec()
     from .main_window import destroy_windows
-    destroy_windows()   # PySide6 can crash at exit if widgets outlive the QApplication
+    destroy_windows()   # Qt can crash at exit if widgets outlive the QApplication
     from . import tasks
     tasks.exit_code = code   # kept if the exit hook has to end the process around a stuck download
     return code

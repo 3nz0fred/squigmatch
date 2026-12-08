@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (
+from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
+from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
+from PyQt6.QtWidgets import (
     QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
@@ -74,7 +74,7 @@ def _hz(f) -> str:
 
 def style_small_plot(p):
     """The look of the small charts (error by number of bands)."""
-    from PySide6.QtGui import QFont
+    from PyQt6.QtGui import QFont
     p.setBackground(style.CARD)
     p.setMenuEnabled(False)
     p.setMouseEnabled(x=False, y=False)

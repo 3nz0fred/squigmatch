@@ -45,7 +45,7 @@ class QtTests(unittest.TestCase):
     def test_superseded_task_gets_its_stop_flag(self):
         self._run("""
             import time
-            from PySide6.QtCore import QCoreApplication, QTimer
+            from PyQt6.QtCore import QCoreApplication, QTimer
             from squigmatch.ui.tasks import TaskRunner
             app = QCoreApplication(sys.argv)
             runner = TaskRunner()
@@ -68,7 +68,7 @@ class QtTests(unittest.TestCase):
 
     def test_load_fit_uses_the_preamp_of_the_kept_filters(self):
         self._run("""
-            from PySide6.QtWidgets import QApplication
+            from PyQt6.QtWidgets import QApplication
             app = QApplication(sys.argv)
             from squigmatch import dsp
             from squigmatch.dsp import PEQFilter
