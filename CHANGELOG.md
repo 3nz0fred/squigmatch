@@ -26,9 +26,6 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [9.1.0-beta.5] - 2026-12-06
 
-### Changed
-- SquigMatch is now freeware: free to use and to share unchanged; the source is no longer published. Releases (exes, installer, APK) stay on the public GitHub page. Versions up to 9.1.0-beta.4 remain under the MIT License. The single-file SquigMatch.py is no longer published.
-
 ### Fixed
 - Windows: closing SquigMatch while it was still downloading (for example the squig.link index at start-up) could hang or crash on exit. It now always closes promptly; an unfinished download is simply dropped.
 - Windows preset library: starting a new online search while a result was selected could log an error; the old selection is now cleared quietly.
@@ -39,9 +36,6 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - A richer device list (format 2, `devices/catalogue-v2.json`): each USB DAC carries its own limits (shelf gain and Q, minimum frequency, preamp range), its tested status and named corrections (shelf Q, shelf gain, frequency scale, filler bands, write pacing, filter sample rate), so fits respect them; Moondrop DACs without a driver yet are recognised and say so. The old list stays for older versions.
 - Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
 - Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
-
-### Changed
-- Windows app: the interface library is now PySide6 (Qt for Python) instead of PyQt6; nothing should look or behave differently.
 
 ### Fixed
 - Device EQ: the FiiO Retro Nano now works over USB. SquigMatch was talking to the wrong one of its USB interfaces, so every write failed; it now picks the right one. The Retro Nano has no pre-gain over USB, so none is read or written, and it is marked as verified.
