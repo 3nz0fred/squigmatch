@@ -14,6 +14,12 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- A Glass style for the whole app (Windows and Android): frosted panels over a soft colour backdrop, glass knobs, sliders and band balls. Choose it in Settings → Style; the current look stays the default.
+
+### Fixed
+- Windows: the colour theme presets were missing from the built app (the data folder wasn't packaged), so only the built-in themes showed. They are included again, and the app's self-test now checks for them.
+
 ## [9.1.0-beta.7] - 2026-12-08
 
 ### Changed
