@@ -296,6 +296,7 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
          f"    background: {fill}; border: 1px solid {edge}; border-radius: 8px; padding: 5px 9px;"),
         (f"QFrame#segmented {{ background: {c.FILL};", f"QFrame#segmented {{ background: {fill};"),
         (f"QTabBar::tab {{ background: {c.FILL};", f"QTabBar::tab {{ background: {fill};"),
+        (f"QMessageBox, QInputDialog {{ background: {c.CARD}; }}", "QMessageBox, QInputDialog { background: transparent; }"),
     ]
     for old, new in swaps:
         qss = qss.replace(old, new, 1)

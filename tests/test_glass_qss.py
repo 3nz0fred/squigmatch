@@ -41,6 +41,14 @@ class GlassQssTests(_RestoreTheme):
             win = next(l for l in qss.splitlines() if l.startswith("QMainWindow > QWidget"))
             self.assertIn("background: transparent", win)
 
+    def test_dialogs_are_transparent_so_the_backdrop_shows(self):
+        for t in style.THEMES:
+            style.set_theme(t)
+            qss = style.stylesheet(style.palette(t), "glass")
+            line = next(l for l in qss.splitlines() if l.startswith("QMessageBox, QInputDialog"))
+            self.assertIn("background: transparent", line, t)
+            self.assertNotIn("QMessageBox, QInputDialog { background: %s" % style.palette(t)["CARD"], qss)
+
     def test_edge_colour_follows_family(self):
         for t, want in (("dark", "#FFFFFF"), ("black", "#FFFFFF"), ("light", style.palette("light")["INK"])):
             style.set_theme(t)
