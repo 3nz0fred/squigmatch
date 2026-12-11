@@ -27,7 +27,8 @@ class MainActivity : ComponentActivity() {
             val themes by viewModel.themes.state.collectAsStateWithLifecycle()
             val spec = themes.find(settings.themeId)
             SystemBarIcons(ThemeSpecs.resolveDark(spec, settings.theme, isSystemInDarkTheme()))
-            SquigMatchTheme(theme = settings.theme, dynamicColour = settings.dynamicColour, spec = spec) {
+            SquigMatchTheme(theme = settings.theme, dynamicColour = settings.dynamicColour, spec = spec,
+                style = settings.style, glass = viewModel.glassValues) {
                 SquigMatchApp(viewModel)
             }
         }
