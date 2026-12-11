@@ -46,6 +46,26 @@ class Card(QFrame):
         return item
 
 
+def glass_edge(a: float) -> QColor:
+    """The Glass rim / track colour: white on the dark family, INK (black) on the light one, at alpha `a`."""
+    c = QColor(style.INK if style.THEME == "light" else "#FFFFFF")
+    c.setAlphaF(max(0.0, min(1.0, a)))
+    return c
+
+
+def _glass_thumb(p: QPainter, centre: QPointF, r: float, enabled: bool = True) -> None:
+    """A round glass bead: soft shadow, white gradient (bright on top), a rim."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 55))
+    p.drawEllipse(QPointF(centre.x(), centre.y() + max(1.5, r * 0.3)), r, r)
+    g = QLinearGradient(0, centre.y() - r, 0, centre.y() + r)
+    g.setColorAt(0.0, QColor(255, 255, 255, 217 if enabled else 120))
+    g.setColorAt(1.0, QColor(255, 255, 255, 89 if enabled else 50))
+    p.setBrush(g)
+    p.setPen(QPen(glass_edge(0.9 if style.THEME != "light" else 0.45), 1.0))
+    p.drawEllipse(centre, r, r)
+
+
 class Switch(QCheckBox):
     """An iOS-style toggle. Same API as QCheckBox (isChecked, setChecked, toggled)."""
 
@@ -98,6 +118,37 @@ class Switch(QCheckBox):
             self._pos = 1.0 if self.isChecked() else 0.0
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p):
+        y = (self.height() - self.TRACK_H) / 2
+        track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
+        t = self._pos
+        on = QColor(style.GREEN)
+        on.setAlphaF((0.9 if self.isEnabled() else 0.4) * t)
+        p.setPen(QPen(glass_edge(0.35 if self.isEnabled() else 0.18), 1.0))
+        p.setBrush(glass_edge((0.22 if self.isEnabled() else 0.1) * (1 - t * 0.5)))
+        p.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), self.TRACK_H / 2, self.TRACK_H / 2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(on)
+        p.drawRoundedRect(track, self.TRACK_H / 2, self.TRACK_H / 2)
+        d = self.TRACK_H - 4
+        x = track.left() + 2 + t * (self.TRACK_W - d - 4)
+        _glass_thumb(p, QPointF(x + d / 2, y + 2 + d / 2), d / 2, self.isEnabled())
+        self._paint_text(p)
+
+    def _paint_text(self, p):
+        if self.text():
+            p.setPen(QColor(style.TEXT if self.isEnabled() else style.TEXT_3))
+            p.setFont(self.font())
+            p.drawText(QRectF(self.TRACK_W + 11, 0, self.width() - self.TRACK_W - 11, self.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+
+    def _paint_current(self, p):
         y = (self.height() - self.TRACK_H) / 2
         track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
         off, on = QColor(style.FILL_HOVER), QColor(style.GREEN)
@@ -120,7 +171,6 @@ class Switch(QCheckBox):
             p.setFont(self.font())
             p.drawText(QRectF(self.TRACK_W + 11, 0, self.width() - self.TRACK_W - 11, self.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
-        p.end()
 
 
 class Segmented(QFrame):
@@ -286,6 +336,41 @@ class GrabSlider(QSlider):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p):
+        """A frosted pill track, an accent fill from `home` to the value and a round glass thumb."""
+        colour = QColor(self._colour or style.ACCENT)
+        colour.setAlphaF(0.9 if self.isEnabled() else 0.35)
+        vert = self._vertical()
+        mid = (self.width() if vert else self.height()) / 2.0
+        start, length = self._span()
+
+        def pt(a: float) -> QPointF:
+            return QPointF(mid, a) if vert else QPointF(a, mid)
+
+        half = self.TRACK / 2.0
+        rect = QRectF(mid - half, start - half, self.TRACK, length + self.TRACK) if vert else             QRectF(start - half, mid - half, length + self.TRACK, self.TRACK)
+        p.setPen(QPen(glass_edge(0.35), 1.0))
+        p.setBrush(glass_edge(0.22))
+        p.drawRoundedRect(rect, half, half)
+        home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
+        p.setPen(QPen(glass_edge(0.45), 1.5))
+        tick = self.THUMB + 4
+        if vert:
+            p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))
+        else:
+            p.drawLine(QPointF(home, mid - tick), QPointF(home, mid + tick))
+        at = self._pos_of(self.value())
+        p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(pt(home), pt(at))
+        _glass_thumb(p, pt(at), self.THUMB + (2 if self.isSliderDown() else 0), self.isEnabled())
+
+    def _paint_current(self, p):
         colour = QColor(self._colour or style.ACCENT)
         if not self.isEnabled():
             colour.setAlphaF(0.35)
@@ -316,7 +401,6 @@ class GrabSlider(QSlider):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 200))
         p.drawEllipse(pt(at), 3.0, 3.0)
-        p.end()
 
     # ---- mouse
     def _follow(self, ev) -> None:

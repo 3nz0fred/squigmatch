@@ -32,10 +32,12 @@ from ..manual_eq import (
     COLLIDE_OCTAVES, FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, next_set_point, q_for_octaves,
     strongest_filters,
 )
-from . import style, ui_settings
+from . import glass_spec, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
-from .widgets import Card, GrabSlider, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
+from .widgets import (
+    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, repolish,
+)
 from .workspace import push_profile, shield_icon
 
 # the original band palette of docs/manual-eq.md (the "Spectrum" scheme's stops). The editor colours bands by
@@ -90,6 +92,30 @@ def _node_brush(colour: str):
 @lru_cache(maxsize=256)
 def _node_pen(colour: str, width: float):
     return pg.mkPen(colour, width=width)
+
+
+def _glass_ball_text() -> str:
+    """The band number on a glass ball: white on the dark family, the theme text on the light one."""
+    return style.TEXT if style.THEME == "light" else "#FFFFFF"
+
+
+@lru_cache(maxsize=256)
+def _glass_ball_brush(colour: str, fill_alpha: float):
+    return pg.mkBrush(_qcolour(colour, fill_alpha))
+
+
+@lru_cache(maxsize=64)
+def _glass_ball_pen(light: bool, width: float, enabled_colour: str | None = None):
+    c = _qcolour(enabled_colour, 0.9) if enabled_colour else glass_edge(0.9 if not light else 0.6)
+    return pg.mkPen(c, width=width)
+
+
+@lru_cache(maxsize=1)
+def _highlight_symbol() -> QPainterPath:
+    """A small dot at the upper left of a ball (a scatter symbol is drawn in a -0.5..0.5 square)."""
+    path = QPainterPath()
+    path.addEllipse(QPointF(-0.17, -0.2), 0.12, 0.12)
+    return path
 
 
 def _db_tick(v: float) -> str:
@@ -237,6 +263,9 @@ class EqGraph(QWidget):
         self.nodes = pg.ScatterPlotItem(pxMode=True)
         self.nodes.setZValue(5)
         self.plot.addItem(self.nodes)
+        self.shine = pg.ScatterPlotItem(pxMode=True, symbol=_highlight_symbol(), pen=pg.mkPen(None))   # Glass only
+        self.shine.setZValue(5.5)
+        self.plot.addItem(self.shine)
         self._labels: list[pg.TextItem] = []
         self._nodes: list[tuple[int, float, float]] = []   # (index, log10 fc, gain) as last drawn
         self._selected = -1
@@ -287,6 +316,9 @@ class EqGraph(QWidget):
             self.halo.setData(x=[], y=[])
 
         xs, ys, sizes, brushes, pens = [], [], [], [], []
+        glass = glass_spec.glass_values() if style.is_glass() else None
+        light = style.THEME == "light"
+        shines: list[int] = []
         self._nodes = []
         for i, b in enumerate(bands):
             c = colours[i]
@@ -295,8 +327,20 @@ class EqGraph(QWidget):
             xs.append(lx)
             ys.append(b.gain)
             sizes.append(22)
+            if glass:
+                ball = glass["ball"]
+                rim = float(ball["rim_px"])
+                brushes.append(_glass_ball_brush(c, ball["fill_alpha"] if b.enabled else 0.12))
+                pens.append(_glass_ball_pen(light, rim * (1.5 if i == self._selected else 1.0),
+                                            None if b.enabled else c))
+                if b.enabled:
+                    shines.append(i)
+                continue
             brushes.append(_node_brush(style.BG if not b.enabled else c))
             pens.append(_node_pen(c, 2.5 if i == self._selected else 1.8))
+        if glass:
+            self.shine.setData(x=[xs[i] for i in shines], y=[ys[i] for i in shines], size=[sizes[i] for i in shines],
+                               brush=[pg.mkBrush(_qcolour("#FFFFFF", glass["ball"]["highlight_alpha"]))] * len(shines))
         self.nodes.setData(x=xs, y=ys, size=sizes, brush=brushes, pen=pens)
         self._sync_labels(bands, colours)
 
@@ -327,7 +371,10 @@ class EqGraph(QWidget):
             self._label_state[i] = state
             if old is None or old[:3] != state[:3]:      # the text and colour only change with number / bypass / colour
                 t.setText(str(i + 1))
-                t.setColor(c if not b.enabled else ink_for(c))
+                if style.is_glass():
+                    t.setColor(c if not b.enabled else _glass_ball_text())
+                else:
+                    t.setColor(c if not b.enabled else ink_for(c))
             t.setPos(math.log10(b.fc), b.gain)
 
     # ------------------------------------------------------------------ hit tests
@@ -501,13 +548,62 @@ class Knob(QWidget):
         return pm
 
     def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """A glass ring knob: a faint track ring, the value arc in the band colour from the default, a clear glass
+        cap with a rim and a soft highlight, and one dot as the pointer. Nothing is cached: it is a few strokes."""
+        v = glass_spec.glass_values()["knob"]
+        s = float(self.width())
+        c = s / 2
+        k = s / 120.0                                   # the approved design is drawn on a 120 px square
+        w = max(3.0, float(v["arc_width_px"]) * k)
+        r_arc = 44 * k
+        rc = 32 * k
+        light = style.THEME == "light"
+        rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
+        track = QPen(glass_edge(float(v["track_alpha"]) * (0.5 if light else 1.0)), w)
+        track.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(track)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(rect, 225 * 16, -270 * 16)
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
+        span = int(round(-270 * (t - td) * 16))
+        if span:
+            arc = QPen(QColor(self.colour), w)
+            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(arc)
+            p.drawArc(rect, int((225 - 270 * td) * 16), span)
+        cap = QLinearGradient(0, c - rc, 0, c + rc)
+        cap.setColorAt(0.0, _qcolour("#FFFFFF", float(v["cap_top_alpha"])))
+        cap.setColorAt(1.0, _qcolour("#FFFFFF", float(v["cap_bottom_alpha"])))
+        p.setBrush(cap)
+        p.setPen(QPen(glass_edge(0.45 if light else 0.7), max(1.0, 1.2 * k)))
+        p.drawEllipse(QPointF(c, c), rc, rc)
+        if self._hover or self._dragging:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_qcolour("#FFFFFF", 0.16 if self._dragging else 0.08))
+            p.drawEllipse(QPointF(c, c), rc, rc)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_qcolour("#FFFFFF", 0.28))
+        p.drawEllipse(QPointF(c, c - 14 * k), 20 * k, 9 * k)
+        ang = math.radians(225 - 270 * t)
+        tip = QPointF(c + 24 * k * math.cos(ang), c - 24 * k * math.sin(ang))
+        p.setBrush(QColor(style.TEXT) if light else QColor("#FFFFFF"))
+        p.drawEllipse(tip, max(2.0, 4 * k), max(2.0, 4 * k))
+
+    def _paint_current(self, p):
         dpr = self.devicePixelRatioF()
         key = (self.width(), style.THEME, dpr)
         if key != self._static_key:
             self._static = self._build_static(dpr)
             self._static_key = key
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.drawPixmap(0, 0, self._static)
         s, w, r_arc, rb = self._geometry()
         c = s / 2
@@ -546,7 +642,6 @@ class Knob(QWidget):
         p.drawEllipse(tip, dot, dot)
         p.setBrush(_qcolour("#FFFFFF", 0.7))
         p.drawEllipse(tip, dot * 0.4, dot * 0.4)
-        p.end()
 
     # ------------------------------------------------------------------ mouse
     def enterEvent(self, ev):
@@ -625,6 +720,39 @@ class Badge(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """A tinted glass bead: the band colour at the ball fill alpha, a rim, a small highlight, the number."""
+        ball = glass_spec.glass_values()["ball"]
+        light = style.THEME == "light"
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rim = float(ball["rim_px"])
+        if self._colour:
+            p.setPen(QPen(glass_edge(0.6 if light else 0.9), rim))
+            p.setBrush(_qcolour(self._colour, float(ball["fill_alpha"])))
+            p.drawEllipse(r)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_qcolour("#FFFFFF", float(ball["highlight_alpha"])))
+            d = r.width() * 0.17
+            p.drawEllipse(QPointF(r.left() + r.width() * 0.32, r.top() + r.height() * 0.28), d, d)
+            p.setPen(QColor(style.TEXT if light else "#FFFFFF"))
+        else:
+            p.setPen(QPen(glass_edge(0.35), 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r)
+            p.setPen(QColor(style.TEXT_3))
+        font = QFont(self.font())
+        font.setPixelSize(max(10, int(self.height() * 0.46)))
+        font.setWeight(QFont.Weight.Bold if self._colour else QFont.Weight.DemiBold)
+        p.setFont(font)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
+
+    def _paint_current(self, p) -> None:
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         if self._colour:
             p.setPen(Qt.PenStyle.NoPen)
@@ -646,7 +774,6 @@ class Badge(QWidget):
         font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
-        p.end()
 
 
 class BandRow(QWidget):
