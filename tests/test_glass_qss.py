@@ -166,13 +166,44 @@ class ContrastTests(_RestoreTheme):
         for t in style.THEMES:
             style.set_theme(t)
             p = style.palette(t)
-            a = style.glass_panel_alpha()
+            a = style.glass_strip_alpha()
             qss = style.stylesheet(p, "glass")
-            rule = next(l for l in qss.splitlines() if l.startswith("#glassStrip"))
+            rule = next(l for l in qss.splitlines() if l.startswith("#glassStrip {"))
             self.assertIn(style.rgba(p["CARD"], a), rule)
-            self.assertIn("border-radius: 10px", rule)
+            self.assertIn("border-radius: 6px", rule)
+            self.assertIn(f"color: {p['TEXT_2']}", next(l for l in qss.splitlines() if l.startswith("#glassStrip QLabel#caption")))
             self.assertIn("1px solid", rule)
             self.assertNotIn("glassStrip", style.stylesheet(p, "current"))
+
+    def test_strip_text_reads_on_the_strip(self):
+        """D1c: every colour a strip carries that reads on the plain window reads 4.5:1 on the strip (or it is capped)."""
+        n = 0
+        for case in _all_cases():
+            label, tid = self._register(case)
+            p = style.palette(tid)
+            a = style.glass_strip_alpha()
+            self.assertGreaterEqual(a, style.glass_panel_alpha())
+            self.assertLessEqual(a, glass_spec.MAX_ALPHA)
+            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_HOVER"):
+                if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
+                    continue
+                for b in style.glass_backdrop_colours():
+                    ok = glass_spec.contrast_ratio(p[key], glass_spec.composite(p["CARD"], a, b)) >= 4.5
+                    self.assertTrue(ok or a == 0.85, (label, key, b, a))
+            n += 1
+        self.assertGreater(n, 10)
+
+    def test_peak_is_cached_per_palette(self):
+        style._peak_cached.cache_clear()
+        style.set_theme("dark")
+        first = style.backdrop_peak_alpha()
+        for _ in range(50):
+            self.assertEqual(style.backdrop_peak_alpha(), first)
+        info = style._peak_cached.cache_info()
+        self.assertEqual((info.misses, info.hits), (1, 50))
+        style.set_theme("light")
+        style.backdrop_peak_alpha()
+        self.assertEqual(style._peak_cached.cache_info().misses, 2)
 
     def test_built_in_themes_keep_accent_teal_pink_blobs(self):
         for t in style.THEMES:

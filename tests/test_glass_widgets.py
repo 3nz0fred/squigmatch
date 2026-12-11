@@ -320,3 +320,12 @@ class LoadingStartupTests(_Styled):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DisabledBallRimTests(unittest.TestCase):
+    def test_disabled_band_rim_uses_the_light_key_on_the_light_family(self):
+        from squigmatch.ui import eq_editor, glass_spec
+        ball = glass_spec.glass_values()["ball"]
+        for light, key in ((False, "rim_alpha_dark"), (True, "rim_alpha_light")):
+            pen = eq_editor._glass_ball_pen(light, 1.5, "#FF0000")
+            self.assertAlmostEqual(pen.color().alphaF(), ball[key], places=2)

@@ -9,6 +9,9 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
+# One luminance / contrast formula for the whole app (sRGB threshold 0.04045), defined in themes.py.
+from .themes import contrast_ratio, luminance  # noqa: F401
+
 log = logging.getLogger(__name__)
 
 STYLES = ("current", "glass")
@@ -88,22 +91,6 @@ def _rgb(hex_: str) -> tuple[float, float, float]:
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
-def _lin(c: float) -> float:
-    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def _luminance(hex_: str) -> float:
-    r, g, b = (_lin(c) for c in _rgb(hex_))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
-    """WCAG 2.x contrast ratio, 1..21."""
-    a, b = _luminance(fg_hex), _luminance(bg_hex)
-    hi, lo = max(a, b), min(a, b)
-    return (hi + 0.05) / (lo + 0.05)
-
-
 def composite(top_hex: str, alpha: float, under_hex: str) -> str:
     """`top` at `alpha` over opaque `under`, as #RRGGBB."""
     t, u = _rgb(top_hex), _rgb(under_hex)
@@ -122,6 +109,14 @@ def backdrop_peak_alpha(text_hexes: list[str], blob_hexes: list[str], bg_hex: st
             return a
         a = round(a - 0.05, 2)
     return floor
+
+
+def strip_alpha(text_hexes: list[str], panel_hex: str, backdrop_hexes: list[str], bg_hex: str, start: float) -> float:
+    """The alpha of a frosted strip (a row of text drawn on the window): the largest safe_panel_alpha over every text
+    colour the strip carries, so each reads 4.5:1 over every backdrop colour. A text colour that already fails 4.5:1 on
+    plain `bg_hex` is skipped (that predates the style); if every colour is skipped the result is `start`."""
+    texts = [t for t in text_hexes if contrast_ratio(t, bg_hex) >= MIN_CONTRAST]
+    return max([safe_panel_alpha(t, panel_hex, backdrop_hexes, start) for t in texts] + [start])
 
 
 def safe_panel_alpha(text_hex: str, panel_hex: str, backdrop_hexes: list[str], start: float) -> float:
