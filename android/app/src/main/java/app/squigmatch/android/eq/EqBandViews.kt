@@ -78,6 +78,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
+import app.squigmatch.android.ui.theme.BallValues
+import app.squigmatch.android.ui.theme.GlassControlConstants
 import app.squigmatch.android.ui.theme.GlassKnobGeometry
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.drawKnobGlassBody
@@ -86,6 +89,7 @@ import app.squigmatch.android.ui.theme.glassBallTextColour
 import app.squigmatch.android.ui.theme.glassBadgeHighlight
 import app.squigmatch.android.ui.theme.glassBallFillAlpha
 import app.squigmatch.android.ui.theme.glassBallRimAlpha
+import app.squigmatch.android.ui.theme.glassBallRimWidth
 import app.squigmatch.android.ui.theme.glassEdge
 import app.squigmatch.android.ui.theme.glassKnobCapBrush
 import app.squigmatch.android.ui.theme.glassTint
@@ -182,11 +186,11 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
 
 /** The Glass badge: a tinted glass bead (the band colour at the ball fill alpha, a rim, a small highlight) and the bold number. */
 @Composable
-private fun GlassBandBadge(index: Int, enabled: Boolean, diameter: Dp, colour: Color, light: Boolean, v: app.squigmatch.android.ui.theme.BallValues) {
+private fun GlassBandBadge(index: Int, enabled: Boolean, diameter: Dp, colour: Color, light: Boolean, v: BallValues) {
     val text = glassBallTextColour(light, enabled, colour, MaterialTheme.colorScheme.onSurface)
     Box(
         Modifier.size(diameter).drawWithCache {
-            val inset = 1.dp.toPx()                                   // QRectF(rect).adjusted(1, 1, -1, -1)
+            val inset = GlassControlConstants.BADGE_INSET_PX * density
             val r = (size.minDimension - 2 * inset) / 2f
             val centre = Offset(size.width / 2f, size.height / 2f)
             val rim = glassEdge(light, glassBallRimAlpha(light, v))
@@ -196,13 +200,13 @@ private fun GlassBandBadge(index: Int, enabled: Boolean, diameter: Dp, colour: C
             val shine = Color.White.copy(alpha = v.highlightAlpha.toFloat())
             onDrawBehind {
                 drawCircle(fill, r, centre)
-                drawCircle(rimColour, r, centre, style = Stroke(v.rimPx.toFloat().dp.toPx()))
+                drawCircle(rimColour, r, centre, style = Stroke(glassBallRimWidth(false, v, density)))
                 if (enabled) drawCircle(shine, hr, Offset(hx, hy))
             }
         },
         contentAlignment = Alignment.Center,
     ) {
-        Text("${index + 1}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = text)
+        Text("${index + 1}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = text)
     }
 }
 
@@ -312,7 +316,7 @@ fun Knob(
                 if (glassKnob != null) {
                     val gg = GlassKnobGeometry(size.minDimension, density, glassKnob)
                     return@drawWithCache onDrawBehind {
-                        drawKnobGlassValue(gg, position.value.coerceIn(0f, 1f), bipolar, colour, ink, dragging, glassKnob)
+                        drawKnobGlassValue(gg, position.value.coerceIn(0f, 1f), bipolar, colour, if (glassLight) ink else Color.White, dragging, glassKnob)
                     }
                 }
                 val g = KnobGeometry(size.minDimension)

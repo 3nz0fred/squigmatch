@@ -58,6 +58,31 @@ class GlassControlsTest {
         assertEquals(0.05f, dis.fill, 1e-6f)
     }
 
+    @Test fun sliderFillEndIsTheThumbCentre() {
+        assertEquals(0f, glassSliderFillEnd(0f, 300f))
+        assertEquals(150f, glassSliderFillEnd(0.5f, 300f))
+        assertEquals(300f, glassSliderFillEnd(1f, 300f))
+        assertEquals(300f, glassSliderFillEnd(2f, 300f))
+    }
+
+    @Test fun ballRimScalesWithDensity() {
+        assertEquals(v.ball.rimPx.toFloat() * 3f, glassBallRimWidth(false, v.ball, 3f), 1e-5f)
+        assertEquals(v.ball.rimPx.toFloat() * 1.5f * 3f, glassBallRimWidth(true, v.ball, 3f), 1e-5f)
+    }
+
+    @Test fun otherLiteralConstants() {
+        assertEquals(1.5f, GlassControlConstants.THUMB_SHADOW_MIN_OFFSET)
+        assertEquals(0.3f, GlassControlConstants.THUMB_SHADOW_OFFSET_FACTOR)
+        assertEquals(2f, GlassControlConstants.SWITCH_INSET)
+        assertEquals(0.35f, GlassControlConstants.SLIDER_TRACK_EDGE_ALPHA)
+        assertEquals(0.22f, GlassControlConstants.SLIDER_TRACK_FILL_ALPHA)
+        assertEquals(1f, GlassControlConstants.THUMB_RIM_PX)
+        assertEquals(1f, GlassControlConstants.SWITCH_EDGE_PX)
+        assertEquals(1f, GlassControlConstants.SLIDER_TRACK_EDGE_PX)
+        assertEquals(1f, GlassControlConstants.BADGE_INSET_PX)
+        assertTrue("adjusted(1, 1, -1, -1)" in src("eq_editor.py"))
+    }
+
     @Test fun sliderFillAlpha() {
         assertEquals(0.9f, glassSliderFillAlpha(true))
         assertEquals(0.35f, glassSliderFillAlpha(false))
@@ -101,8 +126,8 @@ class GlassControlsTest {
 
     @Test fun sliderConstantsMatchWidgetsPy() {
         val w = src("widgets.py")
-        assertTrue("THUMB = 10 " in w)
-        assertTrue("TRACK = 6 " in w)
+        assertTrue("THUMB = 10" in w)
+        assertTrue("TRACK = 6" in w)
         assertTrue("colour.setAlphaF(0.9 if self.isEnabled() else 0.35)" in w)
         assertTrue("p.setPen(QPen(glass_edge(0.35), 1.0))\n        p.setBrush(glass_edge(0.22))" in w.replace("\r\n", "\n"))
         assertTrue("self.THUMB + (2 if self.isSliderDown() else 0)" in w)

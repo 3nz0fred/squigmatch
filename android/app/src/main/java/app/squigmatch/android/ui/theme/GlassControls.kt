@@ -66,6 +66,9 @@ object GlassControlConstants {
 
     // eq_editor.py: Knob._paint_glass cap rim floor, max(1.0, cap_rim_px * k) (line 591)
     const val KNOB_CAP_RIM_MIN_PX = 1.0f
+
+    // eq_editor.py: Badge._paint_glass, QRectF(self.rect()).adjusted(1, 1, -1, -1) (line 740)
+    const val BADGE_INSET_PX = 1.0f
 }
 
 /** The Glass rim / track colour: white on the dark family, black (INK) on the light one, at [alpha] (widgets.py glass_edge). */
@@ -183,6 +186,9 @@ fun glassSwitchAlphas(enabled: Boolean, t: Float): GlassSwitchAlphas = GlassSwit
         (1f - t * GlassControlConstants.SWITCH_FILL_ON_FACTOR),
 )
 
+/** Where the accent fill of a slider ends: the thumb centre, at [fraction] of the track [width] (M3 measures the track without the thumb). */
+fun glassSliderFillEnd(fraction: Float, width: Float): Float = fraction.coerceIn(0f, 1f) * width
+
 /** The slider's fill (accent) alpha. */
 fun glassSliderFillAlpha(enabled: Boolean): Float =
     if (enabled) GlassControlConstants.SLIDER_FILL_ALPHA else GlassControlConstants.SLIDER_FILL_ALPHA_DISABLED
@@ -195,8 +201,8 @@ fun glassBallFillAlpha(enabled: Boolean, v: BallValues): Float = (if (enabled) v
 fun glassBallRimAlpha(light: Boolean, v: BallValues): Float = (if (light) v.rimAlphaLight else v.rimAlphaDark).toFloat()
 
 /** The rim width of a ball (a selected one is 1.5 times as wide). */
-fun glassBallRimWidth(selected: Boolean, v: BallValues): Float =
-    v.rimPx.toFloat() * (if (selected) GlassControlConstants.BALL_SELECTED_RIM_FACTOR else 1f)
+fun glassBallRimWidth(selected: Boolean, v: BallValues, px: Float = 1f): Float =
+    v.rimPx.toFloat() * (if (selected) GlassControlConstants.BALL_SELECTED_RIM_FACTOR else 1f) * px
 
 /** The rim colour of a ball: the glass edge, or for a bypassed band the band colour (_glass_ball_pen's disabled_band_colour). */
 fun glassBallRimColour(light: Boolean, enabled: Boolean, band: Color, v: BallValues): Color =
@@ -211,7 +217,7 @@ fun DrawScope.drawGlassBall(
     centre: Offset, r: Float, band: Color, enabled: Boolean, selected: Boolean, light: Boolean, v: BallValues,
 ) {
     drawCircle(band.copy(alpha = glassBallFillAlpha(enabled, v)), r, centre)
-    drawCircle(glassBallRimColour(light, enabled, band, v), r, centre, style = Stroke(glassBallRimWidth(selected, v)))
+    drawCircle(glassBallRimColour(light, enabled, band, v), r, centre, style = Stroke(glassBallRimWidth(selected, v, density)))
     if (enabled) {
         val d = 2f * r
         drawCircle(

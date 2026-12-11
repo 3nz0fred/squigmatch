@@ -1,8 +1,8 @@
 package app.squigmatch.android.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.drawGlassThumb
 import app.squigmatch.android.ui.theme.glassEdge
 import app.squigmatch.android.ui.theme.glassSliderFillAlpha
+import app.squigmatch.android.ui.theme.glassSliderFillEnd
 import app.squigmatch.android.ui.theme.glassThumbBrush
 import app.squigmatch.android.ui.theme.isGlass
 
@@ -58,7 +60,9 @@ fun StyledSlider(
     val light = !style.dark
     val accent = MaterialTheme.colorScheme.primary
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val down by source.collectIsPressedAsState()
+    val dragged by source.collectIsDraggedAsState()
+    val pressed = down || dragged                  // Python grows the thumb for the whole isSliderDown()
     // the Slider that takes a state (so the thumb and track can be replaced) keeps its value in the caller's hands
     val state = remember(valueRange, steps) { SliderState(value, steps, valueRange) }
     if (state.value != value) state.value = value
@@ -86,22 +90,19 @@ private fun GlassSliderThumb(enabled: Boolean, pressed: Boolean, light: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GlassSliderTrack(state: SliderState, enabled: Boolean, light: Boolean, accent: androidx.compose.ui.graphics.Color) {
+private fun GlassSliderTrack(state: SliderState, enabled: Boolean, light: Boolean, accent: Color) {
     val fillColour = accent.copy(alpha = glassSliderFillAlpha(enabled))
     val edge = glassEdge(light, GlassControlConstants.SLIDER_TRACK_EDGE_ALPHA)
     val body = glassEdge(light, GlassControlConstants.SLIDER_TRACK_FILL_ALPHA)
     Canvas(Modifier.fillMaxWidth().height(GlassControlConstants.SLIDER_TRACK.dp)) {
         val h = size.height
         val half = h / 2f
-        val inset = (GlassControlConstants.SLIDER_THUMB_RADIUS + GlassControlConstants.SLIDER_PRESSED_GROW) * density
-        val range = state.trackRange
-        val f = if (range.endInclusive == range.start) 0f else ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-        // the pill, then the accent from the start to the thumb (the thumb centre travels from inset to width - inset)
+        // the pill, then the accent from the start to the thumb (M3 measures the track without the thumb width, so the thumb centre is at fraction * width)
         drawRoundRect(body, Offset.Zero, size, CornerRadius(half, half))
         val rim = GlassControlConstants.SLIDER_TRACK_EDGE_PX * density
         drawRoundRect(edge, Offset(rim / 2, rim / 2), Size(size.width - rim, h - rim), CornerRadius(half, half), style = Stroke(rim))
         val x0 = half
-        val x1 = inset + f * (size.width - 2 * inset)
+        val x1 = glassSliderFillEnd(state.coercedValueAsFraction, size.width)
         if (x1 > x0) drawLine(fillColour, Offset(x0, half), Offset(x1, half), strokeWidth = h, cap = StrokeCap.Round)
     }
 }
