@@ -102,8 +102,18 @@ def hexa(hex_colour: str, alpha: float) -> str:
     return f"{hex_colour}{int(round(alpha * 255)):02x}"
 
 
-def stylesheet(p: dict) -> str:
-    """The application style sheet for the colours in `p` (a dict from palette())."""
+def stylesheet(p: dict, style_name: str = "current") -> str:
+    """The application style sheet for the colours in `p` (a dict from palette()). `style_name` "glass" gives the
+    frosted-panel look (when its values are available); anything else gives the current look, unchanged."""
+    qss = _current_qss(p)
+    if style_name == "glass":
+        glass = _glass_values()
+        if glass is not None:
+            return _glass_qss(qss, SimpleNamespace(**p), glass, glass_panel_alpha_for(p))
+    return qss
+
+
+def _current_qss(p: dict) -> str:
     c = SimpleNamespace(**p)
     return f"""
 * {{ font-family: {FONT_STACK}; font-size: 13px; color: {c.TEXT}; }}
@@ -221,6 +231,76 @@ QCheckBox::indicator:checked {{ background: {c.ACCENT}; }}
 """
 
 
+# ---- the optional Glass style (values: squigmatch/data/styles.json, via glass_spec)
+STYLE_ID = "current"
+
+
+def _glass_values() -> dict | None:
+    from . import glass_spec
+    return glass_spec.glass_values()
+
+
+def set_style(name: str) -> None:
+    """Make `name` ("current" or "glass") the active style; an unknown name, or Glass without its values, is "current"."""
+    global STYLE_ID
+    from . import glass_spec
+    STYLE_ID = "glass" if name == "glass" and "glass" in glass_spec.STYLES and _glass_values() is not None else "current"
+
+
+def is_glass() -> bool:
+    return STYLE_ID == "glass"
+
+
+def glass_backdrop_colours(p: dict | None = None) -> list[str]:
+    """The colours the backdrop blobs use (primary/secondary/tertiary = ACCENT/TEAL/PINK) and the window colour."""
+    p = p or palette(THEME_ID)
+    return [p["ACCENT"], p["TEAL"], p["PINK"], p["BG"]]
+
+
+def glass_panel_alpha_for(p: dict) -> float:
+    """The panel alpha for palette `p`: the family's start value, raised until the text reads on every backdrop colour.
+    Light vs dark is the theme's own family (never computed from the colours)."""
+    from . import glass_spec
+    glass = _glass_values()
+    light = p["INK"] == "#000000"      # INK is black on the light family and white on dark / true black, by design
+    start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
+    return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p), start)
+
+
+def glass_panel_alpha() -> float:
+    """The contrast-safe panel alpha for the active theme."""
+    return glass_panel_alpha_for(palette(THEME_ID))
+
+
+def _glass_qss(qss: str, c, g: dict, a: float) -> str:
+    """The current style sheet with frosted (translucent) panels, a glass edge and larger corners."""
+    r = int(g["radius_px"])
+    edge = rgba("#FFFFFF", g["edge_alpha"])
+    top = rgba("#FFFFFF", g["top_highlight_alpha"])
+    panel, fill = rgba(c.CARD, a), rgba(c.FILL, a)
+    swaps = [
+        (f"QMainWindow, QDialog {{ background: {c.BG}; }}", "QMainWindow, QDialog { background: transparent; }"),
+        (f"QMainWindow > QWidget, QDialog {{ background: {c.BG}; }}",
+         "QMainWindow > QWidget, QDialog { background: transparent; }"),
+        (f"QTabWidget#root, QTabWidget#root > QStackedWidget {{ background: {c.BG}; }}",
+         "QTabWidget#root, QTabWidget#root > QStackedWidget { background: transparent; }"),
+        (f"QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: 14px; }}",
+         f"QFrame#card {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
+         f"border-radius: {r}px; }}"),
+        (f"QLabel#pill {{ background: {c.FILL};", f"QLabel#pill {{ background: {fill};"),
+        (f"QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}",
+         f"QFrame#stat {{ background: {fill}; border: 1px solid {edge}; border-top: 1px solid {top}; "
+         f"border-radius: {r}px; }}"),
+        (f"    background: {c.FILL}; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px;",
+         f"    background: {fill}; border: 1px solid {edge}; border-radius: 8px; padding: 5px 9px;"),
+        (f"QFrame#segmented {{ background: {c.FILL};", f"QFrame#segmented {{ background: {fill};"),
+        (f"QTabBar::tab {{ background: {c.FILL};", f"QTabBar::tab {{ background: {fill};"),
+    ]
+    for old, new in swaps:
+        qss = qss.replace(old, new, 1)
+    return qss
+
+
 def _chevron_file() -> str:
     """The combo-box arrow, as a small SVG file (style sheets can only load images from files)."""
     import tempfile
@@ -238,10 +318,10 @@ def _chevron_file() -> str:
     return path.as_posix()
 
 
-def apply(app, theme: str | None = None) -> None:
+def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
     """Fusion + the active theme's palette + the style sheet, on the whole application (dialogs included).
 
-    `theme` (optional) is passed to set_theme first. Applying a second time does nothing.
+    `theme` (optional) is passed to set_theme first; `style_name` (optional) to set_style. Applying a second time does nothing.
     """
     from PyQt6.QtGui import QColor, QFont, QPalette
 
@@ -249,6 +329,8 @@ def apply(app, theme: str | None = None) -> None:
         return
     if theme is not None:
         set_theme(theme)
+    if style_name is not None:
+        set_style(style_name)
     app.setStyle("Fusion")
     pal = QPalette()
     roles = {QPalette.ColorRole.Window: BG, QPalette.ColorRole.WindowText: TEXT, QPalette.ColorRole.Base: FILL,
@@ -265,7 +347,7 @@ def apply(app, theme: str | None = None) -> None:
     font = QFont(FONT)
     font.setPointSizeF(10)
     app.setFont(font)
-    app.setStyleSheet(stylesheet(palette(THEME_ID)).replace("__CHEVRON__", _chevron_file()))
+    app.setStyleSheet(stylesheet(palette(THEME_ID), STYLE_ID).replace("__CHEVRON__", _chevron_file()))
     app._squigmatch_styled = True
 
 
