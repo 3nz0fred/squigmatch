@@ -11,29 +11,28 @@ from PyQt6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import QDialog, QMainWindow, QWidget
 
-from . import style
+from . import glass_spec, style
 
 _CACHE_MAX = 4
 _cache: dict[tuple, QPixmap] = {}
 _SETTLE_MS = 150      # a resize drag re-renders at most once per this long
-# Blob roles map to the Windows palette: primary = ACCENT, secondary = TEAL, tertiary = PINK.
-_ROLE_COLOUR = {"primary": "ACCENT", "secondary": "TEAL", "tertiary": "PINK"}
-_KEYS = ("ACCENT", "TEAL", "PINK", "BG")
+_KEYS = ("GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY", "BG")
 
 
 def blob_colour_key(role: str) -> str:
-    """The palette key a backdrop blob role maps to (unknown roles use ACCENT)."""
-    return _ROLE_COLOUR.get(role, "ACCENT")
+    """The palette key a backdrop blob role maps to (GLASS_PRIMARY / _SECONDARY / _TERTIARY; the one mapping)."""
+    return glass_spec.blob_colour_key(role)
 
 
 def _key(w: int, h: int, colours: dict, values: dict) -> tuple:
-    return (w, h, tuple(colours[k] for k in _KEYS), values["blur_px"])
+    return (w, h, tuple(colours[k] for k in _KEYS), colours.get("PEAK"), values["blur_px"],
+            values["backdrop"]["blur_factor"])
 _MARK = "_glass_backdrop"
 
 
 def _window_colours() -> dict[str, str]:
     p = style.palette(style.THEME_ID)
-    return {k: p[k] for k in (*_KEYS, "CARD", "INK")}
+    return {**{k: p[k] for k in (*_KEYS, "CARD", "INK")}, "PEAK": style.backdrop_peak_alpha()}
 
 
 def _blur(img: QImage, radius: float) -> QImage:
@@ -58,7 +57,8 @@ def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
     """The window colour with the blob field, blurred once at blur_px * 4 (logical pixels). The blobs (radial gradients,
     strongest at the centre, clear at their radius) are drawn at 1/scale size, scale = clamp(radius / 9, 2, 16), blurred there by radius / scale, then smoothly scaled up."""
     w, h = max(1, size.width()), max(1, size.height())
-    radius = float(values["blur_px"]) * 4
+    bd = values["backdrop"]
+    radius = float(values["blur_px"]) * float(bd["blur_factor"])
     scale = min(16.0, max(2.0, radius / 9))
     sw, sh = max(1, round(w / scale)), max(1, round(h / scale))
     blobs = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
@@ -66,14 +66,16 @@ def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
     p = QPainter(blobs)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    reach = max(sw, sh)
-    for role, fx, fy, fr in values["backdrop_blobs"]:
-        c = QColor(colours[_ROLE_COLOUR.get(role, "ACCENT")])
+    reach = max(sw, sh)                                  # radius_basis "max_side": fractions of the longer side
+    stops = bd["stops"]
+    peak = float(colours.get("PEAK", stops[0]))          # the theme's readable peak (D1); the file's first stop else
+    for role, fx, fy, fr in bd["blobs"]:
+        c = QColor(colours[blob_colour_key(role)])
         centre, rad = QPointF(fx * sw, fy * sh), fr * reach
         g = QRadialGradient(centre, rad)
-        for stop, a in ((0.0, 0.55), (0.5, 0.30), (1.0, 0.0)):
-            c.setAlphaF(a)
-            g.setColorAt(stop, QColor(c))
+        for i, a in enumerate(stops):                    # the stops are evenly spaced, scaled so stops[0] is the peak
+            c.setAlphaF(peak * a / stops[0] if stops[0] else 0.0)
+            g.setColorAt(i / (len(stops) - 1), QColor(c))
         p.setBrush(QBrush(g))
         p.drawEllipse(centre, rad, rad)
     p.end()
@@ -119,7 +121,6 @@ class _BackdropFilter(QObject):
 
     def eventFilter(self, obj, event):
         if obj is getattr(self, "_window", None) and event.type() == QEvent.Type.Paint and style.is_glass():
-            from . import glass_spec
             values = glass_spec.glass_values()
             if values is not None:
                 self._paint(values)
@@ -159,11 +160,12 @@ def install_backdrop(window: QWidget) -> None:
 
 
 class _AppFilter(QObject):
-    """Gives every top-level QMainWindow / QDialog (QMessageBox, non-native file dialogs, ad-hoc dialogs) the backdrop
-    the first time it is shown."""
+    """Gives every top-level window the Glass style sheet makes transparent the backdrop the first time it is shown:
+    QMainWindow, QDialog (QMessageBox, non-native file dialogs, ad-hoc dialogs) and plain top-level QWidgets (the
+    full-screen graph window). Menus, tooltips and other popups keep their own look."""
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Type.Show and isinstance(obj, (QMainWindow, QDialog)) and obj.isWindow()                 and style.is_glass():
+        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow() and style.is_glass()                 and (isinstance(obj, (QMainWindow, QDialog)) or obj.windowType() == Qt.WindowType.Window):
             install_backdrop(obj)
         return False
 
@@ -213,7 +215,7 @@ def plot_background():
     if not style.is_glass():
         return style.CARD
     c = QColor(style.CARD)
-    c.setAlphaF(max(0.80, style.glass_panel_alpha()))
+    c.setAlphaF(max(float(glass_spec.glass_values()["plot_alpha_min"]), style.glass_panel_alpha()))
     return c
 
 

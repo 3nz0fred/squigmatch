@@ -94,15 +94,19 @@ def _all_cases():
 
 
 class ContrastTests(_RestoreTheme):
+    def _register(self, case):
+        if len(case) == 4:
+            label, tid, family, spec = case
+            style.register_theme(tid, family, themes.to_windows_palette(spec, family, style.PALETTES[family]))
+        else:
+            label, tid, family = case
+        style.set_theme(tid)
+        return label, tid
+
     def test_every_theme_readable_in_glass(self):
         n = 0
         for case in _all_cases():
-            if len(case) == 4:
-                label, tid, family, spec = case
-                style.register_theme(tid, family, themes.to_windows_palette(spec, family, style.PALETTES[family]))
-            else:
-                label, tid, family = case
-            style.set_theme(tid)
+            label, tid = self._register(case)
             a = style.glass_panel_alpha()
             self.assertLessEqual(a, glass_spec.MAX_ALPHA)
             p = style.palette(tid)
@@ -111,6 +115,61 @@ class ContrastTests(_RestoreTheme):
                 self.assertTrue(ok or a == 0.85, (label, a, b))
             n += 1
         self.assertGreater(n, 10)
+
+    def test_text_on_the_backdrop_reads_over_every_painted_blob(self):
+        """D1: TEXT, TEXT_2 and ACCENT (where they read on the plain window) keep 4.5:1 over every blob at its peak."""
+        n = 0
+        for case in _all_cases():
+            label, tid = self._register(case)
+            p = style.palette(tid)
+            peak = style.backdrop_peak_alpha()
+            self.assertTrue(0.10 <= peak <= glass_spec.glass_values()["backdrop"]["stops"][0], (label, peak))
+            for key in ("TEXT", "TEXT_2", "ACCENT"):
+                if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
+                    continue
+                for b in style.glass_blob_colours():
+                    ok = glass_spec.contrast_ratio(p[key], glass_spec.composite(b, peak, p["BG"])) >= 4.5
+                    self.assertTrue(ok or peak == 0.10, (label, key, b, peak))
+            n += 1
+        self.assertGreater(n, 10)
+
+    def test_panel_alpha_is_checked_against_the_blob_as_painted(self):
+        """D3: the dark panel sits near the mockup's 0.14, not the old 0.54 from testing the blob at full strength."""
+        style.set_theme("dark")
+        self.assertEqual(style.glass_panel_alpha(), 0.14)
+        style.set_theme("black")
+        self.assertEqual(style.glass_panel_alpha(), 0.14)
+        style.set_theme("light")
+        self.assertEqual(style.glass_panel_alpha(), 0.55)
+
+    def test_colour_themes_have_their_own_blob_colours(self):
+        """D2: a colour theme's blobs are its own primary / secondary / tertiary, not the system teal and pink."""
+        base = style.PALETTES["dark"]
+        for pid in ("forest", "mono"):
+            spec = next(p for p in themes.load_presets() if p["id"] == pid)
+            fam = themes.resolve_family(spec, "dark")
+            pal = themes.to_windows_palette(spec, fam, style.PALETTES[fam])
+            roles = themes.generate_roles(spec, fam != "light", true_black=(fam == "black"))
+            self.assertEqual((pal["GLASS_PRIMARY"], pal["GLASS_SECONDARY"], pal["GLASS_TERTIARY"]),
+                             (roles["primary"], roles["secondary"], roles["tertiary"]), pid)
+            self.assertEqual(pal["GLASS_PRIMARY"], pal["ACCENT"])
+        forest = next(p for p in themes.load_presets() if p["id"] == "forest")
+        pal = themes.to_windows_palette(forest, "dark", base)
+        self.assertNotEqual(pal["GLASS_SECONDARY"], base["TEAL"])
+        self.assertNotEqual(pal["GLASS_TERTIARY"], base["PINK"])
+
+    def test_built_in_themes_keep_accent_teal_pink_blobs(self):
+        for t in style.THEMES:
+            p = style.palette(t)
+            self.assertEqual((p["GLASS_PRIMARY"], p["GLASS_SECONDARY"], p["GLASS_TERTIARY"]),
+                             (p["ACCENT"], p["TEAL"], p["PINK"]), t)
+
+    def test_current_style_sheet_never_mentions_the_glass_keys(self):
+        for t in style.THEMES:
+            qss = style.stylesheet(style.palette(t), "current")
+            for hexa in ("GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY"):
+                self.assertNotIn(hexa, qss)
+            self.assertEqual(qss, _golden(t))
 
     def test_start_alpha_follows_family(self):
         g = glass_spec.glass_values()

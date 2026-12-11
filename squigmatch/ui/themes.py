@@ -273,5 +273,6 @@ def to_windows_palette(spec: dict, family: str, base: dict) -> dict:
         ACCENT=r["primary"], ACCENT_HOVER=mix(r["primary"], r["onSurface"], 0.18),
         SEGMENT_ON=r["primaryContainer"], SEGMENT_ON_TEXT=r["onPrimaryContainer"],
         INK="#FFFFFF" if dark else "#000000", ON_ACCENT=r["onPrimary"],
+        GLASS_PRIMARY=r["primary"], GLASS_SECONDARY=r["secondary"], GLASS_TERTIARY=r["tertiary"],   # Glass blobs
     )
     return p

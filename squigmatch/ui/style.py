@@ -25,6 +25,9 @@ _DARK = {
     "INK": "#FFFFFF",                 # overlays and hairlines: white on dark, black on light
     "SEGMENT_ON": "#636366", "SEGMENT_ON_TEXT": "#FFFFFF",   # the selected segment / tab
     "ON_ACCENT": "#FFFFFF",           # text on an accent-coloured button
+    # the Glass backdrop's blob colours (Glass only; the Current style sheet never reads them). A generated colour
+    # theme sets them to its own primary / secondary / tertiary roles (themes.to_windows_palette)
+    "GLASS_PRIMARY": "#0A84FF", "GLASS_SECONDARY": "#64D2FF", "GLASS_TERTIARY": "#FF375F",
 }
 _BLACK = dict(_DARK, BG="#000000", CARD="#0A0A0A", CARD_BORDER="#1F1F1F", FILL="#1A1A1A", FILL_HOVER="#262626",
               FILL_PRESSED="#333336", SEPARATOR="#1F1F1F", SEGMENT_ON="#3A3A3C")
@@ -35,6 +38,7 @@ _LIGHT = {
     "ORANGE": "#FF9500", "YELLOW": "#FFCC00", "RED": "#FF3B30", "PINK": "#FF2D55", "PURPLE": "#AF52DE",
     "TEAL": "#30B0C7", "INDIGO": "#5856D6", "INK": "#000000", "SEGMENT_ON": "#FFFFFF",
     "SEGMENT_ON_TEXT": "#1C1C1E", "ON_ACCENT": "#FFFFFF",
+    "GLASS_PRIMARY": "#007AFF", "GLASS_SECONDARY": "#30B0C7", "GLASS_TERTIARY": "#FF2D55",
 }
 PALETTES = {"dark": _DARK, "black": _BLACK, "light": _LIGHT}
 # Generated themes (a preset or a custom theme drawn from a seed colour): id -> (base theme it is drawn in, colours).
@@ -251,18 +255,44 @@ def is_glass() -> bool:
     return STYLE_ID == "glass"
 
 
-def glass_backdrop_colours(p: dict | None = None) -> list[str]:
-    """The colours the backdrop blobs use (primary/secondary/tertiary = ACCENT/TEAL/PINK) and the window colour."""
+def glass_blob_colours(p: dict | None = None) -> list[str]:
+    """The backdrop blob colours of palette `p`, in the order of the blobs in styles.json (each role goes through
+    glass_spec.blob_colour_key: GLASS_PRIMARY / _SECONDARY / _TERTIARY)."""
+    from . import glass_spec
     p = p or palette(THEME_ID)
-    return [p["ACCENT"], p["TEAL"], p["PINK"], p["BG"]]
+    return [p[glass_spec.blob_colour_key(b[0])] for b in _glass_values()["backdrop"]["blobs"]]
 
 
-def glass_panel_alpha_for(p: dict) -> float:
-    """The panel alpha for palette `p`: the family's start value, raised until the text reads on every backdrop colour.
-    Light vs dark is the theme's own family (never computed from the colours)."""
+def backdrop_peak_alpha_for(p: dict) -> float:
+    """The strongest the blobs may be painted so text drawn straight on the window (TEXT, TEXT_2, ACCENT) keeps
+    4.5:1 over every blob; it starts at the first backdrop stop in styles.json."""
+    from . import glass_spec
+    return glass_spec.backdrop_peak_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"]], glass_blob_colours(p), p["BG"],
+                                          start=float(_glass_values()["backdrop"]["stops"][0]))
+
+
+def backdrop_peak_alpha() -> float:
+    """backdrop_peak_alpha_for the active theme."""
+    return backdrop_peak_alpha_for(palette(THEME_ID))
+
+
+def glass_backdrop_colours(p: dict | None = None) -> list[str]:
+    """The colours text on a frosted panel can sit over: each blob as painted at its peak over the window colour,
+    and the plain window colour."""
+    from . import glass_spec
+    p = p or palette(THEME_ID)
+    peak = backdrop_peak_alpha_for(p)
+    return [glass_spec.composite(b, peak, p["BG"]) for b in glass_blob_colours(p)] + [p["BG"]]
+
+
+def glass_panel_alpha_for(p: dict, light: bool | None = None) -> float:
+    """The panel alpha for palette `p`: the family's start value, raised until the text reads on every backdrop colour
+    as painted. Light vs dark is the theme's own family (never computed from the colours); `light` overrides the
+    active theme's family."""
     from . import glass_spec
     glass = _glass_values()
-    light = THEME == "light"           # the theme's family, never computed from colours
+    if light is None:
+        light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
     return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p), start)
 

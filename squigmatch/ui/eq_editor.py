@@ -106,7 +106,9 @@ def _glass_ball_brush(colour: str, fill_alpha: float):
 
 @lru_cache(maxsize=64)
 def _glass_ball_pen(light: bool, width: float, enabled_colour: str | None = None):
-    c = _qcolour(enabled_colour, 0.9) if enabled_colour else glass_edge(0.9 if not light else 0.6)
+    ball = glass_spec.glass_values()["ball"]
+    rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
+    c = _qcolour(enabled_colour, float(ball["rim_alpha_dark"])) if enabled_colour else glass_edge(rim_alpha)
     return pg.mkPen(c, width=width)
 
 
@@ -330,7 +332,7 @@ class EqGraph(QWidget):
             if glass:
                 ball = glass["ball"]
                 rim = float(ball["rim_px"])
-                brushes.append(_glass_ball_brush(c, ball["fill_alpha"] if b.enabled else 0.12))
+                brushes.append(_glass_ball_brush(c, ball["fill_alpha"] if b.enabled else ball["disabled_fill_alpha"]))
                 pens.append(_glass_ball_pen(light, rim * (1.5 if i == self._selected else 1.0),
                                             None if b.enabled else c))
                 if b.enabled:
@@ -562,41 +564,46 @@ class Knob(QWidget):
         v = glass_spec.glass_values()["knob"]
         s = float(self.width())
         c = s / 2
-        k = s / 120.0                                   # the approved design is drawn on a 120 px square
-        w = max(3.0, float(v["arc_width_px"]) * k)
-        r_arc = 44 * k
-        rc = 32 * k
+        k = s / float(v["design_px"])                   # the approved design is drawn on a 120 px square
+        w = max(float(v["arc_min_px"]), float(v["arc_width_px"]) * k)
+        r_arc = float(v["arc_radius"]) * k
+        rc = float(v["cap_radius"]) * k
+        start, sweep = float(v["arc_start_deg"]), float(v["arc_sweep_deg"])
         light = style.THEME == "light"
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
-        track = QPen(glass_edge(float(v["track_alpha"]) * (0.5 if light else 1.0)), w)
+        track = QPen(glass_edge(float(v["track_alpha"]) * (float(v["track_light_factor"]) if light else 1.0)), w)
         track.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(track)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(rect, 225 * 16, -270 * 16)
+        p.drawArc(rect, int(start * 16), int(-sweep * 16))
         t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
-        span = int(round(-270 * (t - td) * 16))
+        span = int(round(-sweep * (t - td) * 16))
         if span:
             arc = QPen(QColor(self.colour), w)
             arc.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(arc)
-            p.drawArc(rect, int((225 - 270 * td) * 16), span)
+            p.drawArc(rect, int((start - sweep * td) * 16), span)
         cap = QLinearGradient(0, c - rc, 0, c + rc)
         cap.setColorAt(0.0, _qcolour("#FFFFFF", float(v["cap_top_alpha"])))
         cap.setColorAt(1.0, _qcolour("#FFFFFF", float(v["cap_bottom_alpha"])))
         p.setBrush(cap)
-        p.setPen(QPen(glass_edge(0.45 if light else 0.7), max(1.0, 1.2 * k)))
+        p.setPen(QPen(glass_edge(float(v["cap_rim_alpha_light" if light else "cap_rim_alpha_dark"])),
+                      max(1.0, float(v["cap_rim_px"]) * k)))
         p.drawEllipse(QPointF(c, c), rc, rc)
         if self._hover or self._dragging:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#FFFFFF", 0.16 if self._dragging else 0.08))
+            p.setBrush(_qcolour("#FFFFFF", float(v["drag_alpha" if self._dragging else "hover_alpha"])))
             p.drawEllipse(QPointF(c, c), rc, rc)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_qcolour("#FFFFFF", 0.28))
-        p.drawEllipse(QPointF(c, c - 14 * k), 20 * k, 9 * k)
-        ang = math.radians(225 - 270 * t)
-        tip = QPointF(c + 24 * k * math.cos(ang), c - 24 * k * math.sin(ang))
+        p.setBrush(_qcolour("#FFFFFF", float(v["highlight_alpha"])))
+        p.drawEllipse(QPointF(c, c + float(v["highlight_dy"]) * k), float(v["highlight_rx"]) * k,
+                      float(v["highlight_ry"]) * k)
+        ang = math.radians(start - sweep * t)
+        rp = float(v["pointer_radius"]) * k
+        tip = QPointF(c + rp * math.cos(ang), c - rp * math.sin(ang))
         p.setBrush(QColor(style.TEXT) if light else QColor("#FFFFFF"))
-        p.drawEllipse(tip, max(2.0, 4 * k), max(2.0, 4 * k))
+        dot = max(float(v["pointer_dot_min_px"]), float(v["pointer_dot_px"]) * k)
+        p.drawEllipse(tip, dot, dot)
 
     def _paint_current(self, p):
         dpr = self.devicePixelRatioF()
@@ -733,13 +740,14 @@ class Badge(QWidget):
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         rim = float(ball["rim_px"])
         if self._colour:
-            p.setPen(QPen(glass_edge(0.6 if light else 0.9), rim))
+            p.setPen(QPen(glass_edge(float(ball["rim_alpha_light" if light else "rim_alpha_dark"])), rim))
             p.setBrush(_qcolour(self._colour, float(ball["fill_alpha"])))
             p.drawEllipse(r)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_qcolour("#FFFFFF", float(ball["highlight_alpha"])))
-            d = r.width() * 0.17
-            p.drawEllipse(QPointF(r.left() + r.width() * 0.32, r.top() + r.height() * 0.28), d, d)
+            d = r.width() * float(ball["highlight_radius"])
+            p.drawEllipse(QPointF(r.left() + r.width() * float(ball["highlight_x"]),
+                                  r.top() + r.height() * float(ball["highlight_y"])), d, d)
             p.setPen(QColor(style.TEXT if light else "#FFFFFF"))
         else:
             p.setPen(QPen(glass_edge(0.35), 1.0))
