@@ -1,5 +1,6 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.ui.theme.GlassStatusPill
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -80,7 +81,6 @@ import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
-import app.squigmatch.android.ui.theme.glassPlotBackground
 import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -208,7 +208,7 @@ fun CompareScreen(
                 item(key = "chart") {
                     CompareChart(
                         data = chartData,
-                        modifier = Modifier.fillMaxWidth().height(300.dp).glassPlotBackground(),
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
                         colors = colors,
                         freqWindow = view.toPair(),
                         onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
@@ -254,7 +254,9 @@ fun CompareScreen(
                 }
                 if ((ui.render?.truncated ?: 0) > 0) {
                     item(key = "truncated") {
-                        Text(capMessage(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        GlassStatusPill {
+                            Text(capMessage(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 item(key = "legend") {
