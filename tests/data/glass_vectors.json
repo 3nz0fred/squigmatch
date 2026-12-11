@@ -1,5 +1,5 @@
 {
- "_doc": "Shared Glass test vectors, written by tests/test_glass_vectors.py (GLASS_WRITE_VECTORS=1 rewrites). One entry per theme under 'themes'. Every number below is reproducible from the colours in the same entry.\nENTRIES. 'dark', 'black', 'light' are the Windows built-in themes (Apple hex colours): Android has no such themes, so these three are function-only cases (colours in, numbers out) for the contrast functions. Every other key is 'presetId@family': a colour-theme preset drawn in the family dark, black or light, where the colours come from the generated Material roles of that preset in that family. 'black' differs from 'dark' only in that the roles are generated with true black (trueBlack = true: the surface tones are black, near-black cards), and its family start alpha is the dark one.\nFIELDS (all colours '#RRGGBB'). family = dark | black | light (never computed from the colours). bg = surface (window colour), card = surfaceContainerLow (panel colour), text = onSurface, text2 = onSurfaceVariant, accent = primary, accent_hover = mix(primary, onSurface, 0.18) per channel (the link colour; round half to even), caption = text2 (the status caption is drawn in text2 on a strip), glass_primary / glass_secondary / glass_tertiary = the primary / secondary / tertiary roles (the three backdrop blob colours; for the built-ins accent / teal / pink).\nFORMULAS. Channels are c = byte / 255 (double). Linear value: c / 12.92 when c <= 0.04045, else ((c + 0.055) / 1.055) ** 2.4. Luminance L = 0.2126 R + 0.7152 G + 0.0722 B (linear). contrast(a, b) = (max(La, Lb) + 0.05) / (min(La, Lb) + 0.05). composite(top, alpha, under) per channel: round_half_even((t * alpha + u * (1 - alpha)) * 255) with t and u the 0..1 channels, evaluated in that order in double precision, written as two hex digits.\npeak_alpha = backdrop_peak_alpha([text], [glass_primary, glass_secondary, glass_tertiary], bg, start = backdrop.stops[0] = 0.55, floor = 0.10). Text colours that do not reach 4.5 against plain bg are skipped (that failure predates the style); if every text colour is skipped the result is start. Loop: a = start (the unrounded value); while a > floor + 1e-9: if every kept text colour reaches contrast >= 4.5 over every composite(blob, a, bg) return a; else a = round(a - 0.05, 2) (re-rounded to 2 decimals each step). The loop ends by returning floor, untested.\npanel_alpha = safe_panel_alpha(text, card, backs, start) with backs = [composite(blob, peak_alpha, bg) for each blob] + [bg] and start = panel_alpha_dark 0.14 for the dark and black families, panel_alpha_light 0.55 for light. Loop: a = start; while a < 0.85 - 1e-9: if contrast(text, composite(card, a, b)) >= 4.5 for every b in backs return a; else a = round(a + 0.05, 2). Ends by returning 0.85 (the cap), untested. So steps start from the unrounded start (0.14, 0.19, 0.24 ...), not a snapped grid.\nstrip_alpha (the frosted strips under rows of text drawn on the window: top bars, link rows, captions, the tab bar) = the maximum of safe_panel_alpha(t, card, backs, start) over t in [text, text2, accent, accent_hover] (caption is text2, so it is covered), skipping any t that does not reach 4.5 against plain bg; if all are skipped the result is start. It uses the same backs and start as panel_alpha.\nstatus_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) = strip_alpha over [warning, danger] with the same card, backs, bg and start; warning and danger are the semantic orange and red colours (fixed inputs: they are not generated from the theme; for the presets they are the family base orange and red). A colour that fails 4.5 on plain bg is skipped. A colour can stay under 4.5 even at the 0.85 cap (red over the tertiary blob on the Apple dark theme reaches 4.35): that is accepted, the value is still 0.85.\nBUILT-INS: for 'dark', 'black' and 'light' the fields accent_hover, warning, danger and every other colour are fixed input hexes (Apple colours), not derived: accent_hover is NOT the mix formula there (dark #409CFF, light #0064D6).",
+ "_doc": "Shared Glass test vectors, written by tests/test_glass_vectors.py (GLASS_WRITE_VECTORS=1 rewrites). One entry per theme under 'themes'. Every number below is reproducible from the colours in the same entry.\nENTRIES. 'dark', 'black', 'light' are the Windows built-in themes (Apple hex colours): Android has no such themes, so these three are function-only cases (colours in, numbers out) for the contrast functions. Every other key is 'presetId@family': a colour-theme preset drawn in the family dark, black or light, where the colours come from the generated Material roles of that preset in that family. 'black' differs from 'dark' only in that the roles are generated with true black (trueBlack = true: the surface tones are black, near-black cards), and its family start alpha is the dark one.\nFIELDS (all colours '#RRGGBB'). family = dark | black | light (never computed from the colours). bg = surface (window colour), card = surfaceContainerLow (panel colour), text = onSurface, text2 = onSurfaceVariant, accent = primary, accent_hover = mix(primary, onSurface, 0.18) per channel (the link colour; round half to even), caption = text2 (the status caption is drawn in text2 on a strip), glass_primary / glass_secondary / glass_tertiary = the primary / secondary / tertiary roles (the three backdrop blob colours; for the built-ins accent / teal / pink).\nFORMULAS. Channels are c = byte / 255 (double). Linear value: c / 12.92 when c <= 0.04045, else ((c + 0.055) / 1.055) ** 2.4. Luminance L = 0.2126 R + 0.7152 G + 0.0722 B (linear). contrast(a, b) = (max(La, Lb) + 0.05) / (min(La, Lb) + 0.05). composite(top, alpha, under) per channel: round_half_even((t * alpha + u * (1 - alpha)) * 255) with t and u the 0..1 channels, evaluated in that order in double precision, written as two hex digits.\npeak_alpha = backdrop_peak_alpha([text], [glass_primary, glass_secondary, glass_tertiary], bg, start = backdrop.stops[0] = 0.55, floor = 0.10). Text colours that do not reach 4.5 against plain bg are skipped (that failure predates the style); if every text colour is skipped the result is start. Loop: a = start (the unrounded value); while a > floor + 1e-9: if every kept text colour reaches contrast >= 4.5 over every composite(blob, a, bg) return a; else a = round(a - 0.05, 2) (re-rounded to 2 decimals each step). The loop ends by returning floor, untested.\npanel_alpha = safe_panel_alpha(text, card, backs, start) with backs = [composite(blob, peak_alpha, bg) for each blob] + [bg] and start = panel_alpha_dark 0.14 for the dark and black families, panel_alpha_light 0.55 for light. Loop: a = start; while a < 0.85 - 1e-9: if contrast(text, composite(card, a, b)) >= 4.5 for every b in backs return a; else a = round(a + 0.05, 2). Ends by returning 0.85 (the cap), untested. So steps start from the unrounded start (0.14, 0.19, 0.24 ...), not a snapped grid.\nstrip_alpha (the frosted strips under rows of text drawn on the window: top bars, link rows, captions, the tab bar) = the maximum of safe_panel_alpha(t, card, backs, start) over t in [text, text2, accent, accent_hover] (caption is text2, so it is covered), skipping any t that does not reach 4.5 against plain bg; if all are skipped the result is start. It uses the same backs and start as panel_alpha.\nstatus_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) is filled with bg (the window colour, not card) at this alpha. Colours: warning and danger are the semantic orange and red (fixed inputs, not generated from the theme; for the presets they are the family base orange and red). Rule: for t in [warning, danger]: need(t) = min(4.5, contrast(t, bg)). Loop: a = start (the unrounded family start as for panel_alpha); while a < 1.0 - 1e-9: if for every t and every b in backs (the same backs as panel_alpha) contrast(t, composite(bg, a, b)) >= need(t) return a; else a = round(a + 0.05, 2). The loop ends by returning 1.0, untested: the cap is 1.00, where the pill is exactly the window colour and a label reads as it does on the plain window (Current). So a status colour is never worse than Current. No colour is skipped.\nBUILT-INS: for 'dark', 'black' and 'light' the fields accent_hover, warning, danger and every other colour are fixed input hexes (Apple colours), not derived: accent_hover is NOT the mix formula there (dark #409CFF, light #0064D6).",
  "themes": {
   "dark": {
    "family": "dark",
@@ -18,7 +18,7 @@
    "strip_alpha": 0.85,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.79
   },
   "black": {
    "family": "black",
@@ -37,7 +37,7 @@
    "strip_alpha": 0.79,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.69
   },
   "light": {
    "family": "light",
@@ -56,7 +56,7 @@
    "strip_alpha": 0.85,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "default@dark": {
    "family": "dark",
@@ -75,7 +75,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.79
   },
   "default@black": {
    "family": "black",
@@ -94,7 +94,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "default@light": {
    "family": "light",
@@ -113,7 +113,7 @@
    "strip_alpha": 0.7,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "colourful@dark": {
    "family": "dark",
@@ -132,7 +132,7 @@
    "strip_alpha": 0.29,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.94
   },
   "colourful@black": {
    "family": "black",
@@ -151,7 +151,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "colourful@light": {
    "family": "light",
@@ -170,7 +170,7 @@
    "strip_alpha": 0.85,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "ocean@dark": {
    "family": "dark",
@@ -189,7 +189,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.79
   },
   "ocean@black": {
    "family": "black",
@@ -208,7 +208,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "ocean@light": {
    "family": "light",
@@ -227,7 +227,7 @@
    "strip_alpha": 0.7,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "forest@dark": {
    "family": "dark",
@@ -246,7 +246,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.79
   },
   "forest@black": {
    "family": "black",
@@ -265,7 +265,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "forest@light": {
    "family": "light",
@@ -284,7 +284,7 @@
    "strip_alpha": 0.7,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "sunset@dark": {
    "family": "dark",
@@ -303,7 +303,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.94
   },
   "sunset@black": {
    "family": "black",
@@ -322,7 +322,7 @@
    "strip_alpha": 0.19,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "sunset@light": {
    "family": "light",
@@ -341,7 +341,7 @@
    "strip_alpha": 0.85,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "mono@dark": {
    "family": "dark",
@@ -360,7 +360,7 @@
    "strip_alpha": 0.24,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.85
+   "status_pill_alpha": 0.79
   },
   "mono@black": {
    "family": "black",
@@ -379,7 +379,7 @@
    "strip_alpha": 0.19,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.74
+   "status_pill_alpha": 0.64
   },
   "mono@light": {
    "family": "light",
@@ -398,7 +398,7 @@
    "strip_alpha": 0.65,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   },
   "high-contrast@black": {
    "family": "black",
@@ -417,7 +417,7 @@
    "strip_alpha": 0.14,
    "warning": "#FF9F0A",
    "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "status_pill_alpha": 0.69
   },
   "high-contrast@light": {
    "family": "light",
@@ -436,7 +436,7 @@
    "strip_alpha": 0.55,
    "warning": "#FF9500",
    "danger": "#FF3B30",
-   "status_pill_alpha": 0.55
+   "status_pill_alpha": 1.0
   }
  }
 }

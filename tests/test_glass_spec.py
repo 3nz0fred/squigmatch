@@ -167,6 +167,22 @@ def test_strip_alpha_skips_colours_failing_on_the_plain_window_and_defaults_to_s
     assert gs.strip_alpha(["#555555"], "#000000", backs, "#000000", 0.14) == 0.14
 
 
+def test_status_pill_alpha_never_worse_than_the_plain_window_and_capped_at_one():
+    backs = ["#FFD6E6", "#102030", "#000000"]
+    a = gs.status_pill_alpha(["#FF453A"], "#000000", backs, 0.14)
+    own = gs.contrast_ratio("#FF453A", "#000000")
+    assert 0.14 <= a < 1.0
+    for b in backs:
+        assert gs.contrast_ratio("#FF453A", gs.composite("#000000", a, b)) >= min(4.5, own)
+    prev = round(a - 0.05, 2)
+    assert prev < 0.14 or any(gs.contrast_ratio("#FF453A", gs.composite("#000000", prev, b)) < min(4.5, own) for b in backs)
+    # a colour that fails 4.5 on the plain window is held to its own contrast, not skipped
+    assert gs.contrast_ratio("#777777", "#FFFFFF") < 4.5
+    b2 = gs.status_pill_alpha(["#777777"], "#FFFFFF", ["#000000"], 0.55)
+    assert b2 == 1.0 or gs.contrast_ratio("#777777", gs.composite("#FFFFFF", b2, "#000000")) >= gs.contrast_ratio("#777777", "#FFFFFF")
+    assert gs.status_pill_alpha(["#777777"], "#FFFFFF", ["#101010"], 0.55) <= 1.0
+
+
 def test_blob_colour_keys():
     assert [gs.blob_colour_key(r) for r in ("primary", "secondary", "tertiary")] == [
         "GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY"]

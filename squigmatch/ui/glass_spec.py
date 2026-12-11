@@ -119,6 +119,20 @@ def strip_alpha(text_hexes: list[str], panel_hex: str, backdrop_hexes: list[str]
     return max([safe_panel_alpha(t, panel_hex, backdrop_hexes, start) for t in texts] + [start])
 
 
+def status_pill_alpha(text_hexes: list[str], bg_hex: str, backdrop_hexes: list[str], start: float) -> float:
+    """The alpha of the pill (filled with the window colour `bg_hex`) behind a status label drawn on a strip. Each text
+    colour needs min(4.5, its contrast on plain bg) over every backdrop colour, so it is never worse than on the plain
+    window (Current); the alpha rises from `start` in 0.05 steps (each step rounded to 2 dp) until every text colour
+    has it. At 1.00 the pill is the plain window colour, so the loop stops there and returns 1.0 untested."""
+    need = [(t, min(MIN_CONTRAST, contrast_ratio(t, bg_hex))) for t in text_hexes]
+    a = start
+    while a < 1.0 - 1e-9:
+        if all(contrast_ratio(t, composite(bg_hex, a, b)) >= n for t, n in need for b in backdrop_hexes):
+            return a
+        a = round(a + 0.05, 2)
+    return 1.0
+
+
 def safe_panel_alpha(text_hex: str, panel_hex: str, backdrop_hexes: list[str], start: float) -> float:
     """Raise the panel alpha in 0.05 steps (max 0.85) until the text reads at 4.5:1 over every backdrop colour."""
     a = start
