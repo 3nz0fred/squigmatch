@@ -51,6 +51,24 @@ class BackdropCacheTests(_Glass):
         self.assertEqual(img.pixelColor(60, 60).alpha(), 255)
 
 
+class BlurTests(_Glass):
+    def test_blur_px_sets_the_smoothness(self):
+        c = _colours()
+        base = glass_spec.glass_values()
+        sharp = glass_paint.backdrop_pixmap(QSize(600, 400), c, dict(base, blur_px=2)).toImage()
+        soft = glass_paint.backdrop_pixmap(QSize(600, 400), c, dict(base, blur_px=30)).toImage()
+
+        def steepest(img):
+            best = 0
+            for y in (80, 120, 160):
+                for x in range(1, 599):
+                    a, b = img.pixelColor(x - 1, y), img.pixelColor(x, y)
+                    best = max(best, abs(a.red() - b.red()) + abs(a.green() - b.green()) + abs(a.blue() - b.blue()))
+            return best
+        self.assertNotEqual(sharp, soft)
+        self.assertLess(steepest(soft), steepest(sharp))
+
+
 class InstallTests(_Glass):
     def test_noop_in_current(self):
         style.set_style("current")
@@ -66,6 +84,8 @@ class InstallTests(_Glass):
         glass_paint.install_backdrop(w)
         self.assertTrue(glass_paint.has_backdrop(w))
         self.assertEqual(len(w.findChildren(glass_paint._BackdropFilter)), 1)
+        w.close()
+        w.deleteLater()
 
     def test_window_paints_the_backdrop(self):
         style.set_style("glass")
@@ -96,7 +116,9 @@ class InstallTests(_Glass):
             end = time.time() + 0.5
             while time.time() < end:
                 app.processEvents()
-            self.assertLessEqual(len(calls), 3)   # first paint + the settled size (+ one slack)
+            self.assertLessEqual(len(calls), 2)   # first paint + the settled size
+            last = next(reversed(glass_paint._cache.values()))
+            self.assertEqual(last.size(), w.size())
             w.close()
         finally:
             glass_paint._render = real
@@ -118,7 +140,10 @@ class AppBackdropTests(_Glass):
 
     def test_nothing_in_current(self):
         style.set_style("current")
+        if hasattr(app, "_squigmatch_backdrops"):
+            del app._squigmatch_backdrops
         glass_paint.install_app_backdrops(app)
+        self.assertIsNone(getattr(app, "_squigmatch_backdrops", None))
         d = QDialog()
         m = QMessageBox()
         for x in (d, m):
