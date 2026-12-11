@@ -339,6 +339,8 @@ class SelfTestTests(unittest.TestCase):
         got = json.loads(report.read_text(encoding="utf-8"))
         self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones", "Compare", "EQ editor", "Device EQ"]))
         self.assertEqual(got["audio"], audio.AUDIO_AVAILABLE)
+        self.assertGreater(got["colour_presets"], 5)
+        self.assertIs(got["glass_values"], True)
         self.assertFalse((home / "error.log").exists())
 
 
