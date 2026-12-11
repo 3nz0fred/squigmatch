@@ -22,16 +22,17 @@ def _glass_chip(p: QPainter, rect: QRectF, colour: str, radius: float) -> None:
     """A glass colour chip: the colour at the ball fill alpha, a rim (white; INK on the light family) and a soft
     highlight along the top."""
     from . import glass_spec
-    ball = glass_spec.glass_values()["ball"]
+    values = glass_spec.glass_values()
+    ball = values["ball"]
     fill = QColor(colour)
-    fill.setAlphaF(max(float(ball["fill_alpha"]), 0.75))     # a swatch is a colour to read, so it stays strong
+    fill.setAlphaF(max(float(ball["fill_alpha"]), float(values["chip_alpha_min"])))     # a swatch is a colour to read, so it stays strong
     p.save()
-    p.setPen(QPen(glass_edge(0.55), float(ball["rim_px"])))
+    p.setPen(QPen(glass_edge(float(ball["chip_rim_alpha"])), float(ball["rim_px"])))
     p.setBrush(fill)
     p.drawRoundedRect(rect, radius, radius)
     top = QRectF(rect.left() + 2, rect.top() + 1.5, rect.width() - 4, max(2.0, rect.height() * 0.3))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, int(255 * float(ball["highlight_alpha"]) * 0.5)))
+    p.setBrush(QColor(255, 255, 255, int(255 * float(ball["highlight_alpha"]) * float(ball["chip_highlight_factor"]))))
     p.drawRoundedRect(top, radius * 0.6, radius * 0.6)
     p.restore()
 

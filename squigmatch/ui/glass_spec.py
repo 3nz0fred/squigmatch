@@ -18,13 +18,37 @@ MAX_ALPHA = 0.85
 MIN_CONTRAST = 4.5
 
 _SCALARS = ("panel_alpha_dark", "panel_alpha_light", "blur_px", "radius_px", "edge_alpha", "top_highlight_alpha",
-            "shadow_alpha", "shadow_blur_px")
-_GROUPS = {"knob": ("track_alpha", "arc_width_px", "cap_top_alpha", "cap_bottom_alpha"),
-           "ball": ("fill_alpha", "rim_px", "highlight_alpha")}
+            "shadow_alpha", "shadow_blur_px", "plot_alpha_min", "chip_alpha_min")
+_GROUPS = {
+    "knob": ("track_alpha", "arc_width_px", "cap_top_alpha", "cap_bottom_alpha", "design_px", "arc_min_px",
+             "arc_radius", "cap_radius", "arc_start_deg", "arc_sweep_deg", "track_light_factor", "cap_rim_px",
+             "cap_rim_alpha_dark", "cap_rim_alpha_light", "hover_alpha", "drag_alpha", "highlight_alpha",
+             "highlight_dy", "highlight_rx", "highlight_ry", "pointer_radius", "pointer_dot_px",
+             "pointer_dot_min_px"),
+    "ball": ("fill_alpha", "rim_px", "highlight_alpha", "highlight_x", "highlight_y", "highlight_radius",
+             "disabled_fill_alpha", "rim_alpha_dark", "rim_alpha_light", "chip_rim_alpha", "chip_highlight_factor")}
+# Backdrop blob roles -> the Glass palette keys (style.py: GLASS_PRIMARY / _SECONDARY / _TERTIARY). The one mapping.
+BLOB_COLOUR_KEYS = {"primary": "GLASS_PRIMARY", "secondary": "GLASS_SECONDARY", "tertiary": "GLASS_TERTIARY"}
+
+
+def blob_colour_key(role: str) -> str:
+    """The palette key a backdrop blob role maps to (an unknown role uses GLASS_PRIMARY)."""
+    return BLOB_COLOUR_KEYS.get(role, "GLASS_PRIMARY")
 
 
 def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _valid_backdrop(b) -> bool:
+    if not isinstance(b, dict):
+        return False
+    blobs, stops = b.get("blobs"), b.get("stops")
+    return (isinstance(blobs, list) and bool(blobs)
+            and all(isinstance(x, list) and len(x) == 4 and isinstance(x[0], str) and all(_num(n) for n in x[1:])
+                    for x in blobs)
+            and isinstance(stops, list) and len(stops) == 3 and all(_num(n) for n in stops)
+            and isinstance(b.get("radius_basis"), str) and _num(b.get("blur_factor")))
 
 
 def _valid_glass(g) -> bool:
@@ -34,10 +58,7 @@ def _valid_glass(g) -> bool:
         sub = g.get(name)
         if not isinstance(sub, dict) or not all(_num(sub.get(k)) for k in keys):
             return False
-    blobs = g.get("backdrop_blobs")
-    return (isinstance(blobs, list) and bool(blobs)
-            and all(isinstance(b, list) and len(b) == 4 and isinstance(b[0], str) and all(_num(x) for x in b[1:])
-                    for b in blobs))
+    return _valid_backdrop(g.get("backdrop"))
 
 
 def load_styles(path: Path | None = None) -> dict:
@@ -87,6 +108,20 @@ def composite(top_hex: str, alpha: float, under_hex: str) -> str:
     """`top` at `alpha` over opaque `under`, as #RRGGBB."""
     t, u = _rgb(top_hex), _rgb(under_hex)
     return "#" + "".join(f"{round((a * alpha + b * (1 - alpha)) * 255):02X}" for a, b in zip(t, u))
+
+
+def backdrop_peak_alpha(text_hexes: list[str], blob_hexes: list[str], bg_hex: str, start: float = 0.55,
+                        floor: float = 0.10) -> float:
+    """The strongest blob alpha (from `start` down in 0.05 steps, rounded to 2 dp, to `floor`) at which every text
+    colour reads at 4.5:1 over every blob painted at that alpha on `bg_hex`. A text colour that already fails on
+    plain `bg` is skipped (that predates the style); `floor` if nothing passes."""
+    texts = [t for t in text_hexes if contrast_ratio(t, bg_hex) >= MIN_CONTRAST]
+    a = start
+    while a > floor + 1e-9:
+        if all(contrast_ratio(t, composite(b, a, bg_hex)) >= MIN_CONTRAST for t in texts for b in blob_hexes):
+            return a
+        a = round(a - 0.05, 2)
+    return floor
 
 
 def safe_panel_alpha(text_hex: str, panel_hex: str, backdrop_hexes: list[str], start: float) -> float:

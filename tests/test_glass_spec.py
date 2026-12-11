@@ -15,10 +15,21 @@ def test_file_has_every_key():
                               "top_highlight_alpha", "shadow_alpha", "shadow_blur_px")} == dict(
         panel_alpha_dark=0.14, panel_alpha_light=0.55, blur_px=18, radius_px=18, edge_alpha=0.35,
         top_highlight_alpha=0.45, shadow_alpha=0.25, shadow_blur_px=24)
-    assert g["backdrop_blobs"] == [["primary", 0.15, 0.20, 0.45], ["secondary", 0.85, 0.30, 0.45],
-                                   ["tertiary", 0.50, 0.95, 0.55]]
-    assert g["knob"] == dict(track_alpha=0.25, arc_width_px=7, cap_top_alpha=0.55, cap_bottom_alpha=0.12)
-    assert g["ball"] == dict(fill_alpha=0.55, rim_px=1.5, highlight_alpha=0.6)
+    assert "backdrop_blobs" not in g
+    assert g["backdrop"] == dict(
+        blobs=[["primary", 0.15, 0.20, 0.45], ["secondary", 0.85, 0.30, 0.45], ["tertiary", 0.50, 0.95, 0.55]],
+        stops=[0.55, 0.30, 0.0], radius_basis="max_side", blur_factor=4)
+    assert g["plot_alpha_min"] == 0.80 and g["chip_alpha_min"] == 0.75
+    assert g["knob"] == dict(
+        track_alpha=0.25, arc_width_px=7, cap_top_alpha=0.55, cap_bottom_alpha=0.12, design_px=120, arc_min_px=3,
+        arc_radius=44, cap_radius=32, arc_start_deg=225, arc_sweep_deg=270, track_light_factor=0.5,
+        cap_rim_px=1.2, cap_rim_alpha_dark=0.7, cap_rim_alpha_light=0.45, hover_alpha=0.08, drag_alpha=0.16,
+        highlight_alpha=0.28, highlight_dy=-14, highlight_rx=20, highlight_ry=9, pointer_radius=24,
+        pointer_dot_px=4, pointer_dot_min_px=2)
+    assert g["ball"] == dict(
+        fill_alpha=0.55, rim_px=1.5, highlight_alpha=0.6, highlight_x=0.32, highlight_y=0.28, highlight_radius=0.17,
+        disabled_fill_alpha=0.12, rim_alpha_dark=0.9, rim_alpha_light=0.6, chip_rim_alpha=0.55,
+        chip_highlight_factor=0.5)
     assert gs.STYLES == ("current", "glass")
     assert gs.glass_values() == g
 
@@ -35,6 +46,36 @@ def _bad_schema():
 def _no_blur():
     d = _good(); del d["styles"]["glass"]["blur_px"]
     return json.dumps(d)
+
+
+def _edit(fn):
+    def make():
+        d = _good()
+        fn(d["styles"]["glass"])
+        return json.dumps(d)
+    return make
+
+
+_BROKEN = [
+    _edit(lambda g: g.pop("backdrop")),
+    _edit(lambda g: g.__setitem__("backdrop_blobs", g.pop("backdrop")["blobs"])),     # the old flat shape
+    _edit(lambda g: g["backdrop"].__setitem__("blobs", [])),
+    _edit(lambda g: g["backdrop"].__setitem__("stops", [0.5, 0.2])),
+    _edit(lambda g: g["backdrop"].__setitem__("stops", [0.5, "x", 0])),
+    _edit(lambda g: g["backdrop"].__setitem__("radius_basis", 3)),
+    _edit(lambda g: g["backdrop"].pop("blur_factor")),
+    _edit(lambda g: g.pop("plot_alpha_min")),
+    _edit(lambda g: g.__setitem__("chip_alpha_min", True)),
+    _edit(lambda g: g["knob"].pop("design_px")),
+    _edit(lambda g: g["ball"].pop("highlight_x")),
+]
+
+
+@pytest.mark.parametrize("content", _BROKEN)
+def test_incomplete_glass_values_fall_back(tmp_path, content):
+    p = tmp_path / "styles.json"
+    p.write_text(content(), encoding="utf-8")
+    assert gs.load_styles(p) == {"current": {}}
 
 
 @pytest.mark.parametrize("content", [None, "{", _bad_schema, _no_blur])
@@ -75,3 +116,35 @@ def test_safe_alpha_caps_when_never_readable():
 
 def test_safe_alpha_unchanged_when_already_readable():
     assert gs.safe_panel_alpha("#000000", "#FFFFFF", ["#FFFFFF"], 0.55) == 0.55
+
+
+# ---- backdrop_peak_alpha (D1) and the blob colour keys (D2)
+def test_peak_alpha_stops_partway():
+    # white text on a black window over a pale pink blob: 0.50 is the strongest that still reads
+    a = gs.backdrop_peak_alpha(["#FFFFFF"], ["#FFD6E6"], "#000000")
+    assert a == 0.5
+    assert gs.contrast_ratio("#FFFFFF", gs.composite("#FFD6E6", 0.50, "#000000")) >= 4.5
+    assert gs.contrast_ratio("#FFFFFF", gs.composite("#FFD6E6", 0.55, "#000000")) < 4.5
+
+
+def test_peak_alpha_starts_where_asked_and_steps_by_005():
+    assert gs.backdrop_peak_alpha(["#FFFFFF"], ["#FFFFFF"], "#000000") == 0.45
+    assert gs.backdrop_peak_alpha(["#FFFFFF"], ["#FFFFFF"], "#000000", start=0.30) == 0.30
+
+
+def test_peak_alpha_hits_the_floor():
+    assert gs.backdrop_peak_alpha(["#777777"], ["#FFD6E6"], "#000000") == 0.10
+    assert gs.backdrop_peak_alpha(["#777777"], ["#FFD6E6"], "#000000", floor=0.2) == 0.2
+
+
+def test_peak_alpha_skips_a_text_colour_that_fails_on_the_plain_window():
+    assert gs.contrast_ratio("#555555", "#000000") < 4.5
+    both = gs.backdrop_peak_alpha(["#FFFFFF", "#555555"], ["#FFD6E6"], "#000000")
+    assert both == gs.backdrop_peak_alpha(["#FFFFFF"], ["#FFD6E6"], "#000000") == 0.5
+    assert gs.backdrop_peak_alpha(["#555555"], ["#FFD6E6"], "#000000") == 0.55      # nothing left to protect
+
+
+def test_blob_colour_keys():
+    assert [gs.blob_colour_key(r) for r in ("primary", "secondary", "tertiary")] == [
+        "GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY"]
+    assert gs.blob_colour_key("nope") == "GLASS_PRIMARY"

@@ -391,8 +391,11 @@ class LoadingWindow(QWidget):
     def _paint_glass_card(self, p) -> None:
         """The card as a glass panel: the window colour with the soft backdrop blobs inside it (this window sits
         on the desktop, not on a backdrop, so it carries its own), a glass edge and a bright top edge."""
-        from . import glass_paint
+        from . import glass_paint, style
         values, pal = self._glass_values, self._palette
+        bd = values["backdrop"]
+        # the same peak the window's backdrop uses for this palette, scaled to the loader card (the middle stop)
+        tint_alpha = style.backdrop_peak_alpha_for(pal) * float(bd["stops"][1]) / float(bd["stops"][0])
         body = QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1)
         r = float(values["radius_px"])
         clip = QPainterPath()
@@ -402,12 +405,12 @@ class LoadingWindow(QWidget):
         p.fillRect(body, QColor(self.c["bg"]))
         p.setPen(Qt.PenStyle.NoPen)
         reach = max(WIDTH, HEIGHT)
-        for name, fx, fy, fr in values["backdrop_blobs"]:
+        for name, fx, fy, fr in bd["blobs"]:
             centre = QPointF(fx * WIDTH, fy * HEIGHT)
             rad = fr * reach * 0.8
             g = QRadialGradient(centre, rad)
             tint = QColor(pal[glass_paint.blob_colour_key(name)])
-            tint.setAlphaF(0.30)
+            tint.setAlphaF(tint_alpha)
             g.setColorAt(0.0, tint)
             tint.setAlpha(0)
             g.setColorAt(1.0, tint)

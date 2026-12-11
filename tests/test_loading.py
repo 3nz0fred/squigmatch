@@ -79,6 +79,13 @@ class LoadingWindowTests(unittest.TestCase):
             w = build()
             assert w.c is loading.LIGHT, "a light colour theme gets the light card"
             assert blob(w) == themes.to_windows_palette(ocean, "light", style.PALETTES["light"])["ACCENT"]
+            forest = next(p for p in themes.load_presets() if p["id"] == "forest")
+            save({"theme": "dark", "theme_id": "forest", "style": "glass"})
+            w = build()
+            fp = themes.to_windows_palette(forest, themes.resolve_family(forest, "dark"), style.PALETTES["dark"])
+            sec, ter = (w._palette[glass_paint.blob_colour_key(r)] for r in ("secondary", "tertiary"))
+            assert (sec, ter) == (fp["GLASS_SECONDARY"], fp["GLASS_TERTIARY"]), (sec, ter)
+            assert sec != style.PALETTES["dark"]["TEAL"] and ter != style.PALETTES["dark"]["PINK"], "own blob colours"
             # a custom theme, and every kind of damage, fall back without raising
             save({"theme": "dark", "theme_id": "custom:Mine", "style": "glass",
                   "custom_themes": {"Mine": {"seed": "#CC3300"}}})

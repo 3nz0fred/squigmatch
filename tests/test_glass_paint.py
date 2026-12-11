@@ -16,7 +16,7 @@ app = QApplication.instance() or QApplication([])
 
 def _colours(theme="dark"):
     p = style.palette(theme)
-    return {k: p[k] for k in ("ACCENT", "TEAL", "PINK", "BG", "CARD", "INK")}
+    return {k: p[k] for k in ("GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY", "BG", "CARD", "INK")}
 
 
 class _Glass(unittest.TestCase):
@@ -154,6 +154,24 @@ class AppBackdropTests(_Glass):
             self.assertTrue(glass_paint.has_backdrop(x), type(x).__name__)
             x.close()
 
+    def test_plain_top_level_widgets_and_the_full_screen_graph_window_get_it(self):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QMenu, QWidget
+        from squigmatch.ui.graph import _FullScreenWindow
+        style.set_style("glass")
+        glass_paint.install_app_backdrops(app)
+        full, plain, menu = _FullScreenWindow(lambda: None), QWidget(), QMenu()
+        tip = QWidget(None, Qt.WindowType.ToolTip)
+        for x in (full, plain, menu, tip):
+            x.show()
+        app.processEvents()
+        self.assertTrue(glass_paint.has_backdrop(full))
+        self.assertTrue(glass_paint.has_backdrop(plain))
+        self.assertFalse(glass_paint.has_backdrop(menu), "popups keep their own look")
+        self.assertFalse(glass_paint.has_backdrop(tip))
+        for x in (full, plain, menu, tip):
+            x.close()
+
     def test_nothing_in_current(self):
         style.set_style("current")
         if hasattr(app, "_squigmatch_backdrops"):
@@ -168,6 +186,32 @@ class AppBackdropTests(_Glass):
         for x in (d, m):
             self.assertFalse(glass_paint.has_backdrop(x))
             x.close()
+
+
+class PeakTests(_Glass):
+    def test_backdrop_uses_the_peak_it_is_given(self):
+        v = glass_spec.glass_values()
+        weak = dict(_colours(), PEAK=0.10)
+        strong = dict(_colours(), PEAK=0.55)
+        a = glass_paint.backdrop_pixmap(QSize(400, 300), weak, v).toImage()
+        b = glass_paint.backdrop_pixmap(QSize(400, 300), strong, v).toImage()
+        bg = QColor(weak["BG"])
+
+        def dist(img):
+            c = img.pixelColor(60, 60)
+            return abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue())
+        self.assertGreater(dist(b), dist(a) * 2)
+
+    def test_blobs_use_the_themes_own_colours(self):
+        v = glass_spec.glass_values()
+        c = dict(_colours(), GLASS_SECONDARY="#00FF00", PEAK=0.55)
+        img = glass_paint.backdrop_pixmap(QSize(400, 300), c, v).toImage()
+        px = img.pixelColor(340, 90)                         # the secondary blob's centre (0.85, 0.30)
+        self.assertGreater(px.green(), px.red() + 10)
+
+    def test_window_colours_carry_the_active_peak(self):
+        style.set_style("glass")
+        self.assertEqual(glass_paint._window_colours()["PEAK"], style.backdrop_peak_alpha())
 
 
 class FrostedTests(_Glass):
