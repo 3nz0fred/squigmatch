@@ -10,6 +10,7 @@ import app.squigmatch.android.ui.KindStates
 import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
+import app.squigmatch.android.ui.theme.StyleAssets
 import app.squigmatch.android.ui.theme.ThemeController
 import app.squigmatch.android.ui.profileSettings
 import app.squigmatch.android.ui.sameCurve
@@ -82,6 +83,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Colour themes: the built-in presets and the user's own saved ones. */
     val themes = ThemeController(app)
+
+    /** The shared Glass values (styles.json), read once; null when missing or broken, which leaves Glass unavailable. */
+    val glassValues = StyleAssets.load(app)
 
     private val _catalogue = MutableStateFlow(CatalogueUi())
     /** The device list shown in Settings (loaded when Settings asks for it). */

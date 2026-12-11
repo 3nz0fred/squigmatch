@@ -11,6 +11,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import app.squigmatch.android.ui.theme.GlassValues
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.StyleSpecs
+import app.squigmatch.android.ui.theme.StyleState
 import app.squigmatch.android.ui.theme.ThemeSpec
 import app.squigmatch.android.ui.theme.ThemeSpecs
 import app.squigmatch.android.ui.theme.Tonal
@@ -94,6 +99,8 @@ fun SquigMatchTheme(
     theme: String = "system",
     dynamicColour: Boolean = true,
     spec: ThemeSpec? = null,
+    style: String = StyleSpecs.CURRENT,
+    glass: GlassValues? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = ThemeSpecs.resolveDark(spec, theme, isSystemInDarkTheme())
@@ -103,7 +110,9 @@ fun SquigMatchTheme(
         wallpaper != null -> if (black) wallpaper.blackened() else wallpaper
         else -> schemeFor(spec, dark, black)
     }
-    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
+    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
+        CompositionLocalProvider(LocalStyle provides StyleState(style, glass, dark), content = content)
+    }
 }
 
 /** Near-black surfaces for OLED screens. The accent colours are unchanged. */

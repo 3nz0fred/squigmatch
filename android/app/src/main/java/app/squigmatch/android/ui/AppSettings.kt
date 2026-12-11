@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import app.squigmatch.android.CurveRef
 import app.squigmatch.android.Limits
 import app.squigmatch.android.Prefs
+import app.squigmatch.android.ui.theme.StyleSpecs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,11 +52,17 @@ data class AppSettings(
     val theme: String = "system",            // "system" | "light" | "dark" | "black"
     val dynamicColour: Boolean = true,
     val themeId: String = "default",         // colour theme: "default", a preset id, or "custom:<name>"
+    val style: String = "current",           // visual style: "current" | "glass"
     val updateChannel: String = "stable",    // "stable" | "beta"
     val checkUpdatesOnStart: Boolean = true,
     val defaults: Defaults = Defaults(),
     val profiles: List<Profile> = emptyList(),
-)
+) {
+    companion object {
+        /** A saved style value made safe: anything but "glass" (including null) is "current". */
+        fun cleanStyle(raw: String?): String = if (raw == StyleSpecs.GLASS) StyleSpecs.GLASS else StyleSpecs.CURRENT
+    }
+}
 
 /**
  * App settings in SharedPreferences "squigmatch_settings". Every read and write is guarded: a damaged
@@ -78,6 +85,7 @@ class SettingsRepository(context: Context) {
             theme = prefs.getString(KEY_THEME, null)?.takeIf { it in THEMES } ?: "system",
             dynamicColour = prefs.getBoolean(KEY_DYNAMIC, true),
             themeId = prefs.getString(KEY_THEME_ID, null)?.takeIf { it.isNotBlank() && it.length <= 60 } ?: "default",
+            style = AppSettings.cleanStyle(prefs.getString(KEY_STYLE, null)),
             updateChannel = prefs.getString(KEY_CHANNEL, null)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
             checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START, true),
             defaults = Defaults(
@@ -109,6 +117,7 @@ class SettingsRepository(context: Context) {
             putString(KEY_THEME, s.theme)
             putBoolean(KEY_DYNAMIC, s.dynamicColour)
             putString(KEY_THEME_ID, s.themeId)
+            putString(KEY_STYLE, s.style)
             putString(KEY_CHANNEL, s.updateChannel)
             putBoolean(KEY_CHECK_START, s.checkUpdatesOnStart)
             putOptString(KEY_TAB, s.defaults.tab)
@@ -134,6 +143,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_THEME = "theme"
         private const val KEY_DYNAMIC = "dynamic_colour"
         private const val KEY_THEME_ID = "theme_id"
+        private const val KEY_STYLE = "style"
         private const val KEY_CHANNEL = "update_channel"
         private const val KEY_CHECK_START = "check_updates_on_start"
         private const val KEY_TAB = "default_tab"
