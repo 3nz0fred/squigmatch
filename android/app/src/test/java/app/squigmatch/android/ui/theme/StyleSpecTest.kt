@@ -116,6 +116,12 @@ class StyleSpecTest {
         assertEquals(hex("#4C4C4C"), composite(0xFFFFFFFF.toInt(), 0.3, 0xFF000000.toInt()))
     }
 
+    @Test fun roundingFollowsPythonForThreeDecimalStarts() {
+        assertEquals(0.07, round2(0.015 + 0.05))
+        val w = 0xFFFFFFFF.toInt()
+        assertEquals(0.57, safePanelAlpha(w, 0xFF000000.toInt(), listOf(w), 0.015))
+    }
+
     @Test fun glassMathMatchesSharedVectors() {
         val v = StyleSpecs.parse(text)!!
         val root = Json.parseToJsonElement(VECTORS.readText()).jsonObject["themes"]!!.jsonObject
