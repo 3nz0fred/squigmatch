@@ -55,8 +55,8 @@ def _blur(img: QImage, radius: float) -> QImage:
 
 
 def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
-    """The window colour with the blob field, blurred once at blur_px * 4 (logical pixels). The blobs are drawn
-    at 1/scale size, scale = clamp(radius / 9, 2, 16), blurred there by radius / scale, then smoothly scaled up."""
+    """The window colour with the blob field, blurred once at blur_px * 4 (logical pixels). The blobs (radial gradients,
+    strongest at the centre, clear at their radius) are drawn at 1/scale size, scale = clamp(radius / 9, 2, 16), blurred there by radius / scale, then smoothly scaled up."""
     w, h = max(1, size.width()), max(1, size.height())
     radius = float(values["blur_px"]) * 4
     scale = min(16.0, max(2.0, radius / 9))
@@ -69,9 +69,13 @@ def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
     reach = max(sw, sh)
     for role, fx, fy, fr in values["backdrop_blobs"]:
         c = QColor(colours[_ROLE_COLOUR.get(role, "ACCENT")])
-        c.setAlphaF(0.5)
-        p.setBrush(c)
-        p.drawEllipse(QPointF(fx * sw, fy * sh), fr * reach * 0.6, fr * reach * 0.6)
+        centre, rad = QPointF(fx * sw, fy * sh), fr * reach
+        g = QRadialGradient(centre, rad)
+        for stop, a in ((0.0, 0.55), (0.5, 0.30), (1.0, 0.0)):
+            c.setAlphaF(a)
+            g.setColorAt(stop, QColor(c))
+        p.setBrush(QBrush(g))
+        p.drawEllipse(centre, rad, rad)
     p.end()
     blobs = _blur(blobs, radius / scale)
     small = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
