@@ -338,9 +338,9 @@ class SettingsWindow(QDialog):
         return card
 
     # ------------------------------------------------------------------ appearance
-    def _ask_restart(self, what: str) -> None:
+    def _ask_restart(self, what: str, title: str = "Theme saved") -> None:
         box = QMessageBox(self)
-        box.setWindowTitle("Theme saved")
+        box.setWindowTitle(title)
         box.setText(f"{what} shows when SquigMatch restarts.")
         now = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
         box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
@@ -360,7 +360,7 @@ class SettingsWindow(QDialog):
         if name == ui_settings.load_style():
             return
         ui_settings.save_style(name)
-        self._ask_restart(f"The {name.capitalize()} style")
+        self._ask_restart(f"The {name.capitalize()} style", title="Style saved")
 
     def _open_themes(self) -> None:
         from .theme_editor import ThemeEditor

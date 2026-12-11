@@ -91,15 +91,33 @@ class SettingsUiTests(unittest.TestCase):
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
             asked = []
-            dlg._ask_restart = lambda what: asked.append(what)
+            titles = []
+            dlg._ask_restart = lambda what, title="Theme saved": (asked.append(what), titles.append(title))
             assert [b.text() for b in dlg.style_seg.buttons] == ["Current", "Glass"]
             assert dlg.style_seg.current() == 0 and us.load_style() == "current"
             dlg.style_seg.clicked.emit(1)
             assert us.load_style() == "glass" and asked == ["The Glass style"], asked
+            assert titles == ["Style saved"], titles
             dlg.style_seg.clicked.emit(1)
             assert asked == ["The Glass style"], "unchanged choice must not ask again"
             dlg.style_seg.clicked.emit(0)
             assert us.load_style() == "current" and asked[-1] == "The Current style", asked
+            dlg.close(); win.close()
+            print("OK")
+        """)
+
+    def test_restart_prompt_titles(self):
+        self._check("""
+            from PyQt6.QtWidgets import QMessageBox
+            seen = []
+            QMessageBox.exec = lambda self: seen.append((self.windowTitle(), self.text())) or 0
+            win = MainWindow()
+            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
+            dlg.style_seg.clicked.emit(1)
+            dlg._ask_restart("The Dark theme")
+            assert seen == [("Style saved", "The Glass style shows when SquigMatch restarts."),
+                            ("Theme saved", "The Dark theme shows when SquigMatch restarts.")], seen
+            us.save_style("current")
             dlg.close(); win.close()
             print("OK")
         """)
