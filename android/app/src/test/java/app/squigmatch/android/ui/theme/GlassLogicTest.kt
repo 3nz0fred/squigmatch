@@ -3,6 +3,7 @@ package app.squigmatch.android.ui.theme
 import androidx.compose.ui.graphics.toArgb
 import app.squigmatch.android.ui.AppSettings
 import app.squigmatch.android.ui.schemeFor
+import app.squigmatch.android.ui.styleChoiceEnabled
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -20,6 +21,20 @@ class GlassLogicTest {
         assertEquals("current", AppSettings.cleanStyle("neon"))
         assertEquals("current", AppSettings.cleanStyle(null))
         assertEquals("current", AppSettings().style)
+    }
+
+    @Test fun setStyleSavesAndIgnoresUnknown() {
+        // MainViewModel.setStyle is repo.update { it.withStyle(name) }; the view model needs an Application.
+        val s = AppSettings()
+        assertEquals("glass", s.withStyle("glass").style)
+        assertEquals("current", s.withStyle("glass").withStyle("current").style)
+        assertEquals("current", s.withStyle("neon").style)
+        assertEquals("current", s.withStyle("glass").withStyle("neon").style)
+    }
+
+    @Test fun glassIsOfferedOnlyWithItsValues() {
+        assertFalse(styleChoiceEnabled(null))
+        assertTrue(styleChoiceEnabled(StyleSpecs.parse(SHARED_STYLES.readText())))
     }
 
     @Test fun glassNeedsValues() {
