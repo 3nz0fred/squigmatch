@@ -1,5 +1,8 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
+import app.squigmatch.android.ui.theme.GlassSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +50,7 @@ fun ReferenceRow(
     curve: CmpCurve, series: CmpSeries?, onToggle: (Boolean) -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val colour = parseHexColour(curve.colour)?.let { Color(it) } ?: MaterialTheme.colorScheme.outline
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp).background(colour, CircleShape))
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -85,7 +88,7 @@ fun AddReferenceButton(state: CmpState?, pending: Int, onClick: () -> Unit) {
 @Composable
 fun ReferenceSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit) {
     LaunchedEffect(ui.addKind) { vm.prepareIndex(); vm.loadTargets() }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Add a reference target", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp))
             Text(
@@ -104,7 +107,7 @@ fun ReferenceSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit) {
 /** Tilt at the bottom of the Compare view: four sliders with their numbers and Reset. */
 @Composable
 fun TiltPanel(state: CmpState, onChange: (key: String, value: Double) -> Unit, onReset: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

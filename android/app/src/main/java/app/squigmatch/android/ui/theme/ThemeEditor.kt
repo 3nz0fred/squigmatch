@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui.theme
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -187,7 +189,7 @@ fun ThemeEditorDialog(
             val renaming = naming == "rename"
             var name by remember(naming) { mutableStateOf(if (renaming) customName else if (isCustom) customName else spec.name) }
             val taken = ThemeLibrary.nameTaken(state.custom, ThemeLibrary.clean(name), except = if (renaming) customName else null)
-            AlertDialog(
+            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = { naming = null },
                 title = { Text(if (renaming) "Rename theme" else "Save theme as") },
                 text = {
@@ -221,7 +223,7 @@ fun ThemeEditorDialog(
         }
     }
     if (confirmDelete) {
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete \"$customName\"?") },
             text = { Text("This can't be undone.") },

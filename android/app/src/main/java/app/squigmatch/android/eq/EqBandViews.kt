@@ -1,5 +1,7 @@
 package app.squigmatch.android.eq
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.key
@@ -515,7 +517,7 @@ fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewMo
                         tint = if (band.enabled) scheme.onSurface else colour,
                     )
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text(if (band.enabled) "Bypass band" else "Turn band on") },
                         leadingIcon = { Icon(Icons.Rounded.PowerSettingsNew, null, tint = colour) },
@@ -562,7 +564,7 @@ private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (St
                 Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(text = { Text(shapeName(t)) }, onClick = { onSelect(t); open = false })
             }
@@ -585,7 +587,7 @@ fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(
                     text = { Text(shapeName(t)) },

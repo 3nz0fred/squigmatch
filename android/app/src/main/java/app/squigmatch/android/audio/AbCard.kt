@@ -1,5 +1,8 @@
 package app.squigmatch.android.audio
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.GlassCard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +99,7 @@ fun AbCard(
                         )
                         Icon(Icons.Rounded.ArrowDropDown, null)
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                         AbChoice.entries.forEach { c ->
                             DropdownMenuItem(
                                 text = { Text(c.label) },
@@ -153,10 +156,10 @@ fun AbCard(
     }
 
     if (framed) {
-        Card(
+        GlassCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            container = MaterialTheme.colorScheme.surfaceContainerLow,
         ) { body() }
     } else {
         Box(modifier) { body() }

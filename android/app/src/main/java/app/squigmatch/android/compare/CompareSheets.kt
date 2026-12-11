@@ -1,5 +1,7 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -92,7 +94,7 @@ internal fun CurveSheet(
     onRemove: () -> Unit,
 ) {
     val surface = ChartColors.fromScheme().background.toArgb()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -196,7 +198,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (page == AddPage.Targets) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +292,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
 internal fun ShareSheet(share: CmpShare?, onImport: (text: String, replace: Boolean) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -350,7 +352,7 @@ private fun clipboardText(context: android.content.Context): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OpenSetSheet(sets: List<CmpSetRow>, onOpen: (String) -> Unit, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text("Saved sets", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (sets.isEmpty()) {

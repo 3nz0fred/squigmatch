@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,7 +68,7 @@ fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, mo
     }
     if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet) {
+        ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = { open = false }, sheetState = sheet) {
             CurveList(state.targetCurves, state.curvesLoading, onRetry = { vm.loadTargetCurves(force = true) }, onPick = { vm.pickCurve(it); open = false })
         }
     }

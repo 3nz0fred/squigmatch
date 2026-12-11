@@ -1,5 +1,8 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
+import app.squigmatch.android.ui.theme.GlassSurface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +66,7 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
     content { picker.launch(arrayOf("application/json", "text/plain", "*/*")) }
 
     waiting?.let { text ->
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { waiting = null },
             title = { Text("Use a rig converter?") },
             text = { Text(CONVERTER_ACK_FALLBACK) },
@@ -80,7 +83,7 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
         )
     }
     error?.let { message ->
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { error = null },
             title = { Text("Rig converter") },
             text = { Text(message) },
@@ -121,7 +124,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Rig converter (711 ↔ 5128)", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -141,7 +144,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
         }
     }
     if (confirmRemove) {
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove the converter?") },
             text = { Text("IEM measurements from different rigs will not be matched again until you load one.") },

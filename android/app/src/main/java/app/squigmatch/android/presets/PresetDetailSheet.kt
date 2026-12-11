@@ -1,5 +1,8 @@
 package app.squigmatch.android.presets
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -105,7 +108,7 @@ fun PresetDetailSheet(
     // PartiallyExpanded is never used; Expanded must be in it or the sheet throws when it opens.
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -307,7 +310,7 @@ private fun PresetActions(
                 Icon(Icons.Rounded.Save, null, Modifier.size(18.dp))
                 Text("Export file…", Modifier.padding(start = 6.dp))
             }
-            DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                 EQ_FORMATS.forEach { (key, label) ->
                     DropdownMenuItem(text = { Text(label) }, onClick = { exportMenu = false; onExport(preset, key) })
                 }

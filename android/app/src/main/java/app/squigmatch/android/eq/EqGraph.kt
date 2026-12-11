@@ -1,5 +1,7 @@
 package app.squigmatch.android.eq
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -190,7 +192,7 @@ fun EqGraph(
         menu.value?.takeIf { !readOnly }?.let { (index, at) ->
             val band = eq.band(index)
             if (band != null) {
-                DropdownMenu(
+                DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), 
                     expanded = true,
                     onDismissRequest = { menu.value = null },
                     offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp()) },
