@@ -43,7 +43,15 @@ DOC = (
     "strip_alpha (the frosted strips under rows of text drawn on the window: top bars, link rows, captions, the tab "
     "bar) = the maximum of safe_panel_alpha(t, card, backs, start) over t in [text, text2, accent, accent_hover] "
     "(caption is text2, so it is covered), skipping any t that does not reach 4.5 against plain bg; if all are "
-    "skipped the result is start. It uses the same backs and start as panel_alpha."
+    "skipped the result is start. It uses the same backs and start as panel_alpha.\n"
+    "status_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) = "
+    "strip_alpha over [warning, danger] with the same card, backs, bg and start; warning and danger are the semantic "
+    "orange and red colours (fixed inputs: they are not generated from the theme; for the presets they are the family "
+    "base orange and red). A colour that fails 4.5 on plain bg is skipped. A colour can stay under 4.5 even at the 0.85 "
+    "cap (red over the tertiary blob on the Apple dark theme reaches 4.35): that is accepted, the value is still 0.85.\n"
+    "BUILT-INS: for 'dark', 'black' and 'light' the fields accent_hover, warning, danger and every other colour are "
+    "fixed input hexes (Apple colours), not derived: accent_hover is NOT the mix formula there (dark #409CFF, light "
+    "#0064D6)."
 )
 
 
@@ -66,6 +74,8 @@ def _entries() -> dict:
             "glass_primary": blobs[0], "glass_secondary": blobs[1], "glass_tertiary": blobs[2],
             "peak_alpha": peak, "panel_alpha": style.glass_panel_alpha_for(p, light=(fam == "light")),
             "strip_alpha": style.glass_strip_alpha_for(p, light=(fam == "light")),
+            "warning": p["ORANGE"], "danger": p["RED"],
+            "status_pill_alpha": style.glass_status_pill_alpha_for(p, light=(fam == "light")),
         }
     return out
 
@@ -101,3 +111,5 @@ class VectorTests(unittest.TestCase):
             self.assertEqual(e["strip_alpha"], glass_spec.strip_alpha(
                 [e["text"], e["text2"], e["accent"], e["accent_hover"]], e["card"], seen, e["bg"], start), key)
             self.assertEqual(e["caption"], e["text2"])
+            self.assertEqual(e["status_pill_alpha"], glass_spec.strip_alpha(
+                [e["warning"], e["danger"]], e["card"], seen, e["bg"], start), key)

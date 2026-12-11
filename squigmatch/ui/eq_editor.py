@@ -105,10 +105,10 @@ def _glass_ball_brush(colour: str, fill_alpha: float):
 
 
 @lru_cache(maxsize=64)
-def _glass_ball_pen(light: bool, width: float, enabled_colour: str | None = None):
+def _glass_ball_pen(light: bool, width: float, disabled_band_colour: str | None = None):
     ball = glass_spec.glass_values()["ball"]
     rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
-    c = _qcolour(enabled_colour, rim_alpha) if enabled_colour else glass_edge(rim_alpha)
+    c = _qcolour(disabled_band_colour, rim_alpha) if disabled_band_colour else glass_edge(rim_alpha)
     return pg.mkPen(c, width=width)
 
 

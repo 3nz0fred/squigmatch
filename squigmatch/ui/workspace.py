@@ -1535,6 +1535,7 @@ class Workspace(QWidget):
         self._last = c
         self.rig_warn.setText(c["warn"])
         self.rig_warn.setObjectName("danger" if not c["fit_ok"] and c["warn"] else "warning")
+        self.rig_warn.setProperty("glassPill", bool(c["warn"]))      # Glass: a pill only while there is a message
         repolish(self.rig_warn)
         # rig converter badge / button (see rig_converter.py): offered when IEM measurements on 711 and 5128 are blocked
         self.rig_badge_lbl.setText(f"\u2022 {c['converted']}" if c.get("converted") else "")

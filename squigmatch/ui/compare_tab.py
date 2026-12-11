@@ -414,6 +414,7 @@ class CompareTab(QWidget):
         root.addLayout(right, stretch=1)
         right.addWidget(glass_strip(self._build_toolbar()))
         self.rig_lbl = label("", "warning", wrap=True)
+        self.rig_lbl.setProperty("glassPill", True)           # Glass: a frosted pill behind the status text
         self.rig_lbl.setVisible(False)
         rig_row = QHBoxLayout()
         rig_row.addWidget(self.rig_lbl, stretch=1)

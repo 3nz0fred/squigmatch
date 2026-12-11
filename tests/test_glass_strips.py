@@ -31,6 +31,10 @@ class StripTests(unittest.TestCase):
             for w in (ct.rig_lbl, ct.converter_btn, ct.note_lbl):
                 assert strip_of(w) is not None, w
             assert strip_of(ct.rig_lbl) is strip_of(ct.converter_btn) and strip_of(ct.note_lbl) is not strip_of(ct.rig_lbl)
+            assert ct.rig_lbl.property("glassPill") is True, "status labels carry the pill marker"
+            ws0 = win.workspaces["iem"]
+            ws0._refresh()
+            assert not ws0.rig_warn.text() and ws0.rig_warn.property("glassPill") is False, "no pill without a message"
             assert strip_of(ct.norm_combo) is not None and strip_of(ct.norm_combo) is strip_of(ct.channel_combo)
             assert strip_of(ct.use_source_btn) is not None and strip_of(ct.use_source_btn) is not strip_of(ct.norm_combo)
             win.close()
