@@ -264,10 +264,10 @@ def glass_blob_colours(p: dict | None = None) -> list[str]:
 
 
 def backdrop_peak_alpha_for(p: dict) -> float:
-    """The strongest the blobs may be painted so text drawn straight on the window (TEXT, TEXT_2, ACCENT) keeps
-    4.5:1 over every blob; it starts at the first backdrop stop in styles.json."""
+    """The strongest the blobs may be painted so body text (TEXT) keeps 4.5:1 over every blob; it starts at the first
+    backdrop stop in styles.json. Other text on the window sits on frosted strips (#glassStrip), not on the blobs."""
     from . import glass_spec
-    return glass_spec.backdrop_peak_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"]], glass_blob_colours(p), p["BG"],
+    return glass_spec.backdrop_peak_alpha([p["TEXT"]], glass_blob_colours(p), p["BG"],
                                           start=float(_glass_values()["backdrop"]["stops"][0]))
 
 
@@ -330,7 +330,8 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     ]
     for old, new in swaps:
         qss = qss.replace(old, new, 1)
-    return qss
+    # rows of controls and labels drawn straight on the window (widgets.glass_strip, the main tab bar): frosted like a card
+    return qss + f"#glassStrip {{ background: {panel}; border: 1px solid {edge}; border-radius: 10px; }}\n"
 
 
 def _chevron_file() -> str:

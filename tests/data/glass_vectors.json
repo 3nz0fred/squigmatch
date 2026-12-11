@@ -1,5 +1,5 @@
 {
- "_doc": "Shared Glass test vectors, written by tests/test_glass_vectors.py (GLASS_WRITE_VECTORS=1 rewrites). One entry per theme under 'themes': the three built-in themes (dark, black, light) and every preset in each family it allows, keyed 'id@family'. Fields: 'family' = dark | black | light (the theme's family; light vs dark is never computed from colours); bg, card, text, text2, accent = the window colour, panel colour (Windows CARD = M3 surfaceContainerLow), TEXT, TEXT_2 and ACCENT as '#RRGGBB'; glass_primary, glass_secondary, glass_tertiary = the three backdrop blob colours as '#RRGGBB' (the theme's primary / secondary / tertiary roles); peak_alpha = glass_spec.backdrop_peak_alpha([text, text2, accent], [the three blobs], bg, start=backdrop.stops[0], floor=0.10): the strongest blob alpha, from 0.55 down in 0.05 steps rounded to 2 dp, at which each of those texts that reads 4.5:1 on plain bg still reads 4.5:1 over every blob composited at that alpha on bg; panel_alpha = glass_spec.safe_panel_alpha(text, card, [composite(blob, peak_alpha, bg) for each blob] + [bg], start) with start = panel_alpha_dark (0.14) for the dark and black families or panel_alpha_light (0.55) for light: raised in 0.05 steps, each step rounded to 2 dp, capped at 0.85, until text reads 4.5:1 over composite(card, alpha, c) for every c in that list. composite() rounds each channel to the nearest integer (round half to even in Python, so use the same rounding) and contrast_ratio is WCAG 2.x.",
+ "_doc": "Shared Glass test vectors, written by tests/test_glass_vectors.py (GLASS_WRITE_VECTORS=1 rewrites). One entry per theme under 'themes': the three built-in themes (dark, black, light) and every preset in each family it allows, keyed 'id@family'. Fields: 'family' = dark | black | light (the theme's family; light vs dark is never computed from colours); bg, card, text, text2, accent = the window colour, panel colour (Windows CARD = M3 surfaceContainerLow), TEXT, TEXT_2 and ACCENT as '#RRGGBB'; glass_primary, glass_secondary, glass_tertiary = the three backdrop blob colours as '#RRGGBB' (the theme's primary / secondary / tertiary roles); peak_alpha = glass_spec.backdrop_peak_alpha([text], [the three blobs], bg, start=backdrop.stops[0], floor=0.10): the strongest blob alpha, from 0.55 down in 0.05 steps rounded to 2 dp, at which text still reads 4.5:1 over every blob composited at that alpha on bg (text2 and accent are recorded but do not drive the peak: secondary text and links sit on frosted strips, not on the blobs); panel_alpha = glass_spec.safe_panel_alpha(text, card, [composite(blob, peak_alpha, bg) for each blob] + [bg], start) with start = panel_alpha_dark (0.14) for the dark and black families or panel_alpha_light (0.55) for light: raised in 0.05 steps, each step rounded to 2 dp, capped at 0.85, until text reads 4.5:1 over composite(card, alpha, c) for every c in that list. composite() rounds each channel to the nearest integer (round half to even in Python, so use the same rounding) and contrast_ratio is WCAG 2.x.",
  "themes": {
   "dark": {
    "family": "dark",
@@ -11,7 +11,7 @@
    "glass_primary": "#0A84FF",
    "glass_secondary": "#64D2FF",
    "glass_tertiary": "#FF375F",
-   "peak_alpha": 0.1,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "black": {
@@ -24,7 +24,7 @@
    "glass_primary": "#0A84FF",
    "glass_secondary": "#64D2FF",
    "glass_tertiary": "#FF375F",
-   "peak_alpha": 0.15,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.14
   },
   "light": {
@@ -37,7 +37,7 @@
    "glass_primary": "#007AFF",
    "glass_secondary": "#30B0C7",
    "glass_tertiary": "#FF2D55",
-   "peak_alpha": 0.1,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "default@dark": {
@@ -50,7 +50,7 @@
    "glass_primary": "#B9C7E0",
    "glass_secondary": "#C1C7D1",
    "glass_tertiary": "#D1C1DB",
-   "peak_alpha": 0.35,
+   "peak_alpha": 0.45,
    "panel_alpha": 0.14
   },
   "default@black": {
@@ -63,7 +63,7 @@
    "glass_primary": "#B9C7E0",
    "glass_secondary": "#C1C7D1",
    "glass_tertiary": "#D1C1DB",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "default@light": {
@@ -76,7 +76,7 @@
    "glass_primary": "#415F90",
    "glass_secondary": "#545F72",
    "glass_tertiary": "#74508A",
-   "peak_alpha": 0.2,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "colourful@dark": {
@@ -89,7 +89,7 @@
    "glass_primary": "#CEBEF5",
    "glass_secondary": "#E9B6EB",
    "glass_tertiary": "#F6B5CA",
-   "peak_alpha": 0.3,
+   "peak_alpha": 0.4,
    "panel_alpha": 0.14
   },
   "colourful@black": {
@@ -102,7 +102,7 @@
    "glass_primary": "#CEBEF5",
    "glass_secondary": "#E9B6EB",
    "glass_tertiary": "#F6B5CA",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "colourful@light": {
@@ -115,7 +115,7 @@
    "glass_primary": "#6939DF",
    "glass_secondary": "#9B2BA1",
    "glass_tertiary": "#B7174C",
-   "peak_alpha": 0.1,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "ocean@dark": {
@@ -128,7 +128,7 @@
    "glass_primary": "#8FCEF9",
    "glass_secondary": "#B2CADA",
    "glass_tertiary": "#D2BEF0",
-   "peak_alpha": 0.35,
+   "peak_alpha": 0.45,
    "panel_alpha": 0.14
   },
   "ocean@black": {
@@ -141,7 +141,7 @@
    "glass_primary": "#8FCEF9",
    "glass_secondary": "#B2CADA",
    "glass_tertiary": "#D2BEF0",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "ocean@light": {
@@ -154,7 +154,7 @@
    "glass_primary": "#09629F",
    "glass_secondary": "#3B627D",
    "glass_tertiary": "#7638D1",
-   "peak_alpha": 0.15,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "forest@dark": {
@@ -167,7 +167,7 @@
    "glass_primary": "#87D7AA",
    "glass_secondary": "#B3CCBE",
    "glass_tertiary": "#B3C9DB",
-   "peak_alpha": 0.35,
+   "peak_alpha": 0.45,
    "panel_alpha": 0.14
   },
   "forest@black": {
@@ -180,7 +180,7 @@
    "glass_primary": "#87D7AA",
    "glass_secondary": "#B3CCBE",
    "glass_tertiary": "#B3C9DB",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "forest@light": {
@@ -193,7 +193,7 @@
    "glass_primary": "#236B43",
    "glass_secondary": "#446653",
    "glass_tertiary": "#3D627F",
-   "peak_alpha": 0.2,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "sunset@dark": {
@@ -206,7 +206,7 @@
    "glass_primary": "#F3B7BE",
    "glass_secondary": "#E3C198",
    "glass_tertiary": "#CDBFF7",
-   "peak_alpha": 0.3,
+   "peak_alpha": 0.4,
    "panel_alpha": 0.14
   },
   "sunset@black": {
@@ -219,7 +219,7 @@
    "glass_primary": "#F3B7BE",
    "glass_secondary": "#E3C198",
    "glass_tertiary": "#CDBFF7",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "sunset@light": {
@@ -232,7 +232,7 @@
    "glass_primary": "#B81D30",
    "glass_secondary": "#805522",
    "glass_tertiary": "#6438E6",
-   "peak_alpha": 0.1,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "mono@dark": {
@@ -245,7 +245,7 @@
    "glass_primary": "#C6C6C6",
    "glass_secondary": "#C6C6C6",
    "glass_tertiary": "#C6C6C6",
-   "peak_alpha": 0.35,
+   "peak_alpha": 0.45,
    "panel_alpha": 0.14
   },
   "mono@black": {
@@ -258,7 +258,7 @@
    "glass_primary": "#C6C6C6",
    "glass_secondary": "#C6C6C6",
    "glass_tertiary": "#C6C6C6",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14
   },
   "mono@light": {
@@ -271,7 +271,7 @@
    "glass_primary": "#5E5E5E",
    "glass_secondary": "#5E5E5E",
    "glass_tertiary": "#5E5E5E",
-   "peak_alpha": 0.2,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   },
   "high-contrast@black": {
@@ -297,7 +297,7 @@
    "glass_primary": "#123188",
    "glass_secondary": "#2E3856",
    "glass_tertiary": "#57206A",
-   "peak_alpha": 0.4,
+   "peak_alpha": 0.55,
    "panel_alpha": 0.55
   }
  }

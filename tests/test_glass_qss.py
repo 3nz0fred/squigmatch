@@ -117,14 +117,14 @@ class ContrastTests(_RestoreTheme):
         self.assertGreater(n, 10)
 
     def test_text_on_the_backdrop_reads_over_every_painted_blob(self):
-        """D1: TEXT, TEXT_2 and ACCENT (where they read on the plain window) keep 4.5:1 over every blob at its peak."""
+        """D1b: body text (TEXT) keeps 4.5:1 over every blob at its peak (links and captions sit on frosted strips)."""
         n = 0
         for case in _all_cases():
             label, tid = self._register(case)
             p = style.palette(tid)
             peak = style.backdrop_peak_alpha()
             self.assertTrue(0.10 <= peak <= glass_spec.glass_values()["backdrop"]["stops"][0], (label, peak))
-            for key in ("TEXT", "TEXT_2", "ACCENT"):
+            for key in ("TEXT",):
                 if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
                     continue
                 for b in style.glass_blob_colours():
@@ -157,6 +157,22 @@ class ContrastTests(_RestoreTheme):
         pal = themes.to_windows_palette(forest, "dark", base)
         self.assertNotEqual(pal["GLASS_SECONDARY"], base["TEAL"])
         self.assertNotEqual(pal["GLASS_TERTIARY"], base["PINK"])
+
+    def test_default_themes_keep_a_strong_blob_field(self):
+        style.set_theme("dark")
+        self.assertGreaterEqual(style.backdrop_peak_alpha(), 0.50)
+
+    def test_glass_strip_rule_is_a_frosted_panel_and_absent_in_current(self):
+        for t in style.THEMES:
+            style.set_theme(t)
+            p = style.palette(t)
+            a = style.glass_panel_alpha()
+            qss = style.stylesheet(p, "glass")
+            rule = next(l for l in qss.splitlines() if l.startswith("#glassStrip"))
+            self.assertIn(style.rgba(p["CARD"], a), rule)
+            self.assertIn("border-radius: 10px", rule)
+            self.assertIn("1px solid", rule)
+            self.assertNotIn("glassStrip", style.stylesheet(p, "current"))
 
     def test_built_in_themes_keep_accent_teal_pink_blobs(self):
         for t in style.THEMES:

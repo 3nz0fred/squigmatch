@@ -27,7 +27,7 @@ from ..dsp import FREQ_GRID, PEQFilter
 from . import glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, Switch, label, repolish
+from .widgets import Card, Segmented, StatTile, Switch, glass_strip, label, repolish
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
@@ -499,7 +499,7 @@ class Workspace(QWidget):
         root.setContentsMargins(16, 4, 16, 10)
         root.setSpacing(12)
         root.addLayout(self._build_selection())
-        root.addLayout(self._build_toolbar())
+        root.addWidget(glass_strip(self._build_toolbar()))
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
@@ -544,7 +544,7 @@ class Workspace(QWidget):
         self.progress.setFixedWidth(220)
         status.addWidget(self.status_lbl, stretch=1)
         status.addWidget(self.progress)
-        root.addLayout(status)
+        root.addWidget(glass_strip(status))
 
     def _build_selection(self):
         row = QHBoxLayout()

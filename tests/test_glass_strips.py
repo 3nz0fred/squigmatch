@@ -1,0 +1,56 @@
+"""D1b: text that sits straight on the Glass backdrop goes on frosted strips (run in a subprocess: it builds the
+real main window in Glass, which must not leak style state into other tests)."""
+import textwrap
+import unittest
+
+from tests.test_audio_and_ui import _run_qt_script
+from tests.test_settings_ui import HEADER
+
+
+class StripTests(unittest.TestCase):
+    def test_text_rows_on_the_window_are_glass_strips_in_glass(self):
+        r = _run_qt_script(HEADER + textwrap.dedent("""
+            from PyQt6.QtWidgets import QPushButton
+            us.save_style("glass")
+            win = MainWindow()
+            assert style.is_glass()
+            assert win.tabs.tabBar().objectName() == "glassStrip"
+
+            def strip_of(w):
+                while w is not None and w.objectName() != "glassStrip":
+                    w = w.parentWidget()
+                return w
+            for kind in ("iem", "headphone"):
+                ws = win.workspaces[kind]
+                lib = next(b for b in ws.findChildren(QPushButton) if b.text().endswith("library…"))
+                reindex = next(b for b in ws.findChildren(QPushButton) if b.text() == "Re-index")
+                assert strip_of(lib) is not None and strip_of(lib) is strip_of(reindex) is strip_of(ws.norm_combo)
+                assert strip_of(ws.status_lbl) is not None and strip_of(ws.status_lbl) is strip_of(ws.progress)
+                assert strip_of(ws.status_lbl) is not strip_of(lib)
+            ct = win.compare_tab
+            assert strip_of(ct.norm_combo) is not None and strip_of(ct.norm_combo) is strip_of(ct.channel_combo)
+            assert strip_of(ct.use_source_btn) is not None and strip_of(ct.use_source_btn) is not strip_of(ct.norm_combo)
+            win.close()
+            print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout)
+
+    def test_strips_change_nothing_in_current(self):
+        r = _run_qt_script(HEADER + textwrap.dedent("""
+            from PyQt6.QtGui import QColor
+            us.save_style("current")
+            win = MainWindow()
+            win.resize(1200, 800); win.show()
+            for _ in range(10): app.processEvents()
+            ws = win.workspaces["iem"]
+            strip = ws.norm_combo.parentWidget()
+            assert strip.objectName() == "glassStrip" and strip.layout().contentsMargins().left() == 0
+            img = win.grab().toImage()
+            c = img.pixelColor(strip.mapTo(win, strip.rect().center()).x(), strip.mapTo(win, strip.rect().topLeft()).y() + 1)
+            assert QColor(c).name().upper() == style.BG.upper(), (c.name(), style.BG)    # no fill, no edge
+            win.close()
+            print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout)

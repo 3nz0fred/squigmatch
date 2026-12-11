@@ -24,7 +24,7 @@ from . import rig_converter, style, ui_settings
 from .compare_graph import CompareGraph
 from .compare_refs import RefRow, TiltPanel
 from .tasks import TaskRunner
-from .widgets import Card, button, label, repolish
+from .widgets import Card, button, glass_strip, label, repolish
 
 LAST_KEY = "compare_last"          # the working comparison, kept in ui.json (curves and settings, never downloads)
 KIND_TITLES = ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones"))
@@ -412,7 +412,7 @@ class CompareTab(QWidget):
         right = QVBoxLayout()
         right.setSpacing(8)
         root.addLayout(right, stretch=1)
-        right.addLayout(self._build_toolbar())
+        right.addWidget(glass_strip(self._build_toolbar()))
         self.rig_lbl = label("", "warning", wrap=True)
         self.rig_lbl.setVisible(False)
         rig_row = QHBoxLayout()
@@ -450,7 +450,7 @@ class CompareTab(QWidget):
         for b in (self.use_source_btn, self.use_target_btn, self.match_btn, self.stack_source_btn, self.stack_target_btn):
             hand.addWidget(b)
         hand.addStretch(1)
-        right.addLayout(hand)
+        right.addWidget(glass_strip(hand))
         self._update_handoff_buttons()
 
     def _build_toolbar(self):
