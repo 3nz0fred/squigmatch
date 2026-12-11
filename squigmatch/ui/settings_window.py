@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__, apo_outputs, export, updates
 from ..hwpeq import catalogue
-from . import style, ui_settings
+from . import glass_spec, style, ui_settings
 from .rig_converter import ConverterCard
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, separator
@@ -104,6 +104,17 @@ class SettingsWindow(QDialog):
         self.theme_seg.set_current(style.THEMES.index(ui_settings.load_theme()))
         self.theme_seg.clicked.connect(self._on_theme)
         card.add(self.theme_seg)
+        style_row = QHBoxLayout()
+        style_row.addWidget(label("Style", "secondary"))
+        self.style_seg = Segmented(["Current", "Glass"])
+        self.style_seg.set_current(glass_spec.STYLES.index(ui_settings.load_style()))
+        if glass_spec.glass_values() is None:
+            glass_btn = self.style_seg.buttons[1]
+            glass_btn.setEnabled(False)
+            glass_btn.setToolTip("styles.json is missing or damaged")
+        self.style_seg.clicked.connect(self._on_style)
+        style_row.addWidget(self.style_seg, stretch=1)
+        card.add(style_row)
         row = QHBoxLayout()
         row.addWidget(label("Colour theme", "secondary"))
         self.colour_theme_lbl = label(self._colour_theme_name(), "caption")
@@ -343,6 +354,13 @@ class SettingsWindow(QDialog):
             return
         ui_settings.set_setting("theme", name)
         self._ask_restart(f"The {style.THEME_LABELS[name]} theme")
+
+    def _on_style(self, index: int) -> None:
+        name = glass_spec.STYLES[index]
+        if name == ui_settings.load_style():
+            return
+        ui_settings.save_style(name)
+        self._ask_restart(f"The {name.capitalize()} style")
 
     def _open_themes(self) -> None:
         from .theme_editor import ThemeEditor

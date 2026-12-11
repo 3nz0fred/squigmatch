@@ -86,6 +86,37 @@ class SettingsUiTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_style_choice_saves_and_asks_restart(self):
+        self._check("""
+            win = MainWindow()
+            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
+            asked = []
+            dlg._ask_restart = lambda what: asked.append(what)
+            assert [b.text() for b in dlg.style_seg.buttons] == ["Current", "Glass"]
+            assert dlg.style_seg.current() == 0 and us.load_style() == "current"
+            dlg.style_seg.clicked.emit(1)
+            assert us.load_style() == "glass" and asked == ["The Glass style"], asked
+            dlg.style_seg.clicked.emit(1)
+            assert asked == ["The Glass style"], "unchanged choice must not ask again"
+            dlg.style_seg.clicked.emit(0)
+            assert us.load_style() == "current" and asked[-1] == "The Current style", asked
+            dlg.close(); win.close()
+            print("OK")
+        """)
+
+    def test_glass_segment_disabled_without_styles_json(self):
+        self._check("""
+            from squigmatch.ui import glass_spec
+            glass_spec.glass_values = lambda: None
+            win = MainWindow()
+            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
+            glass_btn = dlg.style_seg.buttons[1]
+            assert not glass_btn.isEnabled()
+            assert glass_btn.toolTip() == "styles.json is missing or damaged"
+            dlg.close(); win.close()
+            print("OK")
+        """)
+
     def test_settings_window_opens(self):
         self._check("""
             win = MainWindow()
