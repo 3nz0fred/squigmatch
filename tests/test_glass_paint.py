@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QRectF, QSize
-from PyQt6.QtGui import QImage, QPainter
+from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QDialog, QMainWindow, QMessageBox
 
 from squigmatch.ui import glass_paint, glass_spec, style
@@ -49,6 +49,22 @@ class BackdropCacheTests(_Glass):
         img = glass_paint.backdrop_pixmap(QSize(400, 300), _colours(), v).toImage()
         self.assertNotEqual(img.pixelColor(60, 60), img.pixelColor(200, 150))   # near blob 1 vs elsewhere
         self.assertEqual(img.pixelColor(60, 60).alpha(), 255)
+
+
+    def test_blobs_fade_from_their_centre(self):
+        """Each blob is a radial gradient (strongest at its centre, fading to nothing at its radius), so the wash
+        has no flat plateau and no hard dark gaps: halfway out it is clearly weaker than at the centre."""
+        c = _colours()
+        v = glass_spec.glass_values()
+        img = glass_paint.backdrop_pixmap(QSize(1200, 800), c, v).toImage()
+        bg = QColor(c["BG"])
+
+        def away(x, y):
+            px = img.pixelColor(x, y)
+            return abs(px.red() - bg.red()) + abs(px.green() - bg.green()) + abs(px.blue() - bg.blue())
+        centre, half = away(180, 160), away(180 + 270, 160)
+        self.assertGreater(centre, 0)
+        self.assertLess(half, centre * 0.8)
 
 
 class BlurTests(_Glass):
