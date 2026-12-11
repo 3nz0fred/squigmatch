@@ -194,42 +194,52 @@ class ContrastTests(_RestoreTheme):
         self.assertGreater(n, 10)
 
     def test_every_colour_strips_and_pills_carry_reads_as_painted(self):
-        """N1: TEXT, TEXT_2, ACCENT, ACCENT_HOVER on strips and ORANGE (warning), RED (danger) on status pills each
-        reach 4.5:1 over the as-painted composite (blobs at the peak, and BG), unless the colour already fails on plain
-        BG (skipped) or the alpha is at the 0.85 cap (only RED on the Apple dark family can stay below, see next test)."""
+        """N1/N1b: TEXT, TEXT_2, ACCENT, ACCENT_HOVER on strips reach 4.5:1 over the as-painted composite (blobs at the
+        peak, and BG), unless the colour already fails on plain BG (skipped) or the strip alpha is at its 0.85 cap.
+        ORANGE (warning) and RED (danger) on the BG-filled status pill reach 4.5:1, or at least their own contrast on
+        the plain window (Current), rounded to 2 dp; the pill alpha is at most 1.0 and has no other escape."""
         n = 0
         for case in _all_cases():
             label, tid = self._register(case)
             p = style.palette(tid)
             backs = style.glass_backdrop_colours()
-            for keys, a in ((("TEXT", "TEXT_2", "ACCENT", "ACCENT_HOVER"), style.glass_strip_alpha()),
-                            (("ORANGE", "RED"), style.glass_status_pill_alpha())):
-                self.assertLessEqual(a, glass_spec.MAX_ALPHA)
-                for key in keys:
-                    if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
-                        continue
-                    for b in backs:
-                        ok = glass_spec.contrast_ratio(p[key], glass_spec.composite(p["CARD"], a, b)) >= 4.5
-                        self.assertTrue(ok or a == 0.85, (label, key, b, a))
+            a = style.glass_strip_alpha()
+            self.assertLessEqual(a, glass_spec.MAX_ALPHA)
+            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_HOVER"):
+                if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
+                    continue
+                for b in backs:
+                    ok = glass_spec.contrast_ratio(p[key], glass_spec.composite(p["CARD"], a, b)) >= 4.5
+                    self.assertTrue(ok or a == 0.85, (label, key, b, a))
+            # the status pill is filled with BG and may go to 1.00: each colour reaches 4.5, or at least its own
+            # contrast on the plain window (what Current gives it), rounded to 2 dp
+            pa = style.glass_status_pill_alpha()
+            self.assertLessEqual(pa, 1.0)
+            for key in ("ORANGE", "RED"):
+                own = round(glass_spec.contrast_ratio(p[key], p["BG"]), 2)
+                for b in backs:
+                    got = round(glass_spec.contrast_ratio(p[key], glass_spec.composite(p["BG"], pa, b)), 2)
+                    self.assertTrue(got >= 4.5 or got >= own, (label, key, b, pa, got, own))
             n += 1
         self.assertGreater(n, 10)
 
-    def test_status_pill_rule_and_unreachable_red_on_apple_dark(self):
+    def test_status_pill_rule_and_red_on_apple_dark(self):
         style.set_theme("dark")
         p = style.palette("dark")
         a = style.glass_status_pill_alpha()
-        self.assertEqual(a, 0.85)                      # RED cannot reach 4.5 over the painted tertiary blob, even at the cap
-        worst = min(glass_spec.contrast_ratio(p["RED"], glass_spec.composite(p["CARD"], a, b))
-                    for b in style.glass_backdrop_colours())
-        self.assertAlmostEqual(worst, 4.35, places=2)
+        self.assertEqual(a, 0.79)                      # the first step at which RED reads its plain-window contrast over every blob
+        own = glass_spec.contrast_ratio(p["RED"], p["BG"])
+        for b in style.glass_backdrop_colours():
+            self.assertGreaterEqual(round(glass_spec.contrast_ratio(p["RED"], glass_spec.composite(p["BG"], a, b)), 2),
+                                    min(4.5, round(own, 2)))
         qss = style.stylesheet(p, "glass")
         rule = next(l for l in qss.splitlines() if l.startswith('QLabel[glassPill="true"]'))
-        self.assertIn(style.rgba(p["CARD"], a), rule)
+        self.assertIn(style.rgba(p["BG"], a), rule)
         self.assertIn("border-radius: 6px", rule)
         self.assertIn("1px solid", rule)
         self.assertNotIn("glassPill", style.stylesheet(p, "current"))
-        style.set_theme("light")                       # ORANGE and RED already fail on the plain light window: skipped
-        self.assertEqual(style.glass_status_pill_alpha(), 0.55)
+        style.set_theme("light")
+        self.assertLessEqual(style.glass_status_pill_alpha(), 1.0)
 
     def test_peak_is_cached_per_palette(self):
         style._peak_cached.cache_clear()

@@ -44,11 +44,14 @@ DOC = (
     "bar) = the maximum of safe_panel_alpha(t, card, backs, start) over t in [text, text2, accent, accent_hover] "
     "(caption is text2, so it is covered), skipping any t that does not reach 4.5 against plain bg; if all are "
     "skipped the result is start. It uses the same backs and start as panel_alpha.\n"
-    "status_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) = "
-    "strip_alpha over [warning, danger] with the same card, backs, bg and start; warning and danger are the semantic "
-    "orange and red colours (fixed inputs: they are not generated from the theme; for the presets they are the family "
-    "base orange and red). A colour that fails 4.5 on plain bg is skipped. A colour can stay under 4.5 even at the 0.85 "
-    "cap (red over the tertiary blob on the Apple dark theme reaches 4.35): that is accepted, the value is still 0.85.\n"
+    "status_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) is "
+    "filled with bg (the window colour, not card) at this alpha. Colours: warning and danger are the semantic orange "
+    "and red (fixed inputs, not generated from the theme; for the presets they are the family base orange and red). "
+    "Rule: for t in [warning, danger]: need(t) = min(4.5, contrast(t, bg)). Loop: a = start (the unrounded family "
+    "start as for panel_alpha); while a < 1.0 - 1e-9: if for every t and every b in backs (the same backs as "
+    "panel_alpha) contrast(t, composite(bg, a, b)) >= need(t) return a; else a = round(a + 0.05, 2). The loop ends "
+    "by returning 1.0, untested: the cap is 1.00, where the pill is exactly the window colour and a label reads as "
+    "it does on the plain window (Current). So a status colour is never worse than Current. No colour is skipped.\n"
     "BUILT-INS: for 'dark', 'black' and 'light' the fields accent_hover, warning, danger and every other colour are "
     "fixed input hexes (Apple colours), not derived: accent_hover is NOT the mix formula there (dark #409CFF, light "
     "#0064D6)."
@@ -111,5 +114,6 @@ class VectorTests(unittest.TestCase):
             self.assertEqual(e["strip_alpha"], glass_spec.strip_alpha(
                 [e["text"], e["text2"], e["accent"], e["accent_hover"]], e["card"], seen, e["bg"], start), key)
             self.assertEqual(e["caption"], e["text2"])
-            self.assertEqual(e["status_pill_alpha"], glass_spec.strip_alpha(
-                [e["warning"], e["danger"]], e["card"], seen, e["bg"], start), key)
+            self.assertEqual(e["status_pill_alpha"], glass_spec.status_pill_alpha(
+                [e["warning"], e["danger"]], e["bg"], seen, start), key)
+            self.assertLessEqual(e["status_pill_alpha"], 1.0)

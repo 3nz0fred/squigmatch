@@ -316,14 +316,15 @@ def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
 
 
 def glass_status_pill_alpha_for(p: dict, light: bool | None = None) -> float:
-    """The alpha of the pill behind a status label on a strip (the rig warning: ORANGE, or RED when it is an error),
-    from the same rule as the strips; a colour that already fails 4.5:1 on the plain window colour is skipped."""
+    """The alpha of the BG-coloured pill behind a status label on a strip (the rig warning: ORANGE, or RED when it is
+    an error): each colour reads min(4.5, its contrast on the plain window) over every painted blob, so it is never
+    worse than in Current; the cap is 1.00 (the plain window colour)."""
     from . import glass_spec
     glass = _glass_values()
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.strip_alpha([p["ORANGE"], p["RED"]], p["CARD"], glass_backdrop_colours(p), p["BG"], start)
+    return glass_spec.status_pill_alpha([p["ORANGE"], p["RED"]], p["BG"], glass_backdrop_colours(p), start)
 
 
 def glass_status_pill_alpha() -> float:
@@ -371,7 +372,7 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
         qss = qss.replace(old, new, 1)
     # rows of controls and labels drawn straight on the window (widgets.glass_strip, the main tab bar): frosted like a card
     strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
-    pill = rgba(c.CARD, glass_status_pill_alpha_for(vars(c)))
+    pill = rgba(c.BG, glass_status_pill_alpha_for(vars(c)))
     return (qss + f"#glassStrip {{ background: {strip}; border: 1px solid {edge}; border-radius: 6px; }}\n"
             f'QLabel[glassPill="true"] {{ background: {pill}; border: 1px solid {edge}; border-radius: 6px; }}\n'
             f"#glassStrip QLabel#caption {{ color: {c.TEXT_2}; }}\n")
