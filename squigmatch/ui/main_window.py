@@ -75,6 +75,7 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
+        self.tabs.tabBar().setObjectName("glassStrip")     # Glass: the tab bar is a frosted strip (no rule in Current)
         self.tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # paint the theme's window colour
         self.setCentralWidget(self.tabs)
         self.workspaces: dict[str, Workspace] = {}

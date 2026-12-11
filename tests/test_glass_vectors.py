@@ -17,9 +17,10 @@ DOC = (
     "computed from colours); bg, card, text, text2, accent = the window colour, panel colour (Windows CARD = M3 "
     "surfaceContainerLow), TEXT, TEXT_2 and ACCENT as '#RRGGBB'; glass_primary, glass_secondary, glass_tertiary = "
     "the three backdrop blob colours as '#RRGGBB' (the theme's primary / secondary / tertiary roles); peak_alpha = "
-    "glass_spec.backdrop_peak_alpha([text, text2, accent], [the three blobs], bg, start=backdrop.stops[0], "
-    "floor=0.10): the strongest blob alpha, from 0.55 down in 0.05 steps rounded to 2 dp, at which each of those "
-    "texts that reads 4.5:1 on plain bg still reads 4.5:1 over every blob composited at that alpha on bg; "
+    "glass_spec.backdrop_peak_alpha([text], [the three blobs], bg, start=backdrop.stops[0], "
+    "floor=0.10): the strongest blob alpha, from 0.55 down in 0.05 steps rounded to 2 dp, at which text still reads "
+    "4.5:1 over every blob composited at that alpha on bg (text2 and accent are recorded but do not drive the peak: "
+    "secondary text and links sit on frosted strips, not on the blobs); "
     "panel_alpha = glass_spec.safe_panel_alpha(text, card, [composite(blob, peak_alpha, bg) for each blob] + [bg], "
     "start) with start = panel_alpha_dark (0.14) for the dark and black families or panel_alpha_light (0.55) for "
     "light: raised in 0.05 steps, each step rounded to 2 dp, capped at 0.85, until text reads 4.5:1 over "
@@ -72,7 +73,7 @@ class VectorTests(unittest.TestCase):
         for key, e in json.loads(FILE.read_text(encoding="utf-8"))["themes"].items():
             blobs = [e["glass_primary"], e["glass_secondary"], e["glass_tertiary"]]
             self.assertEqual(e["peak_alpha"], glass_spec.backdrop_peak_alpha(
-                [e["text"], e["text2"], e["accent"]], blobs, e["bg"]), key)
+                [e["text"]], blobs, e["bg"]), key)
             seen = [glass_spec.composite(b, e["peak_alpha"], e["bg"]) for b in blobs] + [e["bg"]]
             g = glass_spec.glass_values()
             start = g["panel_alpha_light" if e["family"] == "light" else "panel_alpha_dark"]

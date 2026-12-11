@@ -237,6 +237,18 @@ def separator() -> QFrame:
     return f
 
 
+def glass_strip(layout) -> QWidget:
+    """A row of controls drawn straight on the window, as a widget named "glassStrip": in Glass the style sheet frosts it
+    like a card so the text on it stays readable; in Current the name matches no rule and it is invisible. It adds no
+    margin, so the row keeps its size and position."""
+    strip = QWidget()
+    strip.setObjectName("glassStrip")
+    strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    layout.setContentsMargins(0, 0, 0, 0)
+    strip.setLayout(layout)
+    return strip
+
+
 def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:
     lbl = QLabel(text)
     if name:
