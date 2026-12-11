@@ -222,6 +222,23 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
     var editing by remember { mutableStateOf(false) }
     val wallpaperOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     SectionCard(title = "Appearance", container = MaterialTheme.colorScheme.surfaceContainer) {
+        val glassOk = styleChoiceEnabled(vm.glassValues)
+        Text("Style", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf("current" to "Current", "glass" to "Glass").forEach { (key, label) ->
+                ToggleButton(
+                    checked = settings.style == key, onCheckedChange = { vm.setStyle(key) },
+                    enabled = key != "glass" || glassOk,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(label) }
+            }
+        }
+        if (!glassOk) {
+            Text(
+                "Glass isn't available: the style values couldn't be read.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text("Theme", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ThemeOptions.forEach { (key, label) ->

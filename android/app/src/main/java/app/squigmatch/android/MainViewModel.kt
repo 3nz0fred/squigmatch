@@ -411,6 +411,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ app settings (saved on this device)
     fun setTheme(theme: String) = repo.update { s -> s.copy(theme = theme) }
+    fun setStyle(name: String) = repo.update { s -> s.withStyle(name) }
     fun setDynamicColour(on: Boolean) = repo.update { s -> s.copy(dynamicColour = on) }
 
     /** Chooses a colour theme. Picking one other than Default turns wallpaper colours off, which would hide it. */

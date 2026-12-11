@@ -58,11 +58,17 @@ data class AppSettings(
     val defaults: Defaults = Defaults(),
     val profiles: List<Profile> = emptyList(),
 ) {
+    /** These settings with the visual style set to [name]; anything unknown becomes "current". */
+    fun withStyle(name: String): AppSettings = copy(style = cleanStyle(name))
+
     companion object {
         /** A saved style value made safe: anything but "glass" (including null) is "current". */
         fun cleanStyle(raw: String?): String = if (raw == StyleSpecs.GLASS) StyleSpecs.GLASS else StyleSpecs.CURRENT
     }
 }
+
+/** Whether the Glass choice can be picked: only when its values were read. */
+fun styleChoiceEnabled(values: app.squigmatch.android.ui.theme.GlassValues?): Boolean = values != null
 
 /**
  * App settings in SharedPreferences "squigmatch_settings". Every read and write is guarded: a damaged
