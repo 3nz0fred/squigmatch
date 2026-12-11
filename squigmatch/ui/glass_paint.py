@@ -16,10 +16,13 @@ from . import style
 _CACHE_MAX = 4
 _cache: dict[tuple, QPixmap] = {}
 _SETTLE_MS = 150      # a resize drag re-renders at most once per this long
-_DOWNSCALE = 8        # the blob field is drawn at 1/8 size and smoothly scaled up: a blur of about blur_px * 4
 # Blob roles map to the Windows palette: primary = ACCENT, secondary = TEAL, tertiary = PINK.
 _ROLE_COLOUR = {"primary": "ACCENT", "secondary": "TEAL", "tertiary": "PINK"}
 _KEYS = ("ACCENT", "TEAL", "PINK", "BG")
+
+
+def _key(w: int, h: int, colours: dict, values: dict) -> tuple:
+    return (w, h, tuple(colours[k] for k in _KEYS), values["blur_px"])
 _MARK = "_glass_backdrop"
 
 
@@ -28,24 +31,48 @@ def _window_colours() -> dict[str, str]:
     return {k: p[k] for k in (*_KEYS, "CARD", "INK")}
 
 
+def _blur(img: QImage, radius: float) -> QImage:
+    """A Gaussian blur of `img` (with transparency) by `radius` pixels, through a graphics effect."""
+    from PyQt6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(img))
+    effect = QGraphicsBlurEffect()
+    effect.setBlurRadius(radius)
+    effect.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+    out = QImage(img.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(0)
+    p = QPainter(out)
+    scene.render(p, QRectF(out.rect()), QRectF(img.rect()))
+    p.end()
+    return out
+
+
 def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
+    """The window colour with the blob field, blurred once at blur_px * 4 (logical pixels). The blobs are drawn
+    at 1/scale size, scale = clamp(radius / 9, 2, 16), blurred there by radius / scale, then smoothly scaled up."""
     w, h = max(1, size.width()), max(1, size.height())
-    sw, sh = max(1, w // _DOWNSCALE), max(1, h // _DOWNSCALE)
-    small = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
-    small.fill(QColor(colours["BG"]))
-    p = QPainter(small)
+    radius = float(values["blur_px"]) * 4
+    scale = min(16.0, max(2.0, radius / 9))
+    sw, sh = max(1, round(w / scale)), max(1, round(h / scale))
+    blobs = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
+    blobs.fill(0)
+    p = QPainter(blobs)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
     reach = max(sw, sh)
     for role, fx, fy, fr in values["backdrop_blobs"]:
         c = QColor(colours[_ROLE_COLOUR.get(role, "ACCENT")])
-        centre = QPointF(fx * sw, fy * sh)
-        g = QRadialGradient(centre, fr * reach)
-        for stop, a in ((0.0, 0.55), (0.5, 0.30), (1.0, 0.0)):
-            c.setAlphaF(a)
-            g.setColorAt(stop, QColor(c))
-        p.setBrush(QBrush(g))
-        p.drawEllipse(centre, fr * reach, fr * reach)
+        c.setAlphaF(0.5)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(fx * sw, fy * sh), fr * reach * 0.6, fr * reach * 0.6)
+    p.end()
+    blobs = _blur(blobs, radius / scale)
+    small = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
+    small.fill(QColor(colours["BG"]))
+    p = QPainter(small)
+    p.drawImage(0, 0, blobs)
     p.end()
     big = small.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     return QPixmap.fromImage(big)
@@ -53,7 +80,7 @@ def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
 
 def backdrop_pixmap(size: QSize, colours: dict, values: dict) -> QPixmap:
     """The backdrop for a window of `size`, cached by (width, height, colours); the cache holds at most 4 sizes."""
-    key = (size.width(), size.height(), tuple(colours[k] for k in _KEYS))
+    key = _key(size.width(), size.height(), colours, values)
     pm = _cache.get(key)
     if pm is None:
         pm = _render(size, colours, values)
@@ -82,7 +109,7 @@ class _BackdropFilter(QObject):
         self._window.update()
 
     def eventFilter(self, obj, event):
-        if obj is self._window and event.type() == QEvent.Type.Paint and style.is_glass():
+        if obj is getattr(self, "_window", None) and event.type() == QEvent.Type.Paint and style.is_glass():
             from . import glass_spec
             values = glass_spec.glass_values()
             if values is not None:
@@ -92,7 +119,7 @@ class _BackdropFilter(QObject):
     def _paint(self, values: dict) -> None:
         w = self._window
         colours = _window_colours()
-        key = (w.width(), w.height(), tuple(colours[k] for k in _KEYS))
+        key = _key(w.width(), w.height(), colours, values)
         pm = _cache.get(key)
         if pm is None and (self._last is None or self._ready):
             pm = backdrop_pixmap(w.size(), colours, values)
@@ -133,8 +160,8 @@ class _AppFilter(QObject):
 
 
 def install_app_backdrops(app) -> None:
-    """Install the application-level filter (once). A no-op in effect unless the Glass style is active."""
-    if getattr(app, "_squigmatch_backdrops", None) is None:
+    """Install the application-level filter (once), only in Glass (a style change restarts the app)."""
+    if style.is_glass() and getattr(app, "_squigmatch_backdrops", None) is None:
         app._squigmatch_backdrops = _AppFilter(app)
         app.installEventFilter(app._squigmatch_backdrops)
 
