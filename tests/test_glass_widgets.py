@@ -8,13 +8,19 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QImage
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtGui import QColor, QImage, QPainter
+from PyQt6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from squigmatch.manual_eq import Band, ManualEq
 from squigmatch.ui import style
+import numpy as np
+
+from squigmatch.ui import glass_paint
+from squigmatch.ui.band_colours import RampPreview, Swatch
+from squigmatch.ui.device_tab import SlotThumb
 from squigmatch.ui.eq_editor import Badge, EqGraph, Knob
-from squigmatch.ui.widgets import GrabSlider, Switch
+from squigmatch.ui.loading import LoadingWindow, _Bar, _Mark, DARK
+from squigmatch.ui.widgets import GrabSlider, RaisedFrame, Switch
 
 app = QApplication.instance() or QApplication([])
 REFS = Path(__file__).parent / "data" / "glass_current"
@@ -68,12 +74,72 @@ def _graph():
     return g
 
 
-# every widget part A paints by hand; part B adds its own to this list
+def _swatch():
+    return Swatch("#FF9F43")
+
+
+def _ramp():
+    r = RampPreview()
+    r.colours = ["#1E5BFF", "#14B8A6", "#A3E635", "#FFB020", "#FF4D6D"]
+    r.resize(300, 26)
+    return r
+
+
+def _raised(accent):
+    def make():
+        f = RaisedFrame(12)
+        f.set_accent(accent)
+        f.resize(220, 130)
+        return f
+    return make
+
+
+def _thumb(with_curve):
+    def make():
+        curve = None
+        if with_curve:
+            curve = 6 * np.sin(np.linspace(0, 6.0, 200))
+        return SlotThumb(curve, "#4FB3FF")
+    return make
+
+
+def _bar():
+    b = _Bar(DARK)
+    b._timer.stop()
+    b._value = b._target = 0.6
+    b.resize(300, 4)
+    return b
+
+
+def _mark(state):
+    def make():
+        m = _Mark(DARK)
+        m.set_state(state)
+        return m
+    return make
+
+
+def _loading():
+    w = LoadingWindow("9.9.9", "dark")
+    w._set_t(1.0)                       # the finished card: no glide, no fades in flight
+    w.bar._timer.stop()
+    w.bar._value = w.bar._target = 0.5
+    for i, (key, _text) in enumerate(__import__("squigmatch.ui.loading", fromlist=["STEPS"]).STEPS):
+        _row, mark, _lbl, fx = w.rows[key]
+        fx.setOpacity(1.0)
+        mark.set_state("done" if i < 3 else "run" if i == 3 else "wait")
+    return w
+
+
+# every widget painted by hand (parts A and B)
 WIDGETS = {
     "knob": _knob, "badge": _badge, "badge_empty": _badge_empty,
     "switch_on": _switch(True), "switch_off": _switch(False),
     "slider_h": _slider(Qt.Orientation.Horizontal, "#FF9F43"), "slider_v": _slider(Qt.Orientation.Vertical, None),
     "graph": _graph,
+    "swatch": _swatch, "ramp": _ramp, "raised": _raised(None), "raised_accent": _raised("#FF9F43"),
+    "thumb": _thumb(True), "thumb_empty": _thumb(False), "bar": _bar,
+    "mark_done": _mark("done"), "mark_run": _mark("run"), "mark_wait": _mark("wait"), "loading": _loading,
 }
 
 
@@ -134,6 +200,70 @@ class PaintersTests(_Styled):
                     img.save(str(ref))
                     continue
                 self.assertEqual(img, QImage(str(ref)).convertToFormat(QImage.Format.Format_ARGB32))
+
+
+class _Red(QWidget):
+    """A plain red backdrop, to see whether a graph lets it tint through."""
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#FF0000"))
+        p.end()
+
+
+def _plot_pixel(make_view):
+    """The colour of a plot area's empty corner, with a red backdrop behind it."""
+    back = _Red()
+    lay = QVBoxLayout(back)
+    owner = make_view()
+    view = owner.view
+    lay.addWidget(owner)
+    back.resize(700, 500)
+    back.show()
+    app.processEvents()
+    img = back.grab().toImage()
+    corner = view.mapTo(back, view.rect().bottomRight())
+    colour = img.pixelColor(corner.x() - 20, corner.y() - 20)
+    back.close()
+    back.deleteLater()
+    return colour
+
+
+def _graphs():
+    from squigmatch.ui.compare_graph import CompareGraph
+    from squigmatch.ui.graph import ResponseGraph
+    return {"match": ResponseGraph, "compare": CompareGraph, "eq": EqGraph}
+
+
+class PlotAreaTests(_Styled):
+    def test_current_plot_area_is_exactly_card(self):
+        style.set_theme("dark")
+        style.set_style("current")
+        for name, make in _graphs().items():
+            with self.subTest(graph=name):
+                self.assertEqual(_plot_pixel(make).name().upper(), QColor(style.CARD).name().upper())
+
+    def test_glass_plot_area_is_a_frosted_panel_that_tints_with_the_backdrop(self):
+        for theme in ("dark", "light"):
+            style.set_theme(theme)
+            style.set_style("glass")
+            card = QColor(style.CARD)
+            alpha = max(0.80, style.glass_panel_alpha())
+            for name, make in _graphs().items():
+                with self.subTest(theme=theme, graph=name):
+                    px = _plot_pixel(make)
+                    self.assertNotEqual(px.name(), card.name())            # not opaque CARD: the red shows through
+                    self.assertLess(px.green(), card.green())              # red has pulled green and blue down
+                    want = round(card.red() * alpha + 255 * (1 - alpha))
+                    self.assertAlmostEqual(px.red(), want, delta=2)
+                    self.assertAlmostEqual(px.green(), round(card.green() * alpha), delta=2)
+
+    def test_plot_background_alpha_is_at_least_080_in_glass_and_opaque_text_in_current(self):
+        style.set_theme("dark")
+        style.set_style("current")
+        self.assertEqual(glass_paint.plot_background(), style.CARD)
+        style.set_style("glass")
+        self.assertGreaterEqual(glass_paint.plot_background().alphaF(), 0.80 - 1e-6)
 
 
 if __name__ == "__main__":

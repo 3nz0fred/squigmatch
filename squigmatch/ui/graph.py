@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..dsp import FREQ_GRID, LOG2_GRID
-from . import style, ui_settings
+from . import glass_paint, style, ui_settings
 
 LX = np.log10(FREQ_GRID)
 X_MIN, X_MAX = math.log10(20), math.log10(20000)
@@ -239,7 +239,7 @@ class ResponseGraph(QWidget):
             self._paint_chip(key, b)
 
         self.view = pg.GraphicsLayoutWidget()
-        self.view.setBackground(style.CARD)
+        glass_paint.set_plot_background(self.view)
         self.view.ci.layout.setSpacing(6)
         self.view.ci.setContentsMargins(0, 0, 6, 0)
         self.top = self.view.addPlot(row=0, col=0, viewBox=_GraphViewBox(self, y_zoom=True))

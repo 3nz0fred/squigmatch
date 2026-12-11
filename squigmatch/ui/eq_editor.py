@@ -32,7 +32,7 @@ from ..manual_eq import (
     COLLIDE_OCTAVES, FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, next_set_point, q_for_octaves,
     strongest_filters,
 )
-from . import glass_spec, style, ui_settings
+from . import glass_paint, glass_spec, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import (
@@ -208,7 +208,7 @@ class EqGraph(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.view = pg.GraphicsLayoutWidget()
-        self.view.setBackground(style.CARD)
+        glass_paint.set_plot_background(self.view)
         self.view.setMinimumHeight(270)
         self.plot = self.view.addPlot(viewBox=_EqViewBox(self))
         self.plot.setLogMode(x=True, y=False)
