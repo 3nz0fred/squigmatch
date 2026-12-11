@@ -1,6 +1,7 @@
 package app.squigmatch.android.device
 
 import android.content.ClipData
+import app.squigmatch.android.ui.StyledSwitch
 import android.content.ClipboardManager
 import android.content.Context
 import android.Manifest
@@ -64,7 +65,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -555,7 +555,7 @@ private fun DeviceHeader(
                     val on = info.disabledSlot == null || ui.activeSlot != info.disabledSlot
                     Text("EQ", style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.width(8.dp))
-                    Switch(checked = on, onCheckedChange = { vm.setEnabled(it) }, enabled = !working)
+                    StyledSwitch(checked = on, onCheckedChange = { vm.setEnabled(it) }, enabled = !working)
                 }
                 Spacer(Modifier.weight(1f))
                 val undo = ui.undoTop

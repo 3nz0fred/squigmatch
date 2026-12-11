@@ -1,6 +1,8 @@
 package app.squigmatch.android.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import app.squigmatch.android.ui.StyledSwitch
+import app.squigmatch.android.ui.StyledSlider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -33,9 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -158,7 +158,7 @@ fun ThemeEditorDialog(
                         Text("True black", style = MaterialTheme.typography.titleMedium)
                         Text("Pure black backgrounds in the dark theme (OLED).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = spec.trueBlack, onCheckedChange = { spec = spec.copy(trueBlack = it) })
+                    StyledSwitch(checked = spec.trueBlack, onCheckedChange = { spec = spec.copy(trueBlack = it) })
                 }
 
                 Text("Preview", style = MaterialTheme.typography.titleMedium)
@@ -248,7 +248,7 @@ private fun SeedEditor(title: String, hex: String, enabled: Boolean, onChange: (
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (onToggle != null) Switch(checked = enabled, onCheckedChange = onToggle)
+            if (onToggle != null) StyledSwitch(checked = enabled, onCheckedChange = onToggle)
         }
         if (enabled) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,12 +262,12 @@ private fun SeedEditor(title: String, hex: String, enabled: Boolean, onChange: (
                 }
             }
             Text("Hue", style = MaterialTheme.typography.labelMedium)
-            Slider(
+            StyledSlider(
                 value = hsl[0].toFloat(), onValueChange = { onChange(Tonal.rgbToHex(Tonal.hslToRgb(it.toDouble(), hsl[1].coerceAtLeast(0.05), 0.5))) },
                 valueRange = 0f..359f,
             )
             Text("Saturation", style = MaterialTheme.typography.labelMedium)
-            Slider(
+            StyledSlider(
                 value = hsl[1].toFloat(), onValueChange = { onChange(Tonal.rgbToHex(Tonal.hslToRgb(hsl[0], it.toDouble(), 0.5))) },
                 valueRange = 0f..1f,
             )
@@ -318,9 +318,9 @@ private fun Preview(spec: ThemeSpec, dark: Boolean, modifier: Modifier) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = {}, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text("Button") }
-                    Switch(checked = true, onCheckedChange = null)
+                    StyledSwitch(checked = true, onCheckedChange = null)
                 }
-                Slider(value = 0.4f, onValueChange = {})
+                StyledSlider(value = 0.4f, onValueChange = {})
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.surfaceContainerHighest).forEach {
                         Box(Modifier.size(width = 26.dp, height = 18.dp).clip(MaterialTheme.shapes.extraSmall).background(it))

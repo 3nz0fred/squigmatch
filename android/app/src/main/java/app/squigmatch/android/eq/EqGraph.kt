@@ -48,6 +48,11 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.android.ui.theme.GlassBallStyle
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.drawGlassBall
+import app.squigmatch.android.ui.theme.glassBallTextColour
+import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.chart.DbRange
 import app.squigmatch.android.chart.PlotFrame
@@ -119,6 +124,8 @@ fun EqGraph(
     val measurer = rememberTextMeasurer()
     val chart = ChartColors.fromScheme()
     val primary = MaterialTheme.colorScheme.primary
+    val style = LocalStyle.current
+    val glassBalls = style.glass?.takeIf { style.isGlass }?.let { GlassBallStyle(it.ball, !style.dark, MaterialTheme.colorScheme.onSurface) }
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = chart.label)
     val nodeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
     val freqs = remember { Biquad.logGrid(GRAPH_POINTS) }
@@ -185,7 +192,7 @@ fun EqGraph(
                 frame = frameOf(size, limit), freqs = freqs, curve = curve, selectedCurve = selectedCurve,
                 eq = eq, overlay = overlay.takeIf { showPair }, chart = chart, primary = primary,
                 labelStyle = labelStyle, nodeStyle = nodeStyle, measurer = measurer, limit = limit,
-                bandColours = bandColours,
+                bandColours = bandColours, glassBalls = glassBalls,
             )
         }
 
@@ -371,6 +378,7 @@ private fun DrawScope.drawGraph(
     measurer: TextMeasurer,
     limit: Float,
     bandColours: List<Long>,
+    glassBalls: GlassBallStyle? = null,
 ) {
     val plotTop = frame.plotTop
     val plotBottom = frame.plotBottom
@@ -447,6 +455,11 @@ private fun DrawScope.drawGraph(
         val colour = Color(argb)
         if (i == eq.selected) drawCircle(colour.copy(alpha = 0.28f), radius = radius * 1.7f, center = center)
         val number = (i + 1).toString()
+        if (glassBalls != null) {
+            drawGlassBall(center, radius, colour, band.enabled, i == eq.selected, glassBalls.light, glassBalls.values)
+            drawNumber(measurer, number, nodeStyle.copy(color = glassBallTextColour(glassBalls.light, band.enabled, colour, glassBalls.text)), center)
+            return@forEachIndexed
+        }
         if (band.enabled) {
             drawCircle(colour, radius = radius, center = center)
             drawNumber(measurer, number, nodeStyle.copy(color = Color(inkForArgb(argb))), center)

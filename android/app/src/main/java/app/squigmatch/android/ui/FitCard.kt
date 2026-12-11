@@ -31,9 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -278,7 +276,7 @@ private fun SwitchRow(title: String, support: String, checked: Boolean, onChange
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(support, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        StyledSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -298,7 +296,7 @@ private fun PrefSlider(
             }
             NumberField(unit, shown.toDouble(), range, onCommit = onCommit, decimals = decimals, modifier = Modifier.width(132.dp))
         }
-        Slider(
+        StyledSlider(
             value = shown,
             onValueChange = { drag = it },
             onValueChangeFinished = {

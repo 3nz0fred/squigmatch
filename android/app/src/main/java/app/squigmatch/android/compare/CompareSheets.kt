@@ -1,6 +1,8 @@
 package app.squigmatch.android.compare
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import app.squigmatch.android.ui.StyledSwitch
+import app.squigmatch.android.ui.StyledSlider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,8 +45,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
@@ -141,7 +141,7 @@ internal fun CurveSheet(
                 Text(offsetText(snapOffset(offset.toDouble(), range.toDouble())), style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = { offset = 0f; onOffset(0.0) }, enabled = offset != 0f) { Text("Reset") }
             }
-            Slider(
+            StyledSlider(
                 value = offset, onValueChange = { offset = it }, valueRange = -range..range,
                 steps = (range * 4).toInt() - 1,
                 onValueChangeFinished = { onOffset(snapOffset(offset.toDouble(), range.toDouble())) },
@@ -173,7 +173,7 @@ internal fun CurveSheet(
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onChange)
+        StyledSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 

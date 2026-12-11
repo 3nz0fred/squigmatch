@@ -78,7 +78,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Surface
+import app.squigmatch.android.ui.theme.GlassKnobGeometry
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.drawKnobGlassBody
+import app.squigmatch.android.ui.theme.drawKnobGlassValue
+import app.squigmatch.android.ui.theme.glassBallTextColour
+import app.squigmatch.android.ui.theme.glassBadgeHighlight
+import app.squigmatch.android.ui.theme.glassBallFillAlpha
+import app.squigmatch.android.ui.theme.glassBallRimAlpha
+import app.squigmatch.android.ui.theme.glassEdge
+import app.squigmatch.android.ui.theme.glassKnobCapBrush
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.isGlass
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -151,6 +162,12 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
     val argb = bandColourAt(index)
     val colour = Color(argb)
     val base = Modifier.size(diameter)
+    val style = LocalStyle.current
+    val glass = style.glass
+    if (style.isGlass && glass != null) {
+        GlassBandBadge(index, enabled, diameter, colour, !style.dark, glass.ball)
+        return
+    }
     Box(
         if (enabled) base.background(colour, CircleShape) else base.border(1.5.dp, colour, CircleShape),
         contentAlignment = Alignment.Center,
@@ -160,6 +177,32 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) Color(inkForArgb(argb)) else colour,
         )
+    }
+}
+
+/** The Glass badge: a tinted glass bead (the band colour at the ball fill alpha, a rim, a small highlight) and the bold number. */
+@Composable
+private fun GlassBandBadge(index: Int, enabled: Boolean, diameter: Dp, colour: Color, light: Boolean, v: app.squigmatch.android.ui.theme.BallValues) {
+    val text = glassBallTextColour(light, enabled, colour, MaterialTheme.colorScheme.onSurface)
+    Box(
+        Modifier.size(diameter).drawWithCache {
+            val inset = 1.dp.toPx()                                   // QRectF(rect).adjusted(1, 1, -1, -1)
+            val r = (size.minDimension - 2 * inset) / 2f
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val rim = glassEdge(light, glassBallRimAlpha(light, v))
+            val fill = colour.copy(alpha = glassBallFillAlpha(enabled, v))
+            val rimColour = if (enabled) rim else colour.copy(alpha = glassBallRimAlpha(light, v))
+            val (hx, hy, hr) = glassBadgeHighlight(size.minDimension, inset, v)
+            val shine = Color.White.copy(alpha = v.highlightAlpha.toFloat())
+            onDrawBehind {
+                drawCircle(fill, r, centre)
+                drawCircle(rimColour, r, centre, style = Stroke(v.rimPx.toFloat().dp.toPx()))
+                if (enabled) drawCircle(shine, hr, Offset(hx, hy))
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("${index + 1}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = text)
     }
 }
 
@@ -197,6 +240,9 @@ fun Knob(
     val light = scheme.background.luminance() > 0.5f
     val base = scheme.surfaceContainerHighest
     val ink = scheme.onSurface
+    val style = LocalStyle.current
+    val glassKnob = if (style.isGlass) style.glass?.knob else null
+    val glassLight = !style.dark
     val begin by rememberUpdatedState(onBegin)
     val delta by rememberUpdatedState(onDelta)
     val end by rememberUpdatedState(onEnd)
@@ -251,6 +297,11 @@ fun Knob(
         // static layer: shadow, well, groove, body, bevel, face, gloss
         Box(
             Modifier.fillMaxSize().drawWithCache {
+                if (glassKnob != null) {
+                    val gg = GlassKnobGeometry(size.minDimension, density, glassKnob)
+                    val cap = glassKnobCapBrush(gg, glassKnob)
+                    return@drawWithCache onDrawBehind { drawKnobGlassBody(gg, cap, glassLight, glassKnob) }
+                }
                 val g = KnobGeometry(size.minDimension)
                 onDrawBehind { drawKnobBody(g, light, base, ink) }
             },
@@ -258,6 +309,12 @@ fun Knob(
         // dynamic layer: the value arc (with its glow) and the pointer
         Box(
             Modifier.fillMaxSize().drawWithCache {
+                if (glassKnob != null) {
+                    val gg = GlassKnobGeometry(size.minDimension, density, glassKnob)
+                    return@drawWithCache onDrawBehind {
+                        drawKnobGlassValue(gg, position.value.coerceIn(0f, 1f), bipolar, colour, ink, dragging, glassKnob)
+                    }
+                }
                 val g = KnobGeometry(size.minDimension)
                 onDrawBehind {
                     val f = position.value.coerceIn(0f, 1f)
