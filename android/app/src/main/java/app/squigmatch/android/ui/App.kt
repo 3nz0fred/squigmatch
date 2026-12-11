@@ -5,6 +5,7 @@ import android.hardware.usb.UsbManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -37,7 +39,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.squigmatch.android.ui.theme.GlassBackdrop
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.containerFor
+import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -154,7 +163,10 @@ fun SquigMatchApp(vm: MainViewModel) {
     val imeVisible = WindowInsets.isImeVisible
     val barVisible = nav.current != Route.Settings && !imeVisible
 
+    val style = LocalStyle.current
+    GlassBackdrop {
     Scaffold(
+        containerColor = containerFor(style, MaterialTheme.colorScheme.background),
         snackbarHost = {
             // Settings shows this same snackbar in its own scaffold.
             if (nav.current != Route.Settings) {
@@ -163,7 +175,7 @@ fun SquigMatchApp(vm: MainViewModel) {
         },
         bottomBar = {
             if (barVisible) {
-                NavigationBar {
+                val items: @Composable RowScope.() -> Unit = {
                     Route.entries.filter { it.isTab }.forEach { tab ->
                         NavigationBarItem(
                             selected = nav.selectedTab == tab,
@@ -172,6 +184,12 @@ fun SquigMatchApp(vm: MainViewModel) {
                             label = { Text(tab.label) },
                         )
                     }
+                }
+                if (style.isGlass) {
+                    // the bar's own Surface stays (it keeps the insets) but is clear; the frosted panel is behind it
+                    GlassSurface(shape = RectangleShape) { NavigationBar(containerColor = Color.Transparent, content = items) }
+                } else {
+                    NavigationBar(content = items)
                 }
             }
         },
@@ -251,5 +269,6 @@ fun SquigMatchApp(vm: MainViewModel) {
                 }
             }
         }
+    }
     }
 }

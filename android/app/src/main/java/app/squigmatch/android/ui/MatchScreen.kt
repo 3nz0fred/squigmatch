@@ -1,5 +1,10 @@
 package app.squigmatch.android.ui
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,9 +149,12 @@ fun MatchScreen(
     }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Match") },
                 subtitle = { Text("Make one sound like another") },
                 actions = {
@@ -156,7 +164,7 @@ fun MatchScreen(
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Re-index the database") },
                                 enabled = state.indexReady,
@@ -167,6 +175,7 @@ fun MatchScreen(
                 },
                 scrollBehavior = scroll,
             )
+            }
         },
         bottomBar = { if (engine != null) FitBar(state, engine, vm) },
     ) { padding ->

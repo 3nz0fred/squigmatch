@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,7 +81,7 @@ fun CurveColourSheet(
     onDismiss: () -> Unit,
 ) {
     // Opens at full height, so Random and Reset (in the header) are always in view.
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),

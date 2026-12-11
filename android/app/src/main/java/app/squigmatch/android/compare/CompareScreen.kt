@@ -1,5 +1,13 @@
 package app.squigmatch.android.compare
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.GlassClickSurface
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -131,8 +139,11 @@ fun CompareScreen(
     val chartData = remember(ui.render, colors.background) { ui.render?.toChartData(colors.background.toArgb()) }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         topBar = {
-            TopAppBar(
+            GlassBar {
+                TopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Compare") },
                 actions = {
                     IconButton(onClick = { vm.openShare(); dialog = Dialogs.Share },) {
@@ -140,7 +151,7 @@ fun CompareScreen(
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Save set…") }, enabled = ui.count > 0,
                                 onClick = { menu = false; dialog = Dialogs.SaveSet },
@@ -162,6 +173,7 @@ fun CompareScreen(
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
                 },
             )
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -325,7 +337,7 @@ fun CompareScreen(
 
 @Composable
 private fun EmptyState(onAdd: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Compare curves", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -378,7 +390,7 @@ private fun ChipRow(state: CmpState, vm: CompareViewModel) {
         val hz = mode == "hz"
         val range = if (hz) state.normHzRange else state.normPhonRange
         var value by remember(mode) { mutableStateOf(if (hz) state.norm.hz else state.norm.phon) }
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { numberFor = null },
             title = { Text(if (hz) "Level at a frequency" else "Phon level") },
             text = {
@@ -405,7 +417,7 @@ private fun MenuChip(label: String, items: @Composable (close: () -> Unit) -> Un
     var open by remember { mutableStateOf(false) }
     Box {
         AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { items { open = false } }
+        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) { items { open = false } }
     }
 }
 
@@ -441,7 +453,7 @@ internal fun Dot(hex: String, surface: Int, size: Int = 12) {
 
 @Composable
 private fun CurveRow(curve: CmpCurve, series: CmpSeries?, isBaseline: Boolean, surface: Int, onOpen: () -> Unit) {
-    Surface(
+    GlassClickSurface(
         onClick = onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -475,7 +487,7 @@ private fun CurveRow(curve: CmpCurve, series: CmpSeries?, isBaseline: Boolean, s
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PendingCurveRow(p: PendingRow, onRetry: () -> Unit, onDismiss: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
             if (p.error == null) {
@@ -507,7 +519,7 @@ internal fun shareText(context: Context, text: String) {
 @Composable
 private fun SaveSetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
         onDismissRequest = onDismiss,
         title = { Text("Save set") },
         text = {

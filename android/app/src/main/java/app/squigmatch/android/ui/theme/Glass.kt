@@ -6,12 +6,22 @@ import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -24,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,6 +98,82 @@ fun glassPanelAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double 
     glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
+/** A screen or bar container: transparent in Glass (the backdrop shows through), [normal] otherwise. */
+fun containerFor(style: StyleState, normal: Color): Color = if (style.isGlass) Color.Transparent else normal
+
+/** The panel tint of [style]: the Glass panel colour (surfaceContainerLow at the safe alpha) in Glass, [normal] otherwise. */
+fun tintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color {
+    val v = style.glass
+    if (!style.isGlass || v == null) return normal
+    return scheme.surfaceContainerLow.copy(alpha = glassPanelAlpha(scheme, style.dark, v).toFloat())
+}
+
+/**
+ * The container colour of a separate window (dialog, sheet, menu): the Glass panel colour composited over the window
+ * colour, so it is solid (a translucent tint would show the screen behind the window, which Haze cannot blur) and as
+ * readable as the panels. Current: [normal].
+ */
+fun windowTintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color {
+    if (!style.isGlass) return normal
+    return tintFor(style, normal, scheme).compositeOver(scheme.background)
+}
+
+/**
+ * The container colour for dialogs, sheets and menus: the frosted tint without blur in Glass, [normal] (the component's
+ * own default, as passed) in Current.
+ */
+@Composable
+fun glassTint(normal: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
+    val style = LocalStyle.current
+    val scheme = MaterialTheme.colorScheme
+    return remember(style, scheme, normal) { windowTintFor(style, normal, scheme) }
+}
+
+/** Like [containerFor] for the current style. */
+@Composable
+fun glassContainer(normal: Color): Color = containerFor(LocalStyle.current, normal)
+
+/** A top app bar's colours: clear in Glass (the frosted panel from [GlassBar] is behind it), the M3 defaults otherwise. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun glassBarColors(): TopAppBarColors =
+    if (LocalStyle.current.isGlass) TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+    else TopAppBarDefaults.topAppBarColors()
+
+/** A top app bar's frosted panel. Current: just [content]. Glass: [content] on a square [GlassSurface]. */
+@Composable
+fun GlassBar(content: @Composable () -> Unit) {
+    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, content = content) else content()
+}
+
+/**
+ * A card. Current: exactly the M3 Card the app used (a [container]-coloured card of [shape]). Glass: a [GlassSurface]
+ * holding the same column.
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier,
+    shape: Shape,
+    container: Color,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (LocalStyle.current.isGlass) GlassSurface(modifier, shape) { Column(content = content) }
+    else Card(modifier = modifier, shape = shape, colors = CardDefaults.cardColors(containerColor = container), content = content)
+}
+
+/** A tappable panel. Current: exactly Surface(onClick = ...). Glass: a [GlassSurface] that is clickable. */
+@Composable
+fun GlassClickSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape,
+    color: Color,
+    content: @Composable () -> Unit,
+) {
+    if (LocalStyle.current.isGlass) GlassSurface(modifier.clickable(onClick = onClick), shape, color, content = content)
+    else Surface(onClick = onClick, modifier = modifier, shape = shape, color = color, content = content)
+}
+
 private val LocalHaze = compositionLocalOf<HazeState?> { null }
 
 /**
@@ -138,7 +225,7 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape? = null,
     color: Color = MaterialTheme.colorScheme.surface,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    contentColor: Color = contentColorFor(color),
     border: BorderStroke? = null,
     content: @Composable () -> Unit,
 ) {

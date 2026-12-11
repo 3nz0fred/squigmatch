@@ -1,5 +1,13 @@
 package app.squigmatch.android.device
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.AlertDialogDefaults
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -180,9 +188,12 @@ fun DeviceScreen(
     }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Device") },
                 subtitle = { Text("The EQ stored inside a DAC or dongle") },
                 actions = {
@@ -192,6 +203,7 @@ fun DeviceScreen(
                 },
                 scrollBehavior = scroll,
             )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -319,7 +331,7 @@ fun DeviceScreen(
         when (a) {
             is DeviceAsk.Reset -> {
                 val name = info?.let { slotLabelOf(it, ui.names, a.slot) } ?: "this slot"
-                AlertDialog(
+                AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                     onDismissRequest = vm::dismissAsk,
                     title = { Text("Reset $name to flat?") },
                     text = { Text("$name will hold a flat EQ (no boost or cut). Its current EQ is backed up first, and Undo puts it back.") },
@@ -327,7 +339,7 @@ fun DeviceScreen(
                     dismissButton = { TextButton(onClick = vm::dismissAsk) { Text("Cancel") } },
                 )
             }
-            DeviceAsk.Restore -> AlertDialog(
+            DeviceAsk.Restore -> AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = vm::dismissAsk,
                 title = { Text("Restore backup?") },
                 text = { Text("Write the last backup of $model back to the slot it came from?") },
@@ -344,7 +356,7 @@ fun DeviceScreen(
             renaming = null
         } else {
             var text by remember(id) { mutableStateOf(ui.names[id].orEmpty()) }
-            AlertDialog(
+            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = { renaming = null },
                 title = { Text("Rename slot") },
                 text = {
@@ -366,7 +378,7 @@ fun DeviceScreen(
     }
 
     pendingEditor?.let { (doc, model) ->
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { pendingEditor = null },
             title = { Text("Open in the EQ editor?") },
             text = { Text(editorDropNote(doc.warnings).orEmpty()) },
@@ -418,7 +430,7 @@ private fun BluetoothMark() {
 
 @Composable
 private fun InfoCard(title: String, pill: String? = null, bluetooth: Boolean = false, content: @Composable () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (bluetooth) BluetoothMark()
@@ -494,7 +506,7 @@ private fun DeviceHeader(
     val target = targetSlot(info, ui.shownSlot, ui.activeSlot)
     val targetName = target?.let { slotLabelOf(info, ui.names, it) }
     var menu by remember { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d.isBluetooth) BluetoothMark()
@@ -541,7 +553,7 @@ private fun DeviceHeader(
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                         val canWrite = !working && target != null
                         val shown = ui.shownSlot ?: ui.activeSlot
                         val eq = shown?.let { eqOf(ui, it)?.first }
@@ -599,7 +611,7 @@ private fun ChartCard(
     val slot = info.slots.firstOrNull { it.id == shown }
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val title = when {
                 slot == null -> info.model
@@ -715,7 +727,7 @@ private fun SlotCard(
     val eq = eqOf(ui, slot.id)
     val working = ui.working
     val number = slotNumber(info.slots, slot.id)
-    Surface(
+    GlassSurface(
         shape = MaterialTheme.shapes.extraLarge,
         color = if (isShown) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
         border = if (isShown) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
@@ -780,7 +792,7 @@ private fun Chip(text: String, container: Color, content: Color) {
 private fun PresetsSection(presets: List<DeviceSlotDto>, info: DeviceInfoDto, ui: DeviceUi, vm: DeviceViewModel, paste: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
+        GlassSurface(
             shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth().clickable { open = !open },
         ) {
@@ -795,7 +807,7 @@ private fun PresetsSection(presets: List<DeviceSlotDto>, info: DeviceInfoDto, ui
 
 @Composable
 private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("DAC settings", style = MaterialTheme.typography.titleMedium)
             Text("Stored in the device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -807,7 +819,7 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
                         OutlinedButton(onClick = { open = true }, enabled = !ui.working && row.choices.size > 1) {
                             Text(row.choices[row.selected].label)
                         }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
                             row.choices.forEachIndexed { i, c ->
                                 DropdownMenuItem(
                                     text = { Text(c.label) }, enabled = i != row.selected,
@@ -827,7 +839,7 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
 @Composable
 private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -852,7 +864,7 @@ private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare
 @Composable
 private fun OutcomeSheet(o: DeviceOutcome, onDismiss: () -> Unit) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,5 +1,11 @@
 package app.squigmatch.android.presets
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.GlassClickSurface
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -158,9 +164,12 @@ fun PresetLibraryScreen(
     }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Presets") },
                 subtitle = { Text("${ui.library.size} in My Library") },
                 actions = {
@@ -171,7 +180,7 @@ fun PresetLibraryScreen(
                         IconButton(onClick = { exportMenu = true }) {
                             Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
                         }
-                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                             listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -186,6 +195,7 @@ fun PresetLibraryScreen(
                 },
                 scrollBehavior = scroll,
             )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -389,7 +399,7 @@ private fun PresetCard(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Surface(
+    GlassClickSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,

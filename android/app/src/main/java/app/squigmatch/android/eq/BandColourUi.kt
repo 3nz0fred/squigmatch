@@ -1,5 +1,8 @@
 package app.squigmatch.android.eq
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +101,7 @@ fun ColourSchemePicker(
                 Text(colours.scheme, Modifier.weight(1f))
                 GradientStrip(colours.stops(), Modifier.width(56.dp))
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
                 colours.names.forEach { name ->
                     DropdownMenuItem(
                         text = {
@@ -120,7 +123,7 @@ fun ColourSchemePicker(
         IconButton(onClick = onRandomise) { Icon(Icons.Rounded.Casino, contentDescription = "Randomise colours") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Colour scheme options") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Randomise colours") }, onClick = { menu = false; onRandomise() })
                 DropdownMenuItem(text = { Text("Custom colours…") }, onClick = { menu = false; editing = true })
                 DropdownMenuItem(text = { Text("Save colours…") }, onClick = { menu = false; saving = true })
@@ -154,7 +157,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
     var stops by rememberSaveable { mutableStateOf(start.joinToString(",")) }
     val list = stops.split(",")
     val valid = list.size in MIN_STOPS..MAX_STOPS && list.all { Regex("^#[0-9A-Fa-f]{6}$").matches(it.trim()) }
-    AlertDialog(
+    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
         onDismissRequest = onDismiss,
         title = { Text("Custom band colours") },
         text = {
@@ -200,7 +203,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
 @Composable
 private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
+    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
         onDismissRequest = onDismiss,
         title = { Text("Save colours") },
         text = {

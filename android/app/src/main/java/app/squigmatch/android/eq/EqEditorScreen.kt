@@ -1,5 +1,12 @@
 package app.squigmatch.android.eq
 
+import androidx.compose.material3.MenuDefaults
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
+import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -164,9 +171,12 @@ fun EqEditorScreen(
 
     CompositionLocalProvider(LocalBandColours provides bandColours) {
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Editor") },
                 subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
                 actions = {
@@ -189,7 +199,7 @@ fun EqEditorScreen(
                         IconButton(onClick = { toolsOpen = true }) {
                             Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
                         }
-                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
                             // The fit of either side can be loaded; the one on screen comes first.
                             listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
                                 DropdownMenuItem(
@@ -243,10 +253,11 @@ fun EqEditorScreen(
                 },
                 scrollBehavior = scroll,
             )
+            }
         },
     ) { padding ->
         if (confirmZero) {
-            AlertDialog(
+            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = { confirmZero = false },
                 title = { Text("Zero all gains") },
                 text = { Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.") },
@@ -255,7 +266,7 @@ fun EqEditorScreen(
             )
         }
         if (confirmClear) {
-            AlertDialog(
+            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = { confirmClear = false },
                 title = { Text("Clear all bands") },
                 text = { Text("Remove all ${eq.bands.size} bands and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.") },
@@ -422,7 +433,7 @@ private val ACTION_PADDING = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val valid = parseFrequency(text) != null
-    AlertDialog(
+    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
         onDismissRequest = onDismiss,
         title = { Text("Add a band at a frequency") },
         text = {
@@ -453,10 +464,10 @@ private fun EqCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        container = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -531,7 +542,7 @@ private fun BandControls(
     var confirmReset by remember { mutableStateOf(false) }
     var insertAt by remember { mutableStateOf(false) }
     if (confirmReset) {
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the EQ") },
             text = {

@@ -77,4 +77,36 @@ class GlassLogicTest {
         assertEquals(0f, shadowFor(false, v).value)
         assertEquals((v.shadowBlurPx / 3).toFloat(), shadowFor(true, v).value)
     }
+
+    @Test fun currentKeepsOldContainers() {
+        val c = androidx.compose.ui.graphics.Color(0xFF123456)
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        assertEquals(c, containerFor(StyleState("current", null), c))
+        assertEquals(c, containerFor(StyleState("current", v), c))
+        assertEquals(androidx.compose.ui.graphics.Color.Transparent, containerFor(StyleState("glass", v), c))
+        // glass without its values is Current
+        assertEquals(c, containerFor(StyleState("glass", null), c))
+    }
+
+    @Test fun tintIsTheNormalColourInCurrentAndTheSafeAlphaInGlass() {
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        val scheme = schemeFor(null, dark = true, trueBlack = false)
+        val normal = scheme.surfaceContainerLow
+        assertEquals(normal, tintFor(StyleState("current", null), normal, scheme))
+        assertEquals(normal, tintFor(StyleState("current", v, dark = true), normal, scheme))
+        val glass = tintFor(StyleState("glass", v, dark = true), normal, scheme)
+        assertEquals(glassPanelAlpha(scheme, true, v).toFloat(), glass.alpha, 1f / 255f)
+        assertEquals(normal.copy(alpha = 1f), glass.copy(alpha = 1f))
+    }
+
+    @Test fun windowTintIsSolidInGlassAndUntouchedInCurrent() {
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        val scheme = schemeFor(null, dark = true, trueBlack = false)
+        val normal = scheme.surfaceContainerHigh
+        assertEquals(normal, windowTintFor(StyleState("current", null), normal, scheme))
+        assertEquals(normal, windowTintFor(StyleState("current", v), normal, scheme))
+        assertEquals(1f, windowTintFor(StyleState("glass", v, dark = true), normal, scheme).alpha)
+        // glass without its values is Current
+        assertEquals(normal, windowTintFor(StyleState("glass", null), normal, scheme))
+    }
 }

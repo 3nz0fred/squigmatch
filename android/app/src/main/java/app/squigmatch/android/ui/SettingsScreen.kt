@@ -1,5 +1,10 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -116,9 +121,12 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                colors = glassBarColors(),
                 title = { Text("Settings") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -127,6 +135,7 @@ fun SettingsScreen(
                 },
                 scrollBehavior = scroll,
             )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -172,7 +181,7 @@ fun SettingsScreen(
         )
     }
     deleting?.let { profile ->
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${profile.name}\"?") },
             text = { Text("This can't be undone.") },
@@ -183,7 +192,7 @@ fun SettingsScreen(
         )
     }
     if (state.needsInstallPermission) {
-        AlertDialog(
+        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
             onDismissRequest = vm::cancelInstallPermission,
             title = { Text("Allow installs") },
             text = {
@@ -484,7 +493,7 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(
+    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

@@ -1,5 +1,9 @@
 package app.squigmatch.android.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -198,7 +202,7 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
     val ready = canFit(
         engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting,
     )
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
+    val bar: @Composable () -> Unit = {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Normal Material 3 buttons (40dp); while fitting, a slim progress line sits between Fit and Stop.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -233,6 +237,8 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
             }
         }
     }
+    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, modifier = modifier.fillMaxWidth(), content = bar)
+    else Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth(), content = bar)
 }
 
 private val ButtonGroupGap = 2.dp

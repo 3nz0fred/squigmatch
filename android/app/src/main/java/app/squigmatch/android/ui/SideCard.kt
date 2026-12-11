@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.android.ui.theme.glassTint
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -190,7 +192,7 @@ fun SideCard(
             BrowseScreen(side, engine.kind, noun, engine.nounPlural, stacking, vm, onDismiss = { browsing = false; stacking = false })
         }
         importedFile?.let { file ->
-            AlertDialog(
+            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
                 onDismissRequest = { importedFile = null },
                 title = { Text("Import ${file.first}") },
                 text = { Text("Replace the current $side, or add this file to the $side average?") },
