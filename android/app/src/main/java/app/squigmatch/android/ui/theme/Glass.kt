@@ -3,11 +3,13 @@ package app.squigmatch.android.ui.theme
 import android.app.Application
 import android.os.Build
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -24,6 +26,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -118,20 +124,29 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit
     }
 }
 
+/** The elevation shadow Glass draws: none without live blur (a translucent panel would show it through and darken). */
+fun shadowFor(liveBlur: Boolean, v: GlassValues): Dp = if (liveBlur) (v.shadowBlurPx / 3).dp else 0.dp
+
 /**
- * A panel. Current: exactly the Surface the app used before. Glass: the backdrop blurred by blur_px, tinted with the
- * panel colour at the safe alpha, with a 1 dp edge that is brighter along the top, and a soft shadow.
+ * A panel. Current: exactly the Surface the app used before ([color], [border] and [contentColor] go straight to it).
+ * Glass: the backdrop blurred by blur_px, tinted with the panel colour (always surfaceContainerLow at the safe alpha, so
+ * [color] is ignored), with a 1 dp edge that is brighter along the top (so [border] is ignored), and a soft shadow
+ * (only where the blur is live). Both styles provide [contentColor] to the content, as Surface does.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape? = null,
+    color: Color = MaterialTheme.colorScheme.surface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    border: BorderStroke? = null,
     content: @Composable () -> Unit,
 ) {
     val style = LocalStyle.current
     val v = style.glass
     if (!style.isGlass || v == null) {
-        if (shape == null) Surface(modifier, content = content) else Surface(modifier, shape = shape, content = content)
+        if (shape == null) Surface(modifier, color = color, contentColor = contentColor, border = border, content = content)
+        else Surface(modifier, shape = shape, color = color, contentColor = contentColor, border = border, content = content)
         return
     }
     val scheme = MaterialTheme.colorScheme
@@ -140,9 +155,10 @@ fun GlassSurface(
     val tint = scheme.surfaceContainerLow.copy(alpha = alpha)
     val hazeState = LocalHaze.current
     val panelShape = shape ?: RoundedCornerShape(v.radiusPx.dp)
-    val blurStyle = remember(tint, v.blurPx) {
+    val liveBlur = useLiveBlur(Build.VERSION.SDK_INT)
+    val blurStyle = remember(tint, v.blurPx, liveBlur) {
         HazeBlurStyle {
-            blurEnabled(useLiveBlur(Build.VERSION.SDK_INT))
+            blurEnabled(liveBlur)
             blurRadius(v.blurPx.dp)
             backgroundColor(Color.Transparent)
             colorEffects(listOf(HazeColorEffect.tint(tint)))
@@ -151,11 +167,16 @@ fun GlassSurface(
     }
     val edge = (if (dark) Color.White else scheme.onSurface).copy(alpha = v.edgeAlpha.toFloat())
     val top = Color.White.copy(alpha = v.topHighlightAlpha.toFloat())
-    var m = modifier
-        // the blur radius of the Windows shadow is about three times the elevation Compose draws
-        .shadow((v.shadowBlurPx / 3).dp, panelShape, ambientColor = Color.Black.copy(alpha = v.shadowAlpha.toFloat()),
-            spotColor = Color.Black.copy(alpha = v.shadowAlpha.toFloat()))
+    val shadowColour = Color.Black.copy(alpha = v.shadowAlpha.toFloat())
+    // the blur radius of the Windows shadow is about three times the elevation Compose draws
+    var m = modifier.shadow(shadowFor(liveBlur, v), panelShape, ambientColor = shadowColour, spotColor = shadowColour)
         .clip(panelShape)
     m = if (hazeState != null) m.hazeBlur(HazeInput.Sources(hazeState), blurStyle) else m.background(tint)
-    Box(m.border(1.dp, Brush.verticalGradient(listOf(top, edge)), panelShape)) { content() }
+    Box(
+        m.border(1.dp, Brush.verticalGradient(listOf(top, edge)), panelShape)
+            // what Material3 Surface does: one traversal group, and touches stop here
+            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+            .pointerInput(Unit) {},
+        propagateMinConstraints = true,
+    ) { CompositionLocalProvider(LocalContentColor provides contentColor) { content() } }
 }

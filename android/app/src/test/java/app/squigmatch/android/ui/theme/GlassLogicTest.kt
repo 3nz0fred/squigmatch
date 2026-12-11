@@ -71,4 +71,10 @@ class GlassLogicTest {
         val l = schemeFor(null, dark = false, trueBlack = false)
         assertTrue(glassPanelAlpha(l, false, v) >= v.panelAlphaLight)
     }
+
+    @Test fun shadowOnlyWhereTheBlurIsLive() {
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        assertEquals(0f, shadowFor(false, v).value)
+        assertEquals((v.shadowBlurPx / 3).toFloat(), shadowFor(true, v).value)
+    }
 }
