@@ -354,7 +354,10 @@ class GrabSlider(QSlider):
             return QPointF(mid, a) if vert else QPointF(a, mid)
 
         half = self.TRACK / 2.0
-        rect = QRectF(mid - half, start - half, self.TRACK, length + self.TRACK) if vert else             QRectF(start - half, mid - half, length + self.TRACK, self.TRACK)
+        if vert:
+            rect = QRectF(mid - half, start - half, self.TRACK, length + self.TRACK)
+        else:
+            rect = QRectF(start - half, mid - half, length + self.TRACK, self.TRACK)
         p.setPen(QPen(glass_edge(0.35), 1.0))
         p.setBrush(glass_edge(0.22))
         p.drawRoundedRect(rect, half, half)
