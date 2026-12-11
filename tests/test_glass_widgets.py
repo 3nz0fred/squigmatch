@@ -41,7 +41,9 @@ def _badge_empty():
 def _switch(on):
     def make():
         s = Switch("Enable")
+        s.blockSignals(True)       # blocked signals skip the 160 ms animation: it lands on the final position
         s.setChecked(on)
+        s.blockSignals(False)
         s.resize(s.sizeHint())
         return s
     return make
@@ -105,6 +107,13 @@ class PaintersTests(_Styled):
                 gl = _grab(name)
                 self.assertEqual(cur.size(), gl.size())
                 self.assertNotEqual(cur, gl)
+
+    def test_switch_on_differs_from_off_in_both_styles(self):
+        style.set_theme("dark")
+        for name in ("current", "glass"):
+            style.set_style(name)
+            with self.subTest(style=name):
+                self.assertNotEqual(_grab("switch_on"), _grab("switch_off"))
 
     def test_glass_renders_in_the_light_theme(self):
         style.set_theme("light")
