@@ -1,7 +1,7 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
@@ -241,12 +241,36 @@ def glass_strip(layout) -> QWidget:
     """A row of controls drawn straight on the window, as a widget named "glassStrip": in Glass the style sheet frosts it
     like a card so the text on it stays readable; in Current the name matches no rule and it is invisible. It adds no
     margin, so the row keeps its size and position."""
-    strip = QWidget()
+    strip = _Strip()
     strip.setObjectName("glassStrip")
     strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     layout.setContentsMargins(0, 0, 0, 0)
     strip.setLayout(layout)
+    strip.watch_children()
     return strip
+
+
+class _Strip(QWidget):
+    """A glass strip that is hidden while every widget in it is hidden (as an empty row layout takes no room), and
+    shown again when one of them is shown."""
+
+    def watch_children(self) -> None:
+        self._kids = [i.widget() for i in (self.layout().itemAt(n) for n in range(self.layout().count())) if i.widget()]
+        for w in self._kids:
+            w.installEventFilter(self)
+        self._sync()
+
+    def _sync(self) -> None:
+        if any(w.isVisibleTo(self) for w in self._kids) or not self._kids:
+            if self.parentWidget() is not None and self.isHidden():     # never show a strip that has no parent yet
+                self.show()
+        else:
+            self.hide()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            self._sync()
+        return False
 
 
 def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:

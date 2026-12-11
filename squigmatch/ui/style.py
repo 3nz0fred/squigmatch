@@ -9,6 +9,7 @@ any window is built; SquigMatch restarts to change theme, so the windows never s
 from __future__ import annotations
 
 import sys
+from functools import lru_cache
 from types import SimpleNamespace
 
 THEMES = ("dark", "black", "light")
@@ -263,12 +264,16 @@ def glass_blob_colours(p: dict | None = None) -> list[str]:
     return [p[glass_spec.blob_colour_key(b[0])] for b in _glass_values()["backdrop"]["blobs"]]
 
 
+@lru_cache(maxsize=64)
+def _peak_cached(text: str, blobs: tuple, bg: str, start: float) -> float:
+    from . import glass_spec
+    return glass_spec.backdrop_peak_alpha([text], list(blobs), bg, start=start)
+
+
 def backdrop_peak_alpha_for(p: dict) -> float:
     """The strongest the blobs may be painted so body text (TEXT) keeps 4.5:1 over every blob; it starts at the first
     backdrop stop in styles.json. Other text on the window sits on frosted strips (#glassStrip), not on the blobs."""
-    from . import glass_spec
-    return glass_spec.backdrop_peak_alpha([p["TEXT"]], glass_blob_colours(p), p["BG"],
-                                          start=float(_glass_values()["backdrop"]["stops"][0]))
+    return _peak_cached(p["TEXT"], tuple(glass_blob_colours(p)), p["BG"], float(_glass_values()["backdrop"]["stops"][0]))
 
 
 def backdrop_peak_alpha() -> float:
@@ -295,6 +300,24 @@ def glass_panel_alpha_for(p: dict, light: bool | None = None) -> float:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
     return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p), start)
+
+
+def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
+    """The alpha of the frosted strips (rows of text on the window) for palette `p`: like the panel alpha but for every
+    colour the strips carry (TEXT, TEXT_2, ACCENT, ACCENT_HOVER; the caption is drawn in TEXT_2 on a strip), each
+    skipped if it already fails 4.5:1 on the plain window colour."""
+    from . import glass_spec
+    glass = _glass_values()
+    if light is None:
+        light = THEME == "light"
+    start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
+    return glass_spec.strip_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"], p["ACCENT_HOVER"]], p["CARD"],
+                                  glass_backdrop_colours(p), p["BG"], start)
+
+
+def glass_strip_alpha() -> float:
+    """glass_strip_alpha_for the active theme."""
+    return glass_strip_alpha_for(palette(THEME_ID))
 
 
 def glass_panel_alpha() -> float:
@@ -331,7 +354,9 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     for old, new in swaps:
         qss = qss.replace(old, new, 1)
     # rows of controls and labels drawn straight on the window (widgets.glass_strip, the main tab bar): frosted like a card
-    return qss + f"#glassStrip {{ background: {panel}; border: 1px solid {edge}; border-radius: 10px; }}\n"
+    strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
+    return (qss + f"#glassStrip {{ background: {strip}; border: 1px solid {edge}; border-radius: 6px; }}\n"
+            f"#glassStrip QLabel#caption {{ color: {c.TEXT_2}; }}\n")
 
 
 def _chevron_file() -> str:

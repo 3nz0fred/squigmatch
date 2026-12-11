@@ -108,7 +108,7 @@ def _glass_ball_brush(colour: str, fill_alpha: float):
 def _glass_ball_pen(light: bool, width: float, enabled_colour: str | None = None):
     ball = glass_spec.glass_values()["ball"]
     rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
-    c = _qcolour(enabled_colour, float(ball["rim_alpha_dark"])) if enabled_colour else glass_edge(rim_alpha)
+    c = _qcolour(enabled_colour, rim_alpha) if enabled_colour else glass_edge(rim_alpha)
     return pg.mkPen(c, width=width)
 
 

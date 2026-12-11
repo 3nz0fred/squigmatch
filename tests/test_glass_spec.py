@@ -144,6 +144,29 @@ def test_peak_alpha_skips_a_text_colour_that_fails_on_the_plain_window():
     assert gs.backdrop_peak_alpha(["#555555"], ["#FFD6E6"], "#000000") == 0.55      # nothing left to protect
 
 
+def test_one_contrast_formula():
+    from squigmatch.ui import themes
+    assert gs.contrast_ratio is themes.contrast_ratio and gs.luminance is themes.luminance
+    assert not hasattr(gs, "_lin") and not hasattr(gs, "_luminance")
+    # the sRGB threshold is 0.04045: byte 10 (0.0392) is on the linear branch, byte 11 (0.0431) on the power branch
+    assert gs.luminance("#0A0A0A") == pytest.approx(0.0 + 10 / 255 / 12.92)
+    assert gs.luminance("#0B0B0B") == pytest.approx(((11 / 255 + 0.055) / 1.055) ** 2.4)
+
+
+def test_strip_alpha_is_the_max_over_the_text_colours_it_carries():
+    backs = ["#FFD6E6", "#000000"]
+    one = {t: gs.safe_panel_alpha(t, "#000000", backs, 0.14) for t in ("#FFFFFF", "#CCCCCC")}
+    assert one["#CCCCCC"] > one["#FFFFFF"]
+    assert gs.strip_alpha(["#FFFFFF", "#CCCCCC"], "#000000", backs, "#000000", 0.14) == one["#CCCCCC"]
+
+
+def test_strip_alpha_skips_colours_failing_on_the_plain_window_and_defaults_to_start():
+    assert gs.contrast_ratio("#555555", "#000000") < 4.5
+    backs = ["#FFD6E6", "#000000"]
+    assert gs.strip_alpha(["#FFFFFF", "#555555"], "#000000", backs, "#000000", 0.14) ==         gs.safe_panel_alpha("#FFFFFF", "#000000", backs, 0.14)
+    assert gs.strip_alpha(["#555555"], "#000000", backs, "#000000", 0.14) == 0.14
+
+
 def test_blob_colour_keys():
     assert [gs.blob_colour_key(r) for r in ("primary", "secondary", "tertiary")] == [
         "GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY"]
