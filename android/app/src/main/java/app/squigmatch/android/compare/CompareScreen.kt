@@ -1,13 +1,5 @@
 package app.squigmatch.android.compare
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
-import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.GlassClickSurface
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -42,6 +34,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -52,12 +45,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +74,14 @@ import app.squigmatch.android.chart.CompareChart
 import app.squigmatch.android.chart.FreqWindow
 import app.squigmatch.android.chart.toChartData
 import app.squigmatch.android.ui.NumberField
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassClickSurface
+import app.squigmatch.android.ui.theme.GlassStrip
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassPlotBackground
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,39 +143,42 @@ fun CompareScreen(
 
     Scaffold(
         containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         topBar = {
             GlassBar {
                 TopAppBar(
-                colors = glassBarColors(),
-                title = { Text("Compare") },
-                actions = {
-                    IconButton(onClick = { vm.openShare(); dialog = Dialogs.Share },) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share")
-                    }
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Save set…") }, enabled = ui.count > 0,
-                                onClick = { menu = false; dialog = Dialogs.SaveSet },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open set…") },
-                                onClick = { menu = false; vm.refreshSets(); dialog = Dialogs.OpenSet },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Export CSV") }, enabled = ui.count > 0,
-                                onClick = { menu = false; csvSaver.launch("SquigMatch comparison.csv") },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear (keep pinned)") }, enabled = ui.count > 0,
-                                onClick = { menu = false; vm.clear(keepPinned = true) },
-                            )
+                    colors = glassBarColors(),
+                    title = { Text("Compare") },
+                    actions = {
+                        IconButton(onClick = { vm.openShare(); dialog = Dialogs.Share },) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share")
                         }
-                    }
-                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
-                },
-            )
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Save set…") }, enabled = ui.count > 0,
+                                    onClick = { menu = false; dialog = Dialogs.SaveSet },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open set…") },
+                                    onClick = { menu = false; vm.refreshSets(); dialog = Dialogs.OpenSet },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export CSV") }, enabled = ui.count > 0,
+                                    onClick = { menu = false; csvSaver.launch("SquigMatch comparison.csv") },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear (keep pinned)") }, enabled = ui.count > 0,
+                                    onClick = { menu = false; vm.clear(keepPinned = true) },
+                                )
+                            }
+                        }
+                        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+                    },
+                )
             }
         },
     ) { padding ->
@@ -186,9 +192,11 @@ fun CompareScreen(
         ) {
             if (ui.busy != null) {
                 item(key = "busy") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                        Text(ui.busy!!, style = MaterialTheme.typography.bodyMedium)
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                            Text(ui.busy!!, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
             }
@@ -200,7 +208,7 @@ fun CompareScreen(
                 item(key = "chart") {
                     CompareChart(
                         data = chartData,
-                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        modifier = Modifier.fillMaxWidth().height(300.dp).glassPlotBackground(),
                         colors = colors,
                         freqWindow = view.toPair(),
                         onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
@@ -209,13 +217,15 @@ fun CompareScreen(
                     )
                 }
                 item(key = "zoom") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("%.1f×".format(view.zoom), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { view = view.transformed(BUTTON_ZOOM, anchor = 0.5f) }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
-                        IconButton(onClick = { view = view.transformed(1f / BUTTON_ZOOM, anchor = 0.5f) }) { Icon(Icons.Rounded.ZoomOut, "Zoom out") }
-                        TextButton(onClick = { dbZoom = (dbZoom * DB_ZOOM_STEP).coerceAtMost(MAX_DB_ZOOM) }) { Text("dB +") }
-                        TextButton(onClick = { dbZoom = (dbZoom / DB_ZOOM_STEP).coerceAtLeast(1f) }) { Text("dB −") }
-                        IconButton(onClick = { view = FreqWindow.FULL; dbZoom = 1f }) { Icon(Icons.Rounded.RestartAlt, "Reset zoom") }
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("%.1f×".format(view.zoom), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { view = view.transformed(BUTTON_ZOOM, anchor = 0.5f) }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
+                            IconButton(onClick = { view = view.transformed(1f / BUTTON_ZOOM, anchor = 0.5f) }) { Icon(Icons.Rounded.ZoomOut, "Zoom out") }
+                            TextButton(onClick = { dbZoom = (dbZoom * DB_ZOOM_STEP).coerceAtMost(MAX_DB_ZOOM) }) { Text("dB +") }
+                            TextButton(onClick = { dbZoom = (dbZoom / DB_ZOOM_STEP).coerceAtLeast(1f) }) { Text("dB −") }
+                            IconButton(onClick = { view = FreqWindow.FULL; dbZoom = 1f }) { Icon(Icons.Rounded.RestartAlt, "Reset zoom") }
+                        }
                     }
                 }
                 ui.render?.rigWarning?.takeIf { it.isNotBlank() }?.let { warning ->
@@ -237,7 +247,9 @@ fun CompareScreen(
                 // A target from another rig is never an error: one line says it is shown as it is
                 ui.render?.notes.orEmpty().forEach { note ->
                     item(key = "note-$note") {
-                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        GlassStrip(Modifier.fillMaxWidth()) {
+                            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 if ((ui.render?.truncated ?: 0) > 0) {
@@ -253,10 +265,12 @@ fun CompareScreen(
                     )
                 }
                 item(key = "list-head") {
-                    Text(
-                        if (state.count == 1) "1 curve" else "${state.count} curves",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Text(
+                            if (state.count == 1) "1 curve" else "${state.count} curves",
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(state.curves.size, key = { state.curves[it].id }) { i ->
                     val curve = state.curves[i]
@@ -274,7 +288,9 @@ fun CompareScreen(
             if (state != null && !ui.isEmpty) {
                 // References: dashed targets behind the curves, in their own list (not counted in the curve cap)
                 item(key = "refs-head") {
-                    Text("References", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Text("References", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 items(state.references.size, key = { "ref-${state.references[it].id}" }) { i ->
                     val ref = state.references[i]
@@ -284,7 +300,9 @@ fun CompareScreen(
                     )
                 }
                 items(ui.refPendingTitles.size, key = { "ref-pending-$it-${ui.refPendingTitles[it]}" }) { i ->
-                    Text("Adding ${ui.refPendingTitles[i]}…", style = MaterialTheme.typography.bodyMedium)
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Text("Adding ${ui.refPendingTitles[i]}…", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 item(key = "refs-add") { AddReferenceButton(state, ui.refPending) { addingRef = true } }
             }
@@ -390,7 +408,8 @@ private fun ChipRow(state: CmpState, vm: CompareViewModel) {
         val hz = mode == "hz"
         val range = if (hz) state.normHzRange else state.normPhonRange
         var value by remember(mode) { mutableStateOf(if (hz) state.norm.hz else state.norm.phon) }
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { numberFor = null },
             title = { Text(if (hz) "Level at a frequency" else "Phon level") },
             text = {
@@ -417,7 +436,9 @@ private fun MenuChip(label: String, items: @Composable (close: () -> Unit) -> Un
     var open by remember { mutableStateOf(false) }
     Box {
         AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) })
-        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) { items { open = false } }
+        DropdownMenu(
+            containerColor = glassTint(MenuDefaults.containerColor),
+            expanded = open, onDismissRequest = { open = false }) { items { open = false } }
     }
 }
 
@@ -519,7 +540,8 @@ internal fun shareText(context: Context, text: String) {
 @Composable
 private fun SaveSetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Save set") },
         text = {

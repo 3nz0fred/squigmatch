@@ -1,12 +1,5 @@
 package app.squigmatch.android.eq
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
-import app.squigmatch.android.ui.theme.GlassCard
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -28,6 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -67,8 +63,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -108,6 +102,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ExportedFile
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,92 +171,96 @@ fun EqEditorScreen(
     CompositionLocalProvider(LocalBandColours provides bandColours) {
     Scaffold(
         containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             GlassBar {
                 LargeFlexibleTopAppBar(
-                colors = glassBarColors(),
-                title = { Text("Editor") },
-                subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
-                actions = {
-                    IconButton(onClick = { savingPreset = true }, enabled = hasBands) {
-                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset")
-                    }
-                    IconButton(onClick = { exporting = true }, enabled = hasBands) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Export or share")
-                    }
-                    IconButton(onClick = onSendToDevice, enabled = hasBands) {
-                        Icon(Icons.Rounded.Usb, contentDescription = "Send to DAC")
-                    }
-                    IconButton(onClick = vm::undo, enabled = ui.canUndo) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
-                    }
-                    IconButton(onClick = vm::redo, enabled = ui.canRedo) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
-                    }
-                    Box {
-                        IconButton(onClick = { toolsOpen = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
+                    colors = glassBarColors(),
+                    title = { Text("Editor") },
+                    subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
+                    actions = {
+                        IconButton(onClick = { savingPreset = true }, enabled = hasBands) {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset")
                         }
-                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                            // The fit of either side can be loaded; the one on screen comes first.
-                            listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                        IconButton(onClick = { exporting = true }, enabled = hasBands) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Export or share")
+                        }
+                        IconButton(onClick = onSendToDevice, enabled = hasBands) {
+                            Icon(Icons.Rounded.Usb, contentDescription = "Send to DAC")
+                        }
+                        IconButton(onClick = vm::undo, enabled = ui.canUndo) {
+                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
+                        }
+                        IconButton(onClick = vm::redo, enabled = ui.canRedo) {
+                            Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+                        }
+                        Box {
+                            IconButton(onClick = { toolsOpen = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
+                            }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                                // The fit of either side can be loaded; the one on screen comes first.
+                                listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                                    DropdownMenuItem(
+                                        text = { Text("Load ${fitNoun(fitKind)} fit") },
+                                        leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                        onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("Load ${fitNoun(fitKind)} fit") },
+                                    text = { Text("Flatten") },
+                                    leadingIcon = { Icon(Icons.Rounded.Remove, null) },
+                                    onClick = { toolsOpen = false; vm.flatten() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Zero all gains") },
+                                    leadingIcon = { Icon(Icons.Rounded.Remove, null) },
+                                    onClick = { toolsOpen = false; confirmZero = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear all bands") },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                                    enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
+                                    onClick = { toolsOpen = false; confirmClear = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sort by frequency") },
+                                    leadingIcon = { Icon(Icons.Rounded.Sort, null) },
+                                    onClick = { toolsOpen = false; vm.sort() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Paste from clipboard") },
+                                    leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
+                                    onClick = {
+                                        toolsOpen = false
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open a preset…") },
+                                    leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
+                                    onClick = { toolsOpen = false; onPresets() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import file…") },
                                     leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
-                                    onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
+                                    onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Flatten") },
-                                leadingIcon = { Icon(Icons.Rounded.Remove, null) },
-                                onClick = { toolsOpen = false; vm.flatten() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Zero all gains") },
-                                leadingIcon = { Icon(Icons.Rounded.Remove, null) },
-                                onClick = { toolsOpen = false; confirmZero = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear all bands") },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                                enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
-                                onClick = { toolsOpen = false; confirmClear = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sort by frequency") },
-                                leadingIcon = { Icon(Icons.Rounded.Sort, null) },
-                                onClick = { toolsOpen = false; vm.sort() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Paste from clipboard") },
-                                leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
-                                onClick = {
-                                    toolsOpen = false
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open a preset…") },
-                                leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
-                                onClick = { toolsOpen = false; onPresets() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Import file…") },
-                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
-                                onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
-                            )
                         }
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    },
+                    scrollBehavior = scroll,
+                )
             }
         },
     ) { padding ->
         if (confirmZero) {
-            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+            AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { confirmZero = false },
                 title = { Text("Zero all gains") },
                 text = { Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.") },
@@ -266,7 +269,8 @@ fun EqEditorScreen(
             )
         }
         if (confirmClear) {
-            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+            AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { confirmClear = false },
                 title = { Text("Clear all bands") },
                 text = { Text("Remove all ${eq.bands.size} bands and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.") },
@@ -433,7 +437,8 @@ private val ACTION_PADDING = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val valid = parseFrequency(text) != null
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Add a band at a frequency") },
         text = {
@@ -542,7 +547,8 @@ private fun BandControls(
     var confirmReset by remember { mutableStateOf(false) }
     var insertAt by remember { mutableStateOf(false) }
     if (confirmReset) {
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the EQ") },
             text = {

@@ -1,8 +1,5 @@
 package app.squigmatch.android.audio
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import app.squigmatch.android.ui.theme.GlassCard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +16,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -46,6 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
+import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.glassTint
 
 /**
  * "Listen": A/B the given EQ on a test signal or the user's own file (workspace._build_audio on Windows).
@@ -99,7 +97,9 @@ fun AbCard(
                         )
                         Icon(Icons.Rounded.ArrowDropDown, null)
                     }
-                    DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(
+                        containerColor = glassTint(MenuDefaults.containerColor),
+                        expanded = menu, onDismissRequest = { menu = false }) {
                         AbChoice.entries.forEach { c ->
                             DropdownMenuItem(
                                 text = { Text(c.label) },

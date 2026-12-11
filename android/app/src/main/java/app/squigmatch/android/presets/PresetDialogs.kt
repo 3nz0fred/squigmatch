@@ -1,13 +1,12 @@
 package app.squigmatch.android.presets
 
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import app.squigmatch.android.ui.theme.glassTint
 
 /** Rename a preset: a name field with Rename and Cancel. */
 @Composable
 fun RenamePresetDialog(current: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var text by rememberSaveable(current) { mutableStateOf(current) }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Rename preset") },
         text = {
@@ -50,7 +51,8 @@ fun RenamePresetDialog(current: String, onDismiss: () -> Unit, onConfirm: (Strin
 /** Confirms a delete: the preset leaves My Library and cannot be brought back. */
 @Composable
 fun ConfirmDeletePresetDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Delete preset?") },
         text = { Text("“$name” will be removed from My Library. This can't be undone.") },
@@ -67,7 +69,8 @@ fun ConfirmDeletePresetDialog(name: String, onDismiss: () -> Unit, onConfirm: ()
 /** What an import did: the headline, then each line the engine skipped or warned about. */
 @Composable
 fun ImportReportDialog(report: ImportReport, onDismiss: () -> Unit) {
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Import finished") },
         text = {
@@ -103,7 +106,8 @@ private val SAVE_KINDS = listOf("" to "Not set", "iem" to "IEM", "headphone" to 
 fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("My preset") }
     var kind by rememberSaveable { mutableStateOf("") }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Save as preset") },
         text = {

@@ -109,4 +109,16 @@ class GlassLogicTest {
         // glass without its values is Current
         assertEquals(normal, windowTintFor(StyleState("glass", null), normal, scheme))
     }
+
+    @Test fun stripsAndPlotsAreAtLeastAsOpaqueAsTheirFloors() {
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        for (dark in listOf(true, false)) {
+            val scheme = schemeFor(null, dark, trueBlack = false)
+            val start = if (dark) v.panelAlphaDark else v.panelAlphaLight
+            assertTrue(glassStripAlpha(scheme, dark, v) >= start)
+            assertTrue(glassStripAlpha(scheme, dark, v) <= 1.0)
+            assertTrue(glassPlotAlpha(scheme, dark, v) >= v.plotAlphaMin)
+            assertTrue(glassPlotAlpha(scheme, dark, v) >= glassPanelAlpha(scheme, dark, v))
+        }
+    }
 }

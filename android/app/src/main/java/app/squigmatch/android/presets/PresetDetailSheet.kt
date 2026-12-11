@@ -1,8 +1,5 @@
 package app.squigmatch.android.presets
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +20,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -41,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -67,6 +67,7 @@ import app.squigmatch.android.eq.formatDb
 import app.squigmatch.android.eq.formatHz
 import app.squigmatch.android.eq.formatQ
 import app.squigmatch.android.eq.shapeName
+import app.squigmatch.android.ui.theme.glassTint
 
 /** The graph's gestures do nothing here: the preview is read-only. */
 private val NoGraphActions = EqGraphActions(
@@ -108,7 +109,10 @@ fun PresetDetailSheet(
     // PartiallyExpanded is never used; Expanded must be in it or the sheet throws when it opens.
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -310,7 +314,9 @@ private fun PresetActions(
                 Icon(Icons.Rounded.Save, null, Modifier.size(18.dp))
                 Text("Export file…", Modifier.padding(start = 6.dp))
             }
-            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                 EQ_FORMATS.forEach { (key, label) ->
                     DropdownMenuItem(text = { Text(label) }, onClick = { exportMenu = false; onExport(preset, key) })
                 }

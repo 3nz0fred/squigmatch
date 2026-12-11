@@ -1,8 +1,5 @@
 package app.squigmatch.android.compare
 
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
-import app.squigmatch.android.ui.theme.GlassSurface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.Engine
 import app.squigmatch.android.ui.readPickedFile
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +66,8 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
     content { picker.launch(arrayOf("application/json", "text/plain", "*/*")) }
 
     waiting?.let { text ->
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { waiting = null },
             title = { Text("Use a rig converter?") },
             text = { Text(CONVERTER_ACK_FALLBACK) },
@@ -83,7 +84,8 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
         )
     }
     error?.let { message ->
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { error = null },
             title = { Text("Rig converter") },
             text = { Text(message) },
@@ -144,7 +146,8 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
         }
     }
     if (confirmRemove) {
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove the converter?") },
             text = { Text("IEM measurements from different rigs will not be matched again until you load one.") },

@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -170,8 +172,53 @@ fun GlassClickSurface(
     color: Color,
     content: @Composable () -> Unit,
 ) {
-    if (LocalStyle.current.isGlass) GlassSurface(modifier.clickable(onClick = onClick), shape, color, content = content)
+    if (LocalStyle.current.isGlass) {
+        // the click sits inside the panel's clip so the ripple follows the shape
+        GlassSurface(modifier, shape, color) {
+            Box(Modifier.clickable(role = Role.Button, onClick = onClick), propagateMinConstraints = true) { content() }
+        }
+    }
     else Surface(onClick = onClick, modifier = modifier, shape = shape, color = color, content = content)
+}
+
+/** The alpha of a frosted strip (a row of text on the window): every colour a strip carries must read over every blob. */
+fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double = stripAlpha(
+    listOf(scheme.onSurface, scheme.onSurfaceVariant, scheme.primary).map { it.toArgb() },
+    scheme.surfaceContainerLow.toArgb(), glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), scheme.background.toArgb(),
+    if (dark) v.panelAlphaDark else v.panelAlphaLight,
+)
+
+/** The alpha behind a chart's plot area in Glass: at least plot_alpha_min, and never below the panel alpha. */
+fun glassPlotAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double =
+    max(v.plotAlphaMin, glassPanelAlpha(scheme, dark, v))
+
+/**
+ * A small frosted backing for text that sits straight on the window (the PC app's strips). Current: just [content]
+ * (the call site keeps its own modifiers on the content). Glass: [content] on a 6 dp rounded fill of the panel colour.
+ */
+@Composable
+fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val style = LocalStyle.current
+    val v = style.glass
+    if (!style.isGlass || v == null) { content(); return }
+    val scheme = MaterialTheme.colorScheme
+    val dark = style.dark
+    val alpha = remember(scheme, dark) { glassStripAlpha(scheme, dark, v).toFloat() }
+    Box(modifier.background(scheme.surfaceContainerLow.copy(alpha = alpha), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        content()
+    }
+}
+
+/** A chart drawn straight on the window gets this behind its plot in Glass; Current: [this] unchanged. */
+@Composable
+fun Modifier.glassPlotBackground(): Modifier {
+    val style = LocalStyle.current
+    val v = style.glass
+    if (!style.isGlass || v == null) return this
+    val scheme = MaterialTheme.colorScheme
+    val dark = style.dark
+    val alpha = remember(scheme, dark) { glassPlotAlpha(scheme, dark, v).toFloat() }
+    return background(scheme.surfaceContainerLow.copy(alpha = alpha))
 }
 
 private val LocalHaze = compositionLocalOf<HazeState?> { null }
@@ -207,7 +254,8 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit
                 }
             },
         )
-        CompositionLocalProvider(LocalHaze provides hazeState) { content() }
+        // a Transparent Scaffold has no content colour of its own; without this the text falls back to black
+        CompositionLocalProvider(LocalHaze provides hazeState, LocalContentColor provides scheme.onBackground) { content() }
     }
 }
 
@@ -217,7 +265,7 @@ fun shadowFor(liveBlur: Boolean, v: GlassValues): Dp = if (liveBlur) (v.shadowBl
 /**
  * A panel. Current: exactly the Surface the app used before ([color], [border] and [contentColor] go straight to it).
  * Glass: the backdrop blurred by blur_px, tinted with the panel colour (always surfaceContainerLow at the safe alpha, so
- * [color] is ignored), with a 1 dp edge that is brighter along the top (so [border] is ignored), and a soft shadow
+ * [color] is ignored), with a 1 dp edge that is brighter along the top (an extra [border], such as a selection ring, is drawn over it), and a soft shadow
  * (only where the blur is live). Both styles provide [contentColor] to the content, as Surface does.
  */
 @Composable
@@ -261,6 +309,7 @@ fun GlassSurface(
     m = if (hazeState != null) m.hazeBlur(HazeInput.Sources(hazeState), blurStyle) else m.background(tint)
     Box(
         m.border(1.dp, Brush.verticalGradient(listOf(top, edge)), panelShape)
+            .let { if (border != null) it.border(border, panelShape) else it }
             // what Material3 Surface does: one traversal group, and touches stop here
             .semantics(mergeDescendants = false) { isTraversalGroup = true }
             .pointerInput(Unit) {},

@@ -1,7 +1,5 @@
 package app.squigmatch.android.eq
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +54,7 @@ import app.squigmatch.android.chart.PlotFrame
 import app.squigmatch.android.chart.SOUND_REGIONS
 import app.squigmatch.android.chart.X_TICKS
 import app.squigmatch.android.chart.interpolateLog2
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.max
@@ -192,7 +192,8 @@ fun EqGraph(
         menu.value?.takeIf { !readOnly }?.let { (index, at) ->
             val band = eq.band(index)
             if (band != null) {
-                DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), 
+                DropdownMenu(
+                    containerColor = glassTint(MenuDefaults.containerColor),
                     expanded = true,
                     onDismissRequest = { menu.value = null },
                     offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp()) },
