@@ -15,7 +15,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
-from . import style
+from . import glass_paint, style
 from .graph import RANGES, X_MAX, X_MIN, ResponseGraph, _GraphViewBox, _pen, y_ticks
 
 
@@ -33,7 +33,7 @@ class CompareGraph(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.view = pg.GraphicsLayoutWidget()
-        self.view.setBackground(style.CARD)
+        glass_paint.set_plot_background(self.view)
         self.view.ci.setContentsMargins(0, 0, 6, 0)
         self.plot = self.view.addPlot(row=0, col=0, viewBox=_GraphViewBox(self, y_zoom=True))
         ResponseGraph._style_plot(self, self.plot)     # only uses `p`: the same axes, grid and ticks as Match

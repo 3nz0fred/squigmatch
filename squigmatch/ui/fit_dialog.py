@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import dsp
-from . import style
+from . import glass_paint, style
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import button, label
 
@@ -108,7 +108,7 @@ class FitDialog(QDialog):
     def _build_plot(self):
         plan = self.plan
         w = pg.PlotWidget()
-        w.setBackground(style.CARD)
+        glass_paint.set_plot_background(w)
         w.setFixedHeight(230)
         plot = w.getPlotItem()
         plot.setMenuEnabled(False)

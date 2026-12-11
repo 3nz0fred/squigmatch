@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
-from . import rig_converter, style
+from . import glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, StatTile, Switch, label, repolish
@@ -75,7 +75,7 @@ def _hz(f) -> str:
 def style_small_plot(p):
     """The look of the small charts (error by number of bands)."""
     from PyQt6.QtGui import QFont
-    p.setBackground(style.CARD)
+    glass_paint.set_plot_background(p)
     p.setMenuEnabled(False)
     p.setMouseEnabled(x=False, y=False)
     p.hideButtons()

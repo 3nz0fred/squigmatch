@@ -7,15 +7,33 @@ the scheme really changes; the editor then computes the band colours once (never
 from __future__ import annotations
 
 from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QColorDialog, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QMenu, QMessageBox, QToolButton,
     QVBoxLayout, QWidget,
 )
 
 from .. import band_colours as bc
-from . import style
-from .widgets import button, is_light, label
+from . import glass_paint, style
+from .widgets import button, glass_edge, is_light, label
+
+
+def _glass_chip(p: QPainter, rect: QRectF, colour: str, radius: float) -> None:
+    """A glass colour chip: the colour at the ball fill alpha, a rim (white; INK on the light family) and a soft
+    highlight along the top."""
+    from . import glass_spec
+    ball = glass_spec.glass_values()["ball"]
+    fill = QColor(colour)
+    fill.setAlphaF(max(float(ball["fill_alpha"]), 0.75))     # a swatch is a colour to read, so it stays strong
+    p.save()
+    p.setPen(QPen(glass_edge(0.55), float(ball["rim_px"])))
+    p.setBrush(fill)
+    p.drawRoundedRect(rect, radius, radius)
+    top = QRectF(rect.left() + 2, rect.top() + 1.5, rect.width() - 4, max(2.0, rect.height() * 0.3))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, int(255 * float(ball["highlight_alpha"]) * 0.5)))
+    p.drawRoundedRect(top, radius * 0.6, radius * 0.6)
+    p.restore()
 
 PREVIEW_BANDS = 12
 
@@ -67,11 +85,21 @@ class Swatch(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        _glass_chip(p, r, self.colour, 8)
+
+    def _paint_current(self, p) -> None:
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         p.setPen(QColor(style.SEPARATOR))
         p.setBrush(QColor(self.colour))
         p.drawRoundedRect(r, 8, 8)
-        p.end()
 
 
 class RampPreview(QWidget):
@@ -91,6 +119,20 @@ class RampPreview(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        n = len(self.colours)
+        gap = 4.0
+        w = (self.width() - gap * (n - 1)) / n
+        for k, c in enumerate(self.colours):
+            _glass_chip(p, QRectF(k * (w + gap), 2, w, self.height() - 4), c, 5)
+
+    def _paint_current(self, p) -> None:
         p.setPen(Qt.PenStyle.NoPen)
         n = len(self.colours)
         gap = 4.0
@@ -98,7 +140,6 @@ class RampPreview(QWidget):
         for k, c in enumerate(self.colours):
             p.setBrush(QColor(c))
             p.drawRoundedRect(QRectF(k * (w + gap), 2, w, self.height() - 4), 5, 5)
-        p.end()
 
 
 class SwatchDialog(QDialog):

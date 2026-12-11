@@ -196,3 +196,25 @@ def paint_frosted(p: QPainter, rect: QRectF, colours: dict, values: dict, radius
     p.setPen(QPen(QBrush(g), 1.0))
     p.drawRoundedRect(body, r, r)
     p.restore()
+
+
+def plot_background():
+    """The fill behind a graph's grid and curves: exactly style.CARD in Current; in Glass the CARD colour at the
+    panel alpha, raised to at least 0.80 so curves and grid stay legible (the backdrop is only faintly visible)."""
+    if not style.is_glass():
+        return style.CARD
+    c = QColor(style.CARD)
+    c.setAlphaF(max(0.80, style.glass_panel_alpha()))
+    return c
+
+
+def set_plot_background(view) -> None:
+    """Give a pyqtgraph GraphicsView / PlotWidget its background. In Glass the translucent colour must tint the
+    backdrop, so the view must not paint an opaque base: pyqtgraph's GraphicsView caches its background in an
+    opaque pixmap (CacheBackground), which hid whatever is behind it, so Glass turns that cache off (a solid
+    fill is cheap to repaint) and keeps the viewport from auto-filling."""
+    view.setBackground(plot_background())
+    if style.is_glass():
+        from PyQt6.QtWidgets import QGraphicsView
+        view.setCacheMode(QGraphicsView.CacheModeFlag.CacheNone)
+        view.viewport().setAutoFillBackground(False)

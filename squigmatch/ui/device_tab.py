@@ -32,7 +32,7 @@ from ..hwpeq import discovery, probe, service
 from ..hwpeq.driver import driver_for
 from ..hwpeq.model import DeviceError, DeviceTimeout, HwBand, HwEq
 from ..hwpeq.transport import HidapiTransport, packet_report
-from . import style, ui_settings
+from . import glass_paint, style, ui_settings
 from .eq_editor import EqGraph
 from .fit_dialog import EDITOR, WRITE, FitDialog
 from .widgets import Card, Segmented, StatTile, Switch, button, label, repolish
@@ -242,6 +242,20 @@ class SlotThumb(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """A small frosted chip behind the same curve, so the line never sits straight on the backdrop."""
+        from . import glass_spec
+        values = glass_spec.glass_values()
+        glass_paint.paint_frosted(p, QRectF(self.rect()), {"CARD": style.CARD, "INK": style.INK}, values, 8)
+        self._paint_current(p)
+
+    def _paint_current(self, p) -> None:
         w, h = self.width(), self.height()
         mid = h / 2
         base = QColor(style.INK)
@@ -250,7 +264,6 @@ class SlotThumb(QWidget):
             pen = QPen(QColor(style.TEXT_3), 1.2, Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(2, mid), QPointF(w - 2, mid))
-            p.end()
             return
         p.setPen(QPen(base, 1))
         p.drawLine(QPointF(0, mid), QPointF(w, mid))
@@ -270,7 +283,6 @@ class SlotThumb(QWidget):
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawPath(path)
-        p.end()
 
 
 class SlotCard(QFrame):

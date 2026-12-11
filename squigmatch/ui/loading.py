@@ -13,8 +13,24 @@ import threading
 import time
 
 from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, QVariantAnimation
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen
+from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PyQt6.QtWidgets import QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+def _glass() -> bool:
+    """Glass is on. Looked up late and guarded: this window opens before the rest of the UI is imported."""
+    try:
+        from . import style
+        return style.is_glass()
+    except Exception:
+        return False
+
+
+def _glass_ink(c: dict, a: float) -> QColor:
+    """The Glass track / ring colour: white on the dark window, INK-like on the light one, at alpha `a`."""
+    col = QColor(c["text"] if c is LIGHT else "#FFFFFF")
+    col.setAlphaF(a)
+    return col
+
 
 WIDTH, HEIGHT = 520, 450
 SPLASH_ICON = 256          # the splash icon's size in screen pixels (the exe is DPI-aware, so 1:1)
@@ -106,11 +122,23 @@ class _Bar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
+        if _glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        p.setBrush(_glass_ink(self.c, 0.25))
+        p.drawRoundedRect(QRectF(self.rect()), 2, 2)
+        p.setBrush(QColor(self.c["accent"]))
+        p.drawRoundedRect(QRectF(0, 0, self.width() * self._value, self.height()), 2, 2)
+
+    def _paint_current(self, p) -> None:
         p.setBrush(QColor(self.c["track"]))
         p.drawRoundedRect(QRectF(self.rect()), 2, 2)
         p.setBrush(QColor(self.c["accent"]))
         p.drawRoundedRect(QRectF(0, 0, self.width() * self._value, self.height()), 2, 2)
-        p.end()
 
 
 class _Mark(QWidget):
@@ -129,6 +157,45 @@ class _Mark(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if _glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """The bullet as a glass bead: the done tick on a translucent green bead with a rim, a ring with a dot
+        while running, a faint ring while waiting."""
+        centre = QPointF(8, 8)
+        if self.state == "done":
+            done = QColor(self.c["done"])
+            done.setAlphaF(0.80)
+            p.setPen(QPen(_glass_ink(self.c, 0.55), 1.0))
+            p.setBrush(done)
+            p.drawEllipse(centre, 6.8, 6.8)
+            pen = QPen(QColor("#FFFFFF"), 1.8)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.drawPolyline([QPointF(4.6, 8.2), QPointF(7.1, 10.6), QPointF(11.4, 5.6)])
+        elif self.state == "run":
+            halo = QColor(self.c["accent"])
+            halo.setAlphaF(0.28)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(halo)
+            p.drawEllipse(centre, 7.6, 7.6)
+            p.setPen(QPen(QColor(self.c["accent"]), 1.6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(centre, 6.0, 6.0)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(self.c["accent"]))
+            p.drawEllipse(centre, 3, 3)
+        else:
+            p.setPen(QPen(_glass_ink(self.c, 0.40), 1.2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(centre, 6.2, 6.2)
+
+    def _paint_current(self, p) -> None:
         centre = QPointF(8, 8)
         if self.state == "done":
             p.setPen(Qt.PenStyle.NoPen)
@@ -150,7 +217,6 @@ class _Mark(QWidget):
             p.setPen(QPen(QColor(self.c["text3"]), 1.2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(centre, 6.2, 6.2)
-        p.end()
 
 
 class LoadingWindow(QWidget):
@@ -243,9 +309,10 @@ class LoadingWindow(QWidget):
         card = max(0.0, min(1.0, t * 1.4))
         if card > 0:
             p.setOpacity(card)
-            p.setPen(QPen(QColor(c["edge"]), 1.0))
-            p.setBrush(QColor(c["bg"]))
-            p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), 18, 18)
+            if _glass():
+                self._paint_glass_card(p)
+            else:
+                self._paint_current_card(p)
             p.setOpacity(1.0)
         size = _lerp(self._start_icon_size(), ICON_END, t)
         cy = _lerp(HEIGHT / 2, ICON_END_TOP + ICON_END / 2, t)
@@ -263,6 +330,53 @@ class LoadingWindow(QWidget):
             p.setPen(QColor(c["text3"]))
             p.drawText(QRectF(0, base + 34, WIDTH, 20), Qt.AlignmentFlag.AlignCenter, self.version)
         p.end()
+
+    def _paint_current_card(self, p) -> None:
+        c = self.c
+        p.setPen(QPen(QColor(c["edge"]), 1.0))
+        p.setBrush(QColor(c["bg"]))
+        p.drawRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), 18, 18)
+
+    def _paint_glass_card(self, p) -> None:
+        """The card as a glass panel: the window colour with the soft backdrop blobs inside it (this window sits
+        on the desktop, not on a backdrop, so it carries its own), a glass edge and a bright top edge."""
+        from . import glass_spec, style
+        values = glass_spec.glass_values()
+        pal = style.palette(style.THEME_ID)
+        role = {"primary": "ACCENT", "secondary": "TEAL", "tertiary": "PINK"}
+        body = QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1)
+        r = float(values["radius_px"])
+        clip = QPainterPath()
+        clip.addRoundedRect(body, r, r)
+        p.save()
+        p.setClipPath(clip)
+        p.fillRect(body, QColor(self.c["bg"]))
+        p.setPen(Qt.PenStyle.NoPen)
+        reach = max(WIDTH, HEIGHT)
+        for name, fx, fy, fr in values["backdrop_blobs"]:
+            centre = QPointF(fx * WIDTH, fy * HEIGHT)
+            rad = fr * reach * 0.8
+            g = QRadialGradient(centre, rad)
+            tint = QColor(pal[role.get(name, "ACCENT")])
+            tint.setAlphaF(0.30)
+            g.setColorAt(0.0, tint)
+            tint.setAlpha(0)
+            g.setColorAt(1.0, tint)
+            p.setBrush(g)
+            p.drawEllipse(centre, rad, rad)
+        p.restore()
+        edge = _glass_ink(self.c, float(values["edge_alpha"]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(edge, 1.0))
+        p.drawRoundedRect(body, r, r)
+        top = QColor("#FFFFFF")
+        top.setAlphaF(float(values["top_highlight_alpha"]))
+        g = QLinearGradient(body.topLeft(), QPointF(body.left(), body.top() + 2 * r))
+        g.setColorAt(0.0, top)
+        top.setAlpha(0)
+        g.setColorAt(1.0, top)
+        p.setPen(QPen(QBrush(g), 1.0))
+        p.drawRoundedRect(body, r, r)
 
     def centre_on_screen(self) -> None:
         """The window's centre on the screen's centre: where the splash put the icon."""

@@ -477,6 +477,43 @@ class RaisedFrame(QFrame):
         return QRectF(self.PAD, self.TOP_INSET, self.width() - 2 * self.PAD,
                       self.height() - self.TOP_INSET - self.BOTTOM_INSET)
 
+    def _build_glass(self, dpr: float) -> QPixmap:
+        """The Glass panel: a faint soft shadow, then a frosted body (translucent CARD, glass edge, bright top
+        edge). An accent outline is kept as in Current. Cached like the Current pixmap."""
+        from . import glass_paint, glass_spec
+        values = glass_spec.glass_values()
+        w, h = self.width(), self.height()
+        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = self.body_rect()
+        r = self._radius
+        p.setPen(Qt.PenStyle.NoPen)
+        layers = 6
+        each = float(values["shadow_alpha"]) / layers * 0.5
+        for k in range(layers, 0, -1):
+            p.setBrush(alpha("#000000", each))
+            p.drawRoundedRect(body.translated(0, 3).adjusted(-k * 0.8, -k * 0.8, k * 0.8, k * 0.8), r + k * 0.8,
+                              r + k * 0.8)
+        # the shadow must not show through the translucent body: clear the body's area first
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        p.setBrush(Qt.GlobalColor.black)
+        p.drawRoundedRect(body, r, r)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        colours = {"CARD": style.CARD, "INK": style.INK}
+        glass_paint.paint_frosted(p, body, colours, values, r)
+        if self._accent:
+            edge = body.adjusted(0.5, 0.5, -0.5, -0.5)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(alpha(self._accent, 0.22), 5))
+            p.drawRoundedRect(edge, r, r)
+            p.setPen(QPen(QColor(self._accent), 1.6))
+            p.drawRoundedRect(edge, r, r)
+        p.end()
+        return pm
+
     def _build(self, dpr: float) -> QPixmap:
         w, h = self.width(), self.height()
         pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
@@ -527,9 +564,10 @@ class RaisedFrame(QFrame):
 
     def paintEvent(self, _event):
         dpr = self.devicePixelRatioF()
-        key = (self.width(), self.height(), dpr, style.THEME, self._accent)
+        glass = style.is_glass()
+        key = (self.width(), self.height(), dpr, style.THEME, self._accent) + ((True,) if glass else ())
         if key != self._cache_key:
-            self._cache = self._build(dpr)
+            self._cache = self._build_glass(dpr) if glass else self._build(dpr)
             self._cache_key = key
         p = QPainter(self)
         p.drawPixmap(0, 0, self._cache)
