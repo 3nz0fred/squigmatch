@@ -58,13 +58,19 @@ def test_composite():
 
 
 def test_safe_alpha_raises_until_readable():
-    a = gs.safe_panel_alpha("#FFFFFF", "#FFFFFF", ["#FFD6E6"], 0.14)
-    assert a >= 0.14
-    assert a == 0.85 or gs.contrast_ratio("#FFFFFF", gs.composite("#FFFFFF", a, "#FFD6E6")) >= 4.5
-    # dark text on a dark panel over a dark backdrop is raised too
-    b = gs.safe_panel_alpha("#101010", "#000000", ["#303030"], 0.14)
-    assert b > 0.14
-    assert b == 0.85 or gs.contrast_ratio("#101010", gs.composite("#000000", b, "#303030")) >= 4.5
+    # stops at the first 0.05 step that reaches 4.5:1 over the backdrop
+    a = gs.safe_panel_alpha("#FFFFFF", "#000000", ["#FFD6E6"], 0.14)
+    assert a == pytest.approx(0.49)
+    assert gs.contrast_ratio("#FFFFFF", gs.composite("#000000", a, "#FFD6E6")) >= 4.5
+    assert gs.contrast_ratio("#FFFFFF", gs.composite("#000000", 0.44, "#FFD6E6")) < 4.5
+    b = gs.safe_panel_alpha("#000000", "#FFFFFF", ["#202020"], 0.14)
+    assert b == pytest.approx(0.39)
+    assert gs.contrast_ratio("#000000", gs.composite("#FFFFFF", b, "#202020")) >= 4.5
+    assert gs.contrast_ratio("#000000", gs.composite("#FFFFFF", 0.34, "#202020")) < 4.5
+
+
+def test_safe_alpha_caps_when_never_readable():
+    assert gs.safe_panel_alpha("#FFFFFF", "#FFFFFF", ["#FFD6E6"], 0.14) == 0.85
 
 
 def test_safe_alpha_unchanged_when_already_readable():
