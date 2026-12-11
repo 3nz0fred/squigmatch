@@ -1,13 +1,5 @@
 package app.squigmatch.android.device
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.AlertDialogDefaults
-import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -47,6 +39,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +68,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,6 +92,12 @@ import app.squigmatch.android.EqDocument
 import app.squigmatch.android.ui.WriteSource
 import app.squigmatch.android.ui.availableSources
 import app.squigmatch.android.ui.effectiveSource
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassStrip
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.writeButtonLabel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -189,20 +191,21 @@ fun DeviceScreen(
 
     Scaffold(
         containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             GlassBar {
                 LargeFlexibleTopAppBar(
-                colors = glassBarColors(),
-                title = { Text("Device") },
-                subtitle = { Text("The EQ stored inside a DAC or dongle") },
-                actions = {
-                    IconButton(onClick = vm::refreshAndRead) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices and read every slot again")
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    colors = glassBarColors(),
+                    title = { Text("Device") },
+                    subtitle = { Text("The EQ stored inside a DAC or dongle") },
+                    actions = {
+                        IconButton(onClick = vm::refreshAndRead) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Look for devices and read every slot again")
+                        }
+                    },
+                    scrollBehavior = scroll,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -239,20 +242,22 @@ fun DeviceScreen(
             }
             if (ui.visible.isEmpty()) {
                 item(key = "none") {
-                    Column {
-                        Text(
-                            when {
-                                !ui.scanned -> "Looking for devices…"
-                                ui.devices.isNotEmpty() ->
-                                    "No DAC or dongle found. ${ui.devices.size} other USB device(s) are hidden; turn on \"Show all USB devices\" to list them."
-                                else -> "No device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here." +
-                                    if (ui.bluetooth) " Paired FiiO Bluetooth devices are listed too." else ""
-                            },
-                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (showAllShortcut(ui.scanned, ui.showAll, ui.visible.size)) {
-                            FilledTonalButton(onClick = { vm.setShowAll(true) }, modifier = Modifier.padding(top = 8.dp)) {
-                                Text("Show all USB devices")
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Column {
+                            Text(
+                                when {
+                                    !ui.scanned -> "Looking for devices…"
+                                    ui.devices.isNotEmpty() ->
+                                        "No DAC or dongle found. ${ui.devices.size} other USB device(s) are hidden; turn on \"Show all USB devices\" to list them."
+                                    else -> "No device found. Plug in a USB DAC or dongle (an OTG adapter may be needed) and it will appear here." +
+                                        if (ui.bluetooth) " Paired FiiO Bluetooth devices are listed too." else ""
+                                },
+                                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (showAllShortcut(ui.scanned, ui.showAll, ui.visible.size)) {
+                                FilledTonalButton(onClick = { vm.setShowAll(true) }, modifier = Modifier.padding(top = 8.dp)) {
+                                    Text("Show all USB devices")
+                                }
                             }
                         }
                     }
@@ -270,29 +275,33 @@ fun DeviceScreen(
                 }
             }
             item(key = "showall") {
-                Row(
-                    Modifier.fillMaxWidth().clickable { vm.setShowAll(!ui.showAll) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = ui.showAll, onCheckedChange = vm::setShowAll)
-                    Text("Show all USB devices", style = MaterialTheme.typography.bodyMedium)
+                GlassStrip(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setShowAll(!ui.showAll) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = ui.showAll, onCheckedChange = vm::setShowAll)
+                        Text("Show all USB devices", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
             item(key = "bluetooth") {
                 val toggleBluetooth: (Boolean) -> Unit = { on ->
                     if (on && vm.bluetoothNeedsPermission()) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else vm.setBluetooth(on)
                 }
-                Row(
-                    Modifier.fillMaxWidth().clickable { toggleBluetooth(!ui.bluetooth) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = ui.bluetooth, onCheckedChange = toggleBluetooth)
-                    Column {
-                        Text("Show Bluetooth devices", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Paired FiiO devices. Pair them in Android's Bluetooth settings first.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                GlassStrip(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { toggleBluetooth(!ui.bluetooth) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = ui.bluetooth, onCheckedChange = toggleBluetooth)
+                        Column {
+                            Text("Show Bluetooth devices", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Paired FiiO devices. Pair them in Android's Bluetooth settings first.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -331,7 +340,8 @@ fun DeviceScreen(
         when (a) {
             is DeviceAsk.Reset -> {
                 val name = info?.let { slotLabelOf(it, ui.names, a.slot) } ?: "this slot"
-                AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+                AlertDialog(
+                    containerColor = glassTint(AlertDialogDefaults.containerColor),
                     onDismissRequest = vm::dismissAsk,
                     title = { Text("Reset $name to flat?") },
                     text = { Text("$name will hold a flat EQ (no boost or cut). Its current EQ is backed up first, and Undo puts it back.") },
@@ -339,7 +349,8 @@ fun DeviceScreen(
                     dismissButton = { TextButton(onClick = vm::dismissAsk) { Text("Cancel") } },
                 )
             }
-            DeviceAsk.Restore -> AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+            DeviceAsk.Restore -> AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = vm::dismissAsk,
                 title = { Text("Restore backup?") },
                 text = { Text("Write the last backup of $model back to the slot it came from?") },
@@ -356,7 +367,8 @@ fun DeviceScreen(
             renaming = null
         } else {
             var text by remember(id) { mutableStateOf(ui.names[id].orEmpty()) }
-            AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+            AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { renaming = null },
                 title = { Text("Rename slot") },
                 text = {
@@ -378,7 +390,8 @@ fun DeviceScreen(
     }
 
     pendingEditor?.let { (doc, model) ->
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { pendingEditor = null },
             title = { Text("Open in the EQ editor?") },
             text = { Text(editorDropNote(doc.warnings).orEmpty()) },
@@ -553,7 +566,9 @@ private fun DeviceHeader(
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                    DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(
+                        containerColor = glassTint(MenuDefaults.containerColor),
+                        expanded = menu, onDismissRequest = { menu = false }) {
                         val canWrite = !working && target != null
                         val shown = ui.shownSlot ?: ui.activeSlot
                         val eq = shown?.let { eqOf(ui, it)?.first }
@@ -819,7 +834,9 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
                         OutlinedButton(onClick = { open = true }, enabled = !ui.working && row.choices.size > 1) {
                             Text(row.choices[row.selected].label)
                         }
-                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenu(
+                            containerColor = glassTint(MenuDefaults.containerColor),
+                            expanded = open, onDismissRequest = { open = false }) {
                             row.choices.forEachIndexed { i, c ->
                                 DropdownMenuItem(
                                     text = { Text(c.label) }, enabled = i != row.selected,
@@ -839,7 +856,10 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
 @Composable
 private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -864,7 +884,10 @@ private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare
 @Composable
 private fun OutcomeSheet(o: DeviceOutcome, onDismiss: () -> Unit) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

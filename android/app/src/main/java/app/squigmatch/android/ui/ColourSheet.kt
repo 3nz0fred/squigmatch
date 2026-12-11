@@ -1,7 +1,5 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,11 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.chart.CHART_SERIES
 import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.android.ui.theme.glassTint
 import kotlin.random.Random
 
 /** Ten preset curve colours: Material-style hues, in colour-wheel order. */
@@ -81,7 +82,10 @@ fun CurveColourSheet(
     onDismiss: () -> Unit,
 ) {
     // Opens at full height, so Random and Reset (in the header) are always in view.
-    ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)
                 .verticalScroll(rememberScrollState()),

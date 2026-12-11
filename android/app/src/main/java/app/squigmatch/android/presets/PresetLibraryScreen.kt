@@ -1,11 +1,5 @@
 package app.squigmatch.android.presets
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import app.squigmatch.android.ui.theme.GlassClickSurface
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -51,6 +45,7 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -60,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +83,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.ExportedFile
 import app.squigmatch.android.OnlineResultDto
 import app.squigmatch.android.PresetDto
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassClickSurface
+import app.squigmatch.android.ui.theme.GlassStrip
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,36 +167,39 @@ fun PresetLibraryScreen(
 
     Scaffold(
         containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             GlassBar {
                 LargeFlexibleTopAppBar(
-                colors = glassBarColors(),
-                title = { Text("Presets") },
-                subtitle = { Text("${ui.library.size} in My Library") },
-                actions = {
-                    IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Import presets")
-                    }
-                    Box {
-                        IconButton(onClick = { exportMenu = true }) {
-                            Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
+                    colors = glassBarColors(),
+                    title = { Text("Presets") },
+                    subtitle = { Text("${ui.library.size} in My Library") },
+                    actions = {
+                        IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Import presets")
                         }
-                        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
-                            listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        exportMenu = false
-                                        scope.launch { vm.exportLibrary(which)?.let { pendingExport = it; saver.launch(it.name) } }
-                                    },
-                                )
+                        Box {
+                            IconButton(onClick = { exportMenu = true }) {
+                                Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
+                            }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                                listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            exportMenu = false
+                                            scope.launch { vm.exportLibrary(which)?.let { pendingExport = it; saver.launch(it.name) } }
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    },
+                    scrollBehavior = scroll,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -268,15 +273,17 @@ fun PresetLibraryScreen(
 
             if (ui.loading) {
                 item(key = "loading") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            LoadingIndicator(Modifier.size(28.dp))
-                            Text(
-                                ui.progress.ifBlank { "Searching…" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LoadingIndicator(Modifier.size(28.dp))
+                                Text(
+                                    ui.progress.ifBlank { "Searching…" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -446,12 +453,14 @@ private fun SourceBadge(source: String) {
 
 @Composable
 private fun EmptyNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-    )
+    GlassStrip(Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        )
+    }
 }
 
 /** The credit line for the two online sources, with links to each project. */
@@ -466,12 +475,14 @@ private fun CreditsNote() {
         withLink(LinkAnnotation.Url(OPRA_URL, linkStyle)) { append("OPRA") }
         append(" (CC BY-SA 4.0)")
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-    )
+    GlassStrip(Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+    }
 }
 
 /** "author · details", skipping whichever is blank. */

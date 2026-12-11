@@ -1,7 +1,5 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -26,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +41,7 @@ import app.squigmatch.android.CurveEntry
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
+import app.squigmatch.android.ui.theme.glassTint
 
 /**
  * "Use a target curve instead of a target IEM": one button that names the current curve, and a sheet with the
@@ -68,7 +69,10 @@ fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, mo
     }
     if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(containerColor = glassTint(BottomSheetDefaults.ContainerColor), onDismissRequest = { open = false }, sheetState = sheet) {
+        ModalBottomSheet(
+            containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+            contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+            onDismissRequest = { open = false }, sheetState = sheet) {
             CurveList(state.targetCurves, state.curvesLoading, onRetry = { vm.loadTargetCurves(force = true) }, onPick = { vm.pickCurve(it); open = false })
         }
     }

@@ -1,9 +1,8 @@
 package app.squigmatch.android.eq
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -41,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -81,6 +78,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Surface
+import app.squigmatch.android.ui.theme.glassTint
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -517,7 +515,9 @@ fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewMo
                         tint = if (band.enabled) scheme.onSurface else colour,
                     )
                 }
-                DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(
+                    containerColor = glassTint(MenuDefaults.containerColor),
+                    expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text(if (band.enabled) "Bypass band" else "Turn band on") },
                         leadingIcon = { Icon(Icons.Rounded.PowerSettingsNew, null, tint = colour) },
@@ -564,7 +564,9 @@ private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (St
                 Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
-        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            containerColor = glassTint(MenuDefaults.containerColor),
+            expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(text = { Text(shapeName(t)) }, onClick = { onSelect(t); open = false })
             }
@@ -587,7 +589,9 @@ fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String
             shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
-        DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            containerColor = glassTint(MenuDefaults.containerColor),
+            expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(
                     text = { Text(shapeName(t)) },

@@ -1,10 +1,5 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -30,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -53,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +73,10 @@ import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.device.catalogueLine
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.update.UpdateCheck
 import app.squigmatch.android.update.Updater
 
@@ -122,19 +123,20 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             GlassBar {
                 LargeFlexibleTopAppBar(
-                colors = glassBarColors(),
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    colors = glassBarColors(),
+                    title = { Text("Settings") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    scrollBehavior = scroll,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -181,7 +183,8 @@ fun SettingsScreen(
         )
     }
     deleting?.let { profile ->
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${profile.name}\"?") },
             text = { Text("This can't be undone.") },
@@ -192,7 +195,8 @@ fun SettingsScreen(
         )
     }
     if (state.needsInstallPermission) {
-        AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+        AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = vm::cancelInstallPermission,
             title = { Text("Allow installs") },
             text = {
@@ -493,7 +497,8 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

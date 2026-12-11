@@ -1,8 +1,5 @@
 package app.squigmatch.android.eq
 
-import androidx.compose.material3.MenuDefaults
-import app.squigmatch.android.ui.theme.glassTint
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +19,13 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import app.squigmatch.android.ui.theme.glassTint
 
 /** The band colours (ARGB, band order) of the editor's chosen scheme; empty outside the editor. */
 val LocalBandColours = compositionLocalOf<List<Long>> { emptyList() }
@@ -101,7 +101,9 @@ fun ColourSchemePicker(
                 Text(colours.scheme, Modifier.weight(1f))
                 GradientStrip(colours.stops(), Modifier.width(56.dp))
             }
-            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = open, onDismissRequest = { open = false }) {
                 colours.names.forEach { name ->
                     DropdownMenuItem(
                         text = {
@@ -123,7 +125,9 @@ fun ColourSchemePicker(
         IconButton(onClick = onRandomise) { Icon(Icons.Rounded.Casino, contentDescription = "Randomise colours") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Colour scheme options") }
-            DropdownMenu(containerColor = glassTint(MenuDefaults.containerColor), expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Randomise colours") }, onClick = { menu = false; onRandomise() })
                 DropdownMenuItem(text = { Text("Custom colours…") }, onClick = { menu = false; editing = true })
                 DropdownMenuItem(text = { Text("Save colours…") }, onClick = { menu = false; saving = true })
@@ -157,7 +161,8 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
     var stops by rememberSaveable { mutableStateOf(start.joinToString(",")) }
     val list = stops.split(",")
     val valid = list.size in MIN_STOPS..MAX_STOPS && list.all { Regex("^#[0-9A-Fa-f]{6}$").matches(it.trim()) }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Custom band colours") },
         text = {
@@ -203,7 +208,8 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
 @Composable
 private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(containerColor = glassTint(AlertDialogDefaults.containerColor), 
+    AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Save colours") },
         text = {
