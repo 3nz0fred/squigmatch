@@ -21,6 +21,11 @@ _ROLE_COLOUR = {"primary": "ACCENT", "secondary": "TEAL", "tertiary": "PINK"}
 _KEYS = ("ACCENT", "TEAL", "PINK", "BG")
 
 
+def blob_colour_key(role: str) -> str:
+    """The palette key a backdrop blob role maps to (unknown roles use ACCENT)."""
+    return _ROLE_COLOUR.get(role, "ACCENT")
+
+
 def _key(w: int, h: int, colours: dict, values: dict) -> tuple:
     return (w, h, tuple(colours[k] for k in _KEYS), values["blur_px"])
 _MARK = "_glass_backdrop"

@@ -19,7 +19,7 @@ from squigmatch.ui import glass_paint
 from squigmatch.ui.band_colours import RampPreview, Swatch
 from squigmatch.ui.device_tab import SlotThumb
 from squigmatch.ui.eq_editor import Badge, EqGraph, Knob
-from squigmatch.ui.loading import LoadingWindow, _Bar, _Mark, DARK
+from squigmatch.ui.loading import DARK, STEPS, LoadingWindow, _Bar, _Mark, peek_style
 from squigmatch.ui.widgets import GrabSlider, RaisedFrame, Switch
 
 app = QApplication.instance() or QApplication([])
@@ -104,7 +104,7 @@ def _thumb(with_curve):
 
 
 def _bar():
-    b = _Bar(DARK)
+    b = _Bar(DARK, style.is_glass())
     b._timer.stop()
     b._value = b._target = 0.6
     b.resize(300, 4)
@@ -113,14 +113,14 @@ def _bar():
 
 def _mark(state):
     def make():
-        m = _Mark(DARK)
+        m = _Mark(DARK, style.is_glass())
         m.set_state(state)
         return m
     return make
 
 
 def _loading():
-    w = LoadingWindow("9.9.9", "dark")
+    w = LoadingWindow("9.9.9", "dark", "glass" if style.is_glass() else "current")
     w._set_t(1.0)                       # the finished card: no glide, no fades in flight
     w.bar._timer.stop()
     w.bar._value = w.bar._target = 0.5
@@ -264,6 +264,58 @@ class PlotAreaTests(_Styled):
         self.assertEqual(glass_paint.plot_background(), style.CARD)
         style.set_style("glass")
         self.assertGreaterEqual(glass_paint.plot_background().alphaF(), 0.80 - 1e-6)
+
+
+class LoadingStartupTests(_Styled):
+    """At real start-up the loading window opens before the style is applied (MainWindow does that later), so it
+    must decide Glass and the theme's colours from what it was given, never from the style module."""
+
+    def _frozen(self, theme, style_name):
+        w = LoadingWindow("9.9.9", theme, style_name)
+        w._set_t(1.0)
+        w.bar._timer.stop()
+        w.bar._value = w.bar._target = 0.5
+        for i, (key, _t) in enumerate(STEPS):
+            _row, mark, _lbl, fx = w.rows[key]
+            fx.setOpacity(1.0)
+            mark.set_state("done" if i < 3 else "run" if i == 3 else "wait")
+        w.show()
+        app.processEvents()
+        img = w.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        w.close()
+        w.deleteLater()
+        return img
+
+    def test_peek_style(self):
+        import tempfile
+        home = Path(tempfile.mkdtemp(prefix="sm-peek-"))
+        old = os.environ.get("SQUIGMATCH_HOME")
+        os.environ["SQUIGMATCH_HOME"] = str(home)
+        try:
+            self.assertEqual(peek_style(), "current")                        # no file
+            for text, want in (('{"style": "glass"}', "glass"), ('{"style": "x"}', "current"), ("not json", "current"),
+                               ("[]", "current")):
+                (home / "ui.json").write_text(text, encoding="utf-8")
+                self.assertEqual(peek_style(), want, text)
+        finally:
+            if old is None:
+                os.environ.pop("SQUIGMATCH_HOME", None)
+            else:
+                os.environ["SQUIGMATCH_HOME"] = old
+
+    def test_glass_loader_follows_its_arguments_not_the_active_style(self):
+        style.set_theme("dark")
+        style.set_style("current")                  # as at real start-up: nothing applied yet
+        cur = self._frozen("light", "current")
+        gl_light = self._frozen("light", "glass")
+        gl_black = self._frozen("black", "glass")
+        self.assertNotEqual(cur, gl_light)          # Glass was chosen from the argument alone
+        self.assertNotEqual(gl_light, gl_black)     # and the peeked theme's palette tints it
+        for later in ("glass", "current"):          # the main window applying a style later changes nothing
+            style.set_style(later)
+            style.set_theme("black" if later == "glass" else "dark")
+            self.assertEqual(self._frozen("light", "glass"), gl_light)
+            self.assertEqual(self._frozen("light", "current"), cur)
 
 
 if __name__ == "__main__":
