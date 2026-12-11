@@ -188,10 +188,6 @@ fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double 
     if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
-/** The alpha behind a chart's plot area in Glass: at least plot_alpha_min, and never below the panel alpha. */
-fun glassPlotAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double =
-    max(v.plotAlphaMin, glassPanelAlpha(scheme, dark, v))
-
 /**
  * A small frosted backing for text that sits straight on the window (the PC app's strips). Current: just [content]
  * (the call site keeps its own modifiers on the content). Glass: [content] on a 6 dp rounded fill of the panel colour.
@@ -209,16 +205,27 @@ fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** A chart drawn straight on the window gets this behind its plot in Glass; Current: [this] unchanged. */
+/** The alpha of the window-coloured pill behind a status label: each colour reads at least min(4.5, its contrast on the plain window) over every blob. */
+fun glassStatusPillAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double = statusPillAlpha(
+    listOf(scheme.error, scheme.tertiary).map { it.toArgb() }, scheme.background.toArgb(),
+    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
+)
+
+/**
+ * A pill behind a status label (an error or warning) that sits on the window. Current: just [content]. Glass: [content]
+ * on a 6 dp rounded fill of the window colour (not the panel colour), as the PC app's status pill.
+ */
 @Composable
-fun Modifier.glassPlotBackground(): Modifier {
+fun GlassStatusPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val style = LocalStyle.current
     val v = style.glass
-    if (!style.isGlass || v == null) return this
+    if (!style.isGlass || v == null) { content(); return }
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
-    val alpha = remember(scheme, dark) { glassPlotAlpha(scheme, dark, v).toFloat() }
-    return background(scheme.surfaceContainerLow.copy(alpha = alpha))
+    val alpha = remember(scheme, dark) { glassStatusPillAlpha(scheme, dark, v).toFloat() }
+    Box(modifier.background(scheme.background.copy(alpha = alpha), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        content()
+    }
 }
 
 private val LocalHaze = compositionLocalOf<HazeState?> { null }
