@@ -59,7 +59,7 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     from .. import __version__
     from . import loading
 
-    loader = loading.LoadingWindow(__version__, loading.peek_theme())
+    loader = loading.LoadingWindow(__version__, loading.peek_theme(), loading.peek_style())
     loader.centre_on_screen()
     loader.show()
     loader.pump(40)

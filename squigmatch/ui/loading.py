@@ -16,15 +16,6 @@ from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, 
 from PyQt6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PyQt6.QtWidgets import QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-def _glass() -> bool:
-    """Glass is on. Looked up late and guarded: this window opens before the rest of the UI is imported."""
-    try:
-        from . import style
-        return style.is_glass()
-    except Exception:
-        return False
-
-
 def _glass_ink(c: dict, a: float) -> QColor:
     """The Glass track / ring colour: white on the dark window, INK-like on the light one, at alpha `a`."""
     col = QColor(c["text"] if c is LIGHT else "#FFFFFF")
@@ -50,6 +41,21 @@ DARK = {"bg": "#1C1C1E", "edge": "#38383A", "text": "#F5F5F7", "text2": "#AEAEB2
 LIGHT = {"bg": "#FFFFFF", "edge": "#D1D1D6", "text": "#1D1D1F", "text2": "#6E6E73", "text3": "#8E8E93",
          "track": "#E5E5EA", "accent": "#007AFF", "done": "#34C759"}
 _FONT = "font-family: 'Segoe UI'; background: transparent;"
+
+
+def peek_style() -> str:
+    """The saved style ("current" or "glass"), read straight from ui.json like peek_theme. Anything unreadable or
+    unknown is "current". The loading window decides once, from this, and never asks the style module later (the
+    style is only applied when the main window is built, after this window has played its intro)."""
+    import json
+    import os
+    from pathlib import Path
+    home = Path(os.environ.get("SQUIGMATCH_HOME", Path.home() / ".squigmatch"))
+    try:
+        value = json.loads((home / "ui.json").read_text(encoding="utf-8")).get("style")
+    except (OSError, ValueError, AttributeError):
+        return "current"
+    return "glass" if value == "glass" else "current"
 
 
 def peek_theme() -> str | None:
@@ -97,9 +103,10 @@ def _lerp(a: float, b: float, t: float) -> float:
 class _Bar(QWidget):
     """A thin progress bar that eases towards its value."""
 
-    def __init__(self, c: dict, parent=None):
+    def __init__(self, c: dict, glass: bool = False, parent=None):
         super().__init__(parent)
         self.c = c
+        self.glass = glass
         self._value = 0.0
         self._target = 0.0
         self.setFixedHeight(4)
@@ -122,7 +129,7 @@ class _Bar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        if _glass():
+        if self.glass:
             self._paint_glass(p)
         else:
             self._paint_current(p)
@@ -144,9 +151,10 @@ class _Bar(QWidget):
 class _Mark(QWidget):
     """The checklist bullet: a hollow ring while waiting, an accent dot while running, a tick when done."""
 
-    def __init__(self, c: dict, parent=None):
+    def __init__(self, c: dict, glass: bool = False, parent=None):
         super().__init__(parent)
         self.c = c
+        self.glass = glass
         self.state = "wait"
         self.setFixedSize(16, 16)
 
@@ -157,7 +165,7 @@ class _Mark(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if _glass():
+        if self.glass:
             self._paint_glass(p)
         else:
             self._paint_current(p)
@@ -226,13 +234,22 @@ class LoadingWindow(QWidget):
     begin(key) marks a step as running (its line fades in), done(key) ticks it. Work that would hold the thread
     (the big imports) goes through run(fn), which runs it on a worker thread while the window keeps animating."""
 
-    def __init__(self, version: str, theme: str | None = None):
+    def __init__(self, version: str, theme: str | None = None, style_name: str = "current"):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.SplashScreen)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(WIDTH, HEIGHT)
         self.setWindowTitle("SquigMatch")
         self.c = _colours(theme)
+        # Glass is decided here, once, from the peeked style and theme; the window never asks the style module later
+        self._glass_values = None
+        self._palette = None
+        if style_name == "glass":
+            from . import glass_spec, style
+            self._glass_values = glass_spec.glass_values()
+            if self._glass_values is not None:
+                self._palette = style.palette(theme if theme in style.THEMES else style.DEFAULT_THEME)
+        glass = self._glass_values is not None
         self.version = version
         self._anims: list = []
         self._t = 0.0                      # intro progress: 0 = just the splash icon, 1 = the full card
@@ -242,7 +259,7 @@ class LoadingWindow(QWidget):
         v = QVBoxLayout(self.content)
         v.setContentsMargins(36, 0, 36, 0)
         v.setSpacing(0)
-        self.bar = _Bar(self.c, self.content)
+        self.bar = _Bar(self.c, glass, self.content)
         v.addWidget(self.bar)
         v.addSpacing(12)
         self.status = QLabel("Starting…", self.content)
@@ -255,7 +272,7 @@ class LoadingWindow(QWidget):
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 3, 0, 3)
             h.setSpacing(10)
-            mark = _Mark(self.c, row)
+            mark = _Mark(self.c, glass, row)
             h.addWidget(mark)
             lbl = QLabel(text, row)
             lbl.setStyleSheet(f"color: {self.c['text3']}; font-size: 9.5pt; {_FONT}")
@@ -309,7 +326,7 @@ class LoadingWindow(QWidget):
         card = max(0.0, min(1.0, t * 1.4))
         if card > 0:
             p.setOpacity(card)
-            if _glass():
+            if self._glass_values is not None:
                 self._paint_glass_card(p)
             else:
                 self._paint_current_card(p)
@@ -340,10 +357,8 @@ class LoadingWindow(QWidget):
     def _paint_glass_card(self, p) -> None:
         """The card as a glass panel: the window colour with the soft backdrop blobs inside it (this window sits
         on the desktop, not on a backdrop, so it carries its own), a glass edge and a bright top edge."""
-        from . import glass_spec, style
-        values = glass_spec.glass_values()
-        pal = style.palette(style.THEME_ID)
-        role = {"primary": "ACCENT", "secondary": "TEAL", "tertiary": "PINK"}
+        from . import glass_paint
+        values, pal = self._glass_values, self._palette
         body = QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1)
         r = float(values["radius_px"])
         clip = QPainterPath()
@@ -357,7 +372,7 @@ class LoadingWindow(QWidget):
             centre = QPointF(fx * WIDTH, fy * HEIGHT)
             rad = fr * reach * 0.8
             g = QRadialGradient(centre, rad)
-            tint = QColor(pal[role.get(name, "ACCENT")])
+            tint = QColor(pal[glass_paint.blob_colour_key(name)])
             tint.setAlphaF(0.30)
             g.setColorAt(0.0, tint)
             tint.setAlpha(0)
