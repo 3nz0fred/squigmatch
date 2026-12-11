@@ -72,6 +72,37 @@ def peek_theme() -> str | None:
     return theme if isinstance(theme, str) else None
 
 
+def peek_colour_theme() -> tuple[str, dict] | None:
+    """The saved colour theme ("theme_id" in ui.json) as (family, Windows palette), built the way
+    ui_settings.active_theme() builds it but from the raw files: themes.py and style.py are Qt-free and light,
+    whereas ui_settings would load squig and scipy. None when there is no colour theme (none chosen, the legacy
+    Default, an unknown id) or anything cannot be read: the loader then uses the plain family palette."""
+    import json
+    import os
+    from pathlib import Path
+    try:
+        from . import style, themes
+        home = Path(os.environ.get("SQUIGMATCH_HOME", Path.home() / ".squigmatch"))
+        data = json.loads((home / "ui.json").read_text(encoding="utf-8"))
+        theme_id = data.get("theme_id")
+        if not isinstance(theme_id, str) or not theme_id:
+            return None
+        family = data.get("theme") if data.get("theme") in style.THEMES else style.DEFAULT_THEME
+        if theme_id.startswith("custom:"):
+            name = theme_id[len("custom:"):]
+            custom = data.get("custom_themes")
+            item = custom.get(name) if isinstance(custom, dict) else None
+            spec = themes.clean_spec(dict(item, name=name)) if isinstance(item, dict) else None
+        else:
+            spec = next((p for p in themes.load_presets() if p["id"] == theme_id), None)
+        if spec is None or spec.get("legacy"):
+            return None
+        drawn = themes.resolve_family(spec, family)
+        return drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn])
+    except Exception:  # noqa: BLE001 - the loader must never fail on a damaged settings file
+        return None
+
+
 def _colours(theme: str | None) -> dict:
     return LIGHT if theme == "light" else DARK
 
@@ -234,13 +265,15 @@ class LoadingWindow(QWidget):
     begin(key) marks a step as running (its line fades in), done(key) ticks it. Work that would hold the thread
     (the big imports) goes through run(fn), which runs it on a worker thread while the window keeps animating."""
 
-    def __init__(self, version: str, theme: str | None = None, style_name: str = "current"):
+    def __init__(self, version: str, theme: str | None = None, style_name: str = "current",
+                 colour_theme: tuple[str, dict] | None = None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.SplashScreen)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(WIDTH, HEIGHT)
         self.setWindowTitle("SquigMatch")
-        self.c = _colours(theme)
+        # colour_theme = peek_colour_theme(): (family, palette) of the saved colour theme; its family picks the card
+        self.c = _colours(colour_theme[0] if colour_theme else theme)
         # Glass is decided here, once, from the peeked style and theme; the window never asks the style module later
         self._glass_values = None
         self._palette = None
@@ -248,7 +281,8 @@ class LoadingWindow(QWidget):
             from . import glass_spec, style
             self._glass_values = glass_spec.glass_values()
             if self._glass_values is not None:
-                self._palette = style.palette(theme if theme in style.THEMES else style.DEFAULT_THEME)
+                self._palette = colour_theme[1] if colour_theme else style.palette(
+                    theme if theme in style.THEMES else style.DEFAULT_THEME)
         glass = self._glass_values is not None
         self.version = version
         self._anims: list = []

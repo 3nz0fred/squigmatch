@@ -54,6 +54,43 @@ class LoadingWindowTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_loader_follows_the_saved_colour_theme(self):
+        self._check("""
+            home = os.environ["SQUIGMATCH_HOME"]
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication(sys.argv)
+            from squigmatch.ui import loading, themes, glass_paint
+            ocean = next(p for p in themes.load_presets() if p["id"] == "ocean")
+            def save(data):
+                with open(os.path.join(home, "ui.json"), "w") as f:
+                    json.dump(data, f)
+            def blob(w):
+                return w._palette[glass_paint.blob_colour_key("primary")]
+            def build():
+                return loading.LoadingWindow("1", loading.peek_theme(), loading.peek_style(),
+                                             loading.peek_colour_theme())
+            from squigmatch.ui import style
+            save({"theme": "dark", "theme_id": "ocean", "style": "glass"})
+            w = build()
+            want = themes.to_windows_palette(ocean, themes.resolve_family(ocean, "dark"), style.PALETTES["dark"])["ACCENT"]
+            assert blob(w) == want != style.PALETTES["dark"]["ACCENT"], (blob(w), want)
+            assert w.c is loading.DARK
+            save({"theme": "light", "theme_id": "ocean", "style": "glass"})
+            w = build()
+            assert w.c is loading.LIGHT, "a light colour theme gets the light card"
+            assert blob(w) == themes.to_windows_palette(ocean, "light", style.PALETTES["light"])["ACCENT"]
+            # a custom theme, and every kind of damage, fall back without raising
+            save({"theme": "dark", "theme_id": "custom:Mine", "style": "glass",
+                  "custom_themes": {"Mine": {"seed": "#CC3300"}}})
+            assert blob(build()) != style.PALETTES["dark"]["ACCENT"]
+            for bad in ({"theme_id": "nope"}, {"theme_id": 7}, {"theme_id": "custom:x", "custom_themes": []},
+                        {"theme_id": "default"}):
+                save(dict(bad, theme="dark", style="glass"))
+                assert blob(build()) == style.PALETTES["dark"]["ACCENT"], bad
+            assert "scipy" not in sys.modules and "squigmatch.squig" not in sys.modules
+            print("OK")
+        """)
+
     def test_splash_image_size(self):
         self._check("""
             from PyQt6.QtGui import QGuiApplication
