@@ -64,6 +64,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
         style.apply(QApplication.instance(), ui_settings.active_theme(), ui_settings.load_style())   # before any widget is built
+        from . import glass_paint
+        glass_paint.install_app_backdrops(QApplication.instance())   # Glass: a painted backdrop behind every window
+        glass_paint.install_backdrop(self)
         progress("settings")
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs

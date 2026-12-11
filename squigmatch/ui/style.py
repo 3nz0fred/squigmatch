@@ -262,7 +262,7 @@ def glass_panel_alpha_for(p: dict) -> float:
     Light vs dark is the theme's own family (never computed from the colours)."""
     from . import glass_spec
     glass = _glass_values()
-    light = p["INK"] == "#000000"      # INK is black on the light family and white on dark / true black, by design
+    light = THEME == "light"           # the theme's family, never computed from colours
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
     return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p), start)
 
@@ -275,7 +275,8 @@ def glass_panel_alpha() -> float:
 def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     """The current style sheet with frosted (translucent) panels, a glass edge and larger corners."""
     r = int(g["radius_px"])
-    edge = rgba("#FFFFFF", g["edge_alpha"])
+    edge_colour = c.INK if THEME == "light" else "#FFFFFF"      # white edge on the dark family, INK on the light one
+    edge = rgba(edge_colour, g["edge_alpha"])
     top = rgba("#FFFFFF", g["top_highlight_alpha"])
     panel, fill = rgba(c.CARD, a), rgba(c.FILL, a)
     swaps = [
