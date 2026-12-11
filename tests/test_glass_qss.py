@@ -41,6 +41,14 @@ class GlassQssTests(_RestoreTheme):
             win = next(l for l in qss.splitlines() if l.startswith("QMainWindow > QWidget"))
             self.assertIn("background: transparent", win)
 
+    def test_edge_colour_follows_family(self):
+        for t, want in (("dark", "#FFFFFF"), ("black", "#FFFFFF"), ("light", style.palette("light")["INK"])):
+            style.set_theme(t)
+            qss = style.stylesheet(style.palette(t), "glass")
+            card = next(l for l in qss.splitlines() if l.startswith("QFrame#card"))
+            edge = style.rgba(want, glass_spec.glass_values()["edge_alpha"])
+            self.assertIn(f"border: 1px solid {edge}", card, t)
+
     def test_glass_falls_back_when_values_missing(self):
         real = glass_spec.glass_values
         glass_spec.glass_values = lambda: None
