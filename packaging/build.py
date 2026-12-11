@@ -127,6 +127,8 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
         cmd += ["--exclude-module", m]
     # the notices (Qt, PyQt6 etc.) travel inside the exe, next to the unpacked libraries
     cmd += ["--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}{os.pathsep}."]
+    # themes.json / styles.json sit beside the code (squigmatch/data) and are read by path at run time
+    cmd += ["--add-data", f"{ROOT / 'squigmatch' / 'data'}{os.pathsep}squigmatch/data"]
     cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
     cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
     # Bluetooth device EQ (Windows): bleak and the winrt projections are imported lazily, and the winrt packages

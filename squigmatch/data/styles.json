@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "styles": {
+    "current": {},
+    "glass": {
+      "panel_alpha_dark": 0.14,
+      "panel_alpha_light": 0.55,
+      "blur_px": 18,
+      "radius_px": 18,
+      "edge_alpha": 0.35,
+      "top_highlight_alpha": 0.45,
+      "shadow_alpha": 0.25,
+      "shadow_blur_px": 24,
+      "backdrop_blobs": [["primary", 0.15, 0.20, 0.45], ["secondary", 0.85, 0.30, 0.45], ["tertiary", 0.50, 0.95, 0.55]],
+      "knob": {"track_alpha": 0.25, "arc_width_px": 7, "cap_top_alpha": 0.55, "cap_bottom_alpha": 0.12},
+      "ball": {"fill_alpha": 0.55, "rim_px": 1.5, "highlight_alpha": 0.6}
+    }
+  }
+}
