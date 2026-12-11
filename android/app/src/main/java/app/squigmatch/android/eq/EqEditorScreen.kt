@@ -1,6 +1,7 @@
 package app.squigmatch.android.eq
 
 import android.content.ClipData
+import app.squigmatch.android.ui.StyledSlider
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -79,7 +80,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -648,7 +648,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
     val over = max(0.0, curvePeak + eq.preamp)
     EqCard(title = "Preamp") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Slider(
+            StyledSlider(
                 value = eq.preamp.coerceIn(PREAMP_MIN, 0.0).toFloat(),
                 onValueChange = { v -> vm.beginEdit(); vm.setPreamp(v.toDouble()) },
                 onValueChangeFinished = { vm.endEdit() },

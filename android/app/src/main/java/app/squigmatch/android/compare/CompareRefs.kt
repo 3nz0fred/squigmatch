@@ -1,6 +1,7 @@
 package app.squigmatch.android.compare
 
 import androidx.compose.foundation.background
+import app.squigmatch.android.ui.StyledSlider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
@@ -128,7 +128,7 @@ fun TiltPanel(state: CmpState, onChange: (key: String, value: Double) -> Unit, o
                 var dragging by remember(f.key) { mutableStateOf<Float?>(null) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.title, Modifier.weight(0.28f), style = MaterialTheme.typography.bodyMedium)
-                    Slider(
+                    StyledSlider(
                         value = (dragging ?: committed.toFloat()).coerceIn(range[0].toFloat(), range[1].toFloat()),
                         onValueChange = { dragging = it },
                         onValueChangeFinished = {

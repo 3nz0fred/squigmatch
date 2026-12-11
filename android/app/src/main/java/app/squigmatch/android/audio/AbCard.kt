@@ -1,6 +1,8 @@
 package app.squigmatch.android.audio
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import app.squigmatch.android.ui.StyledSwitch
+import app.squigmatch.android.ui.StyledSlider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,12 +140,12 @@ fun AbCard(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = ui.loudnessMatch, onCheckedChange = AbPlayer::setLoudnessMatch)
+                StyledSwitch(checked = ui.loudnessMatch, onCheckedChange = AbPlayer::setLoudnessMatch)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Level", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 12.dp))
-                Slider(
+                StyledSlider(
                     value = ui.levelDb, onValueChange = AbPlayer::setLevelDb, valueRange = -40f..0f,
                     modifier = Modifier.weight(1f),
                 )

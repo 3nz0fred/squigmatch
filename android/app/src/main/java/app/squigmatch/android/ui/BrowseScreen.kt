@@ -28,7 +28,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -144,7 +143,7 @@ fun BrowseScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Only models with variants", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(checked = filters.variantsOnly, onCheckedChange = { filters = filters.copy(variantsOnly = it) })
+                        StyledSwitch(checked = filters.variantsOnly, onCheckedChange = { filters = filters.copy(variantsOnly = it) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         DropdownField(
