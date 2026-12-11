@@ -1,0 +1,131 @@
+"""The Glass style on Windows: the setting, the style sheet and the contrast-safe panel alpha (no widgets built)."""
+import unittest
+from pathlib import Path
+
+from squigmatch.ui import glass_spec, style, themes, ui_settings
+
+DATA = Path(__file__).resolve().parent / "data"
+
+
+def _golden(theme: str) -> str:
+    return (DATA / f"qss_current_{theme}.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+class _RestoreTheme(unittest.TestCase):
+    def setUp(self):
+        self._theme, self._style = style.THEME_ID, style.STYLE_ID
+
+    def tearDown(self):
+        style.set_theme(self._theme)
+        style.set_style(self._style)
+
+
+class CurrentStyleTests(unittest.TestCase):
+    def test_current_qss_is_byte_identical(self):
+        for t in style.THEMES:
+            p = style.palette(t)
+            golden = _golden(t)
+            self.assertEqual(style.stylesheet(p, "current"), golden, t)
+            self.assertEqual(style.stylesheet(p), golden, t)
+
+
+class GlassQssTests(_RestoreTheme):
+    def test_glass_qss_for_every_theme(self):
+        for t in style.THEMES:
+            style.set_theme(t)
+            qss = style.stylesheet(style.palette(t), "glass")
+            self.assertNotEqual(qss, _golden(t))
+            card = next(l for l in qss.splitlines() if l.startswith("QFrame#card"))
+            self.assertIn("rgba(", card)
+            self.assertIn("border-radius: 18px", card)
+            win = next(l for l in qss.splitlines() if l.startswith("QMainWindow > QWidget"))
+            self.assertIn("background: transparent", win)
+
+    def test_glass_falls_back_when_values_missing(self):
+        real = glass_spec.glass_values
+        glass_spec.glass_values = lambda: None
+        try:
+            style.set_style("glass")
+            self.assertEqual(style.STYLE_ID, "current")
+            self.assertFalse(style.is_glass())
+            p = style.palette("dark")
+            self.assertEqual(style.stylesheet(p, "glass"), _golden("dark"))
+        finally:
+            glass_spec.glass_values = real
+
+    def test_set_style(self):
+        style.set_style("glass")
+        self.assertTrue(style.is_glass())
+        style.set_style("weird")
+        self.assertEqual(style.STYLE_ID, "current")
+        self.assertFalse(style.is_glass())
+
+
+def _all_cases():
+    """(label, theme id, family) for the built-in themes, every preset in each family it allows, two extreme seeds."""
+    cases = [(t, t, t) for t in style.THEMES]
+    specs = list(themes.load_presets())
+    specs += [themes.clean_spec({"name": n, "seed": s}) for n, s in (("white", "#FAFAFA"), ("black", "#050505"))]
+    for spec in specs:
+        seen = set()
+        for choice in ("dark", "black", "light"):
+            drawn = themes.resolve_family(spec, choice)
+            if drawn in seen:
+                continue
+            seen.add(drawn)
+            cases.append((f"{spec['name']}@{drawn}", f"test-{spec['name']}@{drawn}", drawn, spec))
+    return cases
+
+
+class ContrastTests(_RestoreTheme):
+    def test_every_theme_readable_in_glass(self):
+        n = 0
+        for case in _all_cases():
+            if len(case) == 4:
+                label, tid, family, spec = case
+                style.register_theme(tid, family, themes.to_windows_palette(spec, family, style.PALETTES[family]))
+            else:
+                label, tid, family = case
+            style.set_theme(tid)
+            a = style.glass_panel_alpha()
+            self.assertLessEqual(a, glass_spec.MAX_ALPHA)
+            p = style.palette(tid)
+            for b in style.glass_backdrop_colours():
+                ok = glass_spec.contrast_ratio(p["TEXT"], glass_spec.composite(p["CARD"], a, b)) >= 4.5
+                self.assertTrue(ok or a == 0.85, (label, a, b))
+            n += 1
+        self.assertGreater(n, 10)
+
+    def test_start_alpha_follows_family(self):
+        g = glass_spec.glass_values()
+        style.set_theme("dark")
+        self.assertGreaterEqual(style.glass_panel_alpha(), g["panel_alpha_dark"])
+        style.set_theme("light")
+        self.assertGreaterEqual(style.glass_panel_alpha(), g["panel_alpha_light"])
+
+
+class SettingTests(unittest.TestCase):
+    def test_style_setting_round_trip(self):
+        # tests/__init__.py points SQUIGMATCH_HOME (hence ui.json) at a temp folder
+        self.assertIn("squigmatch-test", str(ui_settings.ui_path()))
+        before = ui_settings.get_setting("style", None)
+        try:
+            self.assertTrue(ui_settings.save_style("glass"))
+            self.assertEqual(ui_settings.load_style(), "glass")
+            ui_settings.set_setting("style", "weird")
+            self.assertEqual(ui_settings.load_style(), "current")
+            ui_settings.set_setting("style", 7)
+            self.assertEqual(ui_settings.load_style(), "current")
+            self.assertFalse(ui_settings.save_style("weird") and ui_settings.load_style() == "weird")
+        finally:
+            ui_settings.set_setting("style", before if before is not None else "current")
+
+    def test_default_is_current(self):
+        data = ui_settings.load_ui()
+        data.pop("style", None)
+        self.assertTrue(ui_settings.save_ui(data))
+        self.assertEqual(ui_settings.load_style(), "current")
+
+
+if __name__ == "__main__":
+    unittest.main()

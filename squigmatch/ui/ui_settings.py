@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from .. import squig
-from . import style, themes
+from . import glass_spec, style, themes
 
 GRAPH_KEYS = ("target", "source", "post", "eq", "error")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -114,6 +114,16 @@ def set_setting(key: str, value) -> bool:
 def load_theme() -> str:
     theme = get_setting("theme", style.DEFAULT_THEME)
     return theme if theme in style.THEMES else style.DEFAULT_THEME
+
+
+def load_style() -> str:
+    """The visual style: "current" (default; also for anything unknown) or "glass"."""
+    value = get_setting("style", "current")
+    return value if value in glass_spec.STYLES else "current"
+
+
+def save_style(name: str) -> bool:
+    return name in glass_spec.STYLES and set_setting("style", name)
 
 
 # ---- colour themes: the choice is "theme_id" ("" = the standard colours, a preset's id, or "custom:<name>");
