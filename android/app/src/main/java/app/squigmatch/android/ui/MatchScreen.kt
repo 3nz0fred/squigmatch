@@ -60,9 +60,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.RectangleShape
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
@@ -262,9 +264,11 @@ private fun app.squigmatch.android.Curves.errorSummary(): String? {
 /** A numbered step's heading: the number, the title and a one-line summary once there is something to say. */
 @Composable
 private fun StepHeader(n: Int, title: String, summary: String?, done: Boolean, sub: String?, modifier: Modifier = Modifier) {
-    // Glass: the same row on a frosted strip (translucent) instead of the opaque band.
+    // Glass: the same row on a frosted bar (blurred, or solid without live blur), since cards scroll under this sticky header.
     if (LocalStyle.current.isGlass) {
-        GlassStrip(modifier) { StepHeaderRow(n, title, summary, done, sub, Modifier.fillMaxWidth().heightIn(min = 40.dp)) }
+        GlassSurface(modifier.fillMaxWidth(), shape = RectangleShape, barEdge = BarEdge.Bottom) {
+            StepHeaderRow(n, title, summary, done, sub, Modifier.fillMaxWidth().heightIn(min = 40.dp))
+        }
     } else {
         StepHeaderRow(n, title, summary, done, sub, modifier.fillMaxWidth().heightIn(min = 40.dp).background(MaterialTheme.colorScheme.surface))
     }
