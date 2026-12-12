@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.9] - 2026-12-12
+
 ### Changed
 - Windows: the app now uses the same colours, shapes and text sizes as Android. The default palette is Android's, and every colour theme now applies to everything: switches, warnings, errors and the loading window follow the theme, where some stayed fixed iOS colours before. Buttons are pills in Android's order (the main action filled, others tinted or plain), the selected tab is a tinted pill, selected choices get a tick, and switches, sliders and checkboxes are Material-style. The graphs use the app font. Saved custom themes and graph colours keep working; if you never changed your graph colours you get Android's set.
 - Glass (Android): the switch is the theme's main colour instead of green, matching Windows.
@@ -699,7 +701,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.8...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.9...HEAD
+[9.1.0-beta.9]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.9
 [9.1.0-beta.8]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.8
 [9.1.0-beta.7]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.7
 [9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
