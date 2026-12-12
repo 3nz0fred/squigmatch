@@ -58,7 +58,7 @@ def gradient_icon(stops, w: int = 44, h: int = 14) -> QIcon:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(pm))
-    p.drawRoundedRect(QRectF(0, 0, w, h), 4, 4)
+    p.drawRoundedRect(QRectF(0, 0, w, h), style.RADIUS["chip"], style.RADIUS["chip"])
     p.end()
     return QIcon(rounded)
 
@@ -94,13 +94,13 @@ class Swatch(QWidget):
 
     def _paint_glass(self, p) -> None:
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        _glass_chip(p, r, self.colour, 8)
+        _glass_chip(p, r, self.colour, style.RADIUS["chip"])
 
     def _paint_current(self, p) -> None:
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         p.setPen(QColor(style.SEPARATOR))
         p.setBrush(QColor(self.colour))
-        p.drawRoundedRect(r, 8, 8)
+        p.drawRoundedRect(r, style.RADIUS["chip"], style.RADIUS["chip"])
 
 
 class RampPreview(QWidget):
@@ -131,7 +131,7 @@ class RampPreview(QWidget):
         gap = 4.0
         w = (self.width() - gap * (n - 1)) / n
         for k, c in enumerate(self.colours):
-            _glass_chip(p, QRectF(k * (w + gap), 2, w, self.height() - 4), c, 5)
+            _glass_chip(p, QRectF(k * (w + gap), 2, w, self.height() - 4), c, style.RADIUS["chip"])
 
     def _paint_current(self, p) -> None:
         p.setPen(Qt.PenStyle.NoPen)
@@ -140,7 +140,7 @@ class RampPreview(QWidget):
         w = (self.width() - gap * (n - 1)) / n
         for k, c in enumerate(self.colours):
             p.setBrush(QColor(c))
-            p.drawRoundedRect(QRectF(k * (w + gap), 2, w, self.height() - 4), 5, 5)
+            p.drawRoundedRect(QRectF(k * (w + gap), 2, w, self.height() - 4), style.RADIUS["chip"], style.RADIUS["chip"])
 
 
 class SwatchDialog(QDialog):

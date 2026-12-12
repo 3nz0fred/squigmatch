@@ -14,6 +14,8 @@ import sys
 from functools import lru_cache
 from types import SimpleNamespace
 
+from PyQt6.QtGui import QFont
+
 from . import themes
 
 THEMES = ("dark", "black", "light")
@@ -83,6 +85,29 @@ FONT_DISPLAY = "Segoe UI Variable Display" if sys.platform == "win32" else "SF P
 FONT_MONO = "Cascadia Mono" if sys.platform == "win32" else "SF Mono"
 FONT_STACK = f"'{FONT}', 'Segoe UI', 'Helvetica Neue', sans-serif"
 
+# One set of corner sizes and text sizes for every widget (px). Corners: RADIUS names what is rounded; a button is a pill
+# (radius = half its fixed height, declared next to that height in its rule). TRACK_RADIUS are the thin things (a
+# progress bar, a scroll-bar handle, a check box mark) that no token fits. TYPE is (size px, weight) by the text's role.
+RADIUS = {"panel": 20, "menu": 12, "input": 12, "chip": 8}
+TRACK_RADIUS = {"track": 2, "scrollbar": 3, "check": 4}
+TYPE = {"heading": (22, 600), "title": (16, 600), "body": (13, 400), "label": (12, 500), "caption": (11, 400)}
+
+
+def font(role: str) -> QFont:
+    """The app font (then Segoe UI, so Qt never settles for a blocky fallback) at a TYPE role's size and weight."""
+    size, weight = TYPE[role]
+    f = QFont()
+    f.setFamilies([FONT, "Segoe UI"])
+    f.setPixelSize(size)
+    f.setWeight(QFont.Weight(weight))
+    return f
+
+
+def _t(role: str, weight: int | None = None) -> str:
+    """The style-sheet text of a TYPE role: its size and weight (`weight` overrides where a selector's weight means more)."""
+    size, w = TYPE[role]
+    return f"font-size: {size}px; font-weight: {weight or w};"
+
 
 def rgba(hex_colour: str, alpha: float) -> str:
     """'#RRGGBB' + 0..1 alpha -> 'rgba(r, g, b, a)' for style sheets."""
@@ -110,63 +135,66 @@ def stylesheet(p: dict, style_name: str = "current") -> str:
 def _current_qss(p: dict) -> str:
     c = SimpleNamespace(**p)
     return f"""
-* {{ font-family: {FONT_STACK}; font-size: 13px; color: {c.TEXT}; }}
+* {{ font-family: {FONT_STACK}; font-size: {TYPE['body'][0]}px; color: {c.TEXT}; }}
 QMainWindow, QDialog {{ background: {c.BG}; }}
 QWidget {{ background: transparent; }}
 QMainWindow > QWidget, QDialog {{ background: {c.BG}; }}
 QTabWidget#root, QTabWidget#root > QStackedWidget {{ background: {c.BG}; }}
-QToolTip {{ background: {c.FILL}; color: {c.TEXT}; border: 1px solid {c.SEPARATOR}; border-radius: 6px; padding: 5px 8px; }}
+QToolTip {{ background: {c.FILL}; color: {c.TEXT}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['chip']}px; padding: 5px 8px; }}
 
 /* cards */
-QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: 14px; }}
-QLabel#cardTitle {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 15px; font-weight: 600; }}
-QLabel#caption {{ color: {c.TEXT_3}; font-size: 12px; }}
+QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}
+QLabel#cardTitle {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; {_t('title')} }}
+QLabel#caption {{ color: {c.TEXT_3}; {_t('caption')} }}
 QLabel#secondary {{ color: {c.TEXT_2}; }}
-QLabel#sectionLabel {{ color: {c.TEXT_2}; font-size: 12px; font-weight: 600; }}
-QLabel#pill {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600; }}
+QLabel#sectionLabel {{ color: {c.TEXT_2}; {_t('label')} }}
+QLabel#pill {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: {RADIUS['chip']}px; padding: 2px 9px; {_t('caption', 600)} }}
 QLabel#warning {{ color: {c.TERTIARY_TEXT}; }}
 QLabel#danger {{ color: {c.ERROR_TEXT}; font-weight: 600; }}
 QLabel#placebo {{ color: {c.TERTIARY_TEXT}; font-weight: 600; }}
-QLabel#statValue {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 20px; font-weight: 600; }}
-QLabel#statLabel {{ color: {c.TEXT_3}; font-size: 11px; font-weight: 600; }}
-QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}
+QLabel#statValue {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; {_t('heading')} }}
+QLabel#statLabel {{ color: {c.TEXT_3}; {_t('caption')} }}
+QFrame#stat {{ background: {c.FILL}; border-radius: {RADIUS['menu']}px; }}
 QFrame#separator {{ background: {c.SEPARATOR}; max-height: 1px; min-height: 1px; border: none; }}
 
 /* text fields and boxes */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
-    background: {c.FILL}; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px; min-height: 20px;
+    background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px; min-height: 20px;
     selection-background-color: {c.ACCENT}; }}
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
-QLineEdit#search {{ border-radius: 10px; padding: 7px 12px; font-size: 14px; }}
+QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 7px 12px; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c.TEXT_3}; background: {c.CARD}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }}
-QComboBox QAbstractItemView {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: 8px; padding: 4px;
+QComboBox QAbstractItemView {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['menu']}px; padding: 4px;
     selection-background-color: {c.ACCENT}; outline: none; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
 QPlainTextEdit, QListWidget, QTableWidget, QTableView {{
-    background: {c.FILL}; border: none; border-radius: 10px; padding: 4px; selection-background-color: {rgba(c.ACCENT, 0.45)};
+    background: {c.FILL}; border: none; border-radius: {RADIUS['menu']}px; padding: 4px; selection-background-color: {rgba(c.ACCENT, 0.45)};
     alternate-background-color: {rgba(c.INK, 0.025)}; }}
-QPlainTextEdit {{ font-family: '{FONT_MONO}', Consolas, monospace; font-size: 12px; }}
+QPlainTextEdit {{ font-family: '{FONT_MONO}', Consolas, monospace; {_t('label', 400)} }}
 QTableWidget, QTableView {{ gridline-color: transparent; }}
 QTableWidget::item, QTableView::item {{ padding: 3px 6px; border-bottom: 1px solid {rgba(c.INK, 0.05)}; }}
 QHeaderView {{ background: transparent; }}
 QHeaderView::section {{ background: transparent; color: {c.TEXT_3}; padding: 5px 6px; border: none;
-    border-bottom: 1px solid {c.SEPARATOR}; font-size: 11px; font-weight: 600; }}
+    border-bottom: 1px solid {c.SEPARATOR}; {_t('caption')} }}
 QTableCornerButton::section {{ background: transparent; border: none; }}
 
 /* buttons */
-QPushButton, QToolButton {{ background: {c.FILL}; border: none; border-radius: 8px; padding: 6px 13px; font-weight: 500; }}
+QPushButton, QToolButton {{ background: {c.FILL}; border: none; font-weight: 500; }}
+QToolButton {{ border-radius: {RADIUS['chip']}px; padding: 6px 13px; }}
+QPushButton {{ border-radius: 14px; padding: 6px 13px; min-height: 17px; max-height: 17px; }}
+QPushButton[tall="true"] {{ border-radius: 20px; padding: 6px 13px; min-height: 28px; max-height: 28px; }}
 QPushButton:hover, QToolButton:hover {{ background: {c.FILL_HOVER}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
 QPushButton:disabled, QToolButton:disabled {{ color: {c.TEXT_3}; background: {rgba(c.FILL, 0.6)}; }}
 QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; font-weight: 600; }}
 QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
 QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba(c.ON_ACCENT, 0.5)}; }}
-QPushButton#start {{ font-size: 14px; padding: 10px 18px; border-radius: 10px; }}
-QPushButton#stop {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; font-weight: 600; font-size: 14px; padding: 10px 18px;
-    border-radius: 10px; }}
+QPushButton#start {{ padding: 10px 18px; border-radius: 19px; min-height: 19px; max-height: 19px; }}
+QPushButton#stop {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; font-weight: 600; padding: 10px 18px;
+    border-radius: 19px; min-height: 19px; max-height: 19px; }}
 QPushButton#stop:hover {{ background: {themes.mix(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 0.08)}; }}
 QPushButton#stop:disabled {{ background: {rgba(c.ERROR_CONTAINER, 0.38)}; color: {rgba(c.ON_ERROR_CONTAINER, 0.5)}; }}
 QPushButton#tinted {{ background: {rgba(c.ACCENT, 0.16)}; color: {c.ACCENT_HOVER}; font-weight: 600; }}
@@ -174,18 +202,19 @@ QPushButton#tinted:hover {{ background: {rgba(c.ACCENT, 0.26)}; }}
 QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_HOVER}; padding: 6px 8px; }}
 QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT, 0.12)}; }}
 QPushButton#round {{ background: {c.FILL}; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
-    max-height: 34px; padding: 0; font-size: 16px; }}
+    max-height: 34px; padding: 0; {_t('title', 500)} }}
 QPushButton#round:hover {{ background: {c.FILL_HOVER}; }}
 QToolButton#star[on="true"] {{ color: {c.TERTIARY_TEXT}; }}
 QToolButton#mine[on="true"] {{ color: {c.ACCENT_TEXT}; }}
-QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 13px; padding: 3px 11px;
-    color: {c.TEXT_2}; font-size: 12px; }}
+QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 12px; padding: 3px 11px;
+    color: {c.TEXT_2}; {_t('label')} min-height: 16px; max-height: 16px; }}
 QPushButton#chip:checked {{ background: {c.FILL}; border: 1px solid {c.FILL}; color: {c.TEXT}; }}
 QPushButton#chip:hover {{ border: 1px solid {c.TEXT_3}; }}
 
 /* segmented control */
-QFrame#segmented {{ background: {c.FILL}; border-radius: 9px; }}
-QPushButton#segment {{ background: transparent; border-radius: 7px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
+QFrame#segmented {{ background: {c.FILL}; border-radius: {RADIUS['input']}px; }}
+QPushButton#segment {{ background: transparent; border-radius: 12px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500;
+    min-height: 17px; max-height: 17px; }}
 QPushButton#segment:hover {{ color: {c.TEXT}; }}
 QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
 QPushButton#segment[placebo="true"] {{ color: {c.TERTIARY_TEXT}; }}
@@ -196,31 +225,31 @@ QTabWidget::pane {{ border: none; }}
 QTabWidget::tab-bar {{ alignment: center; }}
 QTabBar {{ background: transparent; }}
 QTabBar::tab {{ background: {c.FILL}; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; font-weight: 600; }}
-QTabBar::tab:first {{ border-top-left-radius: 9px; border-bottom-left-radius: 9px; }}
-QTabBar::tab:last {{ border-top-right-radius: 9px; border-bottom-right-radius: 9px; }}
-QTabBar::tab:only-one {{ border-radius: 9px; }}
+QTabBar::tab:first {{ border-top-left-radius: {RADIUS['input']}px; border-bottom-left-radius: {RADIUS['input']}px; }}
+QTabBar::tab:last {{ border-top-right-radius: {RADIUS['input']}px; border-bottom-right-radius: {RADIUS['input']}px; }}
+QTabBar::tab:only-one {{ border-radius: {RADIUS['input']}px; }}
 QTabBar::tab:selected {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; }}
 QTabBar::tab:hover:!selected {{ color: {c.TEXT}; }}
-QTabWidget#inner QTabBar::tab {{ padding: 4px 16px; margin: 0 0 8px 0; font-size: 12px; }}
+QTabWidget#inner QTabBar::tab {{ padding: 4px 16px; margin: 0 0 8px 0; {_t('label', 600)} }}
 
 /* progress, scroll bars, splitter */
-QProgressBar {{ background: {c.FILL}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
-QProgressBar::chunk {{ background: {c.ACCENT}; border-radius: 2px; }}
+QProgressBar {{ background: {c.FILL}; border: none; border-radius: {TRACK_RADIUS['track']}px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c.ACCENT}; border-radius: {TRACK_RADIUS['track']}px; }}
 QScrollArea {{ border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {rgba(c.INK, 0.18)}; border-radius: 3px; min-height: 30px; margin: 0 2px; }}
+QScrollBar::handle:vertical {{ background: {rgba(c.INK, 0.18)}; border-radius: {TRACK_RADIUS['scrollbar']}px; min-height: 30px; margin: 0 2px; }}
 QScrollBar::handle:vertical:hover {{ background: {rgba(c.INK, 0.32)}; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: {rgba(c.INK, 0.18)}; border-radius: 3px; min-width: 30px; margin: 2px 0; }}
+QScrollBar::handle:horizontal {{ background: {rgba(c.INK, 0.18)}; border-radius: {TRACK_RADIUS['scrollbar']}px; min-width: 30px; margin: 2px 0; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; width: 12px; }}
-QMenu {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: 8px; padding: 4px; }}
-QMenu::item {{ padding: 5px 14px; border-radius: 5px; }}
+QMenu {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['menu']}px; padding: 4px; }}
+QMenu::item {{ padding: 5px 14px; border-radius: {RADIUS['chip']}px; }}
 QMenu::item:selected {{ background: {c.ACCENT}; }}
 QMessageBox, QInputDialog {{ background: {c.CARD}; }}
 QCheckBox {{ spacing: 8px; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; background: {c.FILL_HOVER}; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: {TRACK_RADIUS['check']}px; background: {c.FILL_HOVER}; }}
 QCheckBox::indicator:checked {{ background: {c.ACCENT}; }}
 """
 
@@ -344,15 +373,15 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
          "QMainWindow > QWidget, QDialog { background: transparent; }"),
         (f"QTabWidget#root, QTabWidget#root > QStackedWidget {{ background: {c.BG}; }}",
          "QTabWidget#root, QTabWidget#root > QStackedWidget { background: transparent; }"),
-        (f"QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: 14px; }}",
+        (f"QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}",
          f"QFrame#card {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
          f"border-radius: {r}px; }}"),
         (f"QLabel#pill {{ background: {c.FILL};", f"QLabel#pill {{ background: {fill};"),
-        (f"QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}",
+        (f"QFrame#stat {{ background: {c.FILL}; border-radius: {RADIUS['menu']}px; }}",
          f"QFrame#stat {{ background: {fill}; border: 1px solid {edge}; border-top: 1px solid {top}; "
          f"border-radius: {r}px; }}"),
-        (f"    background: {c.FILL}; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px;",
-         f"    background: {fill}; border: 1px solid {edge}; border-radius: 8px; padding: 5px 9px;"),
+        (f"    background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px;",
+         f"    background: {fill}; border: 1px solid {edge}; border-radius: {RADIUS['input']}px; padding: 5px 9px;"),
         (f"QFrame#segmented {{ background: {c.FILL};", f"QFrame#segmented {{ background: {fill};"),
         (f"QTabBar::tab {{ background: {c.FILL};", f"QTabBar::tab {{ background: {fill};"),
         (f"QMessageBox, QInputDialog {{ background: {c.CARD}; }}", "QMessageBox, QInputDialog { background: transparent; }"),

@@ -68,16 +68,16 @@ class Preview(QFrame):
         lay.addLayout(self.swatches)
 
     def show_roles(self, r: dict) -> None:
-        self.setStyleSheet(f"Preview {{ background: {r['surface']}; border-radius: 12px; }}"
+        self.setStyleSheet(f"Preview {{ background: {r['surface']}; border-radius: {style.RADIUS['menu']}px; }}"
                            f"QLabel {{ background: transparent; color: {r['onSurface']}; }}")
-        self.card.setStyleSheet(f"QFrame {{ background: {r['surfaceContainerHigh']}; border-radius: 10px; }}")
+        self.card.setStyleSheet(f"QFrame {{ background: {r['surfaceContainerHigh']}; border-radius: {style.RADIUS['menu']}px; }}")
         self.sub.setStyleSheet(f"color: {r['onSurfaceVariant']};")
-        self.button.setStyleSheet(f"background: {r['primary']}; color: {r['onPrimary']}; border-radius: 12px; "
+        self.button.setStyleSheet(f"background: {r['primary']}; color: {r['onPrimary']}; border-radius: {style.RADIUS['input']}px; "
                                   f"padding: 4px 12px;")
         self.chip.setStyleSheet(f"background: {r['secondaryContainer']}; color: {r['onSecondaryContainer']}; "
-                                f"border-radius: 9px;")
+                                f"border-radius: {style.RADIUS['chip']}px;")
         for sw, key in zip(self._sw, ("primary", "secondary", "tertiary", "surfaceContainerHighest")):
-            sw.setStyleSheet(f"background: {r[key]}; border-radius: 4px;")
+            sw.setStyleSheet(f"background: {r[key]}; border-radius: {style.RADIUS['chip']}px;")
 
 
 class ThemeEditor(QDialog):

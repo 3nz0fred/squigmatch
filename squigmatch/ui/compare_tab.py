@@ -226,7 +226,7 @@ class CurveRow(QWidget):
         self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self.swatch.setToolTip("Change this curve's colour")
         self.swatch.setStyleSheet(f"QPushButton#swatch {{ background: {ref.colour}; border: 1px solid {style.SEPARATOR}; "
-                                  f"border-radius: 9px; padding: 0; }}")
+                                  f"border-radius: {style.RADIUS['chip']}px; padding: 0; }}")
         self.swatch.clicked.connect(lambda _=False: tab.pick_colour(cid))
         top.addWidget(self.swatch)
         name = ref.model or ref.name or ref.label

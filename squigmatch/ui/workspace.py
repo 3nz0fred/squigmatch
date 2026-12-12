@@ -80,8 +80,7 @@ def style_small_plot(p):
     p.setMouseEnabled(x=False, y=False)
     p.hideButtons()
     p.showGrid(x=False, y=True, alpha=0.09)
-    font = QFont(style.FONT)
-    font.setPixelSize(10)
+    font = style.font("caption")
     for name in ("left", "bottom"):
         ax = p.getAxis(name)
         ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
@@ -589,8 +588,8 @@ class Workspace(QWidget):
             comp.setFilterMode(Qt.MatchFlag.MatchContains)
             comp.setMaxVisibleItems(15)
             comp.popup().setStyleSheet(f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
-                                       f"border-radius: 8px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
-                                       f"border-radius: 5px; }} QListView::item:selected {{ background: {style.ACCENT}; }}")
+                                       f"border-radius: {style.RADIUS['menu']}px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
+                                       f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.ACCENT}; }}")
             edit.setCompleter(comp)
             comp.activated.connect(lambda text, s=side: self._choose(s, text))
             edit.returnPressed.connect(lambda s=side: self._choose(s, self.search[s].text()))
@@ -892,7 +891,7 @@ class Workspace(QWidget):
         self.hist_plot = pg.PlotWidget()
         style_small_plot(self.hist_plot)
         self.hist_plot.setFixedHeight(120)
-        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-size:11px'>Error by number of bands — "
+        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:11px'>Error by number of bands — "
                                 "where more bands stop helping</span>")
         self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
                                               symbolBrush=style.ACCENT, symbolPen=None)
@@ -900,6 +899,7 @@ class Workspace(QWidget):
                                             pen=pg.mkPen(style.hexa(style.TERTIARY, 0.7), width=1, style=Qt.PenStyle.DashLine),
                                             label="placebo →", labelOpts={"color": style.TERTIARY, "position": 0.85})
         self.hist_plot.addItem(self.hist_placebo)
+        self.hist_placebo.label.textItem.setFont(style.font("caption"))
         card.add(self.hist_plot)
         return card
 
@@ -989,7 +989,7 @@ class Workspace(QWidget):
                                 "Saves '<source> to <target>.txt' in Equalizer APO's config folder and makes it the "
                                 "active profile. Windows asks for admin permission if the folder is protected.")
         self.push_btn.setIcon(shield_icon())
-        self.push_btn.setMinimumHeight(40)
+        self.push_btn.setProperty("tall", True)   # the 40 px pill (style.py QPushButton[tall])
         card.add(self.push_btn)
         g = QGridLayout()
         g.setSpacing(8)
