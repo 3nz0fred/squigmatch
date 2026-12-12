@@ -14,6 +14,13 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- Windows: the app now uses the same colours, shapes and text sizes as Android. The default palette is Android's, and every colour theme now applies to everything: switches, warnings, errors and the loading window follow the theme, where some stayed fixed iOS colours before. Buttons are pills in Android's order (the main action filled, others tinted or plain), the selected tab is a tinted pill, selected choices get a tick, and switches, sliders and checkboxes are Material-style. The graphs use the app font. Saved custom themes and graph colours keep working; if you never changed your graph colours you get Android's set.
+- Glass (Android): the switch is the theme's main colour instead of green, matching Windows.
+
+### Fixed
+- Android EQ editor: the band count and the Add / Remove band buttons no longer squeeze into one row on narrow screens (text wrapped one letter per line).
+
 ## [9.1.0-beta.8] - 2026-12-12
 
 ### Added
