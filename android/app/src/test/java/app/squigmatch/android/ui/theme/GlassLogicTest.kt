@@ -146,4 +146,17 @@ class GlassLogicTest {
         assertEquals(expect, glassStatusPillAlpha(scheme, true, v))
         assertTrue(glassStatusPillAlpha(scheme, true, v) <= 1.0)
     }
+
+    @Test fun barsAreSolidOnlyInGlassWithoutLiveBlur() {
+        val v = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        val scheme = schemeFor(null, dark = true, trueBlack = false)
+        val glass = StyleState("glass", v, dark = true)
+        val solid = barSolidTint(glass, liveBlur = useLiveBlur(30), scheme = scheme)
+        assertNotNull(solid)
+        assertEquals(1f, solid!!.alpha)
+        assertEquals(windowTintFor(glass, scheme.surfaceContainerLow, scheme), solid)
+        assertEquals(null, barSolidTint(glass, liveBlur = useLiveBlur(31), scheme = scheme))
+        assertEquals(null, barSolidTint(StyleState("current", null), liveBlur = false, scheme = scheme))
+        assertEquals(null, barSolidTint(StyleState("glass", null), liveBlur = false, scheme = scheme))
+    }
 }

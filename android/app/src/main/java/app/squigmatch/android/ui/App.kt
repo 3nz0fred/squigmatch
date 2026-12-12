@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.squigmatch.android.ui.theme.GlassBackdrop
+import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.containerFor
@@ -187,7 +188,7 @@ fun SquigMatchApp(vm: MainViewModel) {
                 }
                 if (style.isGlass) {
                     // the bar's own Surface stays (it keeps the insets) but is clear; the frosted panel is behind it
-                    GlassSurface(shape = RectangleShape) { NavigationBar(containerColor = Color.Transparent, content = items) }
+                    GlassSurface(shape = RectangleShape, barEdge = BarEdge.Top) { NavigationBar(containerColor = Color.Transparent, content = items) }
                 } else {
                     NavigationBar(content = items)
                 }

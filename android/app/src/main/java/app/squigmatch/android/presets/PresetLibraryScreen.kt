@@ -221,51 +221,55 @@ fun PresetLibraryScreen(
             }
 
             item(key = "search") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = ui.query,
-                        onValueChange = vm::setQuery,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
-                        placeholder = { Text(if (online) "Search AutoEQ and OPRA" else "Search my presets") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (ui.query.isNotEmpty()) {
-                                IconButton(onClick = { vm.setQuery("") }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                GlassStrip {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ui.query,
+                            onValueChange = vm::setQuery,
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.large,
+                            placeholder = { Text(if (online) "Search AutoEQ and OPRA" else "Search my presets") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (ui.query.isNotEmpty()) {
+                                    IconButton(onClick = { vm.setQuery("") }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                    }
                                 }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction = if (online) ImeAction.Search else ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onSearch = { if (online) vm.search() }),
-                    )
-                    if (online) {
-                        FilledTonalButton(
-                            onClick = vm::search,
-                            enabled = !ui.loading && ui.query.isNotBlank(),
-                            modifier = Modifier.heightIn(min = 56.dp),
-                        ) { Text("Search") }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = if (online) ImeAction.Search else ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onSearch = { if (online) vm.search() }),
+                        )
+                        if (online) {
+                            FilledTonalButton(
+                                onClick = vm::search,
+                                enabled = !ui.loading && ui.query.isNotBlank(),
+                                modifier = Modifier.heightIn(min = 56.dp),
+                            ) { Text("Search") }
+                        }
                     }
                 }
             }
 
             item(key = "chips") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (online) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SOURCE_CHIPS.forEach { (key, label) ->
-                                FilterChip(selected = ui.source == key, onClick = { vm.setSource(key) }, label = { Text(label) })
+                GlassStrip {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (online) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SOURCE_CHIPS.forEach { (key, label) ->
+                                    FilterChip(selected = ui.source == key, onClick = { vm.setSource(key) }, label = { Text(label) })
+                                }
                             }
                         }
-                    }
-                    // The kind chips narrow every tab: My Library and Favourites as well as the Discover results.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KIND_CHIPS.forEach { (key, label) ->
-                            FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
+                        // The kind chips narrow every tab: My Library and Favourites as well as the Discover results.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KIND_CHIPS.forEach { (key, label) ->
+                                FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
+                            }
                         }
                     }
                 }

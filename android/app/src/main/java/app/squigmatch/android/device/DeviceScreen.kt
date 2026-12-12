@@ -403,12 +403,14 @@ fun DeviceScreen(
 
 @Composable
 private fun DevicePicker(ui: DeviceUi, vm: DeviceViewModel) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ui.visible.forEach { d ->
-            FilterChip(
-                selected = d.name == ui.selected, onClick = { vm.select(d) },
-                label = { Text(devicePickerLabel(d.title, !d.permitted || d.info.supported)) },
-            )
+    GlassStrip {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ui.visible.forEach { d ->
+                FilterChip(
+                    selected = d.name == ui.selected, onClick = { vm.select(d) },
+                    label = { Text(devicePickerLabel(d.title, !d.permitted || d.info.supported)) },
+                )
+            }
         }
     }
 }
