@@ -50,6 +50,7 @@ QTableCornerButton::section { background: transparent; border: none; }
 QPushButton, QToolButton { border: none; font-weight: 500; }
 QToolButton { background: #282A2F; border-radius: 8px; padding: 6px 13px; }
 QPushButton { background: #3E4759; color: #DAE2F9; border-radius: 14px; padding: 6px 13px; }
+QToolButton::menu-indicator { image: none; width: 0; }
 QToolButton:hover { background: #33353A; }
 QToolButton:pressed { background: #4E5056; }
 QPushButton:hover { background: #4A5366; }
@@ -133,5 +134,7 @@ QMenu::item { padding: 5px 14px; border-radius: 8px; }
 QMenu::item:selected { background: #3E4759; color: #DAE2F9; }
 QMessageBox, QInputDialog { background: #191C20; }
 QCheckBox { spacing: 8px; }
-QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; background: #33353A; }
-QCheckBox::indicator:checked { background: #A8C7FF; }
+QCheckBox::indicator { width: 14px; height: 14px; border: 2px solid #8E9099; border-radius: 4px; background: transparent; }
+QCheckBox::indicator:checked { background: #A8C7FF; border-color: #A8C7FF; image: url(__TICK__); }
+QCheckBox::indicator:disabled { border-color: rgba(226, 226, 233, 0.380); }
+QCheckBox::indicator:checked:disabled { background: rgba(226, 226, 233, 0.380); border-color: transparent; image: url(__TICK_OFF__); }

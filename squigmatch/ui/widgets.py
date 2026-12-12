@@ -149,28 +149,33 @@ class Switch(QCheckBox):
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
 
     def _paint_current(self, p):
+        """Android's Material switch: on = ACCENT track and ON_ACCENT thumb; off = FILL_HOVER track, an OUTLINE border
+        and an OUTLINE thumb. Disabled is Material's 0.38 / 0.12 of the text colour; the on thumb takes the surface."""
         y = (self.height() - self.TRACK_H) / 2
         track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
-        off, on = QColor(style.FILL_HOVER), QColor(style.ACCENT)
         t = self._pos
-        colour = QColor(int(off.red() + (on.red() - off.red()) * t), int(off.green() + (on.green() - off.green()) * t),
-                        int(off.blue() + (on.blue() - off.blue()) * t))
-        if not self.isEnabled():
-            colour.setAlpha(110)
+        if self.isEnabled():
+            fill = mix(style.FILL_HOVER, style.ACCENT, t)
+            thumb = mix(style.OUTLINE, style.ON_ACCENT, t)
+            edge = alpha(style.OUTLINE, 1.0 - t)
+        else:
+            ink, dim, faint = style.TEXT, style.STATE["disabled_text"], style.STATE["disabled_fill"]
+            fill = alpha(ink, faint + (dim - faint) * t)
+            thumb = _lerp(alpha(ink, dim), QColor(style.CARD), t)
+            edge = alpha(ink, dim * (1.0 - t))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(colour)
+        p.setBrush(fill)
         p.drawRoundedRect(track, self.TRACK_H / 2, self.TRACK_H / 2)
+        if edge.alpha():
+            p.setPen(QPen(edge, 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(track.adjusted(0.75, 0.75, -0.75, -0.75), self.TRACK_H / 2 - 0.75, self.TRACK_H / 2 - 0.75)
         d = self.TRACK_H - 4
         x = track.left() + 2 + t * (self.TRACK_W - d - 4)
-        p.setBrush(QColor(0, 0, 0, 50))
-        p.drawEllipse(QRectF(x, y + 3, d, d))
-        p.setBrush(QColor("#FFFFFF") if self.isEnabled() else mix(style.BG, style.TEXT, 0.38))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(thumb)
         p.drawEllipse(QRectF(x, y + 2, d, d))
-        if self.text():
-            p.setPen(QColor(style.TEXT if self.isEnabled() else style.TEXT_3))
-            p.setFont(self.font())
-            p.drawText(QRectF(self.TRACK_W + 11, 0, self.width() - self.TRACK_W - 11, self.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+        self._paint_text(p)
 
 
 class _SegmentButton(QPushButton):
@@ -336,6 +341,11 @@ def mix(a: str, b: str, t: float) -> QColor:
                   int(ca.blue() + (cb.blue() - ca.blue()) * t))
 
 
+def _lerp(a: QColor, b: QColor, t: float) -> QColor:
+    """The colour t of the way from a to b, alpha included."""
+    return QColor(*(int(round(x + (y - x) * t)) for x, y in zip(a.getRgb(), b.getRgb())))
+
+
 def alpha(colour, a: float) -> QColor:
     """A copy of `colour` (hex string or QColor) with alpha 0..1."""
     c = QColor(colour)
@@ -437,9 +447,11 @@ class GrabSlider(QSlider):
         _glass_thumb(p, pt(at), self.THUMB + (2 if self.isSliderDown() else 0), self.isEnabled())
 
     def _paint_current(self, p):
-        colour = QColor(self._colour or style.ACCENT)
-        if not self.isEnabled():
-            colour.setAlphaF(0.35)
+        """Android's Material slider: the bar from `home` to the value and the thumb in the accent (or the fader's own
+        colour) over a SECONDARY_CONTAINER track. Disabled is the text colour at 0.38 over 0.12."""
+        enabled = self.isEnabled()
+        colour = QColor(self._colour or style.ACCENT) if enabled else alpha(style.TEXT, style.STATE["disabled_text"])
+        track = QColor(style.SECONDARY_CONTAINER) if enabled else alpha(style.TEXT, style.STATE["disabled_fill"])
         vert = self._vertical()
         mid = (self.width() if vert else self.height()) / 2.0
         start, length = self._span()
@@ -447,8 +459,7 @@ class GrabSlider(QSlider):
         def pt(a: float) -> QPointF:
             return QPointF(mid, a) if vert else QPointF(a, mid)
 
-        pen = QPen(QColor(style.FILL_PRESSED), self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
+        p.setPen(QPen(track, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(pt(start), pt(start + length))
         home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
         p.setPen(QPen(QColor(style.TEXT_3), 1.5))
@@ -461,12 +472,9 @@ class GrabSlider(QSlider):
         p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(pt(home), pt(at))
         r = self.THUMB + (2 if self.isSliderDown() else 0)
-        p.setPen(QPen(QColor(0, 0, 0, 90), 1.0))
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
         p.drawEllipse(pt(at), r, r)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 200))
-        p.drawEllipse(pt(at), 3.0, 3.0)
 
     # ---- mouse
     def _follow(self, ev) -> None:
