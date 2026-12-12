@@ -588,7 +588,7 @@ class Workspace(QWidget):
             comp.setMaxVisibleItems(15)
             comp.popup().setStyleSheet(f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
                                        f"border-radius: {style.RADIUS['menu']}px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
-                                       f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.ACCENT}; }}")
+                                       f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.SECONDARY_CONTAINER}; color: {style.ON_SECONDARY_CONTAINER}; }}")
             edit.setCompleter(comp)
             comp.activated.connect(lambda text, s=side: self._choose(s, text))
             edit.returnPressed.connect(lambda s=side: self._choose(s, self.search[s].text()))

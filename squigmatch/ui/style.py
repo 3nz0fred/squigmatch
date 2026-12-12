@@ -92,6 +92,7 @@ RADIUS = {"panel": 20, "menu": 12, "input": 12, "chip": 8}
 TRACK_RADIUS = {"track": 2, "scrollbar": 3, "check": 4}
 # Heights (px) of the button classes as they render, from the QSS padding and the 13 px text. Nothing fixes them in the
 # style sheet (code sizes some buttons itself); they only give each class its pill radius, half the height.
+SEGMENT_PADDING = 10      # horizontal padding (px) of a segment; widgets._SegmentButton reserves the tick inside it
 BUTTON_HEIGHT = {"default": 29, "start": 37, "round": 34, "chip": 24, "segment": 25,
                  "showAll": 26, "linkBtn": 21, "legendX": 15}
 TYPE = {"heading": (22, 600), "title": (16, 600), "body": (13, 400), "label": (12, 500), "caption": (11, 400)}
@@ -222,6 +223,12 @@ QPushButton#tinted:pressed {{ background: {state(c.PRIMARY_CONTAINER, c.ON_PRIMA
 QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_TEXT}; padding: 6px 8px; }}
 QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT_TEXT, STATE['hover'])}; }}
 QPushButton#plain:pressed, QToolButton#plain:pressed {{ background: {rgba(c.ACCENT_TEXT, STATE['pressed'])}; }}
+QPushButton#stepper {{ background: transparent; color: {c.TEXT}; padding: 6px 8px; }}
+QPushButton#stepper:hover {{ background: {state(c.FILL, c.TEXT, 'hover')}; }}
+QPushButton#stepper:pressed {{ background: {state(c.FILL, c.TEXT, 'pressed')}; }}
+QToolButton#tonalTool {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
+QToolButton#tonalTool:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QToolButton#tonalTool:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
 QPushButton#round {{ background: {c.SECONDARY_CONTAINER}; border-radius: {BUTTON_HEIGHT['round'] // 2}px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; {type_css('title', 500)} }}
 QPushButton#round:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
@@ -236,13 +243,14 @@ QPushButton#chip:checked {{ background: {c.SECONDARY_CONTAINER}; border: 1px sol
 QPushButton#chip:checked:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
 QPushButton#chip:checked:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
 QPushButton:disabled, QToolButton:disabled, QPushButton#primary:disabled, QPushButton#start:disabled, QPushButton#stop:disabled,
-QPushButton#tinted:disabled, QPushButton#round:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; background: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
-QPushButton#plain:disabled, QToolButton#plain:disabled, QPushButton#chip:disabled, QPushButton#chip:checked:disabled {{
+QPushButton#tinted:disabled, QPushButton#round:disabled, QToolButton#tonalTool:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; background: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
+QPushButton#plain:disabled, QToolButton#plain:disabled, QPushButton#stepper:disabled, QPushButton#chip:disabled {{
     color: {rgba(c.TEXT, STATE['disabled_text'])}; background: transparent; border-color: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
+QPushButton#chip:checked:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; background: {rgba(c.TEXT, STATE['disabled_fill'])}; border-color: transparent; }}
 
 /* segmented control */
 QFrame#segmented {{ background: {c.FILL}; border-radius: {RADIUS['input']}px; }}
-QPushButton#segment {{ background: transparent; border-radius: {BUTTON_HEIGHT['segment'] // 2}px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
+QPushButton#segment {{ background: transparent; border-radius: {BUTTON_HEIGHT['segment'] // 2}px; padding: 4px {SEGMENT_PADDING}px; color: {c.TEXT_2}; font-weight: 500; }}
 QPushButton#segment:hover {{ color: {c.TEXT}; background: {rgba(c.TEXT, STATE['hover'])}; }}
 QPushButton#segment:pressed {{ background: {rgba(c.TEXT, STATE['pressed'])}; }}
 QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
@@ -251,6 +259,7 @@ QPushButton#segment[placebo="true"] {{ color: {c.TERTIARY_TEXT}; }}
 QPushButton#segment[placebo="true"]:checked {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
 QPushButton#segment[placebo="true"]:checked:hover {{ background: {state(c.TERTIARY_CONTAINER, c.ON_TERTIARY_CONTAINER, 'hover')}; color: {c.ON_TERTIARY_CONTAINER}; }}
 QPushButton#segment:disabled {{ background: transparent; color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
+QPushButton#segment:checked:disabled {{ background: {rgba(c.TEXT, STATE['disabled_fill'])}; color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
 
 /* top-level tabs: a centred row of text tabs; the selected one is a SECONDARY_CONTAINER pill; Glass frosts the bar itself */
 QTabWidget::pane {{ border: none; }}
@@ -352,14 +361,14 @@ def glass_panel_alpha_for(p: dict, light: bool | None = None) -> float:
 
 def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
     """The alpha of the frosted strips (rows of text on the window) for palette `p`: like the panel alpha but for every
-    colour the strips carry (TEXT, TEXT_2, ACCENT, ACCENT_HOVER; the caption is drawn in TEXT_2 on a strip), each
+    colour the strips carry (TEXT, TEXT_2, ACCENT, ACCENT_TEXT; the caption is drawn in TEXT_2 on a strip), each
     skipped if it already fails 4.5:1 on the plain window colour."""
     from . import glass_spec
     glass = _glass_values()
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.strip_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"], p["ACCENT_HOVER"]], p["CARD"],
+    return glass_spec.strip_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"], p["ACCENT_TEXT"]], p["CARD"],
                                   glass_backdrop_colours(p), p["BG"], start)
 
 
