@@ -263,6 +263,15 @@ def resolve_family(spec: dict, family: str) -> str:
     return "black" if spec.get("trueBlack") or family == "black" else "dark"
 
 
+def text_safe(colour: str, text: str, fill: str, ratio: float = 4.5) -> str:
+    """`colour` itself when it reads `ratio`:1 on `fill`; otherwise `colour` mixed toward `text` in 0.05 steps until it
+    does (so a role keeps its hue where it can, and only the weak ones move)."""
+    amount = 0.0
+    while amount < 1.0 and contrast_ratio(mix(colour, text, amount), fill) < ratio:
+        amount = round(amount + 0.05, 2)
+    return mix(colour, text, amount) if amount else colour
+
+
 def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
     """The style.py colours for a set of Material `roles` (default_roles or generate_roles) drawn in `family`
     ("dark" / "black" / "light"), with the curve colours from `chart` (default_chart). The one mapper for the
@@ -285,6 +294,10 @@ def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
         SOURCE=chart["source"], TARGET=chart["target"], POST=chart["post"], EQ=chart["eq"],
         CURVE_ERROR=chart["error"],
     )
+    # Text-safe variants: the role colour, or the least mix toward TEXT that reads 4.5:1 on FILL (the harder of FILL
+    # and CARD). Use these where an accent, warning or error colour draws text or a glyph on FILL or CARD.
+    for key, role in (("ACCENT_TEXT", "ACCENT"), ("TERTIARY_TEXT", "TERTIARY"), ("ERROR_TEXT", "ERROR")):
+        p[key] = text_safe(p[role], p["TEXT"], p["FILL"])
     p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
 

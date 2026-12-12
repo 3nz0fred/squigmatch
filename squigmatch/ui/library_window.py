@@ -71,7 +71,7 @@ class _Rows(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self._cell(index.row(), index.column())
         if role == Qt.ItemDataRole.ForegroundRole and index.column() in (0, 1):
-            return QColor(style.TERTIARY) if index.column() == 0 else QColor(style.ACCENT)
+            return QColor(style.TERTIARY_TEXT) if index.column() == 0 else QColor(style.ACCENT_TEXT)
         if role == Qt.ItemDataRole.TextAlignmentRole and index.column() in (0, 1):
             return Qt.AlignmentFlag.AlignCenter
         return None

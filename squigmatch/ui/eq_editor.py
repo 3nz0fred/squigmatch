@@ -204,7 +204,8 @@ class EqGraph(QWidget):
     band_added = pyqtSignal(float, float)          # fc, gain at the double-click
     band_menu = pyqtSignal(int, object)            # index, global QPoint
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, curve_colour: str | None = None):
+        """`curve_colour` is the total curve's colour (the EQ colour unless a screen draws its shown slot differently)."""
         super().__init__(parent)
         pg.setConfigOptions(antialias=True)
         v = QVBoxLayout(self)
@@ -244,7 +245,7 @@ class EqGraph(QWidget):
             self._regions.append((t, math.log10(f1)))
 
         self.pair_items = {}
-        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.EQ)):
+        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST)):
             item = pg.PlotDataItem(FREQ_GRID, np.zeros_like(FREQ_GRID), pen=_pen(colour, 2))
             item.setZValue(1)
             item.setVisible(False)
@@ -256,7 +257,7 @@ class EqGraph(QWidget):
         self.sel_curve.setFillLevel(0)
         self.sel_curve.setVisible(False)
         self.plot.addItem(self.sel_curve)
-        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(style.EQ, 3.5))
+        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(curve_colour or style.EQ, 3.5))
         self.curve.setZValue(3)
         self.plot.addItem(self.curve)
         self.halo = pg.ScatterPlotItem(pxMode=True)
