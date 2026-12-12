@@ -1,6 +1,7 @@
 package app.squigmatch.android.ui
 
 import androidx.compose.ui.graphics.RectangleShape
+import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.isGlass
@@ -235,7 +236,7 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
             }
         }
     }
-    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, modifier = modifier.fillMaxWidth(), content = bar)
+    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, barEdge = BarEdge.Top, modifier = modifier.fillMaxWidth(), content = bar)
     else Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth(), content = bar)
 }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ui.CurveList
+import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.glassTint
 
@@ -77,9 +78,11 @@ fun ReferenceRow(
 @Composable
 fun AddReferenceButton(state: CmpState?, pending: Int, onClick: () -> Unit) {
     val full = referencesFull(state, pending)
-    OutlinedButton(onClick = onClick, enabled = !full, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-        Text(if (full) referenceCapMessage(state?.refCap ?: REFERENCE_CAP) else "Add reference target…", Modifier.padding(start = 8.dp))
+    GlassStrip {
+        OutlinedButton(onClick = onClick, enabled = !full, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+            Text(if (full) referenceCapMessage(state?.refCap ?: REFERENCE_CAP) else "Add reference target…", Modifier.padding(start = 8.dp))
+        }
     }
 }
 

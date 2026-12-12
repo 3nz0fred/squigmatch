@@ -9,7 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,7 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -145,8 +146,18 @@ fun glassBarColors(): TopAppBarColors =
 /** A top app bar's frosted panel. Current: just [content]. Glass: [content] on a square [GlassSurface]. */
 @Composable
 fun GlassBar(content: @Composable () -> Unit) {
-    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, content = content) else content()
+    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, barEdge = BarEdge.Bottom, content = content) else content()
 }
+
+/** Which inner edge a full-width bar draws (its other sides run off the screen): the bottom of a top bar, the top of a bottom bar. */
+enum class BarEdge { Top, Bottom }
+
+/**
+ * The solid colour a Glass bar uses when there is no live blur (Android 7-11, where Haze only draws a scrim and list text
+ * would show through the title or the labels): the same colour dialogs use. Null when the blur is live, or in Current.
+ */
+fun barSolidTint(style: StyleState, liveBlur: Boolean, scheme: ColorScheme): Color? =
+    if (!style.isGlass || liveBlur) null else windowTintFor(style, scheme.surfaceContainerLow, scheme)
 
 /**
  * A card. Current: exactly the M3 Card the app used (a [container]-coloured card of [shape]). Glass: a [GlassSurface]
@@ -190,7 +201,8 @@ fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double 
 
 /**
  * A small frosted backing for text that sits straight on the window (the PC app's strips). Current: just [content]
- * (the call site keeps its own modifiers on the content). Glass: [content] on a 6 dp rounded fill of the panel colour.
+ * (the call site keeps its own modifiers on the content). Glass: [content] on a 6 dp rounded fill of the panel colour,
+ * drawn 6 dp x 2 dp outside the content's bounds so the layout is the same as Current's.
  */
 @Composable
 fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -200,7 +212,7 @@ fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
     val alpha = remember(scheme, dark) { glassStripAlpha(scheme, dark, v).toFloat() }
-    Box(modifier.background(scheme.surfaceContainerLow.copy(alpha = alpha), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Box(modifier.outsetFill(scheme.surfaceContainerLow.copy(alpha = alpha))) {
         content()
     }
 }
@@ -223,9 +235,19 @@ fun GlassStatusPill(modifier: Modifier = Modifier, content: @Composable () -> Un
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
     val alpha = remember(scheme, dark) { glassStatusPillAlpha(scheme, dark, v).toFloat() }
-    Box(modifier.background(scheme.background.copy(alpha = alpha), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Box(modifier.outsetFill(scheme.background.copy(alpha = alpha))) {
         content()
     }
+}
+
+/** A 6 dp rounded fill drawn 6 dp (sideways) and 2 dp (up and down) beyond the content, so it takes no layout space. */
+private fun Modifier.outsetFill(colour: Color): Modifier = drawBehind {
+    val dx = 6.dp.toPx()
+    val dy = 2.dp.toPx()
+    drawRoundRect(
+        colour, topLeft = Offset(-dx, -dy), size = Size(size.width + 2 * dx, size.height + 2 * dy),
+        cornerRadius = CornerRadius(6.dp.toPx()),
+    )
 }
 
 private val LocalHaze = compositionLocalOf<HazeState?> { null }
@@ -282,6 +304,7 @@ fun GlassSurface(
     color: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = contentColorFor(color),
     border: BorderStroke? = null,
+    barEdge: BarEdge? = null,
     content: @Composable () -> Unit,
 ) {
     val style = LocalStyle.current
@@ -313,9 +336,17 @@ fun GlassSurface(
     // the blur radius of the Windows shadow is about three times the elevation Compose draws
     var m = modifier.shadow(shadowFor(liveBlur, v), panelShape, ambientColor = shadowColour, spotColor = shadowColour)
         .clip(panelShape)
-    m = if (hazeState != null) m.hazeBlur(HazeInput.Sources(hazeState), blurStyle) else m.background(tint)
+    val solid = if (barEdge != null) barSolidTint(style, liveBlur, scheme) else null
+    m = if (solid != null) m.background(solid)
+        else if (hazeState != null) m.hazeBlur(HazeInput.Sources(hazeState), blurStyle) else m.background(tint)
+    // a full-width bar draws only its inner edge, one pixel; a panel keeps its whole edge
+    m = if (barEdge == null) m.border(1.dp, Brush.verticalGradient(listOf(top, edge)), panelShape)
+    else m.drawBehind {
+        if (barEdge == BarEdge.Bottom) drawLine(edge, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), strokeWidth = 1f)
+        else drawLine(top, Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1f)
+    }
     Box(
-        m.border(1.dp, Brush.verticalGradient(listOf(top, edge)), panelShape)
+        m
             .let { if (border != null) it.border(border, panelShape) else it }
             // what Material3 Surface does: one traversal group, and touches stop here
             .semantics(mergeDescendants = false) { isTraversalGroup = true }

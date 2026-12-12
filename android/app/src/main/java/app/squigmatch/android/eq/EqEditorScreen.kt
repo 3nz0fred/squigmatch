@@ -102,6 +102,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ExportedFile
+import app.squigmatch.android.ui.theme.isGlass
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassCard
 import app.squigmatch.android.ui.theme.glassBarColors
@@ -381,7 +384,8 @@ private fun PinnedGraph(
 ) {
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     val full = (screenHeight * GRAPH_SCREEN_SHARE).coerceIn(170.dp, 320.dp)
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+    // Glass: no opaque band; the chart keeps its own rounded plot area and the handle row sits on a strip.
+    val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             EqGraph(
                 eq = eq,
@@ -392,6 +396,7 @@ private fun PinnedGraph(
                 readOnly = collapsed,
                 height = if (collapsed) GRAPH_SLIM else full,
             )
+            GlassStrip {
             Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (chart?.src != null && !collapsed) {
                     FilterChip(selected = showPair, onClick = { onShowPair(!showPair) }, label = { Text("Show pair") })
@@ -406,8 +411,11 @@ private fun PinnedGraph(
                     )
                 }
             }
+            }
         }
     }
+    if (LocalStyle.current.isGlass) body()
+    else Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) { body() }
 }
 
 /** The one-time hint for the knobs: what starts a change and what scrolls. Remembered once dismissed. */
