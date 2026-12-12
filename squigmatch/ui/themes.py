@@ -279,3 +279,25 @@ def to_windows_palette(spec: dict, family: str, base: dict) -> dict:
         GLASS_PRIMARY=r["primary"], GLASS_SECONDARY=r["secondary"], GLASS_TERTIARY=r["tertiary"],   # Glass blobs
     )
     return p
+
+
+_DEFAULT_SCHEME: dict | None = None
+
+
+def _default_scheme() -> dict:
+    """squigmatch/data/default_scheme.json (Android's resolved default colours), read once."""
+    global _DEFAULT_SCHEME
+    if _DEFAULT_SCHEME is None:
+        _DEFAULT_SCHEME = json.loads(data_files.read_text("default_scheme.json"))
+    return _DEFAULT_SCHEME
+
+
+def default_roles(family: str) -> dict:
+    """The colour roles of Android's default scheme for `family` ("dark", "black" or "light"): the same keys as
+    generate_roles. A new dict each call. KeyError for another family."""
+    return dict(_default_scheme()["roles"][family])
+
+
+def default_chart(light: bool) -> dict:
+    """Android's default curve colours (target, source, post, eq, error) for a light or a dark surface."""
+    return dict(_default_scheme()["chart"]["light" if light else "dark"])
