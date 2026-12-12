@@ -37,8 +37,12 @@ class ElevateTests(unittest.TestCase):
     def test_a_staged_file_changed_after_staging_is_refused(self):
         """Another program rewriting a staged file while the UAC prompt is open must not get its bytes copied."""
         def tamper_then_run(exe, params, timeout_s):
-            for staged in Path(tempfile.gettempdir()).glob("squigmatch-admin-*/*.bin"):
-                staged.write_bytes(b"evil")
+            for folder in Path(tempfile.gettempdir()).glob("squigmatch-admin-*"):
+                try:  # another test run may be removing its own staging folder right now
+                    for staged in folder.glob("*.bin"):
+                        staged.write_bytes(b"evil")
+                except FileNotFoundError:
+                    continue
             return run_unelevated(exe, params, timeout_s)
         with tempfile.TemporaryDirectory() as d:
             target = Path(d) / "profile.txt"

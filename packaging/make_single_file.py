@@ -37,6 +37,7 @@ import sys
 
 _PACKAGES = {packages!r}
 _SOURCES = {{}}
+_DATA = {{}}  # squigmatch/data files, served through get_data
 '''
 
 FOOTER = '''
@@ -57,6 +58,13 @@ class _EmbeddedImporter(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
     def get_source(self, name):
         return _SOURCES[name]
+
+    def get_data(self, path):
+        """A data file of the package (squigmatch/data/...), as bytes."""
+        key = str(path).replace("\\\\", "/")
+        if key not in _DATA:
+            raise FileNotFoundError(path)
+        return _DATA[key].encode("utf-8")
 
     def create_module(self, spec):
         return None
@@ -134,6 +142,12 @@ def collect():
     return sources, packages
 
 
+def collect_data():
+    """squigmatch/data/*.json as {"squigmatch/data/<name>": text}."""
+    return {f"squigmatch/data/{path.name}": path.read_text(encoding="utf-8").replace("\r\n", "\n")
+            for path in sorted((PKG / "data").glob("*.json"))}
+
+
 def version(sources) -> str:
     for node in ast.parse(sources["squigmatch"]).body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "__version__":
@@ -146,6 +160,9 @@ def build(out: Path) -> Path:
     parts = [HEADER.format(version=version(sources), packages=sorted(packages))]
     for name, src in sources.items():
         parts.append(f"\n_SOURCES[{name!r}] = {literal(src)}\n")
+    data = collect_data()
+    for key, text_ in data.items():
+        parts.append(f"\n_DATA[{key!r}] = {literal(text_)}\n")
     parts.append(FOOTER.format())
     text = "".join(parts)
 
@@ -157,6 +174,10 @@ def build(out: Path) -> Path:
                 and getattr(node.targets[0].value, "id", "") == "_SOURCES"):
             embedded[node.targets[0].slice.value] = node.value.value
     assert embedded == sources, "embedded sources do not round-trip"
+    embedded_data = {node.targets[0].slice.value: node.value.value for node in tree.body
+                     if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript)
+                     and getattr(node.targets[0].value, "id", "") == "_DATA"}
+    assert embedded_data == data, "embedded data files do not round-trip"
     for name, src in sources.items():
         compile(src, name, "exec")
 
