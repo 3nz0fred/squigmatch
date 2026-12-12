@@ -205,6 +205,7 @@ QTableCornerButton::section {{ background: transparent; border: none; }}
 QPushButton, QToolButton {{ border: none; font-weight: 500; }}
 QToolButton {{ background: {c.FILL}; border-radius: {RADIUS['chip']}px; padding: 6px 13px; }}
 QPushButton {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; border-radius: {BUTTON_HEIGHT['default'] // 2}px; padding: 6px 13px; }}
+QToolButton::menu-indicator {{ image: none; width: 0; }}
 QToolButton:hover {{ background: {c.FILL_HOVER}; }}
 QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
 QPushButton:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
@@ -288,8 +289,10 @@ QMenu::item {{ padding: 5px 14px; border-radius: {RADIUS['chip']}px; }}
 QMenu::item:selected {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
 QMessageBox, QInputDialog {{ background: {c.CARD}; }}
 QCheckBox {{ spacing: 8px; }}
-QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: {TRACK_RADIUS['check']}px; background: {c.FILL_HOVER}; }}
-QCheckBox::indicator:checked {{ background: {c.ACCENT}; }}
+QCheckBox::indicator {{ width: 14px; height: 14px; border: 2px solid {c.OUTLINE}; border-radius: {TRACK_RADIUS['check']}px; background: transparent; }}
+QCheckBox::indicator:checked {{ background: {c.ACCENT}; border-color: {c.ACCENT}; image: url(__TICK__); }}
+QCheckBox::indicator:disabled {{ border-color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
+QCheckBox::indicator:checked:disabled {{ background: {rgba(c.TEXT, STATE['disabled_text'])}; border-color: transparent; image: url(__TICK_OFF__); }}
 """
 
 
@@ -451,6 +454,29 @@ def _chevron_file() -> str:
     return path.as_posix()
 
 
+def tick_file(colour: str) -> str:
+    """A check-box tick in `colour`, as a small SVG file (style sheets can only load images from files)."""
+    import tempfile
+    from pathlib import Path
+    path = Path(tempfile.gettempdir()) / f"squigmatch-tick-{colour.lstrip('#')}.svg"
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+           f'<path d="M2.4 6.3 L5 8.9 L9.7 3.4" fill="none" stroke="{colour}" stroke-width="1.9" '
+           f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    try:
+        if not path.exists() or path.read_text(encoding="utf-8") != svg:
+            path.write_text(svg, encoding="utf-8")
+    except OSError:
+        return ""
+    return path.as_posix()
+
+
+def fill_assets(qss: str) -> str:
+    """The style sheet with its image placeholders (the combo arrow, the check-box ticks) pointing at real files."""
+    p = palette(THEME_ID)
+    return (qss.replace("__CHEVRON__", _chevron_file()).replace("__TICK_OFF__", tick_file(p["CARD"]))
+            .replace("__TICK__", tick_file(p["ON_ACCENT"])))
+
+
 def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
     """Fusion + the active theme's palette + the style sheet, on the whole application (dialogs included).
 
@@ -480,7 +506,7 @@ def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
     font = QFont(FONT)
     font.setPointSizeF(10)
     app.setFont(font)
-    app.setStyleSheet(stylesheet(palette(THEME_ID), STYLE_ID).replace("__CHEVRON__", _chevron_file()))
+    app.setStyleSheet(fill_assets(stylesheet(palette(THEME_ID), STYLE_ID)))
     app._squigmatch_styled = True
 
 

@@ -15,7 +15,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
-    QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QBrush, QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
@@ -47,6 +47,11 @@ BADGE_INK = bcol.INK_DARK  # dark digits; ink_for() picks white on the darker ba
 SHAPES = (("PK", "Peak"), ("LSC", "Low shelf"), ("HSC", "High shelf"))
 SHAPE_NAME = dict(SHAPES)
 GRID = np.geomspace(FC_RANGE[0], FC_RANGE[1], 256)   # the curve grid used while editing (fast during drags)
+BALL_SIZE = 22       # a ball's diameter, px (Android: NODE_RADIUS 11 dp)
+HALO_SCALE = 1.7     # the selected ball's halo: the band colour at HALO_ALPHA, 1.7 x the ball (Android EqGraph.kt)
+HALO_ALPHA = 0.28
+BYPASS_RING_ALPHA = 0.7    # a bypassed ball: the graph's fill with a 2 px ring in the band colour at 0.7, the number at 0.8
+BYPASS_TEXT_ALPHA = 0.8
 HIT_PX = 12          # a node is grabbed within this many pixels
 SELECT_WHEEL_PX = 40  # the wheel changes Q of the selected band within this distance
 Q_PER_NOTCH = 1.05
@@ -75,6 +80,17 @@ def _qcolour(hex_colour: str, alpha: float = 1.0) -> QColor:
     c = QColor(hex_colour)
     c.setAlphaF(alpha)
     return c
+
+
+def _component_stops(gradient, stops, steps: int = 24) -> None:
+    """Colour stops that interpolate each of R, G, B and A on its own between `stops` [(position, QColor)], as Skia and
+    Compose do. Qt interpolates premultiplied, which differs wherever a stop fades to a transparent colour of another
+    hue (a rim from white at 0 to black, say); the in-between stops give Android's result."""
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        for k in range(steps + 1):
+            f = k / steps
+            gradient.setColorAt(p0 + (p1 - p0) * f, QColor(*(int(round(a + (b - a) * f))
+                                                           for a, b in zip(c0.getRgb(), c1.getRgb()))))
 
 
 def _pen(colour, width):
@@ -309,8 +325,8 @@ class EqGraph(QWidget):
                 self.sel_curve.setPen(_pen(c, 2))
                 self.sel_curve.setFillBrush(_node_brush(style.hexa(c, 0.25)))
             self.sel_curve.setVisible(True)
-            self.halo.setData(x=[math.log10(b.fc)], y=[b.gain], size=[34],
-                              brush=[_node_brush(style.hexa(c, 0.22))], pen=[_node_pen(c, 2)])
+            self.halo.setData(x=[math.log10(b.fc)], y=[b.gain], size=[BALL_SIZE * HALO_SCALE],
+                              brush=[pg.mkBrush(_qcolour(c, HALO_ALPHA))], pen=[pg.mkPen(None)])
         else:
             self.sel_curve.setVisible(False)
             self.halo.setData(x=[], y=[])
@@ -326,7 +342,7 @@ class EqGraph(QWidget):
             self._nodes.append((i, lx, b.gain))
             xs.append(lx)
             ys.append(b.gain)
-            sizes.append(22)
+            sizes.append(BALL_SIZE)
             if glass:
                 ball = glass["ball"]
                 rim = float(ball["rim_px"])
@@ -336,8 +352,12 @@ class EqGraph(QWidget):
                 if b.enabled:
                     shines.append(i)
                 continue
-            brushes.append(_node_brush(style.BG if not b.enabled else c))
-            pens.append(_node_pen(c, 2.5 if i == self._selected else 1.8))
+            if b.enabled:          # Android: filled when on (no outline), hollow when bypassed (a band-colour ring)
+                brushes.append(_node_brush(c))
+                pens.append(pg.mkPen(None))
+            else:
+                brushes.append(_node_brush(style.CARD))
+                pens.append(_node_pen(style.hexa(c, BYPASS_RING_ALPHA), 2))
         if glass:
             self.shine.setData(x=[xs[i] for i in shines], y=[ys[i] for i in shines], size=[sizes[i] for i in shines],
                                brush=[pg.mkBrush(_qcolour("#FFFFFF", glass["ball"]["highlight_alpha"]))] * len(shines))
@@ -374,7 +394,7 @@ class EqGraph(QWidget):
                 if style.is_glass():
                     t.setColor(c if not b.enabled else _glass_ball_text())
                 else:
-                    t.setColor(c if not b.enabled else ink_for(c))
+                    t.setColor(_qcolour(c, BYPASS_TEXT_ALPHA) if not b.enabled else ink_for(c))
             t.setPos(math.log10(b.fc), b.gain)
 
     # ------------------------------------------------------------------ hit tests
@@ -460,90 +480,85 @@ class Knob(QWidget):
         return s, w, r_arc, r_body
 
     def _build_static(self, dpr: float) -> QPixmap:
+        """The static layer, step for step as Android's drawKnobBody (EqBandViews.kt): the plate's shadow and well, the
+        well's lit lower lip, the track groove, the body's shadow, the body, its rim, the dished face and ring, the gloss.
+        Gradients that fade to a transparent colour of another hue interpolate component-wise, as Compose and Skia do
+        (Qt interpolates premultiplied), so those are built by _component_stops."""
         s, w, r_arc, rb = self._geometry()
         c = s / 2
         light = is_light()
+        ink = style.TEXT                                  # Android: MaterialTheme.colorScheme.onSurface
+        base = style.FILL_HOVER                           # Android: surfaceContainerHighest
+        white, black = "#FFFFFF", "#000000"
         pm = QPixmap(max(1, int(s * dpr)), max(1, int(s * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        dy = s * 0.03
         # the plate under the whole control: a soft shadow, then a recessed well the track runs in
         r_well = r_arc + w / 2 + 1.5
         for k in range(6, 0, -1):
-            p.setBrush(_qcolour("#000000", 0.035 if light else 0.09))
-            p.drawEllipse(QPointF(c, c + dy), r_well + k * s * 0.008, r_well + k * s * 0.008)
+            p.setBrush(_qcolour(black, 0.035 if light else 0.09))
+            p.drawEllipse(QPointF(c, c + s * 0.03), r_well + k * s * 0.008, r_well + k * s * 0.008)
         well = QLinearGradient(0, c - r_well, 0, c + r_well)
-        if light:
-            well.setColorAt(0.0, _qcolour("#000000", 0.10))
-            well.setColorAt(1.0, _qcolour("#000000", 0.02))
-        else:
-            well.setColorAt(0.0, _qcolour("#000000", 0.55))
-            well.setColorAt(1.0, _qcolour("#000000", 0.18))
+        well.setColorAt(0.0, _qcolour(black, 0.10 if light else 0.55))
+        well.setColorAt(1.0, _qcolour(black, 0.02 if light else 0.18))
         p.setBrush(well)
         p.drawEllipse(QPointF(c, c), r_well, r_well)
         lip = QLinearGradient(0, c - r_well, 0, c + r_well)       # the lower edge of the well catches light
-        lip.setColorAt(0.0, _qcolour(style.INK, 0.0))
-        lip.setColorAt(1.0, _qcolour("#FFFFFF" if light else style.INK, 0.9 if light else 0.14))
+        _component_stops(lip, [(0.0, QColor(0, 0, 0, 0)),
+                               (1.0, _qcolour(white if light else ink, 0.9 if light else 0.14))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(lip, 1.0))
+        p.setPen(QPen(QBrush(lip), 1.0))
         p.drawEllipse(QPointF(c, c), r_well, r_well)
         # the groove of the track
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
-        groove = QPen(_qcolour("#000000", 0.11 if light else 0.5), w)
+        groove = QPen(_qcolour(black, 0.11 if light else 0.5), w)
         groove.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(groove)
         p.drawArc(rect, 225 * 16, -270 * 16)
-        # the body: radial gradient lit from the top left
+        # the body: its own shadow, then a radial gradient lit from the top left
         p.setPen(Qt.PenStyle.NoPen)
         for k in range(7, 0, -1):
-            p.setBrush(_qcolour("#000000", 0.05 if light else 0.15))
+            p.setBrush(_qcolour(black, 0.05 if light else 0.15))
             p.drawEllipse(QPointF(c, c + s * 0.028), rb + k * s * 0.0075, rb + k * s * 0.0075)
-        base = QColor(style.FILL_HOVER)
         body = QRadialGradient(QPointF(c - rb * 0.38, c - rb * 0.5), rb * 1.75)
-        if light:
-            body.setColorAt(0.0, QColor("#FFFFFF"))
-            body.setColorAt(0.5, mix(style.CARD, "#FFFFFF", 0.5))
-            body.setColorAt(1.0, mix(style.FILL_HOVER, "#000000", 0.12))
+        if light:       # mirrors Android knob body (EqBandViews.kt): its own light greys, not a role
+            stops = (QColor("#FFFFFF"), QColor("#F1F1F5"), QColor("#C9C9D0"))
         else:
-            body.setColorAt(0.0, base.lighter(215))
-            body.setColorAt(0.45, base.lighter(112))
-            body.setColorAt(1.0, base.darker(300))
+            stops = (mix(base, white, 0.30), mix(base, white, 0.08), mix(base, black, 0.7))
+        for at, colour in zip((0.0, 0.45, 1.0), stops):
+            body.setColorAt(at, colour)
         p.setBrush(body)
         p.drawEllipse(QPointF(c, c), rb, rb)
         bevel = QLinearGradient(c - rb, c - rb, c + rb, c + rb)   # the rim: bright top left, dark bottom right
-        bevel.setColorAt(0.0, _qcolour("#FFFFFF", 1.0 if light else 0.5))
-        bevel.setColorAt(0.5, _qcolour("#FFFFFF", 0.0))
-        bevel.setColorAt(1.0, _qcolour("#000000", 0.28 if light else 0.6))
+        _component_stops(bevel, [(0.0, _qcolour(white, 1.0 if light else 0.5)), (0.5, _qcolour(white, 0.0)),
+                                 (1.0, _qcolour(black, 0.28 if light else 0.6))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(bevel, max(1.2, s * 0.018)))
+        p.setPen(QPen(QBrush(bevel), max(1.2, s * 0.018)))
         p.drawEllipse(QPointF(c, c), rb - 0.6, rb - 0.6)
         rf = rb * 0.8                                              # a slightly dished face inside the rim
         face = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
-        face.setColorAt(0.0, _qcolour("#000000", 0.06 if light else 0.14))
-        face.setColorAt(1.0, _qcolour("#FFFFFF", 0.7 if light else 0.08))
+        _component_stops(face, [(0.0, _qcolour(black, 0.06 if light else 0.14)),
+                                (1.0, _qcolour(white, 0.7 if light else 0.08))])
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(face)
         p.drawEllipse(QPointF(c, c), rf, rf)
         ring = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
-        ring.setColorAt(0.0, _qcolour("#000000", 0.18 if light else 0.5))
-        ring.setColorAt(1.0, _qcolour("#FFFFFF", 0.9 if light else 0.16))
+        _component_stops(ring, [(0.0, _qcolour(black, 0.18 if light else 0.5)),
+                                (1.0, _qcolour(white, 0.9 if light else 0.16))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(ring, 1.0))
+        p.setPen(QPen(QBrush(ring), 1.0))
         p.drawEllipse(QPointF(c, c), rf, rf)
-        # the glossy highlight on the upper left of the body
-        clip = QPainterPath()
-        clip.addEllipse(QPointF(c, c), rb * 0.97, rb * 0.97)
-        p.setClipPath(clip)
-        gloss = QRectF(c - rb * 0.72, c - rb * 0.95, rb * 1.25, rb * 0.82)
-        spec = QLinearGradient(0, gloss.top(), 0, gloss.bottom())
-        spec.setColorAt(0.0, _qcolour("#FFFFFF", 0.85 if light else 0.5))
-        spec.setColorAt(1.0, _qcolour("#FFFFFF", 0.0))
+        # the gloss: a soft light patch at the top left
+        gc = QPointF(c - rb * 0.34, c - rb * 0.46)
+        spec = QRadialGradient(gc, rb * 0.62)
+        spec.setColorAt(0.0, _qcolour(white, 0.85 if light else 0.30))
+        spec.setColorAt(1.0, _qcolour(white, 0.0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(spec)
-        p.drawEllipse(gloss)
+        p.drawEllipse(gc, rb * 0.62, rb * 0.62)
         p.end()
         return pm
 
@@ -604,27 +619,25 @@ class Knob(QWidget):
         p.drawEllipse(tip, dot, dot)
 
     def _paint_current(self, p):
+        """The dynamic layer, as Android's drawKnobValue: the value arc in the band colour with two glow strokes under
+        it (alpha 0.10 and 0.22, or 0.20 and 0.40 while turning), then the pointer with its shadow, the lit dot at the
+        tip and a small cap. The arc is the band colour, never the accent."""
         dpr = self.devicePixelRatioF()
-        key = (self.width(), style.THEME, dpr)
+        key = (self.width(), style.THEME_ID, dpr)
         if key != self._static_key:
             self._static = self._build_static(dpr)
             self._static_key = key
         p.drawPixmap(0, 0, self._static)
         s, w, r_arc, rb = self._geometry()
         c = s / 2
-        light = is_light()
-        if self._hover or self._dragging:                          # brightens on hover
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#FFFFFF", 0.3 if light else (0.10 if self._dragging else 0.06)))
-            p.drawEllipse(QPointF(c, c), rb, rb)
+        ink = style.TEXT
         t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
         span = int(round(-270 * (t - td) * 16))
         colour = QColor(self.colour)
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
         if span:
-            glow = (0.40 if self._dragging else 0.26 if self._hover else 0.17) * (0.7 if light else 1.0)
-            for extra, a in ((w * 1.3, glow * 0.5), (w * 0.6, glow)):
-                pen = QPen(_qcolour(self.colour, a), w + extra)
+            for width, a_idle, a_drag in ((w * 2.6, 0.10, 0.20), (w * 1.6, 0.22, 0.40)):
+                pen = QPen(_qcolour(self.colour, a_drag if self._dragging else a_idle), width)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 p.setPen(pen)
                 p.drawArc(rect, int((225 - 270 * td) * 16), span)
@@ -633,20 +646,26 @@ class Knob(QWidget):
             p.setPen(arc)
             p.drawArc(rect, int((225 - 270 * td) * 16), span)
         ang = math.radians(225 - 270 * t)
-        ca, sa = math.cos(ang), math.sin(ang)
-        pen = QPen(_qcolour(style.TEXT, 0.92), max(1.8, s / 30))
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawLine(QPointF(c + 0.28 * rb * ca, c - 0.28 * rb * sa), QPointF(c + 0.62 * rb * ca, c - 0.62 * rb * sa))
-        tip = QPointF(c + 0.76 * rb * ca, c - 0.76 * rb * sa)       # the lit dot at the tip
-        dot = max(1.7, s / 32)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_qcolour(self.colour, 0.30 if not self._dragging else 0.5))
-        p.drawEllipse(tip, dot * 2.3, dot * 2.3)
+        ca, sa = math.cos(ang), -math.sin(ang)                  # Android's y axis points down
+        inner = QPointF(c + rb * 0.18 * ca, c + rb * 0.18 * sa)
+        tip = QPointF(c + rb * 0.70 * ca, c + rb * 0.70 * sa)
+        shadow = QPen(_qcolour("#000000", 0.25), w * 0.62)
+        shadow.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(shadow)
+        p.drawLine(inner + QPointF(0, 1.2), tip + QPointF(0, 1.2))
+        line = QPen(_qcolour(ink, 0.85), w * 0.5)
+        line.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(line)
+        p.drawLine(inner, tip)
+        p.setPen(Qt.PenStyle.NoPen)                              # the lit dot at the tip
+        p.setBrush(_qcolour(self.colour, 0.55 if self._dragging else 0.32))
+        p.drawEllipse(tip, w * 1.25, w * 1.25)
         p.setBrush(colour)
-        p.drawEllipse(tip, dot, dot)
-        p.setBrush(_qcolour("#FFFFFF", 0.7))
-        p.drawEllipse(tip, dot * 0.4, dot * 0.4)
+        p.drawEllipse(tip, w * 0.62, w * 0.62)
+        p.setBrush(_qcolour("#FFFFFF", 0.8))
+        p.drawEllipse(tip + QPointF(-w * 0.16, -w * 0.16), w * 0.22, w * 0.22)
+        p.setBrush(_qcolour(ink, 0.35))                          # the pointer's pivot: a tiny cap
+        p.drawEllipse(QPointF(c, c), w * 0.3, w * 0.3)
 
     # ------------------------------------------------------------------ mouse
     def enterEvent(self, ev):
@@ -759,15 +778,11 @@ class Badge(QWidget):
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
 
     def _paint_current(self, p) -> None:
+        """Android's BandBadge: a flat circle in the band colour with the number in the ink that reads on it."""
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         if self._colour:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#000000", 0.2))
-            p.drawEllipse(r.translated(0, 1))
-            g = QRadialGradient(QPointF(r.center().x() - r.width() * 0.15, r.top() + r.height() * 0.25), r.width() * 0.9)
-            g.setColorAt(0.0, QColor(self._colour).lighter(125))
-            g.setColorAt(1.0, QColor(self._colour))
-            p.setBrush(g)
+            p.setBrush(QColor(self._colour))
             p.drawEllipse(r)
             p.setPen(QColor(ink_for(self._colour)))
         else:
