@@ -106,7 +106,7 @@ def shield_icon(size=18) -> QIcon:
     path.cubicTo(QPointF(s * 0.30, s * 0.80), QPointF(s * 0.14, s * 0.62), QPointF(s * 0.14, s * 0.22))
     path.closeSubpath()
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#FFFFFF"))
+    p.setBrush(QColor(style.ON_ACCENT))      # ink on the primary button
     p.drawPath(path)
     half = QPainterPath()
     half.moveTo(QPointF(s * 0.5, s * 0.2))
@@ -1572,7 +1572,7 @@ class Workspace(QWidget):
         self.stats["err"].label.setText(f"ERROR {_hz(self.min_spin.value())} HZ – {_hz(self.max_spin.value())} HZ".upper())
 
         def quality(v):
-            return style.ACCENT if v < 1.0 else style.TERTIARY if v < 2.0 else style.ERROR
+            return style.ACCENT_TEXT if v < 1.0 else style.TERTIARY_TEXT if v < 2.0 else style.ERROR_TEXT
 
         have_eq = bool(c["filters"])
         self.stats["err"].set(f"{pre:.2f} → {post:.2f} dB" if have_eq else f"{pre:.2f} dB",
@@ -1612,7 +1612,7 @@ class Workspace(QWidget):
                     item.setForeground(QColor(style.TEXT_3))
                 if col == 5 and have:
                     e = float(np.sqrt(np.mean(c["err"][m] ** 2)))
-                    item.setForeground(QColor(style.ACCENT if e < 1 else style.TERTIARY if e < 2 else style.ERROR)
+                    item.setForeground(QColor(style.ACCENT_TEXT if e < 1 else style.TERTIARY_TEXT if e < 2 else style.ERROR_TEXT)
                                        if c["filters"] else QColor(style.TEXT_2))
                 self.range_table.setItem(row, col, item)
 
@@ -1720,7 +1720,7 @@ class Workspace(QWidget):
         self.placebo_lbl.setText(line.format(n=n, noun=self.noun))
         self.placebo_lbl.setVisible(placebo)
         self.start_btn.setText("Fit EQ  ·  placebo strength" if placebo else "Fit EQ")
-        self.bands_spin.setStyleSheet(f"color: {style.TERTIARY}; font-weight: 600;" if placebo else "")
+        self.bands_spin.setStyleSheet(f"color: {style.TERTIARY_TEXT}; font-weight: 600;" if placebo else "")
         self.bands_seg.set_current(BAND_PRESETS.index(n) if n in BAND_PRESETS else None)
 
     # ------------------------------------------------------------------ fitting

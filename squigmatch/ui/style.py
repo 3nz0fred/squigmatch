@@ -65,14 +65,18 @@ _NAMES = ("BG CARD CARD_BORDER FILL FILL_HOVER FILL_PRESSED SEPARATOR TEXT TEXT_
           "INK SEGMENT_ON SEGMENT_ON_TEXT ON_ACCENT "
           "SOURCE TARGET POST EQ CURVE_ERROR GLASS_PRIMARY GLASS_SECONDARY GLASS_TERTIARY PRIMARY_CONTAINER "
           "ON_PRIMARY_CONTAINER SECONDARY_CONTAINER ON_SECONDARY_CONTAINER TERTIARY TERTIARY_CONTAINER "
-          "ON_TERTIARY_CONTAINER ERROR ERROR_CONTAINER ON_ERROR_CONTAINER OUTLINE").split()
+          "ON_TERTIARY_CONTAINER ERROR ERROR_CONTAINER ON_ERROR_CONTAINER OUTLINE ACCENT_TEXT TERTIARY_TEXT ERROR_TEXT").split()
 _p = palette(DEFAULT_THEME)
 (BG, CARD, CARD_BORDER, FILL, FILL_HOVER, FILL_PRESSED, SEPARATOR, TEXT, TEXT_2, TEXT_3, ACCENT, ACCENT_HOVER,
  INK, SEGMENT_ON, SEGMENT_ON_TEXT, ON_ACCENT,
  SOURCE, TARGET, POST, EQ, CURVE_ERROR, GLASS_PRIMARY, GLASS_SECONDARY, GLASS_TERTIARY, PRIMARY_CONTAINER,
  ON_PRIMARY_CONTAINER, SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER, TERTIARY, TERTIARY_CONTAINER,
- ON_TERTIARY_CONTAINER, ERROR, ERROR_CONTAINER, ON_ERROR_CONTAINER, OUTLINE) = (_p[k] for k in _NAMES)
+ ON_TERTIARY_CONTAINER, ERROR, ERROR_CONTAINER, ON_ERROR_CONTAINER, OUTLINE, ACCENT_TEXT, TERTIARY_TEXT, ERROR_TEXT) = (_p[k] for k in _NAMES)
 SIDE_COLOUR = _p["SIDE_COLOUR"]
+
+# The colours of compared slots on the device tab: Android's CompareColours (device/DeviceCharts.kt), same order. Fixed
+# colours, not roles: the shown slot is ACCENT and is never in this list.
+COMPARE_COLOURS = ("#FF9F43", "#34D399", "#F472B6", "#C084FC", "#22D3EE", "#FECA57")
 
 FONT = "Segoe UI Variable Text" if sys.platform == "win32" else "SF Pro Text"
 FONT_DISPLAY = "Segoe UI Variable Display" if sys.platform == "win32" else "SF Pro Display"
@@ -120,9 +124,9 @@ QLabel#caption {{ color: {c.TEXT_3}; font-size: 12px; }}
 QLabel#secondary {{ color: {c.TEXT_2}; }}
 QLabel#sectionLabel {{ color: {c.TEXT_2}; font-size: 12px; font-weight: 600; }}
 QLabel#pill {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600; }}
-QLabel#warning {{ color: {c.TERTIARY}; }}
-QLabel#danger {{ color: {c.ERROR}; font-weight: 600; }}
-QLabel#placebo {{ color: {c.TERTIARY}; font-weight: 600; }}
+QLabel#warning {{ color: {c.TERTIARY_TEXT}; }}
+QLabel#danger {{ color: {c.ERROR_TEXT}; font-weight: 600; }}
+QLabel#placebo {{ color: {c.TERTIARY_TEXT}; font-weight: 600; }}
 QLabel#statValue {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 20px; font-weight: 600; }}
 QLabel#statLabel {{ color: {c.TEXT_3}; font-size: 11px; font-weight: 600; }}
 QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}
@@ -161,10 +165,10 @@ QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_A
 QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
 QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba(c.ON_ACCENT, 0.5)}; }}
 QPushButton#start {{ font-size: 14px; padding: 10px 18px; border-radius: 10px; }}
-QPushButton#stop {{ background: {rgba(c.ERROR, 0.16)}; color: {c.ERROR}; font-weight: 600; font-size: 14px; padding: 10px 18px;
+QPushButton#stop {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; font-weight: 600; font-size: 14px; padding: 10px 18px;
     border-radius: 10px; }}
-QPushButton#stop:hover {{ background: {rgba(c.ERROR, 0.26)}; }}
-QPushButton#stop:disabled {{ background: {rgba(c.FILL, 0.6)}; color: {c.TEXT_3}; }}
+QPushButton#stop:hover {{ background: {themes.mix(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 0.08)}; }}
+QPushButton#stop:disabled {{ background: {rgba(c.ERROR_CONTAINER, 0.38)}; color: {rgba(c.ON_ERROR_CONTAINER, 0.5)}; }}
 QPushButton#tinted {{ background: {rgba(c.ACCENT, 0.16)}; color: {c.ACCENT_HOVER}; font-weight: 600; }}
 QPushButton#tinted:hover {{ background: {rgba(c.ACCENT, 0.26)}; }}
 QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_HOVER}; padding: 6px 8px; }}
@@ -172,8 +176,8 @@ QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT, 
 QPushButton#round {{ background: {c.FILL}; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; font-size: 16px; }}
 QPushButton#round:hover {{ background: {c.FILL_HOVER}; }}
-QToolButton#star[on="true"] {{ color: {c.TERTIARY}; }}
-QToolButton#mine[on="true"] {{ color: {c.ACCENT}; }}
+QToolButton#star[on="true"] {{ color: {c.TERTIARY_TEXT}; }}
+QToolButton#mine[on="true"] {{ color: {c.ACCENT_TEXT}; }}
 QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 13px; padding: 3px 11px;
     color: {c.TEXT_2}; font-size: 12px; }}
 QPushButton#chip:checked {{ background: {c.FILL}; border: 1px solid {c.FILL}; color: {c.TEXT}; }}
@@ -184,7 +188,7 @@ QFrame#segmented {{ background: {c.FILL}; border-radius: 9px; }}
 QPushButton#segment {{ background: transparent; border-radius: 7px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
 QPushButton#segment:hover {{ color: {c.TEXT}; }}
 QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
-QPushButton#segment[placebo="true"] {{ color: {themes.mix(c.TERTIARY, c.TEXT, 0.3)}; }}
+QPushButton#segment[placebo="true"] {{ color: {c.TERTIARY_TEXT}; }}
 QPushButton#segment[placebo="true"]:checked {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
 
 /* top-level tabs: a centred segmented control */

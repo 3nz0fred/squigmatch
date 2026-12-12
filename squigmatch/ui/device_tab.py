@@ -144,8 +144,8 @@ def stamp_text(iso: str) -> str:
 
 
 def compare_colours() -> list:
-    """The slot compare colours: the five curve colours, then the primary one."""
-    return [style.SOURCE, style.TARGET, style.POST, style.EQ, style.CURVE_ERROR, style.ACCENT]
+    """The compared slots' colours: Android's CompareColours, same order (the shown slot is ACCENT, never in this list)."""
+    return list(style.COMPARE_COLOURS)
 
 
 def make_icon(kind: str, colour: str, size: int = 18) -> QIcon:
@@ -212,8 +212,8 @@ QToolButton#sectionToggle {{ background: transparent; color: {c.TEXT_2}; font-we
 QToolButton#sectionToggle:hover {{ color: {c.TEXT}; background: transparent; }}
 QLabel#connPill {{ background: {c.FILL}; color: {c.TEXT_3}; border-radius: 11px; padding: 3px 10px; font-size: 12px;
     font-weight: 600; }}
-QLabel#connPill[state="ok"] {{ background: {style.rgba(c.ACCENT, 0.16)}; color: {c.ACCENT}; }}
-QLabel#connPill[state="warn"] {{ background: {style.rgba(c.TERTIARY, 0.16)}; color: {c.TERTIARY}; }}
+QLabel#connPill[state="ok"] {{ background: {c.PRIMARY_CONTAINER}; color: {c.ON_PRIMARY_CONTAINER}; }}
+QLabel#connPill[state="warn"] {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
 QFrame#legendChip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 12px; }}
 QLabel#legendText {{ font-size: 12px; }}
 QPushButton#legendX {{ background: transparent; color: {c.TEXT_3}; padding: 0 5px; font-size: 11px;
@@ -645,7 +645,7 @@ class DeviceTab(QWidget):
         graph_wrap = QWidget()
         stack = QStackedLayout(graph_wrap)
         stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
-        self.graph = EqGraph()   # read-only here: nothing connects to its edit signals
+        self.graph = EqGraph(curve_colour=style.ACCENT)   # read-only here: nothing connects to its edit signals; the shown slot is ACCENT
         stack.addWidget(self.graph)
         self.empty_overlay = QWidget()
         ov = QVBoxLayout(self.empty_overlay)

@@ -238,7 +238,7 @@ class CurveRow(QWidget):
         self.name_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(self.name_lbl, stretch=1)
         self.flag = QLabel("!")
-        self.flag.setStyleSheet(f"color: {style.ERROR}; font-weight: 800;")
+        self.flag.setStyleSheet(f"color: {style.ERROR_TEXT}; font-weight: 800;")
         self.flag.setVisible(bool(imbalance and imbalance.get("flag")))
         if imbalance and imbalance.get("flag"):
             self.flag.setToolTip(f"Left and right differ by about {imbalance['worst_db']:.1f} dB between "
@@ -260,7 +260,7 @@ class CurveRow(QWidget):
         if state == "loading":
             self.state_lbl.setText("loading…")
         elif state:
-            self.state_lbl.setText(f"<span style='color:{style.ERROR}'>{state}</span>")
+            self.state_lbl.setText(f"<span style='color:{style.ERROR_TEXT}'>{state}</span>")
             self.state_lbl.setTextFormat(Qt.TextFormat.RichText)
             self.state_lbl.setToolTip(state)
         else:

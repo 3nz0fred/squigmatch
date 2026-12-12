@@ -17,11 +17,14 @@ MAPPED = {  # palette key -> role
 }
 OLD_KEYS = "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO".split()
 EVERY_KEY = (set(MAPPED) | {"FILL_PRESSED", "ACCENT_HOVER", "INK", "SOURCE", "TARGET", "POST", "EQ",
-                                           "CURVE_ERROR", "SIDE_COLOUR"})
+                                           "CURVE_ERROR", "SIDE_COLOUR", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT"})
 PAIRS = (("TEXT", "BG"), ("TEXT", "CARD"), ("TEXT", "FILL"), ("TEXT_2", "BG"), ("TEXT_2", "CARD"),
          ("ON_ACCENT", "ACCENT"), ("SEGMENT_ON_TEXT", "SEGMENT_ON"),
          ("ON_SECONDARY_CONTAINER", "SECONDARY_CONTAINER"), ("ON_TERTIARY_CONTAINER", "TERTIARY_CONTAINER"),
          ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"), ("ERROR", "CARD"),
+         ("ON_PRIMARY_CONTAINER", "PRIMARY_CONTAINER"), ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"),
+         ("ACCENT_TEXT", "FILL"), ("TERTIARY_TEXT", "FILL"), ("ERROR_TEXT", "FILL"),
+         ("ACCENT_TEXT", "CARD"), ("TERTIARY_TEXT", "CARD"), ("ERROR_TEXT", "CARD"),
          ("ACCENT", "CARD"), ("TERTIARY", "CARD"), ("TERTIARY", "BG"), ("ERROR", "BG"), ("ACCENT", "BG"))
 
 
@@ -69,10 +72,27 @@ class RolePaletteTests(unittest.TestCase):
             self.assertFalse(EVERY_KEY - set(p), (label, EVERY_KEY - set(p)))
             self.assertFalse(set(OLD_KEYS) & set(p), label)
 
-    def test_unchecked_placebo_segment_reads_on_the_segmented_fill(self):
-        """The unchecked placebo segment is TERTIARY pulled 30% toward TEXT, drawn on FILL."""
+    def test_text_variants_equal_the_role_when_it_already_reads(self):
         for label, p in _all_palettes():
-            self.assertGreaterEqual(themes.contrast_ratio(themes.mix(p["TERTIARY"], p["TEXT"], 0.3), p["FILL"]), 4.5, label)
+            for key, role in (("ACCENT_TEXT", "ACCENT"), ("TERTIARY_TEXT", "TERTIARY"), ("ERROR_TEXT", "ERROR")):
+                if themes.contrast_ratio(p[role], p["FILL"]) >= 4.5:
+                    self.assertEqual(p[key], p[role], (label, key))
+
+    def test_compare_colours_are_androids_in_order_and_never_accent(self):
+        import re
+        from pathlib import Path
+        kt = (Path(__file__).resolve().parent.parent / "android/app/src/main/java/app/squigmatch/android/device/"
+              "DeviceCharts.kt").read_text(encoding="utf-8")
+        block = kt[kt.index("val CompareColours"):]
+        want = ["#" + h for h in re.findall(r"Color\(0xFF([0-9A-Fa-f]{6})\)", block[:300])][:6]
+        self.assertEqual([c.upper() for c in style.COMPARE_COLOURS], [c.upper() for c in want])
+        for _, p in _all_palettes():
+            self.assertNotIn(p["ACCENT"], style.COMPARE_COLOURS)
+
+    def test_pill_and_stop_hover_pairs(self):
+        for label, p in _all_palettes():
+            hover = themes.mix(p["ERROR_CONTAINER"], p["ON_ERROR_CONTAINER"], 0.08)
+            self.assertGreaterEqual(themes.contrast_ratio(p["ON_ERROR_CONTAINER"], hover), 4.5, label)
 
     def test_text_pairs_readable(self):
         for label, p in _all_palettes():
