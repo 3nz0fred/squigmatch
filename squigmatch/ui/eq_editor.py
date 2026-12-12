@@ -852,6 +852,7 @@ class BandCard(RaisedFrame):
         self.reset_btn = button("↺", lambda: editor.reset_band(self.index), "plain",
                                 "Reset this band: 0 dB and Q 1.0 (frequency and shape stay)")
         self.reset_btn.setFixedSize(26, 26)
+        style.pill(self.reset_btn, 26)
         top.addWidget(self.reset_btn)
         top.addStretch(1)
         self.bypass = QCheckBox("Bypass")
@@ -1143,6 +1144,7 @@ class EqEditor(QWidget):
         self.reset_btn = button("Reset", self.reset_all, None, RESET_TEXT)
         for b in (self.undo_btn, self.redo_btn, self.restore_btn, self.reset_btn):
             b.setMinimumHeight(32)
+            style.pill(b, 32)
             row.addWidget(b)
         self.load_btn = QToolButton()
         self.load_btn.setText("Load from fit  ▾")
@@ -1169,6 +1171,7 @@ class EqEditor(QWidget):
                                 "Saves 'Manual EQ.txt' in Equalizer APO's config folder and makes it the active profile.")
         self.push_btn.setIcon(shield_icon())
         self.push_btn.setMinimumHeight(36)
+        style.pill(self.push_btn, 36)
         row.addWidget(self.push_btn)
         return row
 

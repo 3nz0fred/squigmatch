@@ -74,7 +74,6 @@ def _hz(f) -> str:
 
 def style_small_plot(p):
     """The look of the small charts (error by number of bands)."""
-    from PyQt6.QtGui import QFont
     glass_paint.set_plot_background(p)
     p.setMenuEnabled(False)
     p.setMouseEnabled(x=False, y=False)
@@ -891,7 +890,7 @@ class Workspace(QWidget):
         self.hist_plot = pg.PlotWidget()
         style_small_plot(self.hist_plot)
         self.hist_plot.setFixedHeight(120)
-        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:11px'>Error by number of bands — "
+        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:{style.TYPE['caption'][0]}px'>Error by number of bands — "
                                 "where more bands stop helping</span>")
         self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
                                               symbolBrush=style.ACCENT, symbolPen=None)
@@ -989,7 +988,8 @@ class Workspace(QWidget):
                                 "Saves '<source> to <target>.txt' in Equalizer APO's config folder and makes it the "
                                 "active profile. Windows asks for admin permission if the folder is protected.")
         self.push_btn.setIcon(shield_icon())
-        self.push_btn.setProperty("tall", True)   # the 40 px pill (style.py QPushButton[tall])
+        self.push_btn.setMinimumHeight(40)
+        style.pill(self.push_btn, 40)
         card.add(self.push_btn)
         g = QGridLayout()
         g.setSpacing(8)

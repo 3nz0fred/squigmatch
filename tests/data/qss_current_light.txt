@@ -11,13 +11,13 @@ QFrame#card { background: #F7F2FA; border: 1px solid #CAC4D0; border-radius: 20p
 QLabel#cardTitle { font-family: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI'; font-size: 16px; font-weight: 600; }
 QLabel#caption { color: #79747E; font-size: 11px; font-weight: 400; }
 QLabel#secondary { color: #49454F; }
-QLabel#sectionLabel { color: #49454F; font-size: 12px; font-weight: 500; }
+QLabel#sectionLabel { color: #49454F; font-size: 12px; font-weight: 600; }
 QLabel#pill { background: #ECE6F0; color: #49454F; border-radius: 8px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
 QLabel#warning { color: #715573; }
 QLabel#danger { color: #B3261E; font-weight: 600; }
 QLabel#placebo { color: #715573; font-weight: 600; }
 QLabel#statValue { font-family: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI'; font-size: 22px; font-weight: 600; }
-QLabel#statLabel { color: #79747E; font-size: 11px; font-weight: 400; }
+QLabel#statLabel { color: #79747E; font-size: 11px; font-weight: 600; }
 QFrame#stat { background: #ECE6F0; border-radius: 12px; }
 QFrame#separator { background: #CAC4D0; max-height: 1px; min-height: 1px; border: none; }
 
@@ -42,23 +42,22 @@ QTableWidget, QTableView { gridline-color: transparent; }
 QTableWidget::item, QTableView::item { padding: 3px 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.050); }
 QHeaderView { background: transparent; }
 QHeaderView::section { background: transparent; color: #79747E; padding: 5px 6px; border: none;
-    border-bottom: 1px solid #CAC4D0; font-size: 11px; font-weight: 400; }
+    border-bottom: 1px solid #CAC4D0; font-size: 11px; font-weight: 600; }
 QTableCornerButton::section { background: transparent; border: none; }
 
 /* buttons */
 QPushButton, QToolButton { background: #ECE6F0; border: none; font-weight: 500; }
 QToolButton { border-radius: 8px; padding: 6px 13px; }
-QPushButton { border-radius: 14px; padding: 6px 13px; min-height: 17px; max-height: 17px; }
-QPushButton[tall="true"] { border-radius: 20px; padding: 6px 13px; min-height: 28px; max-height: 28px; }
+QPushButton { border-radius: 14px; padding: 6px 13px; }
 QPushButton:hover, QToolButton:hover { background: #E6E0E9; }
 QPushButton:pressed, QToolButton:pressed { background: #C5C0C9; }
 QPushButton:disabled, QToolButton:disabled { color: #79747E; background: rgba(236, 230, 240, 0.600); }
 QPushButton#primary, QPushButton#start { background: #415F91; color: #FFFFFF; font-weight: 600; }
 QPushButton#primary:hover, QPushButton#start:hover { background: #3B537D; }
 QPushButton#primary:disabled, QPushButton#start:disabled { background: rgba(65, 95, 145, 0.300); color: rgba(255, 255, 255, 0.500); }
-QPushButton#start { padding: 10px 18px; border-radius: 19px; min-height: 19px; max-height: 19px; }
+QPushButton#start { padding: 10px 18px; border-radius: 18px; }
 QPushButton#stop { background: #F9DEDC; color: #410E0B; font-weight: 600; padding: 10px 18px;
-    border-radius: 19px; min-height: 19px; max-height: 19px; }
+    border-radius: 18px; }
 QPushButton#stop:hover { background: #EACDCB; }
 QPushButton#stop:disabled { background: rgba(249, 222, 220, 0.380); color: rgba(65, 14, 11, 0.500); }
 QPushButton#tinted { background: rgba(65, 95, 145, 0.160); color: #3B537D; font-weight: 600; }
@@ -71,14 +70,13 @@ QPushButton#round:hover { background: #E6E0E9; }
 QToolButton#star[on="true"] { color: #715573; }
 QToolButton#mine[on="true"] { color: #415F91; }
 QPushButton#chip { background: transparent; border: 1px solid #CAC4D0; border-radius: 12px; padding: 3px 11px;
-    color: #49454F; font-size: 12px; font-weight: 500; min-height: 16px; max-height: 16px; }
+    color: #49454F; font-size: 12px; font-weight: 500; }
 QPushButton#chip:checked { background: #ECE6F0; border: 1px solid #ECE6F0; color: #1D1B20; }
 QPushButton#chip:hover { border: 1px solid #79747E; }
 
 /* segmented control */
 QFrame#segmented { background: #ECE6F0; border-radius: 12px; }
-QPushButton#segment { background: transparent; border-radius: 12px; padding: 4px 10px; color: #49454F; font-weight: 500;
-    min-height: 17px; max-height: 17px; }
+QPushButton#segment { background: transparent; border-radius: 12px; padding: 4px 10px; color: #49454F; font-weight: 500; }
 QPushButton#segment:hover { color: #1D1B20; }
 QPushButton#segment:checked { background: #DAE2F9; color: #131C2B; font-weight: 600; }
 QPushButton#segment[placebo="true"] { color: #715573; }

@@ -11,7 +11,6 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
@@ -49,7 +48,7 @@ class FitDialog(QDialog):
 
         exact = bool(getattr(plan, "exact", False))
         self.heading = label("Ready to write" if exact else f"Fitted to the {info.model}'s limits")
-        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; {style._t('heading', 700)}")
+        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; {style.type_css('heading', 700)}")
         v.addWidget(self.heading)
         self.summary = label(summary_text(plan), "secondary")
         v.addWidget(self.summary)

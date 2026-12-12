@@ -129,7 +129,7 @@ class ThemeEditor(QDialog):
             b = QPushButton()
             b.setFixedSize(22, 22)
             b.setToolTip(colour)
-            b.setStyleSheet(f"background: {colour}; border-radius: 11px; padding: 0;")
+            b.setStyleSheet(f"background: {colour}; border-radius: {22 // 2}px; padding: 0;")
             b.clicked.connect(lambda _c=False, c=colour: self._set_colour("seed", c))
             sw.addWidget(b)
         sw.addStretch(1)
