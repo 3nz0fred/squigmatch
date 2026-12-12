@@ -586,19 +586,19 @@ private fun BandControls(
                 ) { Text(option.label) }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${eq.bands.size} bands · ${eq.enabledCount} enabled",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+        Text(
+            "${eq.bands.size} bands · ${eq.enabledCount} enabled",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { insertAt = true }, enabled = !eq.isFull) { Text("At frequency…") }
             FilledTonalButton(onClick = vm::addBand, enabled = !eq.isFull) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                 Text("Add band", Modifier.padding(start = 6.dp))
             }
-            OutlinedButton(onClick = vm::removeLastBand, enabled = eq.bands.isNotEmpty(), modifier = Modifier.padding(start = 8.dp)) {
+            OutlinedButton(onClick = vm::removeLastBand, enabled = eq.bands.isNotEmpty()) {
                 Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp))
                 Text("Remove band", Modifier.padding(start = 6.dp))
             }
