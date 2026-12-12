@@ -55,15 +55,15 @@ class SettingsUiTests(unittest.TestCase):
                 assert p["BG"] in css and p["CARD"] in css, name
                 out.append(name)
             assert out == ["dark", "black", "light"], out
-            assert style.palette("black")["BG"] == "#000000" and style.palette("black")["CARD"] == "#0A0A0A"
-            assert style.palette("black")["CARD_BORDER"] == "#1F1F1F" and style.palette("black")["FILL"] == "#1A1A1A"
+            from squigmatch.ui import themes
+            for fam in style.THEMES:                     # the built-ins are Android's default roles
+                r, q = themes.default_roles(fam), style.palette(fam)
+                assert (q["BG"], q["CARD"], q["ACCENT"], q["TEXT"]) == (r["surface"], r["surfaceContainerLow"], r["primary"], r["onSurface"]), fam
+            assert style.palette("black")["BG"] == "#000000"
             light = style.palette("light")
-            assert (light["BG"], light["CARD"], light["ACCENT"], light["TEXT"]) == ("#F2F2F7", "#FFFFFF", "#007AFF", "#1C1C1E")
-            assert (light["TEXT_2"], light["TEXT_3"], light["RED"], light["PURPLE"]) == ("#6C6C70", "#8E8E93", "#FF3B30", "#AF52DE")
-            assert style.palette("dark")["BG"] == "#0E0E11"          # the original dark palette is kept
             style.set_theme("light")
-            assert style.THEME == "light" and style.BG == "#F2F2F7" and style.TARGET == light["ORANGE"]
-            assert style.SIDE_COLOUR["target"] == light["ORANGE"]
+            assert style.THEME == "light" and style.BG == light["BG"] and style.TARGET == light["TARGET"]
+            assert style.SIDE_COLOUR["target"] == light["TARGET"]
             style.set_theme("black")
             assert style.BG == "#000000" and style.INK == "#FFFFFF"
             style.set_theme("dark")
@@ -73,8 +73,8 @@ class SettingsUiTests(unittest.TestCase):
     def test_apply_sets_the_stylesheet_for_the_theme(self):
         self._check("""
             style.apply(app, "light")
-            assert style.THEME == "light" and style.BG == "#F2F2F7"
-            assert "#F2F2F7" in app.styleSheet() and "#0E0E11" not in app.styleSheet()
+            assert style.THEME == "light" and style.BG == style.palette("light")["BG"]
+            assert style.palette("light")["BG"] in app.styleSheet() and style.palette("dark")["BG"] not in app.styleSheet()
             print("OK")
         """)
 

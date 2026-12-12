@@ -12,36 +12,16 @@ import sys
 from functools import lru_cache
 from types import SimpleNamespace
 
+from . import themes
+
 THEMES = ("dark", "black", "light")
 THEME_LABELS = {"dark": "Dark", "black": "True black", "light": "Light"}
 DEFAULT_THEME = "dark"
 
-# Colours shared by every theme (the accents are the same on dark and black; light has its own values).
-_DARK = {
-    "BG": "#0E0E11", "CARD": "#1C1C1E", "CARD_BORDER": "#2A2A2D", "FILL": "#2C2C2E", "FILL_HOVER": "#3A3A3C",
-    "FILL_PRESSED": "#48484A", "SEPARATOR": "#38383A", "TEXT": "#F5F5F7", "TEXT_2": "#AEAEB2",
-    "TEXT_3": "#7C7C80", "ACCENT": "#0A84FF", "ACCENT_HOVER": "#409CFF", "GREEN": "#30D158",
-    "ORANGE": "#FF9F0A", "YELLOW": "#FFD60A", "RED": "#FF453A", "PINK": "#FF375F", "PURPLE": "#BF5AF2",
-    "TEAL": "#64D2FF", "INDIGO": "#5E5CE6",
-    "INK": "#FFFFFF",                 # overlays and hairlines: white on dark, black on light
-    "SEGMENT_ON": "#636366", "SEGMENT_ON_TEXT": "#FFFFFF",   # the selected segment / tab
-    "ON_ACCENT": "#FFFFFF",           # text on an accent-coloured button
-    # the Glass backdrop's blob colours (Glass only; the Current style sheet never reads them). A generated colour
-    # theme sets them to its own primary / secondary / tertiary roles (themes.to_windows_palette)
-    "GLASS_PRIMARY": "#0A84FF", "GLASS_SECONDARY": "#64D2FF", "GLASS_TERTIARY": "#FF375F",
-}
-_BLACK = dict(_DARK, BG="#000000", CARD="#0A0A0A", CARD_BORDER="#1F1F1F", FILL="#1A1A1A", FILL_HOVER="#262626",
-              FILL_PRESSED="#333336", SEPARATOR="#1F1F1F", SEGMENT_ON="#3A3A3C")
-_LIGHT = {
-    "BG": "#F2F2F7", "CARD": "#FFFFFF", "CARD_BORDER": "#E5E5EA", "FILL": "#E9E9EE", "FILL_HOVER": "#DCDCE1",
-    "FILL_PRESSED": "#CFCFD6", "SEPARATOR": "#D1D1D6", "TEXT": "#1C1C1E", "TEXT_2": "#6C6C70",
-    "TEXT_3": "#8E8E93", "ACCENT": "#007AFF", "ACCENT_HOVER": "#0064D6", "GREEN": "#34C759",
-    "ORANGE": "#FF9500", "YELLOW": "#FFCC00", "RED": "#FF3B30", "PINK": "#FF2D55", "PURPLE": "#AF52DE",
-    "TEAL": "#30B0C7", "INDIGO": "#5856D6", "INK": "#000000", "SEGMENT_ON": "#FFFFFF",
-    "SEGMENT_ON_TEXT": "#1C1C1E", "ON_ACCENT": "#FFFFFF",
-    "GLASS_PRIMARY": "#007AFF", "GLASS_SECONDARY": "#30B0C7", "GLASS_TERTIARY": "#FF2D55",
-}
-PALETTES = {"dark": _DARK, "black": _BLACK, "light": _LIGHT}
+# The three built-in palettes are Android's resolved default schemes (squigmatch/data/default_scheme.json) through
+# the same mapper every generated theme uses (themes.roles_to_palette).
+PALETTES = {f: themes.roles_to_palette(themes.default_roles(f), f, themes.default_chart(f == "light"))
+            for f in THEMES}
 # Generated themes (a preset or a custom theme drawn from a seed colour): id -> (base theme it is drawn in, colours).
 # ui/themes.py makes the colours; register_theme() adds them, then set_theme(id) works like for the three above.
 _GENERATED: dict = {}
@@ -56,14 +36,13 @@ def register_theme(theme_id: str, family: str, colours: dict) -> None:
 
 
 def palette(name: str) -> dict:
-    """All colours of one theme, including the curve colours derived from the accents."""
+    """All colours of one theme (roles and curve colours), as a new dict."""
     if name in _GENERATED:
         p = dict(_GENERATED[name][1])
     elif name in PALETTES:
         p = dict(PALETTES[name])
     else:
         raise ValueError(f"unknown theme {name!r}")
-    p.update(SOURCE=p["TEAL"], TARGET=p["ORANGE"], POST=p["GREEN"], EQ=p["PURPLE"], ERROR=p["RED"])
     p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
 
@@ -82,11 +61,15 @@ THEME_ID = DEFAULT_THEME  # the theme itself: the same, or a generated theme's i
 # The names the rest of the code reads. They start with the default theme's values; set_theme() overwrites them.
 _NAMES = ("BG CARD CARD_BORDER FILL FILL_HOVER FILL_PRESSED SEPARATOR TEXT TEXT_2 TEXT_3 ACCENT ACCENT_HOVER "
           "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO INK SEGMENT_ON SEGMENT_ON_TEXT ON_ACCENT "
-          "SOURCE TARGET POST EQ ERROR").split()
+          "SOURCE TARGET POST EQ CURVE_ERROR GLASS_PRIMARY GLASS_SECONDARY GLASS_TERTIARY PRIMARY_CONTAINER "
+          "ON_PRIMARY_CONTAINER SECONDARY_CONTAINER ON_SECONDARY_CONTAINER TERTIARY TERTIARY_CONTAINER "
+          "ON_TERTIARY_CONTAINER ERROR ERROR_CONTAINER ON_ERROR_CONTAINER OUTLINE").split()
 _p = palette(DEFAULT_THEME)
 (BG, CARD, CARD_BORDER, FILL, FILL_HOVER, FILL_PRESSED, SEPARATOR, TEXT, TEXT_2, TEXT_3, ACCENT, ACCENT_HOVER,
  GREEN, ORANGE, YELLOW, RED, PINK, PURPLE, TEAL, INDIGO, INK, SEGMENT_ON, SEGMENT_ON_TEXT, ON_ACCENT,
- SOURCE, TARGET, POST, EQ, ERROR) = (_p[k] for k in _NAMES)
+ SOURCE, TARGET, POST, EQ, CURVE_ERROR, GLASS_PRIMARY, GLASS_SECONDARY, GLASS_TERTIARY, PRIMARY_CONTAINER,
+ ON_PRIMARY_CONTAINER, SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER, TERTIARY, TERTIARY_CONTAINER,
+ ON_TERTIARY_CONTAINER, ERROR, ERROR_CONTAINER, ON_ERROR_CONTAINER, OUTLINE) = (_p[k] for k in _NAMES)
 SIDE_COLOUR = _p["SIDE_COLOUR"]
 
 FONT = "Segoe UI Variable Text" if sys.platform == "win32" else "SF Pro Text"

@@ -160,7 +160,7 @@ class ContrastTests(_RestoreTheme):
 
     def test_default_themes_keep_a_strong_blob_field(self):
         style.set_theme("dark")
-        self.assertGreaterEqual(style.backdrop_peak_alpha(), 0.50)
+        self.assertGreaterEqual(style.backdrop_peak_alpha(), 0.45)   # Android's pastel blobs: 0.45, was 0.50 on the iOS ones
 
     def test_glass_strip_rule_is_a_frosted_panel_and_absent_in_current(self):
         for t in style.THEMES:
@@ -227,10 +227,10 @@ class ContrastTests(_RestoreTheme):
         style.set_theme("dark")
         p = style.palette("dark")
         a = style.glass_status_pill_alpha()
-        self.assertEqual(a, 0.79)                      # the first step at which RED reads its plain-window contrast over every blob
-        own = glass_spec.contrast_ratio(p["RED"], p["BG"])
+        self.assertEqual(a, 0.24)                      # the first step at which ERROR reads its plain-window contrast over every blob
+        own = glass_spec.contrast_ratio(p["ERROR"], p["BG"])
         for b in style.glass_backdrop_colours():
-            self.assertGreaterEqual(round(glass_spec.contrast_ratio(p["RED"], glass_spec.composite(p["BG"], a, b)), 2),
+            self.assertGreaterEqual(round(glass_spec.contrast_ratio(p["ERROR"], glass_spec.composite(p["BG"], a, b)), 2),
                                     min(4.5, round(own, 2)))
         qss = style.stylesheet(p, "glass")
         rule = next(l for l in qss.splitlines() if l.startswith('QLabel[glassPill="true"]'))
@@ -253,11 +253,11 @@ class ContrastTests(_RestoreTheme):
         style.backdrop_peak_alpha()
         self.assertEqual(style._peak_cached.cache_info().misses, 2)
 
-    def test_built_in_themes_keep_accent_teal_pink_blobs(self):
+    def test_built_in_themes_blobs_are_primary_secondary_tertiary(self):
         for t in style.THEMES:
             p = style.palette(t)
             self.assertEqual((p["GLASS_PRIMARY"], p["GLASS_SECONDARY"], p["GLASS_TERTIARY"]),
-                             (p["ACCENT"], p["TEAL"], p["PINK"]), t)
+                             (p["ACCENT"], themes.default_roles(t)["secondary"], p["TERTIARY"]), t)
 
     def test_current_style_sheet_never_mentions_the_glass_keys(self):
         for t in style.THEMES:

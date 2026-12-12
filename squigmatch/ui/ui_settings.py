@@ -57,7 +57,7 @@ def save_ui(data: dict) -> bool:
 def default_graph_colours() -> dict:
     """The colours from style.py, as lower-case '#rrggbb' (the form the settings file uses)."""
     return {k: c.lower() for k, c in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST),
-                                      ("eq", style.EQ), ("error", style.ERROR))}
+                                      ("eq", style.EQ), ("error", style.CURVE_ERROR))}
 
 
 def clean_graph_colours(raw) -> dict:

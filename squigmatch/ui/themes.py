@@ -263,22 +263,39 @@ def resolve_family(spec: dict, family: str) -> str:
     return "black" if spec.get("trueBlack") or family == "black" else "dark"
 
 
-def to_windows_palette(spec: dict, family: str, base: dict) -> dict:
-    """The style.py colours for `spec` drawn in `family` ("dark" / "black" / "light"). `base` is that family's
-    existing palette: it keeps the semantic colours (green, orange, red...) and anything not generated here."""
+def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
+    """The style.py colours for a set of Material `roles` (default_roles or generate_roles) drawn in `family`
+    ("dark" / "black" / "light"), with the curve colours from `chart` (default_chart). The one mapper for the
+    built-in themes and for every generated theme."""
+    r = roles
     dark = family != "light"
-    r = generate_roles(spec, dark, true_black=(family == "black"))
-    p = dict(base)
-    p.update(
+    p = dict(
         BG=r["surface"], CARD=r["surfaceContainerLow"], CARD_BORDER=r["outlineVariant"], FILL=r["surfaceContainerHigh"],
         FILL_HOVER=r["surfaceContainerHighest"], FILL_PRESSED=mix(r["surfaceContainerHighest"], r["outline"], 0.3),
         SEPARATOR=r["outlineVariant"], TEXT=r["onSurface"], TEXT_2=r["onSurfaceVariant"], TEXT_3=r["outline"],
         ACCENT=r["primary"], ACCENT_HOVER=mix(r["primary"], r["onSurface"], 0.18),
-        SEGMENT_ON=r["primaryContainer"], SEGMENT_ON_TEXT=r["onPrimaryContainer"],
+        SEGMENT_ON=r["secondaryContainer"], SEGMENT_ON_TEXT=r["onSecondaryContainer"],
         INK="#FFFFFF" if dark else "#000000", ON_ACCENT=r["onPrimary"],
         GLASS_PRIMARY=r["primary"], GLASS_SECONDARY=r["secondary"], GLASS_TERTIARY=r["tertiary"],   # Glass blobs
+        PRIMARY_CONTAINER=r["primaryContainer"], ON_PRIMARY_CONTAINER=r["onPrimaryContainer"],
+        SECONDARY_CONTAINER=r["secondaryContainer"], ON_SECONDARY_CONTAINER=r["onSecondaryContainer"],
+        TERTIARY=r["tertiary"], TERTIARY_CONTAINER=r["tertiaryContainer"],
+        ON_TERTIARY_CONTAINER=r["onTertiaryContainer"], ERROR=r["error"], ERROR_CONTAINER=r["errorContainer"],
+        ON_ERROR_CONTAINER=r["onErrorContainer"], OUTLINE=r["outline"],
+        SOURCE=chart["source"], TARGET=chart["target"], POST=chart["post"], EQ=chart["eq"],
+        CURVE_ERROR=chart["error"],
     )
+    # The old iOS colour names, kept as aliases of roles until no widget reads them (Task 3 removes them).
+    p.update(GREEN=r["primary"], ORANGE=r["tertiary"], YELLOW=r["tertiary"], RED=r["error"], PINK=r["tertiary"],
+             PURPLE=r["tertiary"], TEAL=r["tertiary"], INDIGO=r["tertiary"])
+    p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
+
+
+def to_windows_palette(spec: dict, family: str, base: dict | None = None) -> dict:
+    """The style.py colours for `spec` drawn in `family`. A thin wrapper of roles_to_palette (`base` is unused)."""
+    roles = generate_roles(spec, family != "light", true_black=(family == "black"))
+    return roles_to_palette(roles, family, default_chart(family == "light"))
 
 
 _DEFAULT_SCHEME: dict | None = None
