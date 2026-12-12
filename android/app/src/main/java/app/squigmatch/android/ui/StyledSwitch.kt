@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -21,7 +22,6 @@ import app.squigmatch.android.ui.theme.GlassControlConstants
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.drawGlassThumb
 import app.squigmatch.android.ui.theme.glassEdge
-import app.squigmatch.android.ui.theme.glassGreen
 import app.squigmatch.android.ui.theme.glassSwitchAlphas
 import app.squigmatch.android.ui.theme.glassThumbBrush
 import app.squigmatch.android.ui.theme.isGlass
@@ -30,7 +30,7 @@ private val OUT_CUBIC = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 
 /**
  * The app's switch. Current: exactly the Material3 [Switch]. Glass: the PC app's toggle (a frosted track that fills with
- * green, a round glass thumb), the same 52 x 32 dp size and the same touch handling.
+ * the theme's primary colour, a round glass thumb), the same 52 x 32 dp size and the same touch handling.
  */
 @Composable
 fun StyledSwitch(
@@ -51,7 +51,7 @@ fun StyledSwitch(
             value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange,
         )
     } else Modifier
-    val green = glassGreen(light)
+    val primary = MaterialTheme.colorScheme.primary
     Box(
         modifier.then(toggle).size(52.dp, 32.dp).drawWithCache {
             val h = size.height
@@ -68,7 +68,7 @@ fun StyledSwitch(
                 val a = glassSwitchAlphas(enabled, tv)
                 drawRoundRect(glassEdge(light, a.fill), Offset(rim / 2, rim / 2), inner, radius)
                 drawRoundRect(glassEdge(light, a.edge), Offset(rim / 2, rim / 2), inner, radius, style = Stroke(rim))
-                drawRoundRect(green.copy(alpha = a.on), Offset.Zero, size, radius)
+                drawRoundRect(primary.copy(alpha = a.on), Offset.Zero, size, radius)
                 val cx = inset + d / 2f + tv * (size.width - d - 2 * inset)
                 drawGlassThumb(Offset(cx, cy), d / 2f, brush, light, density)
             }

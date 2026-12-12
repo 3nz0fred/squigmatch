@@ -144,7 +144,8 @@ def stamp_text(iso: str) -> str:
 
 
 def compare_colours() -> list:
-    return [style.TEAL, style.ORANGE, style.PURPLE, style.PINK, style.YELLOW, style.INDIGO]
+    """The slot compare colours: the five curve colours, then the primary one."""
+    return [style.SOURCE, style.TARGET, style.POST, style.EQ, style.CURVE_ERROR, style.ACCENT]
 
 
 def make_icon(kind: str, colour: str, size: int = 18) -> QIcon:
@@ -211,8 +212,8 @@ QToolButton#sectionToggle {{ background: transparent; color: {c.TEXT_2}; font-we
 QToolButton#sectionToggle:hover {{ color: {c.TEXT}; background: transparent; }}
 QLabel#connPill {{ background: {c.FILL}; color: {c.TEXT_3}; border-radius: 11px; padding: 3px 10px; font-size: 12px;
     font-weight: 600; }}
-QLabel#connPill[state="ok"] {{ background: {style.rgba(c.GREEN, 0.16)}; color: {c.GREEN}; }}
-QLabel#connPill[state="warn"] {{ background: {style.rgba(c.ORANGE, 0.16)}; color: {c.ORANGE}; }}
+QLabel#connPill[state="ok"] {{ background: {style.rgba(c.ACCENT, 0.16)}; color: {c.ACCENT}; }}
+QLabel#connPill[state="warn"] {{ background: {style.rgba(c.TERTIARY, 0.16)}; color: {c.TERTIARY}; }}
 QFrame#legendChip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 12px; }}
 QLabel#legendText {{ font-size: 12px; }}
 QPushButton#legendX {{ background: transparent; color: {c.TEXT_3}; padding: 0 5px; font-size: 11px;
@@ -341,7 +342,7 @@ class SlotCard(QFrame):
             v.addLayout(top)
             mid = QHBoxLayout()
             mid.setSpacing(10)
-            colour = style.GREEN if active else style.ACCENT if selected else style.TEXT_2
+            colour = style.ACCENT if active else style.TEXT if selected else style.TEXT_2
             self.thumb = SlotThumb(eq_curve(eq) if eq is not None else None, colour)
             self.meta_lbl = label(meta_text(eq), "slotMeta")
             mid.addWidget(self.thumb)
@@ -384,7 +385,7 @@ class SlotCard(QFrame):
             repolish(self)
         self.shown_chip.setVisible(selected)
         if self.thumb is not None:
-            colour = style.GREEN if active else style.ACCENT if selected else style.TEXT_2
+            colour = style.ACCENT if active else style.TEXT if selected else style.TEXT_2
             if self.thumb.colour != colour:
                 self.thumb.colour = colour
                 self.thumb.update()
@@ -1287,7 +1288,7 @@ class DeviceTab(QWidget):
         curves = []   # (ydata, colour, dashed, width)
         legend = []
         if info is not None and slot is not None:
-            legend.append(LegendChip(self.slot_name(info, slot), style.GREEN))
+            legend.append(LegendChip(self.slot_name(info, slot), style.ACCENT))
             if self.active_slot is not None and self.active_slot != slot.id and self.current is not None:
                 act = info.slot(self.active_slot)
                 curves.append((eq_curve(self.current), style.TEXT_2, True, 1.8))

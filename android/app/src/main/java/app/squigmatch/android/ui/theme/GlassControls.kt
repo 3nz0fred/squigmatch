@@ -44,10 +44,6 @@ object GlassControlConstants {
     const val SWITCH_EDGE_PX = 1.0f
     const val SWITCH_DURATION_MS = 160                   // QPropertyAnimation duration; OutCubic
 
-    // style.py: _DARK / _LIGHT "GREEN"
-    val GREEN_DARK = Color(0xFF30D158)
-    val GREEN_LIGHT = Color(0xFF34C759)
-
     // widgets.py: GrabSlider (THUMB = 10, TRACK = 6) and GrabSlider._paint_glass (lines 381-410)
     const val SLIDER_THUMB_RADIUS = 10f
     const val SLIDER_TRACK = 6f
@@ -74,9 +70,6 @@ object GlassControlConstants {
 /** The Glass rim / track colour: white on the dark family, black (INK) on the light one, at [alpha] (widgets.py glass_edge). */
 fun glassEdge(light: Boolean, alpha: Float): Color =
     (if (light) Color.Black else Color.White).copy(alpha = alpha.coerceIn(0f, 1f))
-
-/** The Switch "on" green of the family (style.py GREEN). */
-fun glassGreen(light: Boolean): Color = if (light) GlassControlConstants.GREEN_LIGHT else GlassControlConstants.GREEN_DARK
 
 // ---- knob
 

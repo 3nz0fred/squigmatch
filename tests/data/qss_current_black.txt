@@ -77,8 +77,8 @@ QFrame#segmented { background: #161616; border-radius: 9px; }
 QPushButton#segment { background: transparent; border-radius: 7px; padding: 4px 10px; color: #C4C6D0; font-weight: 500; }
 QPushButton#segment:hover { color: #E2E2E9; }
 QPushButton#segment:checked { background: #3E4759; color: #DAE2F9; font-weight: 600; }
-QPushButton#segment[placebo="true"] { color: rgba(227, 186, 218, 0.850); }
-QPushButton#segment[placebo="true"]:checked { background: #E3BADA; color: white; }
+QPushButton#segment[placebo="true"] { color: #E3C6DE; }
+QPushButton#segment[placebo="true"]:checked { background: #5B3D57; color: #FFD7F5; }
 
 /* top-level tabs: a centred segmented control */
 QTabWidget::pane { border: none; }

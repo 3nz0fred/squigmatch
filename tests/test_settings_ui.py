@@ -62,7 +62,11 @@ class SettingsUiTests(unittest.TestCase):
             assert style.palette("black")["BG"] == "#000000"
             light = style.palette("light")
             style.set_theme("light")
-            assert style.THEME == "light" and style.BG == light["BG"] and style.TARGET == light["TARGET"]
+            roles, chart = themes.default_roles("light"), themes.default_chart(True)
+            assert style.THEME == "light" and style.BG == roles["surface"] and style.ACCENT == roles["primary"]
+            assert style.TERTIARY == roles["tertiary"] and style.ERROR == roles["error"]
+            assert style.TARGET == chart["target"] and style.BG != style.PALETTES["dark"]["BG"]
+            assert not any(hasattr(style, k) for k in "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO".split())
             assert style.SIDE_COLOUR["target"] == light["TARGET"]
             style.set_theme("black")
             assert style.BG == "#000000" and style.INK == "#FFFFFF"

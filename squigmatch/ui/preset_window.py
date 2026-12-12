@@ -97,7 +97,7 @@ class _RowDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if selected:
-            p.setPen(QPen(QColor(style.GREEN), 1.5))
+            p.setPen(QPen(QColor(style.ACCENT), 1.5))
             p.setBrush(QColor(style.FILL))
         else:
             p.setPen(Qt.PenStyle.NoPen)
@@ -107,14 +107,14 @@ class _RowDelegate(QStyledItemDelegate):
         p.setFont(self._badge_font)
         badge_w = QFontMetrics(self._badge_font).horizontalAdvance(badge) + 16
         badge_rect = QRectF(r.right() - 12 - badge_w, r.center().y() - 10, badge_w, 20)
-        colour = QColor(style.TEXT_2 if badge == "Mine" else style.GREEN)
+        colour = QColor(style.TEXT_2 if badge == "Mine" else style.ACCENT)
         p.setPen(QPen(colour, 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(badge_rect, 10, 10)
         p.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge)
         if starred:
             p.setFont(self._title_font)
-            p.setPen(QColor(style.YELLOW))
+            p.setPen(QColor(style.TERTIARY))
             p.drawText(QRectF(badge_rect.left() - 22, r.top(), 18, r.height()), Qt.AlignmentFlag.AlignCenter, "★")
 
         text_w = r.width() - badge_w - 52
@@ -475,7 +475,7 @@ class PresetWindow(QDialog):
         self.tile_preamp.set(f"{stats['preamp']:.1f} dB")
         self.tile_filters.set(str(stats["filters"]))
         fits = stats["fits"]
-        self.tile_fits.set("Yes" if fits else "No", style.GREEN if fits else style.RED,
+        self.tile_fits.set("Yes" if fits else "No", style.ACCENT if fits else style.ERROR,
                            FIT_TIP if fits else f"This preset has {len(eq.bands)} bands. {FIT_TIP}")
         self.tile_source.set(stats["source_label"])
         self.online_note.setVisible(self._local_id() is None)

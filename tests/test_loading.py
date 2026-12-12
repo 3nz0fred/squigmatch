@@ -74,10 +74,14 @@ class LoadingWindowTests(unittest.TestCase):
             w = build()
             want = themes.to_windows_palette(ocean, themes.resolve_family(ocean, "dark"), style.PALETTES["dark"])["ACCENT"]
             assert blob(w) == want != style.PALETTES["dark"]["ACCENT"], (blob(w), want)
-            assert w.c is loading.DARK
+            dp = themes.to_windows_palette(ocean, "dark")
+            assert not w.c["light"] and w.c == loading._from_palette(dp, False)
+            assert (w.c["accent"], w.c["done"], w.c["bg"]) == (want, want, dp["BG"]), "the loader reads the roles"
+            assert w.c["tick"] == dp["ON_ACCENT"] and w.c["accent"] != style.PALETTES["dark"]["ACCENT"]
             save({"theme": "light", "theme_id": "ocean", "style": "glass"})
             w = build()
-            assert w.c is loading.LIGHT, "a light colour theme gets the light card"
+            lp = themes.to_windows_palette(ocean, "light")
+            assert w.c["light"] and w.c == loading._from_palette(lp, True), "a light colour theme gets the light card"
             assert blob(w) == themes.to_windows_palette(ocean, "light", style.PALETTES["light"])["ACCENT"]
             forest = next(p for p in themes.load_presets() if p["id"] == "forest")
             save({"theme": "dark", "theme_id": "forest", "style": "glass"})
@@ -85,7 +89,7 @@ class LoadingWindowTests(unittest.TestCase):
             fp = themes.to_windows_palette(forest, themes.resolve_family(forest, "dark"), style.PALETTES["dark"])
             sec, ter = (w._palette[glass_paint.blob_colour_key(r)] for r in ("secondary", "tertiary"))
             assert (sec, ter) == (fp["GLASS_SECONDARY"], fp["GLASS_TERTIARY"]), (sec, ter)
-            assert sec != style.PALETTES["dark"]["TEAL"] and ter != style.PALETTES["dark"]["PINK"], "own blob colours"
+            assert sec != style.PALETTES["dark"]["GLASS_SECONDARY"] and ter != style.PALETTES["dark"]["GLASS_TERTIARY"], "own blob colours"
             # a custom theme, and every kind of damage, fall back without raising
             save({"theme": "dark", "theme_id": "custom:Mine", "style": "glass",
                   "custom_themes": {"Mine": {"seed": "#CC3300"}}})

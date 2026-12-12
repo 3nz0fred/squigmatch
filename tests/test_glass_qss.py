@@ -155,8 +155,8 @@ class ContrastTests(_RestoreTheme):
             self.assertEqual(pal["GLASS_PRIMARY"], pal["ACCENT"])
         forest = next(p for p in themes.load_presets() if p["id"] == "forest")
         pal = themes.to_windows_palette(forest, "dark", base)
-        self.assertNotEqual(pal["GLASS_SECONDARY"], base["TEAL"])
-        self.assertNotEqual(pal["GLASS_TERTIARY"], base["PINK"])
+        self.assertNotEqual(pal["GLASS_SECONDARY"], base["GLASS_SECONDARY"])
+        self.assertNotEqual(pal["GLASS_TERTIARY"], base["GLASS_TERTIARY"])
 
     def test_default_themes_keep_a_strong_blob_field(self):
         style.set_theme("dark")
@@ -196,7 +196,7 @@ class ContrastTests(_RestoreTheme):
     def test_every_colour_strips_and_pills_carry_reads_as_painted(self):
         """N1/N1b: TEXT, TEXT_2, ACCENT, ACCENT_HOVER on strips reach 4.5:1 over the as-painted composite (blobs at the
         peak, and BG), unless the colour already fails on plain BG (skipped) or the strip alpha is at its 0.85 cap.
-        ORANGE (warning) and RED (danger) on the BG-filled status pill reach 4.5:1, or at least their own contrast on
+        TERTIARY (warning) and ERROR (danger) on the BG-filled status pill reach 4.5:1, or at least their own contrast on
         the plain window (Current), rounded to 2 dp; the pill alpha is at most 1.0 and has no other escape."""
         n = 0
         for case in _all_cases():
@@ -215,7 +215,7 @@ class ContrastTests(_RestoreTheme):
             # contrast on the plain window (what Current gives it), rounded to 2 dp
             pa = style.glass_status_pill_alpha()
             self.assertLessEqual(pa, 1.0)
-            for key in ("ORANGE", "RED"):
+            for key in ("TERTIARY", "ERROR"):
                 own = round(glass_spec.contrast_ratio(p[key], p["BG"]), 2)
                 for b in backs:
                     got = round(glass_spec.contrast_ratio(p[key], glass_spec.composite(p["BG"], pa, b)), 2)

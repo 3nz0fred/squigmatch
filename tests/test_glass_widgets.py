@@ -19,10 +19,12 @@ from squigmatch.ui import glass_paint
 from squigmatch.ui.band_colours import RampPreview, Swatch
 from squigmatch.ui.device_tab import SlotThumb
 from squigmatch.ui.eq_editor import Badge, EqGraph, Knob
-from squigmatch.ui.loading import DARK, STEPS, LoadingWindow, _Bar, _Mark, peek_style
+from squigmatch.ui import loading
+from squigmatch.ui.loading import STEPS, LoadingWindow, _Bar, _Mark, peek_style
 from squigmatch.ui.widgets import GrabSlider, RaisedFrame, Switch
 
 app = QApplication.instance() or QApplication([])
+DARK = loading._default_colours("dark")
 REFS = Path(__file__).parent / "data" / "glass_current"
 
 

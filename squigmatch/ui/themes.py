@@ -285,15 +285,13 @@ def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
         SOURCE=chart["source"], TARGET=chart["target"], POST=chart["post"], EQ=chart["eq"],
         CURVE_ERROR=chart["error"],
     )
-    # The old iOS colour names, kept as aliases of roles until no widget reads them (Task 3 removes them).
-    p.update(GREEN=r["primary"], ORANGE=r["tertiary"], YELLOW=r["tertiary"], RED=r["error"], PINK=r["tertiary"],
-             PURPLE=r["tertiary"], TEAL=r["tertiary"], INDIGO=r["tertiary"])
     p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
 
 
 def to_windows_palette(spec: dict, family: str, base: dict | None = None) -> dict:
-    """The style.py colours for `spec` drawn in `family`. A thin wrapper of roles_to_palette (`base` is unused)."""
+    """The style.py colours for `spec` drawn in `family`: generate_roles, then roles_to_palette. `base` is ignored (the
+    palette comes from roles alone); it stays in the signature only for the callers that still pass a base palette."""
     roles = generate_roles(spec, family != "light", true_black=(family == "black"))
     return roles_to_palette(roles, family, default_chart(family == "light"))
 
