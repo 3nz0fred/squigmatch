@@ -27,7 +27,8 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(themes.tone_hex(0, 0.0, 50), "#777777")
 
     def test_golden_values_in_the_shared_file(self):
-        data = json.loads(themes.DATA_FILE.read_text(encoding="utf-8"))
+        from squigmatch import data_files
+        data = json.loads(data_files.read_text("themes.json"))
         self.assertGreaterEqual(len(data["golden"]), 6)
         for case in data["golden"]:
             roles = themes.generate_roles(case["spec"], case["dark"])

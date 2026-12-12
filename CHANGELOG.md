@@ -19,6 +19,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ### Fixed
 - Windows: the colour theme presets were missing from the built app (the data folder wasn't packaged), so only the built-in themes showed. They are included again, and the app's self-test now checks for them.
+- The single-file script (SquigMatch.py) had the same gap: it carried no colour presets. It now carries the presets and the Glass values inside it.
 
 ## [9.1.0-beta.7] - 2026-12-08
 

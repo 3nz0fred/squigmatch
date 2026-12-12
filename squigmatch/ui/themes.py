@@ -23,6 +23,8 @@ import json
 import re
 from pathlib import Path
 
+from .. import data_files
+
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "themes.json"
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 CONTRASTS = ("standard", "medium", "high")
@@ -231,7 +233,8 @@ def generate_roles(spec: dict, dark: bool, true_black: bool | None = None) -> di
 def load_presets(path: Path | None = None) -> list[dict]:
     """The built-in themes from themes.json (each a clean spec with an 'id'; 'legacy' marks the app default)."""
     try:
-        data = json.loads((path or DATA_FILE).read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8") if path else data_files.read_text("themes.json")
+        data = json.loads(text)
         raw = data["presets"]
     except (OSError, ValueError, KeyError, TypeError):
         return []

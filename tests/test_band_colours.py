@@ -6,6 +6,8 @@ from pathlib import Path
 
 from squigmatch import band_colours as bc
 
+KOTLIN_TWIN = Path(__file__).resolve().parents[1] / "android/app/src/main/java/app/squigmatch/android/eq/BandColours.kt"
+
 
 class NoBrownTests(unittest.TestCase):
     def test_default_is_sunrise(self):
@@ -44,10 +46,10 @@ class NoBrownTests(unittest.TestCase):
             self.assertEqual(stops, bc.random_stops(random.Random(seed)))     # seeded: repeatable
             self.assertEqual(len(bc.clean_stops(stops, bc.MIN_STOPS)), len(stops))
 
+    @unittest.skipUnless(KOTLIN_TWIN.exists(), "the Android source is only present in a repository checkout")
     def test_kotlin_twin_lists_the_same_schemes(self):
         import re
-        src = (Path(__file__).resolve().parents[1]
-               / "android/app/src/main/java/app/squigmatch/android/eq/BandColours.kt").read_text(encoding="utf-8")
+        src = KOTLIN_TWIN.read_text(encoding="utf-8")
         block = src[src.index("val BUILTIN_SCHEMES"):src.index("/** OKLab lightness")]
         kt = {m.group(1): re.findall(r"#[0-9A-Fa-f]{6}", m.group(2))
               for m in re.finditer(r'"([^"]+)" to listOf\(([^)]*)\)', block)}

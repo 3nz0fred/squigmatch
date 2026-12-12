@@ -9,6 +9,8 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
+from .. import data_files
+
 # One luminance / contrast formula for the whole app (sRGB threshold 0.04045), defined in themes.py.
 from .themes import contrast_ratio, luminance  # noqa: F401
 
@@ -68,7 +70,8 @@ def load_styles(path: Path | None = None) -> dict:
     """{"current": {}, "glass": {...}}; on any problem, log a warning and return {"current": {}}."""
     p = path or DATA_FILE
     try:
-        data = json.loads(Path(p).read_text(encoding="utf-8"))
+        text = Path(path).read_text(encoding="utf-8") if path else data_files.read_text("styles.json")
+        data = json.loads(text)
         if data.get("schema") != SCHEMA:
             raise ValueError(f"unsupported schema {data.get('schema')!r}")
         glass = data["styles"]["glass"]
