@@ -118,6 +118,15 @@ def type_css(role: str, weight: int | None = None) -> str:
     return f"font-size: {size}px; font-weight: {weight or w};"
 
 
+# Material's state layers: the text colour laid over the fill (hover, pressed), and a disabled control (text at 0.38 on text at 0.12).
+STATE = {"hover": 0.08, "pressed": 0.12, "disabled_text": 0.38, "disabled_fill": 0.12}
+
+
+def state(fill: str, text: str, which: str) -> str:
+    """`fill` with its text colour laid over it at the state layer's opacity (which: "hover" or "pressed")."""
+    return themes.mix(fill, text, STATE[which])
+
+
 def rgba(hex_colour: str, alpha: float) -> str:
     """'#RRGGBB' + 0..1 alpha -> 'rgba(r, g, b, a)' for style sheets."""
     h = hex_colour.lstrip("#")
@@ -169,7 +178,7 @@ QFrame#separator {{ background: {c.SEPARATOR}; max-height: 1px; min-height: 1px;
 /* text fields and boxes */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px; min-height: 20px;
-    selection-background-color: {c.ACCENT}; }}
+    selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER}; }}
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
 QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 7px 12px; }}
@@ -177,10 +186,10 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }}
 QComboBox QAbstractItemView {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['menu']}px; padding: 4px;
-    selection-background-color: {c.ACCENT}; outline: none; }}
+    selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER}; outline: none; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
 QPlainTextEdit, QListWidget, QTableWidget, QTableView {{
-    background: {c.FILL}; border: none; border-radius: {RADIUS['menu']}px; padding: 4px; selection-background-color: {rgba(c.ACCENT, 0.45)};
+    background: {c.FILL}; border: none; border-radius: {RADIUS['menu']}px; padding: 4px; selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER};
     alternate-background-color: {rgba(c.INK, 0.025)}; }}
 QPlainTextEdit {{ font-family: '{FONT_MONO}', Consolas, monospace; {type_css('label', 400)} }}
 QTableWidget, QTableView {{ gridline-color: transparent; }}
@@ -190,53 +199,67 @@ QHeaderView::section {{ background: transparent; color: {c.TEXT_3}; padding: 5px
     border-bottom: 1px solid {c.SEPARATOR}; {type_css('caption', 600)} }}
 QTableCornerButton::section {{ background: transparent; border: none; }}
 
-/* buttons */
-QPushButton, QToolButton {{ background: {c.FILL}; border: none; font-weight: 500; }}
-QToolButton {{ border-radius: {RADIUS['chip']}px; padding: 6px 13px; }}
-QPushButton {{ border-radius: {BUTTON_HEIGHT['default'] // 2}px; padding: 6px 13px; }}
-QPushButton:hover, QToolButton:hover {{ background: {c.FILL_HOVER}; }}
-QPushButton:pressed, QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
-QPushButton:disabled, QToolButton:disabled {{ color: {c.TEXT_3}; background: {rgba(c.FILL, 0.6)}; }}
+/* buttons: filled (primary, start), tonal (default, tinted, stop), outlined (chip, show-all), text (plain).
+   Hover and pressed lay the text colour over the fill at 0.08 and 0.12; disabled is Material's: text at 0.38 on text at 0.12. */
+QPushButton, QToolButton {{ border: none; font-weight: 500; }}
+QToolButton {{ background: {c.FILL}; border-radius: {RADIUS['chip']}px; padding: 6px 13px; }}
+QPushButton {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; border-radius: {BUTTON_HEIGHT['default'] // 2}px; padding: 6px 13px; }}
+QToolButton:hover {{ background: {c.FILL_HOVER}; }}
+QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
+QPushButton:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QPushButton:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
 QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; font-weight: 600; }}
-QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
-QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba(c.ON_ACCENT, 0.5)}; }}
+QPushButton#primary:hover, QPushButton#start:hover {{ background: {state(c.ACCENT, c.ON_ACCENT, 'hover')}; }}
+QPushButton#primary:pressed, QPushButton#start:pressed {{ background: {state(c.ACCENT, c.ON_ACCENT, 'pressed')}; }}
 QPushButton#start {{ padding: 10px 18px; border-radius: {BUTTON_HEIGHT['start'] // 2}px; }}
 QPushButton#stop {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; font-weight: 600; padding: 10px 18px;
     border-radius: {BUTTON_HEIGHT['start'] // 2}px; }}
-QPushButton#stop:hover {{ background: {themes.mix(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 0.08)}; }}
-QPushButton#stop:disabled {{ background: {rgba(c.ERROR_CONTAINER, 0.38)}; color: {rgba(c.ON_ERROR_CONTAINER, 0.5)}; }}
-QPushButton#tinted {{ background: {rgba(c.ACCENT, 0.16)}; color: {c.ACCENT_HOVER}; font-weight: 600; }}
-QPushButton#tinted:hover {{ background: {rgba(c.ACCENT, 0.26)}; }}
-QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_HOVER}; padding: 6px 8px; }}
-QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT, 0.12)}; }}
-QPushButton#round {{ background: {c.FILL}; border-radius: {BUTTON_HEIGHT['round'] // 2}px; min-width: 34px; max-width: 34px; min-height: 34px;
+QPushButton#stop:hover {{ background: {state(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 'hover')}; }}
+QPushButton#stop:pressed {{ background: {state(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 'pressed')}; }}
+QPushButton#tinted {{ background: {c.PRIMARY_CONTAINER}; color: {c.ON_PRIMARY_CONTAINER}; font-weight: 600; }}
+QPushButton#tinted:hover {{ background: {state(c.PRIMARY_CONTAINER, c.ON_PRIMARY_CONTAINER, 'hover')}; }}
+QPushButton#tinted:pressed {{ background: {state(c.PRIMARY_CONTAINER, c.ON_PRIMARY_CONTAINER, 'pressed')}; }}
+QPushButton#plain, QToolButton#plain {{ background: transparent; color: {c.ACCENT_TEXT}; padding: 6px 8px; }}
+QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT_TEXT, STATE['hover'])}; }}
+QPushButton#plain:pressed, QToolButton#plain:pressed {{ background: {rgba(c.ACCENT_TEXT, STATE['pressed'])}; }}
+QPushButton#round {{ background: {c.SECONDARY_CONTAINER}; border-radius: {BUTTON_HEIGHT['round'] // 2}px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; {type_css('title', 500)} }}
-QPushButton#round:hover {{ background: {c.FILL_HOVER}; }}
+QPushButton#round:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QPushButton#round:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
 QToolButton#star[on="true"] {{ color: {c.TERTIARY_TEXT}; }}
 QToolButton#mine[on="true"] {{ color: {c.ACCENT_TEXT}; }}
-QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: {BUTTON_HEIGHT['chip'] // 2}px; padding: 3px 11px;
+QPushButton#chip {{ background: transparent; border: 1px solid {c.OUTLINE}; border-radius: {BUTTON_HEIGHT['chip'] // 2}px; padding: 3px 11px;
     color: {c.TEXT_2}; {type_css('label')} }}
-QPushButton#chip:checked {{ background: {c.FILL}; border: 1px solid {c.FILL}; color: {c.TEXT}; }}
-QPushButton#chip:hover {{ border: 1px solid {c.TEXT_3}; }}
+QPushButton#chip:hover {{ background: {rgba(c.TEXT, STATE['hover'])}; }}
+QPushButton#chip:pressed {{ background: {rgba(c.TEXT, STATE['pressed'])}; }}
+QPushButton#chip:checked {{ background: {c.SECONDARY_CONTAINER}; border: 1px solid {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
+QPushButton#chip:checked:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QPushButton#chip:checked:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
+QPushButton:disabled, QToolButton:disabled, QPushButton#primary:disabled, QPushButton#start:disabled, QPushButton#stop:disabled,
+QPushButton#tinted:disabled, QPushButton#round:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; background: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
+QPushButton#plain:disabled, QToolButton#plain:disabled, QPushButton#chip:disabled, QPushButton#chip:checked:disabled {{
+    color: {rgba(c.TEXT, STATE['disabled_text'])}; background: transparent; border-color: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
 
 /* segmented control */
 QFrame#segmented {{ background: {c.FILL}; border-radius: {RADIUS['input']}px; }}
 QPushButton#segment {{ background: transparent; border-radius: {BUTTON_HEIGHT['segment'] // 2}px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
-QPushButton#segment:hover {{ color: {c.TEXT}; }}
+QPushButton#segment:hover {{ color: {c.TEXT}; background: {rgba(c.TEXT, STATE['hover'])}; }}
+QPushButton#segment:pressed {{ background: {rgba(c.TEXT, STATE['pressed'])}; }}
 QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
+QPushButton#segment:checked:hover {{ background: {state(c.SEGMENT_ON, c.SEGMENT_ON_TEXT, 'hover')}; color: {c.SEGMENT_ON_TEXT}; }}
 QPushButton#segment[placebo="true"] {{ color: {c.TERTIARY_TEXT}; }}
 QPushButton#segment[placebo="true"]:checked {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
+QPushButton#segment[placebo="true"]:checked:hover {{ background: {state(c.TERTIARY_CONTAINER, c.ON_TERTIARY_CONTAINER, 'hover')}; color: {c.ON_TERTIARY_CONTAINER}; }}
+QPushButton#segment:disabled {{ background: transparent; color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
 
-/* top-level tabs: a centred segmented control */
+/* top-level tabs: a centred row of text tabs; the selected one is a SECONDARY_CONTAINER pill; Glass frosts the bar itself */
 QTabWidget::pane {{ border: none; }}
 QTabWidget::tab-bar {{ alignment: center; }}
 QTabBar {{ background: transparent; }}
-QTabBar::tab {{ background: {c.FILL}; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; font-weight: 600; }}
-QTabBar::tab:first {{ border-top-left-radius: {RADIUS['input']}px; border-bottom-left-radius: {RADIUS['input']}px; }}
-QTabBar::tab:last {{ border-top-right-radius: {RADIUS['input']}px; border-bottom-right-radius: {RADIUS['input']}px; }}
-QTabBar::tab:only-one {{ border-radius: {RADIUS['input']}px; }}
-QTabBar::tab:selected {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; }}
-QTabBar::tab:hover:!selected {{ color: {c.TEXT}; }}
+QTabBar::tab {{ background: transparent; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; border-radius: {RADIUS['input']}px; font-weight: 600; }}
+QTabBar::tab:selected {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
+QTabBar::tab:hover:!selected {{ color: {c.TEXT}; background: {rgba(c.TEXT, STATE['hover'])}; }}
+QTabBar::tab:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
 QTabWidget#inner QTabBar::tab {{ padding: 4px 16px; margin: 0 0 8px 0; {type_css('label', 600)} }}
 
 /* progress, scroll bars, splitter */
@@ -253,7 +276,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; width: 12px; }}
 QMenu {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['menu']}px; padding: 4px; }}
 QMenu::item {{ padding: 5px 14px; border-radius: {RADIUS['chip']}px; }}
-QMenu::item:selected {{ background: {c.ACCENT}; }}
+QMenu::item:selected {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
 QMessageBox, QInputDialog {{ background: {c.CARD}; }}
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: {TRACK_RADIUS['check']}px; background: {c.FILL_HOVER}; }}
@@ -390,7 +413,6 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
         (f"    background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px;",
          f"    background: {fill}; border: 1px solid {edge}; border-radius: {RADIUS['input']}px; padding: 5px 9px;"),
         (f"QFrame#segmented {{ background: {c.FILL};", f"QFrame#segmented {{ background: {fill};"),
-        (f"QTabBar::tab {{ background: {c.FILL};", f"QTabBar::tab {{ background: {fill};"),
         (f"QMessageBox, QInputDialog {{ background: {c.CARD}; }}", "QMessageBox, QInputDialog { background: transparent; }"),
     ]
     for old, new in swaps:
@@ -440,7 +462,7 @@ def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
              QPalette.ColorRole.ButtonText: TEXT, QPalette.ColorRole.Highlight: ACCENT,
              QPalette.ColorRole.HighlightedText: ON_ACCENT, QPalette.ColorRole.ToolTipBase: FILL,
              QPalette.ColorRole.ToolTipText: TEXT, QPalette.ColorRole.PlaceholderText: TEXT_3,
-             QPalette.ColorRole.Link: ACCENT_HOVER}
+             QPalette.ColorRole.Link: ACCENT_TEXT}
     for role, colour in roles.items():
         pal.setColor(role, QColor(colour))
     pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(TEXT_3))

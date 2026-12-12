@@ -1,4 +1,5 @@
-"""One set of corner sizes and text sizes on Windows (style.RADIUS, style.TYPE), and graphs drawn in the app font."""
+"""One set of corner sizes and text sizes on Windows (style.RADIUS, style.TYPE), graphs drawn in the app font, and the
+button hierarchy (filled, tonal, outlined, text)."""
 import os
 import re
 import sys
@@ -6,7 +7,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from squigmatch.ui import glass_spec, style
+from squigmatch.ui import glass_spec, style, themes
 
 from tests.test_audio_and_ui import _run_qt_script
 
@@ -125,7 +126,7 @@ class RadiusTests(unittest.TestCase):
             for _ in range(10): app.processEvents()
             for key, i in zip(names, range(lay.count())):
                 h = lay.itemAt(i).widget().sizeHint().height()
-                assert h == style.BUTTON_HEIGHT[key], (key, h, style.BUTTON_HEIGHT[key])
+                assert abs(h - style.BUTTON_HEIGHT[key]) <= 1, (key, h, style.BUTTON_HEIGHT[key])   # CI fonts may differ by 1 px
             print("OK")
         """), QT_QPA_FONTDIR=FONTS)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
@@ -260,6 +261,174 @@ class FontTests(unittest.TestCase):
             title.ensurePolished()
             size, weight = style.TYPE["title"]
             assert title.font().pixelSize() == size and int(title.font().weight()) == weight, (title.font().pixelSize(), title.font().weight())
+            print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
+
+
+# ---- the button hierarchy
+def _rules(qss: str) -> dict:
+    """selector -> declarations of a style sheet (a grouped selector is split; a later rule overrides an earlier one)."""
+    out: dict = {}
+    for sel, body in RULE.findall(re.sub(r"/\*.*?\*/", "", qss, flags=re.S)):
+        for one in sel.split(","):
+            out.setdefault(one.strip(), {}).update(_decls(body))
+    return out
+
+
+def _rgba(v: str):
+    """'#RRGGBB' or 'rgba(r, g, b, a)' -> (hex, alpha); 'transparent' -> (None, 0)."""
+    if v == "transparent":
+        return None, 0.0
+    if v.startswith("rgba"):
+        r, g, b, a = (float(x) for x in re.findall(r"[\d.]+", v))
+        return "#%02X%02X%02X" % (round(r), round(g), round(b)), a
+    return v.upper(), 1.0
+
+
+def _flat(v: str, under: str) -> str:
+    """The colour `v` shows as over the opaque colour `under`."""
+    h, a = _rgba(v)
+    return under.upper() if h is None else glass_spec.composite(h, a, under)
+
+
+def _ratio(a: str, b: str) -> float:
+    return themes.contrast_ratio(a, b)
+
+
+def _all_palettes():
+    from tests.test_role_palette import _all_palettes as every
+    return every()
+
+
+ROLES = [  # (selector, fill key, text key)
+    ("QPushButton", "SECONDARY_CONTAINER", "ON_SECONDARY_CONTAINER"),
+    ("QPushButton#primary", "ACCENT", "ON_ACCENT"),
+    ("QPushButton#start", "ACCENT", "ON_ACCENT"),
+    ("QPushButton#tinted", "PRIMARY_CONTAINER", "ON_PRIMARY_CONTAINER"),
+    ("QPushButton#stop", "ERROR_CONTAINER", "ON_ERROR_CONTAINER"),
+    ("QPushButton#plain", None, "ACCENT_TEXT"),
+    ("QPushButton#chip", None, "TEXT_2"),
+    ("QPushButton#chip:checked", "SECONDARY_CONTAINER", "ON_SECONDARY_CONTAINER"),
+    ("QPushButton#segment:checked", "SEGMENT_ON", "SEGMENT_ON_TEXT"),
+    ("QTabBar::tab:selected", "SECONDARY_CONTAINER", "ON_SECONDARY_CONTAINER"),
+    ("QMenu::item:selected", "SECONDARY_CONTAINER", "ON_SECONDARY_CONTAINER"),
+]
+
+
+class ButtonHierarchyTests(unittest.TestCase):
+    def test_button_roles(self):
+        """Filled, tonal, outlined and text buttons use the roles Android does, in dark, black and light."""
+        for t in style.THEMES:
+            p = style.palette(t)
+            rules = _rules(style.stylesheet(p, "current"))
+            for sel, fill, text in ROLES:
+                with self.subTest(theme=t, selector=sel):
+                    d = rules[sel]
+                    self.assertEqual(d["color"].upper(), p[text].upper())
+                    self.assertEqual(d["background"].upper() if fill else d["background"], p[fill].upper() if fill else "transparent")
+            self.assertEqual(rules["QPushButton#chip"]["border"], f"1px solid {p['OUTLINE']}")
+            for sel in ("QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox", "QComboBox QAbstractItemView"):
+                pass
+            self.assertEqual(rules["QPushButton#plain"]["background"], "transparent")
+
+    def test_selection_is_readable(self):
+        """Selected text and selected menu rows use SECONDARY_CONTAINER with its on-colour, not text on the accent."""
+        for name, p in _all_palettes():
+            for sel, d in _rules(style.stylesheet(p, "current")).items():
+                if "selection-background-color" in d:
+                    self.assertEqual(d["selection-background-color"].upper(), p["SECONDARY_CONTAINER"].upper(), (name, sel))
+                    self.assertEqual(d["selection-color"].upper(), p["ON_SECONDARY_CONTAINER"].upper(), (name, sel))
+            self.assertGreaterEqual(_ratio(p["ON_SECONDARY_CONTAINER"], p["SECONDARY_CONTAINER"]), 4.5, name)
+
+    def test_disabled_dimmed_but_legible(self):
+        """Disabled is Material's: text at 0.38 on text at 0.12. Legible (2:1 or better on every theme) yet dimmer than enabled."""
+        for name, p in _all_palettes():
+            rules = _rules(style.stylesheet(p, "current"))
+            for sel, fill, text in (("QPushButton", "SECONDARY_CONTAINER", "ON_SECONDARY_CONTAINER"),
+                                    ("QPushButton#primary", "ACCENT", "ON_ACCENT"), ("QPushButton#start", "ACCENT", "ON_ACCENT"),
+                                    ("QPushButton#stop", "ERROR_CONTAINER", "ON_ERROR_CONTAINER"),
+                                    ("QPushButton#tinted", "PRIMARY_CONTAINER", "ON_PRIMARY_CONTAINER"),
+                                    ("QPushButton#plain", None, "ACCENT_TEXT"), ("QPushButton#chip", None, "TEXT_2"),
+                                    ("QPushButton#segment", None, "TEXT_2")):
+                d = rules[sel + ":disabled"]
+                self.assertEqual(_rgba(d["color"]), (p["TEXT"].upper(), 0.38), (name, sel))
+                if fill:
+                    self.assertEqual(_rgba(d["background"]), (p["TEXT"].upper(), 0.12), (name, sel))
+                for under in (p["BG"], p["CARD"]):      # what a button sits on
+                    on = _flat(d.get("background", "transparent"), under)
+                    shown = _flat(d["color"], on)
+                    enabled_bg = p[fill] if fill else under
+                    self.assertGreaterEqual(_ratio(shown, on), 2.0, (name, sel, under))
+                    self.assertLess(_ratio(shown, on), _ratio(p[text], enabled_bg), (name, sel, under))
+
+    def test_every_hover_and_pressed_pair_reads(self):
+        """The text of every hover and pressed state keeps 4.5:1 on that state's fill (over the surfaces it can sit on)."""
+        checked = 0
+        for name, p in _all_palettes():
+            rules = _rules(style.stylesheet(p, "current"))
+            for sel, d in rules.items():
+                if not (":hover" in sel or ":pressed" in sel) or "background" not in d or not sel.startswith(("QPushButton", "QToolButton", "QTabBar")):
+                    continue
+                base = [sel.replace(":hover", "").replace(":pressed", "")]
+                base.append(re.sub(r":(!selected|checked)", "", base[0]))
+                base.append(re.sub(r":[a-z!]+", "", sel))
+                text = d.get("color") or next((rules[b]["color"] for b in base if b in rules and "color" in rules[b]), None)
+                if text is None:
+                    text = rules["QPushButton"]["color"] if "QPushButton" in sel else p["TEXT"]
+                # a text button sits on the window or a card; the rest can sit on a FILL strip too
+                for under in ((p["BG"], p["CARD"]) if "#plain" in sel else (p["BG"], p["CARD"], p["FILL"])):
+                    fill = _flat(d["background"], under)
+                    self.assertGreaterEqual(_ratio(_flat(text, fill), fill), 4.5, (name, sel, under, text))
+                    checked += 1
+        self.assertGreater(checked, 500)
+
+    def test_device_tab_states_read(self):
+        from squigmatch.ui import device_tab
+        saved = style.THEME_ID
+        try:
+            for t in style.THEMES:
+                style.set_theme(t)
+                p = style.palette(t)
+                rules = _rules(device_tab._qss())
+                for sel, d in rules.items():
+                    if sel.startswith(("QPushButton#linkBtn", "QPushButton#showAll", "QLabel#slotBadge", "QLabel#chipShown")) \
+                            and "color" in d and ":disabled" not in sel:
+                        for under in (p["BG"], p["CARD"], p["FILL"]):
+                            fill = _flat(d.get("background", "transparent"), under)
+                            self.assertGreaterEqual(_ratio(_flat(d["color"], fill), fill), 4.5, (t, sel, under))
+        finally:
+            style.set_theme(saved)
+
+    def test_no_accent_hover_text_left(self):
+        """ACCENT_HOVER was used as text without a contrast check; no widget style sheet reads it as a colour now."""
+        for f in sorted(UI.glob("*.py")):
+            if f.name in ("style.py", "themes.py"):
+                continue
+            self.assertNotIn("ACCENT_HOVER", f.read_text(encoding="utf-8"), f.name)
+        qss = style.stylesheet(style.palette("dark"), "current")
+        self.assertNotIn(style.palette("dark")["ACCENT_HOVER"], qss)
+
+
+class SegmentTickTests(unittest.TestCase):
+    def test_checked_segment_draws_a_tick_and_keeps_its_text(self):
+        r = _run_qt_script(textwrap.dedent(r"""
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication([])
+            from squigmatch.ui import style
+            style.apply(app, "dark", "current")
+            from squigmatch.ui.widgets import Segmented
+            seg = Segmented(["Alpha", "Beta", "Gamma"]); seg.resize(300, 40); seg.show()
+            seg.set_current(1)
+            for _ in range(5): app.processEvents()
+            assert [b.text() for b in seg.buttons] == ["Alpha", "Beta", "Gamma"]
+            img = {i: b.grab().toImage() for i, b in enumerate(seg.buttons)}
+            widths = [b.width() for b in seg.buttons]
+            seg.set_current(0)
+            for _ in range(5): app.processEvents()
+            assert seg.buttons[1].grab().toImage() != img[1]          # Beta looks different once it is not the checked one
+            assert [b.width() for b in seg.buttons] == widths, "a tick must not resize the segments"
             print("OK")
         """))
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])

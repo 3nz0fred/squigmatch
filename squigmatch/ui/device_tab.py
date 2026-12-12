@@ -190,17 +190,18 @@ QFrame#slotCard[readonly="true"] {{ background: transparent; }}
 QFrame#slotCard[readonly="true"][selected="true"] {{ background: {style.rgba(c.ACCENT, 0.09)}; }}
 QLabel#slotBadge {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: {style.RADIUS['chip']}px; padding: 2px 6px; {style.type_css('caption', 700)}
     font-family: '{c.FONT_MONO}', Consolas, monospace; }}
-QLabel#slotBadge[active="true"] {{ background: {style.rgba(c.ACCENT, 0.22)}; color: {c.ACCENT_HOVER}; }}
+QLabel#slotBadge[active="true"] {{ background: {c.PRIMARY_CONTAINER}; color: {c.ON_PRIMARY_CONTAINER}; }}
 QLabel#slotName {{ {style.type_css('body', 600)} }}
 QLabel#slotMeta {{ color: {c.TEXT_3}; {style.type_css('caption')} }}
 QLabel#chipActive {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; border-radius: {style.RADIUS['chip']}px; padding: 1px 8px; {style.type_css('caption', 700)} }}
-QLabel#chipShown {{ border: 1px solid {style.rgba(c.ACCENT, 0.7)}; color: {c.ACCENT_HOVER}; border-radius: {style.RADIUS['chip']}px;
+QLabel#chipShown {{ border: 1px solid {style.rgba(c.ACCENT, 0.7)}; color: {c.ACCENT_TEXT}; border-radius: {style.RADIUS['chip']}px;
     padding: 0 7px; {style.type_css('caption', 700)} }}
 QPushButton#linkBtn {{ background: transparent; color: {c.TEXT_2}; {style.type_css('caption', 700)}
     padding: 3px 8px; border-radius: {style.BUTTON_HEIGHT['linkBtn'] // 2}px; }}
-QPushButton#linkBtn:hover {{ background: {c.FILL}; color: {c.TEXT}; }}
-QPushButton#linkBtn:checked {{ background: {style.rgba(c.ACCENT, 0.18)}; color: {c.ACCENT_HOVER}; }}
-QPushButton#linkBtn:disabled {{ background: transparent; color: {style.rgba(c.TEXT_3, 0.6)}; }}
+QPushButton#linkBtn:hover {{ background: {style.rgba(c.TEXT, style.STATE['hover'])}; color: {c.TEXT}; }}
+QPushButton#linkBtn:checked {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
+QPushButton#linkBtn:checked:hover {{ background: {style.state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QPushButton#linkBtn:disabled {{ background: transparent; color: {style.rgba(c.TEXT, style.STATE['disabled_text'])}; }}
 QToolButton#iconBtn {{ background: {c.FILL}; border-radius: {style.RADIUS['chip']}px; padding: 6px; }}
 QToolButton#iconBtn:hover {{ background: {c.FILL_HOVER}; }}
 QToolButton#tinyIcon {{ background: transparent; border-radius: {style.RADIUS['chip']}px; padding: 2px; }}
@@ -217,11 +218,13 @@ QLabel#legendText {{ {style.type_css('label', 400)} }}
 QPushButton#legendX {{ background: transparent; color: {c.TEXT_3}; padding: 0 5px; {style.type_css('caption', 700)}
     border-radius: {style.BUTTON_HEIGHT['legendX'] // 2}px; }}
 QPushButton#legendX:hover {{ color: {c.TEXT}; background: {c.FILL}; }}
-QPushButton#showAll {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: {style.BUTTON_HEIGHT['showAll'] // 2}px;
+QPushButton#showAll {{ background: transparent; border: 1px solid {c.OUTLINE}; border-radius: {style.BUTTON_HEIGHT['showAll'] // 2}px;
     padding: 4px 12px; color: {c.TEXT_2}; {style.type_css('label')} }}
-QPushButton#showAll:hover {{ border: 1px solid {c.TEXT_3}; }}
-QPushButton#showAll:checked {{ background: {style.rgba(c.ACCENT, 0.16)}; border: 1px solid {style.rgba(c.ACCENT, 0.5)};
-    color: {c.ACCENT_HOVER}; }}
+QPushButton#showAll:hover {{ background: {style.rgba(c.TEXT, style.STATE['hover'])}; }}
+QPushButton#showAll:checked {{ background: {c.SECONDARY_CONTAINER}; border: 1px solid {c.SECONDARY_CONTAINER};
+    color: {c.ON_SECONDARY_CONTAINER}; }}
+QPushButton#showAll:checked:hover {{ background: {style.state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
+QPushButton#showAll:disabled {{ background: transparent; color: {style.rgba(c.TEXT, style.STATE['disabled_text'])}; }}
 QLabel#eqLabel {{ color: {c.TEXT_2}; {style.type_css('label', 700)} }}
 QLabel#bigHeading {{ font-family: '{c.FONT_DISPLAY}', '{c.FONT}', 'Segoe UI'; {style.type_css('heading', 700)} }}
 QLabel#emptyTitle {{ {style.type_css('title')} }}
