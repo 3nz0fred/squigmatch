@@ -159,6 +159,9 @@ class Switch(QCheckBox):
             thumb = mix(style.OUTLINE, style.ON_ACCENT, t)
             edge = alpha(style.OUTLINE, 1.0 - t)
         else:
+            # Material would draw the on track at 0.12 with a surface thumb and the off outline at 0.12 (about 1.2:1 between
+            # thumb and track). The lead ruled disabled controls must still read at 2.0:1, so the on track, the off outline
+            # and the off thumb take 0.38 and only the off track keeps 0.12.
             ink, dim, faint = style.TEXT, style.STATE["disabled_text"], style.STATE["disabled_fill"]
             fill = alpha(ink, faint + (dim - faint) * t)
             thumb = _lerp(alpha(ink, dim), QColor(style.CARD), t)

@@ -29,7 +29,7 @@ REFS = Path(__file__).parent / "data" / "glass_current"
 
 
 def _knob():
-    k = Knob(-12.0, 12.0, 0.0, "#FF9F43", 84)
+    k = Knob(-12.0, 12.0, 0.0, "#FF9F43", 84, bipolar=True)
     k.set_value(4.5)
     return k
 

@@ -133,6 +133,12 @@ QMenu { background: #161616; border: 1px solid #44474F; border-radius: 12px; pad
 QMenu::item { padding: 5px 14px; border-radius: 8px; }
 QMenu::item:selected { background: #3E4759; color: #DAE2F9; }
 QMessageBox, QInputDialog { background: #0A0A0A; }
+/* plain sliders (Compare's reference ranges, the theme editor): Material, as GrabSlider paints: ACCENT bar and handle over a SECONDARY_CONTAINER track */
+QSlider::groove:horizontal { height: 6px; background: #3E4759; border-radius: 3px; }
+QSlider::sub-page:horizontal { background: #A8C7FF; border-radius: 3px; }
+QSlider::handle:horizontal { background: #A8C7FF; width: 20px; height: 20px; margin: -7px 0; border-radius: 10px; }
+QSlider::groove:horizontal:disabled { background: rgba(226, 226, 233, 0.120); }
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled { background: rgba(226, 226, 233, 0.380); }
 QCheckBox { spacing: 8px; }
 QCheckBox::indicator { width: 14px; height: 14px; border: 2px solid #8E9099; border-radius: 4px; background: transparent; }
 QCheckBox::indicator:checked { background: #A8C7FF; border-color: #A8C7FF; image: url(__TICK__); }

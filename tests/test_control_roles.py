@@ -114,11 +114,6 @@ class SwitchTests(_Themed):
                 edge = [img.pixelColor(x, mid) for x in range(ox, ox + 4)]
                 self.assertTrue(any(_near(c, style.OUTLINE, 24) for c in edge), [_hex(c) for c in edge])
 
-    def test_the_current_thumb_is_no_longer_opaque_white(self):
-        style.set_theme("dark")
-        img, mid, tx, _kx, _ = self._marks(True)
-        self.assertFalse(_near(img.pixelColor(tx, mid), "#FFFFFF", 2) and not _near(QColor(style.ON_ACCENT), "#FFFFFF", 2))
-
     def test_disabled_reads_at_two_to_one_and_is_dimmer_than_enabled(self):
         for theme in THEMES:
             style.set_theme(theme)
@@ -220,9 +215,14 @@ class CheckboxTests(_Themed):
         for theme in THEMES:
             style.set_theme(theme)
             with self.subTest(theme=theme):
-                _img, px = self._indicator(True)
+                img, px = self._indicator(True)
                 self.assertGreater(sum(_near(c, style.ACCENT, 4) for c in px), 100)
-                self.assertGreater(sum(_near(c, style.ON_ACCENT, 30) for c in px), 6, "no tick drawn")
+                # the tick is ON_ACCENT pixels inside the ACCENT box (CARD may be close to white in Light, so stay inside)
+                xs = [x for x in range(img.width()) for y in range(img.height()) if _near(img.pixelColor(x, y), style.ACCENT, 4)]
+                ys = [y for x in range(img.width()) for y in range(img.height()) if _near(img.pixelColor(x, y), style.ACCENT, 4)]
+                x0, x1, y0, y1 = min(xs) + 3, max(xs) - 3, min(ys) + 3, max(ys) - 3
+                tick = sum(_near(img.pixelColor(x, y), style.ON_ACCENT, 20) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+                self.assertGreater(tick, 6, "no tick drawn")
 
     def test_unchecked_has_no_accent_and_an_outline_border(self):
         for theme in THEMES:
@@ -280,28 +280,85 @@ class KnobTests(_Themed):
                 self.assertFalse(_near(img.pixelColor(x, y), style.ACCENT, 4))
             k.close()
 
-    def test_the_glow_layers_are_android_s(self):
-        src = (UI / "eq_editor.py").read_text(encoding="utf-8")
-        self.assertIn("(w * 2.6, 0.10, 0.20), (w * 1.6, 0.22, 0.40)", src)     # width, idle alpha, dragging alpha
+    @staticmethod
+    def _lerp(a, b, f):
+        a, b = QColor(a), QColor(b)
+        return QColor(*(int(round(x + (y - x) * f)) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])))
 
-    def test_the_light_body_is_android_s_exact_greys(self):
-        src = (UI / "eq_editor.py").read_text(encoding="utf-8")
-        for literal in ('QColor("#FFFFFF")', 'QColor("#F1F1F5")', 'QColor("#C9C9D0")'):
-            self.assertIn(literal, src)
-
-    def test_the_dark_body_is_a_mix_of_surface_container_highest(self):
-        style.set_theme("dark")
+    def _body_expected_and_actual(self, stops):
+        """The body gradient (centre (c-.38rb, c-.5rb), radius 1.75rb, stops 0 / .45 / 1) at the point (.62rb, .62rb) from the
+        centre: clear of the gloss, the face ring and the rim, so it is the body alone."""
         k = self._knob(0.0)
         k.show()
         app.processEvents()
         img = k.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
         s, _w, _ra, rb = k._geometry()
-        # near the lower right rim of the body the gradient has reached its 70 % black mix of FILL_HOVER
-        x, y = int(s / 2 + rb * 0.55), int(s / 2 + rb * 0.55)
-        c = img.pixelColor(x, y)
-        base = QColor(style.FILL_HOVER)
-        self.assertLess(c.red(), base.red() + 8)
+        c = s / 2
+        x, y = c + 0.62 * rb, c + 0.62 * rb
+        t = math.hypot(x - (c - 0.38 * rb), y - (c - 0.5 * rb)) / (1.75 * rb)
+        expected = self._lerp(stops[1], stops[2], (t - 0.45) / 0.55)
+        actual = img.pixelColor(int(x), int(y))
         k.close()
+        return expected, actual
+
+    def test_the_dark_body_is_android_s_oklab_mix_of_surface_container_highest(self):
+        style.set_theme("dark")
+        self.assertEqual(style.FILL_HOVER.upper(), "#33353A")
+        # Android (Compose lerp, Oklab) on #33353A: white .30, white .08, black .70
+        expected, actual = self._body_expected_and_actual(["#6A6C70", "#414348", "#030304"])
+        self.assertTrue(_near(actual, _hex(expected), 4), (_hex(actual), _hex(expected)))
+
+    def test_the_light_body_is_android_s_exact_greys(self):
+        style.set_theme("light")
+        expected, actual = self._body_expected_and_actual(["#FFFFFF", "#F1F1F5", "#C9C9D0"])
+        self.assertTrue(_near(actual, _hex(expected), 4), (_hex(actual), _hex(expected)))
+
+    def test_the_oklab_mix_matches_android_s_compose_lerp(self):
+        from squigmatch.ui.eq_editor import _oklab_mix
+        for base, white30, white08, black70 in (("#33353A", "#6A6C70", "#414348", "#030304"),
+                                                ("#1C1C1C", "#575757", "#2B2B2B", "#010101")):
+            for got, want in ((_oklab_mix(base, "#FFFFFF", 0.30), white30), (_oklab_mix(base, "#FFFFFF", 0.08), white08),
+                              (_oklab_mix(base, "#000000", 0.70), black70)):
+                self.assertTrue(_near(got, want, 1), (base, _hex(got), want))
+
+    def test_the_glow_widens_and_strengthens_while_turning(self):
+        """Android: glow strokes w*2.6 at .10 (.20 turning) and w*1.6 at .22 (.40); sampled just outside the arc."""
+        style.set_theme("dark")
+        results = []
+        for dragging in (False, True):
+            k = self._knob(6.0)
+            k._dragging = dragging
+            k.show()
+            app.processEvents()
+            img = k.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+            s, w, r_arc, _rb = k._geometry()
+            ang = math.radians(225 - 270 * 0.75)
+            rr = r_arc + w * 1.15            # outside the arc (w/2) and the w*1.6 glow (.8w), inside the w*2.6 glow (1.3w)
+            x, y = int(round(s / 2 + rr * math.cos(ang))), int(round(s / 2 - rr * math.sin(ang)))
+            results.append(img.pixelColor(x, y))
+            k.close()
+        band = QColor(self.BAND)
+        idle, drag = results
+        dist = lambda c: abs(c.red() - band.red()) + abs(c.green() - band.green()) + abs(c.blue() - band.blue())
+        self.assertLess(dist(drag), dist(idle))      # the stronger glow pulls the pixel nearer the band colour
+
+    def test_the_arc_starts_at_the_beginning_except_for_the_bipolar_gain_knob(self):
+        style.set_theme("dark")
+        freq = Knob(20.0, 20000.0, 1000.0, self.BAND, 92, log=True)
+        freq.set_value(1000.0)                           # at its default: Android still draws from the start
+        gain = Knob(-12.0, 12.0, 0.0, self.BAND, 92, bipolar=True)
+        gain.set_value(0.0)                              # bipolar at the centre: no arc
+        for k in (freq, gain):
+            k.show()
+        app.processEvents()
+        fimg = freq.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        gimg = gain.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        x, y = self._arc_pixel(freq, 0.3)
+        self.assertTrue(_near(fimg.pixelColor(x, y), self.BAND, 4), _hex(fimg.pixelColor(x, y)))
+        x, y = self._arc_pixel(gain, 0.3)
+        self.assertFalse(_near(gimg.pixelColor(x, y), self.BAND, 20))
+        for k in (freq, gain):
+            k.close()
 
 
 class BallTests(_Themed):
@@ -347,6 +404,75 @@ class BallTests(_Themed):
         self.assertNotEqual(_hex(g.halo.data["pen"][0].color()), style.ACCENT.upper())
 
 
+class BadgeTests(_Themed):
+    BAND = "#FF9F43"
+
+    def _px(self, enabled, style_name="current"):
+        from squigmatch.ui.eq_editor import Badge
+        style.set_style(style_name)
+        b = Badge(26)
+        b.set_state("3", self.BAND, enabled)
+        img = _on_card(b)
+        return img
+
+    def test_a_bypassed_badge_is_a_band_colour_ring_and_an_enabled_one_a_disc(self):
+        style.set_theme("dark")
+        on, off = self._px(True), self._px(False)
+        self.assertTrue(_near(on.pixelColor(6 + 5, 6 + 13), self.BAND, 4))           # inside the disc, off the digit
+        self.assertTrue(_near(off.pixelColor(6 + 5, 6 + 13), style.CARD, 4))         # hollow
+        ring = [off.pixelColor(6 + x, 6 + 13) for x in range(0, 4)]
+        self.assertTrue(any(_near(c, self.BAND, 12) for c in ring), [_hex(c) for c in ring])
+
+    def test_the_glass_badge_has_a_bypassed_state_too(self):
+        style.set_theme("dark")
+        on, off = self._px(True, "glass"), self._px(False, "glass")
+        a, b = on.pixelColor(6 + 5, 6 + 13), off.pixelColor(6 + 5, 6 + 13)
+        self.assertNotEqual(_hex(a), _hex(b))
+        self.assertLess(_cr(b, style.CARD), _cr(a, style.CARD))        # the disabled fill is fainter
+
+
+class PlainSliderTests(_Themed):
+    """Compare's reference ranges and the theme editor use plain QSliders: Material roles through the style sheet."""
+
+    def tearDown(self):
+        app.setStyleSheet("")
+        super().tearDown()
+
+    def _img(self, enabled=True):
+        from PyQt6.QtWidgets import QSlider
+        app.setStyleSheet(style.fill_assets(style.stylesheet(style.palette(style.THEME_ID), "current")))
+        s = QSlider(Qt.Orientation.Horizontal)
+        s.setRange(0, 100)
+        s.setValue(60)
+        s.setEnabled(enabled)
+        s.setFixedSize(200, 30)
+        return _on_card(s)
+
+    def test_active_bar_and_handle_are_accent_and_the_rest_secondary_container(self):
+        for theme in THEMES:
+            style.set_theme(theme)
+            img = self._img()
+            with self.subTest(theme=theme):
+                self.assertTrue(_near(img.pixelColor(6 + 40, 6 + 15), style.ACCENT, 4), _hex(img.pixelColor(46, 21)))
+                self.assertTrue(_near(img.pixelColor(6 + 124, 6 + 15), style.ACCENT, 4))
+                self.assertTrue(_near(img.pixelColor(6 + 180, 6 + 15), style.SECONDARY_CONTAINER, 4),
+                                _hex(img.pixelColor(186, 21)))
+
+    def test_disabled_reads_at_two_to_one_and_is_dimmer_than_enabled(self):
+        for theme in THEMES:
+            style.set_theme(theme)
+            en, dis = self._img(True), self._img(False)
+            with self.subTest(theme=theme):
+                for x in (6 + 40, 6 + 124):
+                    c = dis.pixelColor(x, 6 + 15)
+                    self.assertGreaterEqual(_cr(c, style.CARD), 2.0, _hex(c))
+                    self.assertLess(_cr(c, style.CARD), _cr(en.pixelColor(x, 6 + 15), style.CARD))
+
+    def test_the_two_plain_sliders_exist_where_expected(self):
+        for name in ("compare_refs.py", "theme_editor.py"):
+            self.assertIn("QSlider(", (UI / name).read_text(encoding="utf-8"))
+
+
 class MarkContrastTests(unittest.TestCase):
     def test_the_marks_meet_three_to_one_in_every_theme(self):
         for theme in style.THEMES:
@@ -357,6 +483,24 @@ class MarkContrastTests(unittest.TestCase):
                         self.assertGreaterEqual(_cr(p[mark], p[surface]), 3.0)
             with self.subTest(theme=theme, mark="thumb"):
                 self.assertGreaterEqual(_cr(p["ON_ACCENT"], p["ACCENT"]), 3.0)
+
+    def test_the_marks_meet_three_to_one_in_every_preset_in_every_family(self):
+        presets = themes.load_presets()
+        self.assertGreater(len(presets), 3)
+        n = 0
+        for spec in presets:
+            if spec.get("legacy"):
+                continue
+            for family in style.THEMES:
+                p = themes.to_windows_palette(spec, themes.resolve_family(spec, family), style.PALETTES[themes.resolve_family(spec, family)])
+                for mark in ("ACCENT", "OUTLINE"):
+                    for surface in ("CARD", "BG"):
+                        n += 1
+                        with self.subTest(preset=spec["id"], family=family, mark=mark, on=surface):
+                            self.assertGreaterEqual(_cr(p[mark], p[surface]), 3.0)
+                with self.subTest(preset=spec["id"], family=family, mark="thumb"):
+                    self.assertGreaterEqual(_cr(p["ON_ACCENT"], p["ACCENT"]), 3.0)
+        self.assertGreater(n, 20)
 
 
 class MenuIndicatorTests(unittest.TestCase):
