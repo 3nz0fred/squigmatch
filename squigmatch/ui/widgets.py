@@ -496,7 +496,7 @@ class RaisedFrame(QFrame):
     TOP_INSET = 6     # the body starts this far from the top (the shadow falls downwards)
     BOTTOM_INSET = 12
 
-    def __init__(self, radius: float = 12, parent=None):
+    def __init__(self, radius: float = style.RADIUS["menu"], parent=None):
         super().__init__(parent)
         self._radius = radius
         self._accent = None

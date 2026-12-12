@@ -49,8 +49,7 @@ class FitDialog(QDialog):
 
         exact = bool(getattr(plan, "exact", False))
         self.heading = label("Ready to write" if exact else f"Fitted to the {info.model}'s limits")
-        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; font-size: 20px; "
-                                   "font-weight: 700;")
+        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; {style._t('heading', 700)}")
         v.addWidget(self.heading)
         self.summary = label(summary_text(plan), "secondary")
         v.addWidget(self.summary)
@@ -115,8 +114,7 @@ class FitDialog(QDialog):
         plot.setMouseEnabled(x=False, y=False)
         plot.hideButtons()
         plot.showGrid(x=True, y=True, alpha=0.09)
-        font = QFont(style.FONT)
-        font.setPixelSize(11)
+        font = style.font("caption")
         for name in ("left", "bottom"):
             ax = plot.getAxis(name)
             ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
@@ -140,8 +138,7 @@ class FitDialog(QDialog):
         plot.getAxis("left").setTicks([[(t, f"{t:+.0f}" if t else "0") for t in (-lim, -step, 0.0, step, lim)]])
         plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)))
         # frequency regions: every other one faintly lit, names along the top (same look as the main graph)
-        label_font = QFont(style.FONT)
-        label_font.setPixelSize(9)   # along the bottom edge: the legend owns the top right
+        label_font = style.font("caption")   # along the bottom edge: the legend owns the top right
         for i, (name, f1, f2) in enumerate(RANGES):
             if i % 2:
                 shade = pg.LinearRegionItem(values=(math.log10(f1), math.log10(f2)), movable=False,

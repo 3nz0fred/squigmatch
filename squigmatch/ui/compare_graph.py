@@ -49,8 +49,7 @@ class CompareGraph(QWidget):
                 shade.setZValue(-10)
                 self.plot.addItem(shade, ignoreBounds=True)
         self.range_labels = []
-        font = QFont(style.FONT)
-        font.setPixelSize(11)
+        font = style.font("caption")
         for name, f1, f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 0.0))
             t.setFont(font)

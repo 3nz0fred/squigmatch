@@ -78,13 +78,10 @@ class _RowDelegate(QStyledItemDelegate):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._title_font = QFont(style.FONT)
-        self._title_font.setPixelSize(13)
+        self._title_font = style.font("body")
         self._title_font.setWeight(QFont.Weight.DemiBold)
-        self._detail_font = QFont(style.FONT)
-        self._detail_font.setPixelSize(11)
-        self._badge_font = QFont(style.FONT)
-        self._badge_font.setPixelSize(10)
+        self._detail_font = style.font("caption")
+        self._badge_font = style.font("caption")
         self._badge_font.setWeight(QFont.Weight.DemiBold)
 
     def sizeHint(self, option, index):  # noqa: N802 - Qt API
@@ -102,7 +99,7 @@ class _RowDelegate(QStyledItemDelegate):
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(r, 10, 10)
+        p.drawRoundedRect(r, style.RADIUS["menu"], style.RADIUS["menu"])
 
         p.setFont(self._badge_font)
         badge_w = QFontMetrics(self._badge_font).horizontalAdvance(badge) + 16

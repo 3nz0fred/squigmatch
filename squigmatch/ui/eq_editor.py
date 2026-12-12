@@ -221,8 +221,7 @@ class EqGraph(QWidget):
         self.plot.showGrid(x=True, y=True, alpha=0.09)
         self.plot.disableAutoRange()
         self.plot.setXRange(X_MIN, X_MAX, padding=0.0)
-        font = QFont(style.FONT)
-        font.setPixelSize(11)
+        font = style.font("caption")
         for name in ("left", "bottom"):
             ax = self.plot.getAxis(name)
             ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
@@ -236,8 +235,7 @@ class EqGraph(QWidget):
                           ignoreBounds=True)
 
         self._regions = []
-        region_font = QFont(style.FONT)
-        region_font.setPixelSize(10)
+        region_font = style.font("caption")
         for name, f1, _f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.0, 0.0))
             t.textItem.setFont(region_font)
@@ -273,8 +271,7 @@ class EqGraph(QWidget):
         self._nodes: list[tuple[int, float, float]] = []   # (index, log10 fc, gain) as last drawn
         self._selected = -1
         self._sel_colour = None
-        self._label_font = QFont(style.FONT)
-        self._label_font.setPixelSize(10)
+        self._label_font = style.font("caption")
         self._label_font.setBold(True)
         self._label_state: list = []
         self._lim = 12

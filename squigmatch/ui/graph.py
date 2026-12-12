@@ -193,7 +193,7 @@ class ColoursDialog(QDialog):
         current = self.graph.colours()
         for key, sw in self._swatches.items():
             sw.setStyleSheet(f"QPushButton#swatch {{ background: {current[key]}; border: 1px solid {style.SEPARATOR}; "
-                             f"border-radius: 6px; }}")
+                             f"border-radius: {style.RADIUS['chip']}px; }}")
 
 
 class ResponseGraph(QWidget):
@@ -293,8 +293,7 @@ class ResponseGraph(QWidget):
         p.hideButtons()
         p.showGrid(x=True, y=True, alpha=0.09)
         p.setXRange(X_MIN, X_MAX, padding=0.0)
-        tick_font = QFont(style.FONT)
-        tick_font.setPixelSize(11)
+        tick_font = style.font("caption")
         for name in ("left", "bottom"):
             ax = p.getAxis(name)
             ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
@@ -317,8 +316,7 @@ class ResponseGraph(QWidget):
                     p.addItem(shade, ignoreBounds=True)
         # frequency-range names along the top, with faint dividers
         self.range_labels = []
-        label_font = QFont(style.FONT)
-        label_font.setPixelSize(11)
+        label_font = style.font("caption")
         for name, f1, f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 0.0))
             t.setFont(label_font)
