@@ -47,7 +47,7 @@ BADGE_INK = bcol.INK_DARK  # dark digits; ink_for() picks white on the darker ba
 SHAPES = (("PK", "Peak"), ("LSC", "Low shelf"), ("HSC", "High shelf"))
 SHAPE_NAME = dict(SHAPES)
 GRID = np.geomspace(FC_RANGE[0], FC_RANGE[1], 256)   # the curve grid used while editing (fast during drags)
-BALL_SIZE = 22       # a ball's diameter, px (Android: NODE_RADIUS 11 dp)
+BALL_SIZE = 22       # a ball's diameter, px (Android: NODE_RADIUS 11 dp); the ball list below keeps the literal 22 (GlassControlsTest)
 HALO_SCALE = 1.7     # the selected ball's halo: the band colour at HALO_ALPHA, 1.7 x the ball (Android EqGraph.kt)
 HALO_ALPHA = 0.28
 BYPASS_RING_ALPHA = 0.7    # a bypassed ball: the graph's fill with a 2 px ring in the band colour at 0.7, the number at 0.8
@@ -80,6 +80,13 @@ def _qcolour(hex_colour: str, alpha: float = 1.0) -> QColor:
     c = QColor(hex_colour)
     c.setAlphaF(alpha)
     return c
+
+
+def _oklab_mix(a: str, b: str, t: float) -> QColor:
+    """The colour t of the way from hex a to hex b, mixed in Oklab: what Compose's `lerp(Color, Color, t)` (Android's
+    `mix` in EqBandViews.kt) does. An sRGB mix comes out lighter in the dark stops."""
+    la, lb = bcol.rgb_to_oklab(bcol.hex_to_rgb(a)), bcol.rgb_to_oklab(bcol.hex_to_rgb(b))
+    return QColor(bcol.rgb_to_hex(bcol.oklab_to_rgb(tuple(x + (y - x) * t for x, y in zip(la, lb)))))
 
 
 def _component_stops(gradient, stops, steps: int = 24) -> None:
@@ -342,7 +349,7 @@ class EqGraph(QWidget):
             self._nodes.append((i, lx, b.gain))
             xs.append(lx)
             ys.append(b.gain)
-            sizes.append(BALL_SIZE)
+            sizes.append(22)
             if glass:
                 ball = glass["ball"]
                 rim = float(ball["rim_px"])
@@ -421,12 +428,13 @@ class EqGraph(QWidget):
 # ---------------------------------------------------------------------------------------------- knobs
 class Knob(QWidget):
     """A raised rotary control: drag up or down, wheel, double-click = default. The value arc (band colour, with a
-    glow) runs from the default. The shadow, body, bevel and highlight are painted once per size and theme into a
+    glow) runs from the start of the sweep, or from the centre for the gain knob (bipolar). The shadow, body, bevel and highlight are painted once per size and theme into a
     cached pixmap; a repaint while turning only draws the arc and the pointer."""
 
-    def __init__(self, lo, hi, default, colour, size, log=False, parent=None):
+    def __init__(self, lo, hi, default, colour, size, log=False, parent=None, bipolar=False):
         super().__init__(parent)
         self.lo, self.hi, self.default, self.colour, self.log = lo, hi, default, colour, log
+        self.bipolar = bipolar         # the gain knob: its arc runs from the centre; the others from the start (as Android)
         self._v = default
         self._dragging = False
         self._hover = False
@@ -527,7 +535,7 @@ class Knob(QWidget):
         if light:       # mirrors Android knob body (EqBandViews.kt): its own light greys, not a role
             stops = (QColor("#FFFFFF"), QColor("#F1F1F5"), QColor("#C9C9D0"))
         else:
-            stops = (mix(base, white, 0.30), mix(base, white, 0.08), mix(base, black, 0.7))
+            stops = (_oklab_mix(base, white, 0.30), _oklab_mix(base, white, 0.08), _oklab_mix(base, black, 0.7))
         for at, colour in zip((0.0, 0.45, 1.0), stops):
             body.setColorAt(at, colour)
         p.setBrush(body)
@@ -589,7 +597,7 @@ class Knob(QWidget):
         p.setPen(track)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawArc(rect, int(start * 16), int(-sweep * 16))
-        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), (0.5 if self.bipolar else 0.0)
         span = int(round(-sweep * (t - td) * 16))
         if span:
             arc = QPen(QColor(self.colour), w)
@@ -631,7 +639,7 @@ class Knob(QWidget):
         s, w, r_arc, rb = self._geometry()
         c = s / 2
         ink = style.TEXT
-        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), (0.5 if self.bipolar else 0.0)
         span = int(round(-270 * (t - td) * 16))
         colour = QColor(self.colour)
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
@@ -729,12 +737,14 @@ class Badge(QWidget):
         super().__init__(parent)
         self._text = "–"
         self._colour = None
+        self._enabled = True
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-    def set_state(self, text: str, colour: str | None) -> None:
-        if text != self._text or colour != self._colour:
-            self._text, self._colour = text, colour
+    def set_state(self, text: str, colour: str | None, enabled: bool = True) -> None:
+        """`enabled` False (a bypassed band) draws the badge as a ring with the number in the band colour, as Android."""
+        if text != self._text or colour != self._colour or enabled != self._enabled:
+            self._text, self._colour, self._enabled = text, colour, enabled
             self.update()
 
     def mousePressEvent(self, ev):
@@ -757,15 +767,19 @@ class Badge(QWidget):
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         rim = float(ball["rim_px"])
         if self._colour:
-            p.setPen(QPen(glass_edge(float(ball["rim_alpha_light" if light else "rim_alpha_dark"])), rim))
-            p.setBrush(_qcolour(self._colour, float(ball["fill_alpha"])))
+            rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
+            p.setPen(QPen(glass_edge(rim_alpha) if self._enabled else _qcolour(self._colour, rim_alpha), rim))
+            p.setBrush(_qcolour(self._colour, float(ball["fill_alpha" if self._enabled else "disabled_fill_alpha"])))
             p.drawEllipse(r)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#FFFFFF", float(ball["highlight_alpha"])))
-            d = r.width() * float(ball["highlight_radius"])
-            p.drawEllipse(QPointF(r.left() + r.width() * float(ball["highlight_x"]),
-                                  r.top() + r.height() * float(ball["highlight_y"])), d, d)
+            if self._enabled:                          # the shine only on a live band
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(_qcolour("#FFFFFF", float(ball["highlight_alpha"])))
+                d = r.width() * float(ball["highlight_radius"])
+                p.drawEllipse(QPointF(r.left() + r.width() * float(ball["highlight_x"]),
+                                      r.top() + r.height() * float(ball["highlight_y"])), d, d)
             p.setPen(QColor(style.TEXT if light else "#FFFFFF"))
+            if not self._enabled:
+                p.setPen(QColor(self._colour))         # a bypassed band: the number in the band colour
         else:
             p.setPen(QPen(glass_edge(0.35), 1.0))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -778,9 +792,15 @@ class Badge(QWidget):
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
 
     def _paint_current(self, p) -> None:
-        """Android's BandBadge: a flat circle in the band colour with the number in the ink that reads on it."""
+        """Android's BandBadge: a flat circle in the band colour with the number in the ink that reads on it; bypassed,
+        a 1.5 px ring in the band colour with the number in the band colour."""
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self._colour:
+        if self._colour and not self._enabled:
+            p.setPen(QPen(QColor(self._colour), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.adjusted(0.75, 0.75, -0.75, -0.75))
+            p.setPen(QColor(self._colour))
+        elif self._colour:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self._colour))
             p.drawEllipse(r)
@@ -908,7 +928,7 @@ class BandCard(RaisedFrame):
         v.addLayout(small)
 
     def _knob(self, editor, name, limits, default, size, log):
-        knob = Knob(limits[0], limits[1], default, editor.colour(self.index), size, log=log)
+        knob = Knob(limits[0], limits[1], default, editor.colour(self.index), size, log=log, bipolar=(name == "gain"))
         knob.on_begin = editor.begin_edit
         knob.on_value = lambda val, n=name: editor.knob_value(self.index, n, val)
         knob.on_end = editor.end_edit
@@ -927,7 +947,7 @@ class BandCard(RaisedFrame):
         old, self._key = self._key, key
         self.index = i
         self.set_accent(colour if selected else None)
-        self.badge.set_state(str(i + 1), colour)
+        self.badge.set_state(str(i + 1), colour, b.enabled)
         if old is None or old[3] != b.gain or old[4] != b.q:
             self.reset_btn.setEnabled(b.gain != 0.0 or b.q != 1.0)
         if self.bypass.isChecked() != (not b.enabled):
@@ -981,13 +1001,13 @@ class FaderColumn(RaisedFrame):
 
     def update_from(self, i: int, b, selected: bool, colour: str | None = None) -> None:
         colour = colour or band_colour(i)
-        key = (i, b.gain, b.fc, selected, colour)
+        key = (i, b.gain, b.fc, selected, colour, b.enabled)
         if key == self._key:
             return
         self._key = key
         self.index = i
         self.set_accent(colour if selected else None)
-        self.badge.set_state(str(i + 1), colour)
+        self.badge.set_state(str(i + 1), colour, b.enabled)
         self.slider.set_colour(colour)
         value = int(round(b.gain * 10))
         if self.slider.value() != value:
@@ -1427,7 +1447,7 @@ class EqEditor(QWidget):
             self.badge.set_state("–", None)
             return
         b = bands[self.selected]
-        self.badge.set_state(str(self.selected + 1), self.colour(self.selected))
+        self.badge.set_state(str(self.selected + 1), self.colour(self.selected), b.enabled)
         shape = next(n for n, (c, _s) in enumerate(SHAPES) if c == b.type)
         if self.shape_combo.currentIndex() != shape:
             self.shape_combo.setCurrentIndex(shape)

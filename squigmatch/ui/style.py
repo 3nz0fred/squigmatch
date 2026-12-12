@@ -89,7 +89,7 @@ FONT_STACK = f"'{FONT}', 'Segoe UI', 'Helvetica Neue', sans-serif"
 # (radius = half its fixed height, declared next to that height in its rule). TRACK_RADIUS are the thin things (a
 # progress bar, a scroll-bar handle, a check box mark) that no token fits. TYPE is (size px, weight) by the text's role.
 RADIUS = {"panel": 20, "menu": 12, "input": 12, "chip": 8}
-TRACK_RADIUS = {"track": 2, "scrollbar": 3, "check": 4}
+TRACK_RADIUS = {"track": 2, "scrollbar": 3, "check": 4, "slider": 3, "slider_handle": 10}
 # Heights (px) of the button classes as they render, from the QSS padding and the 13 px text. Nothing fixes them in the
 # style sheet (code sizes some buttons itself); they only give each class its pill radius, half the height.
 SEGMENT_PADDING = 10      # horizontal padding (px) of a segment; widgets._SegmentButton reserves the tick inside it
@@ -288,6 +288,12 @@ QMenu {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {
 QMenu::item {{ padding: 5px 14px; border-radius: {RADIUS['chip']}px; }}
 QMenu::item:selected {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
 QMessageBox, QInputDialog {{ background: {c.CARD}; }}
+/* plain sliders (Compare's reference ranges, the theme editor): Material, as GrabSlider paints: ACCENT bar and handle over a SECONDARY_CONTAINER track */
+QSlider::groove:horizontal {{ height: 6px; background: {c.SECONDARY_CONTAINER}; border-radius: {TRACK_RADIUS['slider']}px; }}
+QSlider::sub-page:horizontal {{ background: {c.ACCENT}; border-radius: {TRACK_RADIUS['slider']}px; }}
+QSlider::handle:horizontal {{ background: {c.ACCENT}; width: 20px; height: 20px; margin: -7px 0; border-radius: {TRACK_RADIUS['slider_handle']}px; }}
+QSlider::groove:horizontal:disabled {{ background: {rgba(c.TEXT, STATE['disabled_fill'])}; }}
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {{ background: {rgba(c.TEXT, STATE['disabled_text'])}; }}
 QCheckBox {{ spacing: 8px; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 2px solid {c.OUTLINE}; border-radius: {TRACK_RADIUS['check']}px; background: transparent; }}
 QCheckBox::indicator:checked {{ background: {c.ACCENT}; border-color: {c.ACCENT}; image: url(__TICK__); }}

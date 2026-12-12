@@ -17,7 +17,8 @@ FONTS = "C:/Windows/Fonts"
 REAL_FONTS = sys.platform == "win32" and os.path.isdir(FONTS)
 
 # Selectors that may use a TRACK radius, and only those.
-TRACK_SELECTORS = {"track": ("QProgressBar",), "scrollbar": ("QScrollBar::handle",), "check": ("QCheckBox::indicator",)}
+TRACK_SELECTORS = {"track": ("QProgressBar",), "scrollbar": ("QScrollBar::handle",), "check": ("QCheckBox::indicator",),
+                   "slider": ("QSlider::groove", "QSlider::sub-page"), "slider_handle": ("QSlider::handle",)}
 PILL_RADII = {h // 2 for h in style.BUTTON_HEIGHT.values()}
 
 
