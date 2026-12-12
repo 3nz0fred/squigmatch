@@ -32,7 +32,20 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig.
 
-## IN FLIGHT at the 2026-12-08 session (resume here)
+## IN FLIGHT at the 2026-12-12 session (resume here)
+
+### 0. Glass style (2026-12-09..12): built on beta, not pushed
+- Spec `docs/superpowers/specs/2026-12-09-glass-style-design.md`, plan `docs/superpowers/plans/2026-12-09-glass-style.md`;
+  all 11 tasks done, each reviewed, plus a final whole-branch review and one fix wave (beta 2ffc6a3..cc3e2d8).
+- Shared values `squigmatch/data/styles.json`; shared contrast vectors `tests/data/glass_vectors.json` (Python and
+  Kotlin both reproduce them). Current style is pixel/byte-identical (refs in `tests/data/glass_current/`).
+- Before tagging: run the Tests workflow on beta (the pixel-exact Current refs have never run on CI), a manual pass
+  on the built exe (dialogs with their own opaque QSS, light swatch outline), and a phone check (frame times while
+  dragging a ball/knob; wallpaper colours; an Android 7–11 phone for the solid bars).
+- Pre-existing, not Glass: in the light family ORANGE/RED status text is 1.97/3.18:1 on the window in Current too.
+- Device tab shows "Show all USB devices" twice when no device is found (button + checkbox) — pre-existing.
+
+## Earlier: IN FLIGHT at the 2026-12-08 session
 
 ### 1. What happened 2026-12-06..08
 - Unpublished betas 4-6 were folded into **9.1.0-beta.7** (one changelog section); their local tags were never pushed.
