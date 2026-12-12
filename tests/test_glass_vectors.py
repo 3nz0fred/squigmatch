@@ -13,9 +13,9 @@ FILE = Path(__file__).resolve().parent / "data" / "glass_vectors.json"
 DOC = (
     "Shared Glass test vectors, written by tests/test_glass_vectors.py (GLASS_WRITE_VECTORS=1 rewrites). One entry per "
     "theme under 'themes'. Every number below is reproducible from the colours in the same entry.\n"
-    "ENTRIES. 'dark', 'black', 'light' are the Windows built-in themes (Apple hex colours): Android has no such "
-    "themes, so these three are function-only cases (colours in, numbers out) for the contrast functions. Every other "
-    "key is 'presetId@family': a colour-theme preset drawn in the family dark, black or light, where the colours come "
+    "ENTRIES. 'dark', 'black', 'light' are the built-in themes: Android's resolved default colour schemes "
+    "(squigmatch/data/default_scheme.json), mapped from their roles exactly like every generated theme (the same "
+    "fields below). Every other key is 'presetId@family': a colour-theme preset drawn in the family dark, black or light, where the colours come "
     "from the generated Material roles of that preset in that family. 'black' differs from 'dark' only in that the "
     "roles are generated with true black (trueBlack = true: the surface tones are black, near-black cards), "
     "and its family start alpha is the dark one.\n"
@@ -23,8 +23,7 @@ DOC = (
     "(window colour), card = surfaceContainerLow (panel colour), text = onSurface, text2 = onSurfaceVariant, accent = "
     "primary, accent_hover = mix(primary, onSurface, 0.18) per channel (the link colour; round half to even), caption "
     "= text2 (the status caption is drawn in text2 on a strip), glass_primary / glass_secondary / glass_tertiary = "
-    "the primary / secondary / tertiary roles (the three backdrop blob colours; for the built-ins accent / teal / "
-    "pink).\n"
+    "the primary / secondary / tertiary roles (the three backdrop blob colours).\n"
     "FORMULAS. Channels are c = byte / 255 (double). Linear value: c / 12.92 when c <= 0.04045, else ((c + 0.055) / "
     "1.055) ** 2.4. Luminance L = 0.2126 R + 0.7152 G + 0.0722 B (linear). contrast(a, b) = (max(La, Lb) + 0.05) / "
     "(min(La, Lb) + 0.05). composite(top, alpha, under) per channel: round_half_even((t * alpha + u * (1 - alpha)) "
@@ -45,16 +44,15 @@ DOC = (
     "(caption is text2, so it is covered), skipping any t that does not reach 4.5 against plain bg; if all are "
     "skipped the result is start. It uses the same backs and start as panel_alpha.\n"
     "status_pill_alpha (the pill behind a status label such as the rig warning, drawn only while it has text) is "
-    "filled with bg (the window colour, not card) at this alpha. Colours: warning and danger are the semantic orange "
-    "and red (fixed inputs, not generated from the theme; for the presets they are the family base orange and red). "
+    "filled with bg (the window colour, not card) at this alpha. Colours: warning and danger are the tertiary and "
+    "error roles of the entry's scheme. "
     "Rule: for t in [warning, danger]: need(t) = min(4.5, contrast(t, bg)). Loop: a = start (the unrounded family "
     "start as for panel_alpha); while a < 1.0 - 1e-9: if for every t and every b in backs (the same backs as "
     "panel_alpha) contrast(t, composite(bg, a, b)) >= need(t) return a; else a = round(a + 0.05, 2). The loop ends "
     "by returning 1.0, untested: the cap is 1.00, where the pill is exactly the window colour and a label reads as "
     "it does on the plain window (Current). So a status colour is never worse than Current. No colour is skipped.\n"
-    "BUILT-INS: for 'dark', 'black' and 'light' the fields accent_hover, warning, danger and every other colour are "
-    "fixed input hexes (Apple colours), not derived: accent_hover is NOT the mix formula there (dark #409CFF, light "
-    "#0064D6)."
+    "BUILT-INS: for 'dark', 'black' and 'light' every colour comes from the default scheme's roles by the same "
+    "rules as above (accent_hover is the mix formula there too)."
 )
 
 
@@ -77,7 +75,7 @@ def _entries() -> dict:
             "glass_primary": blobs[0], "glass_secondary": blobs[1], "glass_tertiary": blobs[2],
             "peak_alpha": peak, "panel_alpha": style.glass_panel_alpha_for(p, light=(fam == "light")),
             "strip_alpha": style.glass_strip_alpha_for(p, light=(fam == "light")),
-            "warning": p["ORANGE"], "danger": p["RED"],
+            "warning": p["TERTIARY"], "danger": p["ERROR"],
             "status_pill_alpha": style.glass_status_pill_alpha_for(p, light=(fam == "light")),
         }
     return out

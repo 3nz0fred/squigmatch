@@ -128,7 +128,7 @@ class Switch(QCheckBox):
         y = (self.height() - self.TRACK_H) / 2
         track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
         t = self._pos
-        on = QColor(style.GREEN)
+        on = QColor(style.ACCENT)
         on.setAlphaF((0.9 if self.isEnabled() else 0.4) * t)
         p.setPen(QPen(glass_edge(0.35 if self.isEnabled() else 0.18), 1.0))
         p.setBrush(glass_edge((0.22 if self.isEnabled() else 0.1) * (1 - t * 0.5)))
@@ -151,7 +151,7 @@ class Switch(QCheckBox):
     def _paint_current(self, p):
         y = (self.height() - self.TRACK_H) / 2
         track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
-        off, on = QColor(style.FILL_HOVER), QColor(style.GREEN)
+        off, on = QColor(style.FILL_HOVER), QColor(style.ACCENT)
         t = self._pos
         colour = QColor(int(off.red() + (on.red() - off.red()) * t), int(off.green() + (on.green() - off.green()) * t),
                         int(off.blue() + (on.blue() - off.blue()) * t))
@@ -164,7 +164,7 @@ class Switch(QCheckBox):
         x = track.left() + 2 + t * (self.TRACK_W - d - 4)
         p.setBrush(QColor(0, 0, 0, 50))
         p.drawEllipse(QRectF(x, y + 3, d, d))
-        p.setBrush(QColor("#FFFFFF") if self.isEnabled() else QColor("#9A9A9E"))
+        p.setBrush(QColor("#FFFFFF") if self.isEnabled() else mix(style.BG, style.TEXT, 0.38))
         p.drawEllipse(QRectF(x, y + 2, d, d))
         if self.text():
             p.setPen(QColor(style.TEXT if self.isEnabled() else style.TEXT_3))

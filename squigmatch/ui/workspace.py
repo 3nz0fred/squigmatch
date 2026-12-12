@@ -220,7 +220,9 @@ def _push_dialog(parent, default_name: str, outputs, assignments):
         combo.addItem(text, key)
         i = combo.count() - 1
         if not connected:
-            combo.setItemData(i, QColor("#8a8a8a"), Qt.ItemDataRole.ForegroundRole)
+            dim = QColor(style.TEXT)
+            dim.setAlphaF(0.38)      # Material's disabled-text opacity
+            combo.setItemData(i, dim, Qt.ItemDataRole.ForegroundRole)
         if tip:
             combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
     lay.addWidget(combo)
@@ -895,8 +897,8 @@ class Workspace(QWidget):
         self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
                                               symbolBrush=style.ACCENT, symbolPen=None)
         self.hist_placebo = pg.InfiniteLine(pos=optimizer.PLACEBO_BANDS, angle=90,
-                                            pen=pg.mkPen(style.hexa(style.PURPLE, 0.7), width=1, style=Qt.PenStyle.DashLine),
-                                            label="placebo →", labelOpts={"color": style.PURPLE, "position": 0.85})
+                                            pen=pg.mkPen(style.hexa(style.TERTIARY, 0.7), width=1, style=Qt.PenStyle.DashLine),
+                                            label="placebo →", labelOpts={"color": style.TERTIARY, "position": 0.85})
         self.hist_plot.addItem(self.hist_placebo)
         card.add(self.hist_plot)
         return card
@@ -1570,7 +1572,7 @@ class Workspace(QWidget):
         self.stats["err"].label.setText(f"ERROR {_hz(self.min_spin.value())} HZ – {_hz(self.max_spin.value())} HZ".upper())
 
         def quality(v):
-            return style.GREEN if v < 1.0 else style.YELLOW if v < 2.0 else style.ORANGE
+            return style.ACCENT if v < 1.0 else style.TERTIARY if v < 2.0 else style.ERROR
 
         have_eq = bool(c["filters"])
         self.stats["err"].set(f"{pre:.2f} → {post:.2f} dB" if have_eq else f"{pre:.2f} dB",
@@ -1610,7 +1612,7 @@ class Workspace(QWidget):
                     item.setForeground(QColor(style.TEXT_3))
                 if col == 5 and have:
                     e = float(np.sqrt(np.mean(c["err"][m] ** 2)))
-                    item.setForeground(QColor(style.GREEN if e < 1 else style.YELLOW if e < 2 else style.ORANGE)
+                    item.setForeground(QColor(style.ACCENT if e < 1 else style.TERTIARY if e < 2 else style.ERROR)
                                        if c["filters"] else QColor(style.TEXT_2))
                 self.range_table.setItem(row, col, item)
 
@@ -1718,7 +1720,7 @@ class Workspace(QWidget):
         self.placebo_lbl.setText(line.format(n=n, noun=self.noun))
         self.placebo_lbl.setVisible(placebo)
         self.start_btn.setText("Fit EQ  ·  placebo strength" if placebo else "Fit EQ")
-        self.bands_spin.setStyleSheet(f"color: {style.PURPLE}; font-weight: 600;" if placebo else "")
+        self.bands_spin.setStyleSheet(f"color: {style.TERTIARY}; font-weight: 600;" if placebo else "")
         self.bands_seg.set_current(BAND_PRESETS.index(n) if n in BAND_PRESETS else None)
 
     # ------------------------------------------------------------------ fitting

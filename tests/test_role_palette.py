@@ -15,14 +15,14 @@ MAPPED = {  # palette key -> role
     "ERROR": "error", "ERROR_CONTAINER": "errorContainer", "ON_ERROR_CONTAINER": "onErrorContainer",
     "OUTLINE": "outline",
 }
-ALIASES = {"GREEN": "ACCENT", "ORANGE": "TERTIARY", "YELLOW": "TERTIARY", "RED": "ERROR", "PINK": "TERTIARY",
-           "PURPLE": "TERTIARY", "TEAL": "TERTIARY", "INDIGO": "TERTIARY"}
-EVERY_KEY = (set(MAPPED) | set(ALIASES) | {"FILL_PRESSED", "ACCENT_HOVER", "INK", "SOURCE", "TARGET", "POST", "EQ",
+OLD_KEYS = "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO".split()
+EVERY_KEY = (set(MAPPED) | {"FILL_PRESSED", "ACCENT_HOVER", "INK", "SOURCE", "TARGET", "POST", "EQ",
                                            "CURVE_ERROR", "SIDE_COLOUR"})
 PAIRS = (("TEXT", "BG"), ("TEXT", "CARD"), ("TEXT", "FILL"), ("TEXT_2", "BG"), ("TEXT_2", "CARD"),
          ("ON_ACCENT", "ACCENT"), ("SEGMENT_ON_TEXT", "SEGMENT_ON"),
          ("ON_SECONDARY_CONTAINER", "SECONDARY_CONTAINER"), ("ON_TERTIARY_CONTAINER", "TERTIARY_CONTAINER"),
-         ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"), ("ERROR", "CARD"))
+         ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"), ("ERROR", "CARD"),
+         ("ACCENT", "CARD"), ("TERTIARY", "CARD"), ("TERTIARY", "BG"), ("ERROR", "BG"), ("ACCENT", "BG"))
 
 
 def _all_palettes():
@@ -47,8 +47,7 @@ class RolePaletteTests(unittest.TestCase):
             roles, p = themes.default_roles(fam), style.palette(fam)
             for key, role in MAPPED.items():
                 self.assertEqual(p[key], roles[role], (fam, key))
-            for old, new in ALIASES.items():
-                self.assertEqual(p[old], p[new], (fam, old))
+            self.assertFalse(set(OLD_KEYS) & set(p), fam)
 
     def test_curves_follow_chart(self):
         for fam in style.THEMES:
@@ -68,8 +67,12 @@ class RolePaletteTests(unittest.TestCase):
         self.assertGreater(len(cases), 20)
         for label, p in cases:
             self.assertFalse(EVERY_KEY - set(p), (label, EVERY_KEY - set(p)))
-            for old, new in ALIASES.items():
-                self.assertEqual(p[old], p[new], (label, old))
+            self.assertFalse(set(OLD_KEYS) & set(p), label)
+
+    def test_unchecked_placebo_segment_reads_on_the_segmented_fill(self):
+        """The unchecked placebo segment is TERTIARY pulled 30% toward TEXT, drawn on FILL."""
+        for label, p in _all_palettes():
+            self.assertGreaterEqual(themes.contrast_ratio(themes.mix(p["TERTIARY"], p["TEXT"], 0.3), p["FILL"]), 4.5, label)
 
     def test_text_pairs_readable(self):
         for label, p in _all_palettes():

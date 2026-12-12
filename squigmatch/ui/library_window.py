@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import library, squig
+from . import style
 
 SCOPE_ALL = "all"
 COLUMNS = ("★", "Mine", "Brand", "Model", "Variant", "Reviewer", "Rig")
@@ -70,7 +71,7 @@ class _Rows(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self._cell(index.row(), index.column())
         if role == Qt.ItemDataRole.ForegroundRole and index.column() in (0, 1):
-            return QColor("#fbbf24") if index.column() == 0 else QColor("#10b981")
+            return QColor(style.TERTIARY) if index.column() == 0 else QColor(style.ACCENT)
         if role == Qt.ItemDataRole.TextAlignmentRole and index.column() in (0, 1):
             return Qt.AlignmentFlag.AlignCenter
         return None

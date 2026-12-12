@@ -65,7 +65,7 @@ class RefRow(QWidget):
         self.state_lbl = QLabel(text)
         self.state_lbl.setObjectName("caption")
         if state and state != "loading":
-            self.state_lbl.setStyleSheet(f"color: {style.RED};")
+            self.state_lbl.setStyleSheet(f"color: {style.ERROR};")
         v.addWidget(self.state_lbl)
 
 

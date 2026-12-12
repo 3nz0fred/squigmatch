@@ -152,7 +152,7 @@ class SwatchDialog(QDialog):
         self.setMinimumWidth(420)
         self.stops = list(stops)[:bc.MAX_STOPS]
         while len(self.stops) < bc.MIN_STOPS:
-            self.stops.append(self.stops[-1] if self.stops else "#0A84FF")
+            self.stops.append(self.stops[-1] if self.stops else style.ACCENT)
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 14)
         v.setSpacing(10)

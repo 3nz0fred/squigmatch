@@ -36,7 +36,7 @@ from . import glass_paint, glass_spec, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import (
-    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, repolish,
+    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, repolish,
 )
 from .workspace import push_profile, shield_icon
 
@@ -256,7 +256,7 @@ class EqGraph(QWidget):
         self.sel_curve.setFillLevel(0)
         self.sel_curve.setVisible(False)
         self.plot.addItem(self.sel_curve)
-        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(style.GREEN, 3.5))
+        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(style.EQ, 3.5))
         self.curve.setZValue(3)
         self.plot.addItem(self.curve)
         self.halo = pg.ScatterPlotItem(pxMode=True)
@@ -507,8 +507,8 @@ class Knob(QWidget):
         body = QRadialGradient(QPointF(c - rb * 0.38, c - rb * 0.5), rb * 1.75)
         if light:
             body.setColorAt(0.0, QColor("#FFFFFF"))
-            body.setColorAt(0.5, QColor("#F1F1F5"))
-            body.setColorAt(1.0, QColor("#C9C9D0"))
+            body.setColorAt(0.5, mix(style.CARD, "#FFFFFF", 0.5))
+            body.setColorAt(1.0, mix(style.FILL_HOVER, "#000000", 0.12))
         else:
             body.setColorAt(0.0, base.lighter(215))
             body.setColorAt(0.45, base.lighter(112))

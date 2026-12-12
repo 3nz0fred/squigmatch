@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import QApplication, QGraphicsOpacityEffect, QHBoxLayout, Q
 
 def _glass_ink(c: dict, a: float) -> QColor:
     """The Glass track / ring colour: white on the dark window, INK-like on the light one, at alpha `a`."""
-    col = QColor(c["text"] if c is LIGHT else "#FFFFFF")
+    col = QColor(c["text"] if c["light"] else "#FFFFFF")
     col.setAlphaF(a)
     return col
 
@@ -36,10 +36,25 @@ STEPS = (
     ("editor", "Setting up the EQ editor and Device EQ"),
     ("index", "Loading the IEM database"),
 )
-DARK = {"bg": "#1C1C1E", "edge": "#38383A", "text": "#F5F5F7", "text2": "#AEAEB2", "text3": "#7C7C80",
-        "track": "#3A3A3C", "accent": "#0A84FF", "done": "#30D158"}
-LIGHT = {"bg": "#FFFFFF", "edge": "#D1D1D6", "text": "#1D1D1F", "text2": "#6E6E73", "text3": "#8E8E93",
-         "track": "#E5E5EA", "accent": "#007AFF", "done": "#34C759"}
+
+
+def _from_palette(p: dict, light: bool) -> dict:
+    """The loader's colours from a style palette (Material roles): the card is the window colour, the ticks and the
+    bar are the primary role, the done tick's mark is the colour on it."""
+    return {"bg": p["BG"], "edge": p["CARD_BORDER"], "text": p["TEXT"], "text2": p["TEXT_2"], "text3": p["TEXT_3"],
+            "track": p["FILL_HOVER"], "accent": p["ACCENT"], "done": p["ACCENT"], "tick": p["ON_ACCENT"],
+            "light": light}
+
+
+def _default_colours(family: str) -> dict:
+    """The loader's colours for a built-in family ("dark", "black" or "light"): Android's default scheme through the
+    shared mapper, from the Qt-free themes module (style.py is not needed to paint the loader)."""
+    from . import themes
+    fam = family if family in ("dark", "black", "light") else "dark"
+    return _from_palette(themes.roles_to_palette(themes.default_roles(fam), fam, themes.default_chart(fam == "light")),
+                         fam == "light")
+
+
 _FONT = "font-family: 'Segoe UI'; background: transparent;"
 
 
@@ -103,8 +118,12 @@ def peek_colour_theme() -> tuple[str, dict] | None:
         return None
 
 
-def _colours(theme: str | None) -> dict:
-    return LIGHT if theme == "light" else DARK
+def _colours(theme: str | None, colour_theme: tuple[str, dict] | None = None) -> dict:
+    """The card's colours: the peeked colour theme's palette (its family decides light or dark), otherwise the
+    built-in family's defaults."""
+    if colour_theme:
+        return _from_palette(colour_theme[1], colour_theme[0] == "light")
+    return _default_colours(theme)
 
 
 def splash_image(_version: str = "") -> QImage:
@@ -212,7 +231,7 @@ class _Mark(QWidget):
             p.setPen(QPen(_glass_ink(self.c, 0.55), 1.0))
             p.setBrush(done)
             p.drawEllipse(centre, 6.8, 6.8)
-            pen = QPen(QColor("#FFFFFF"), 1.8)
+            pen = QPen(QColor(self.c["tick"]), 1.8)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
@@ -240,7 +259,7 @@ class _Mark(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self.c["done"]))
             p.drawEllipse(centre, 7, 7)
-            pen = QPen(QColor("#FFFFFF"), 1.8)
+            pen = QPen(QColor(self.c["tick"]), 1.8)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
@@ -273,7 +292,7 @@ class LoadingWindow(QWidget):
         self.setFixedSize(WIDTH, HEIGHT)
         self.setWindowTitle("SquigMatch")
         # colour_theme = peek_colour_theme(): (family, palette) of the saved colour theme; its family picks the card
-        self.c = _colours(colour_theme[0] if colour_theme else theme)
+        self.c = _colours(theme, colour_theme)
         # Glass is decided here, once, from the peeked style and theme; the window never asks the style module later
         self._glass_values = None
         self._palette = None

@@ -1,8 +1,10 @@
-"""The look: a macOS / iOS style (system colours, rounded cards, pill controls) in three themes.
+"""The look: Material colour roles (the same ones the Android app uses) drawn as rounded cards and pill controls.
 
-Every colour the interface uses is defined here, so the graph, the widgets and the style sheet agree.
+Every colour the interface uses is defined here, so the graph, the widgets and the style sheet agree. Each palette
+key names a role by what it means (ACCENT is the primary role, TERTIARY a warning, ERROR an error, ...); no widget
+holds a colour literal of its own.
 
-Themes: "dark" (the original), "black" (true black, for OLED screens) and "light" (Apple light).
+Themes: "dark" (Android's default dark), "black" (true black, for OLED screens) and "light".
 `set_theme()` makes one the active theme: the colours below become that theme's colours. It must run before
 any window is built; SquigMatch restarts to change theme, so the windows never see a half-changed palette.
 """
@@ -60,13 +62,13 @@ THEME = DEFAULT_THEME     # the base theme in use: "dark", "black" or "light" (a
 THEME_ID = DEFAULT_THEME  # the theme itself: the same, or a generated theme's id
 # The names the rest of the code reads. They start with the default theme's values; set_theme() overwrites them.
 _NAMES = ("BG CARD CARD_BORDER FILL FILL_HOVER FILL_PRESSED SEPARATOR TEXT TEXT_2 TEXT_3 ACCENT ACCENT_HOVER "
-          "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO INK SEGMENT_ON SEGMENT_ON_TEXT ON_ACCENT "
+          "INK SEGMENT_ON SEGMENT_ON_TEXT ON_ACCENT "
           "SOURCE TARGET POST EQ CURVE_ERROR GLASS_PRIMARY GLASS_SECONDARY GLASS_TERTIARY PRIMARY_CONTAINER "
           "ON_PRIMARY_CONTAINER SECONDARY_CONTAINER ON_SECONDARY_CONTAINER TERTIARY TERTIARY_CONTAINER "
           "ON_TERTIARY_CONTAINER ERROR ERROR_CONTAINER ON_ERROR_CONTAINER OUTLINE").split()
 _p = palette(DEFAULT_THEME)
 (BG, CARD, CARD_BORDER, FILL, FILL_HOVER, FILL_PRESSED, SEPARATOR, TEXT, TEXT_2, TEXT_3, ACCENT, ACCENT_HOVER,
- GREEN, ORANGE, YELLOW, RED, PINK, PURPLE, TEAL, INDIGO, INK, SEGMENT_ON, SEGMENT_ON_TEXT, ON_ACCENT,
+ INK, SEGMENT_ON, SEGMENT_ON_TEXT, ON_ACCENT,
  SOURCE, TARGET, POST, EQ, CURVE_ERROR, GLASS_PRIMARY, GLASS_SECONDARY, GLASS_TERTIARY, PRIMARY_CONTAINER,
  ON_PRIMARY_CONTAINER, SECONDARY_CONTAINER, ON_SECONDARY_CONTAINER, TERTIARY, TERTIARY_CONTAINER,
  ON_TERTIARY_CONTAINER, ERROR, ERROR_CONTAINER, ON_ERROR_CONTAINER, OUTLINE) = (_p[k] for k in _NAMES)
@@ -118,9 +120,9 @@ QLabel#caption {{ color: {c.TEXT_3}; font-size: 12px; }}
 QLabel#secondary {{ color: {c.TEXT_2}; }}
 QLabel#sectionLabel {{ color: {c.TEXT_2}; font-size: 12px; font-weight: 600; }}
 QLabel#pill {{ background: {c.FILL}; color: {c.TEXT_2}; border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600; }}
-QLabel#warning {{ color: {c.ORANGE}; }}
-QLabel#danger {{ color: {c.RED}; font-weight: 600; }}
-QLabel#placebo {{ color: {c.PURPLE}; font-weight: 600; }}
+QLabel#warning {{ color: {c.TERTIARY}; }}
+QLabel#danger {{ color: {c.ERROR}; font-weight: 600; }}
+QLabel#placebo {{ color: {c.TERTIARY}; font-weight: 600; }}
 QLabel#statValue {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; font-size: 20px; font-weight: 600; }}
 QLabel#statLabel {{ color: {c.TEXT_3}; font-size: 11px; font-weight: 600; }}
 QFrame#stat {{ background: {c.FILL}; border-radius: 10px; }}
@@ -159,9 +161,9 @@ QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_A
 QPushButton#primary:hover, QPushButton#start:hover {{ background: {c.ACCENT_HOVER}; }}
 QPushButton#primary:disabled, QPushButton#start:disabled {{ background: {rgba(c.ACCENT, 0.3)}; color: {rgba(c.ON_ACCENT, 0.5)}; }}
 QPushButton#start {{ font-size: 14px; padding: 10px 18px; border-radius: 10px; }}
-QPushButton#stop {{ background: {rgba(c.RED, 0.16)}; color: {c.RED}; font-weight: 600; font-size: 14px; padding: 10px 18px;
+QPushButton#stop {{ background: {rgba(c.ERROR, 0.16)}; color: {c.ERROR}; font-weight: 600; font-size: 14px; padding: 10px 18px;
     border-radius: 10px; }}
-QPushButton#stop:hover {{ background: {rgba(c.RED, 0.26)}; }}
+QPushButton#stop:hover {{ background: {rgba(c.ERROR, 0.26)}; }}
 QPushButton#stop:disabled {{ background: {rgba(c.FILL, 0.6)}; color: {c.TEXT_3}; }}
 QPushButton#tinted {{ background: {rgba(c.ACCENT, 0.16)}; color: {c.ACCENT_HOVER}; font-weight: 600; }}
 QPushButton#tinted:hover {{ background: {rgba(c.ACCENT, 0.26)}; }}
@@ -170,8 +172,8 @@ QPushButton#plain:hover, QToolButton#plain:hover {{ background: {rgba(c.ACCENT, 
 QPushButton#round {{ background: {c.FILL}; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; font-size: 16px; }}
 QPushButton#round:hover {{ background: {c.FILL_HOVER}; }}
-QToolButton#star[on="true"] {{ color: {c.YELLOW}; }}
-QToolButton#mine[on="true"] {{ color: {c.GREEN}; }}
+QToolButton#star[on="true"] {{ color: {c.TERTIARY}; }}
+QToolButton#mine[on="true"] {{ color: {c.ACCENT}; }}
 QPushButton#chip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: 13px; padding: 3px 11px;
     color: {c.TEXT_2}; font-size: 12px; }}
 QPushButton#chip:checked {{ background: {c.FILL}; border: 1px solid {c.FILL}; color: {c.TEXT}; }}
@@ -182,8 +184,8 @@ QFrame#segmented {{ background: {c.FILL}; border-radius: 9px; }}
 QPushButton#segment {{ background: transparent; border-radius: 7px; padding: 4px 10px; color: {c.TEXT_2}; font-weight: 500; }}
 QPushButton#segment:hover {{ color: {c.TEXT}; }}
 QPushButton#segment:checked {{ background: {c.SEGMENT_ON}; color: {c.SEGMENT_ON_TEXT}; font-weight: 600; }}
-QPushButton#segment[placebo="true"] {{ color: {rgba(c.PURPLE, 0.85)}; }}
-QPushButton#segment[placebo="true"]:checked {{ background: {c.PURPLE}; color: white; }}
+QPushButton#segment[placebo="true"] {{ color: {themes.mix(c.TERTIARY, c.TEXT, 0.3)}; }}
+QPushButton#segment[placebo="true"]:checked {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
 
 /* top-level tabs: a centred segmented control */
 QTabWidget::pane {{ border: none; }}
@@ -299,7 +301,7 @@ def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
 
 
 def glass_status_pill_alpha_for(p: dict, light: bool | None = None) -> float:
-    """The alpha of the BG-coloured pill behind a status label on a strip (the rig warning: ORANGE, or RED when it is
+    """The alpha of the BG-coloured pill behind a status label on a strip (the rig warning: TERTIARY, or ERROR when it is
     an error): each colour reads min(4.5, its contrast on the plain window) over every painted blob, so it is never
     worse than in Current; the cap is 1.00 (the plain window colour)."""
     from . import glass_spec
@@ -307,7 +309,7 @@ def glass_status_pill_alpha_for(p: dict, light: bool | None = None) -> float:
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.status_pill_alpha([p["ORANGE"], p["RED"]], p["BG"], glass_backdrop_colours(p), start)
+    return glass_spec.status_pill_alpha([p["TERTIARY"], p["ERROR"]], p["BG"], glass_backdrop_colours(p), start)
 
 
 def glass_status_pill_alpha() -> float:

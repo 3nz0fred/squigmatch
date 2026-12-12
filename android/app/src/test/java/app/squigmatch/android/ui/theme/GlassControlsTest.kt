@@ -88,11 +88,6 @@ class GlassControlsTest {
         assertEquals(0.35f, glassSliderFillAlpha(false))
     }
 
-    @Test fun greenIsTheFamilys() {
-        assertEquals(Color(0xFF30D158), glassGreen(false))
-        assertEquals(Color(0xFF34C759), glassGreen(true))
-    }
-
     // ---- the mirrored literals still match the Python source
 
     @Test fun thumbConstantsMatchWidgetsPy() {
@@ -136,10 +131,7 @@ class GlassControlsTest {
         assertEquals(2f, GlassControlConstants.SLIDER_PRESSED_GROW)
     }
 
-    @Test fun greenAndBallLiteralsMatchPython() {
-        val st = src("style.py")
-        assertTrue("\"GREEN\": \"#30D158\"" in st)
-        assertTrue("\"GREEN\": \"#34C759\"" in st)
+    @Test fun ballLiteralsMatchPython() {
         val eq = src("eq_editor.py")
         assertTrue("path.addEllipse(QPointF(-0.17, -0.2), 0.12, 0.12)" in eq)
         assertEquals(-0.17f, GlassControlConstants.BALL_SHINE_X)
