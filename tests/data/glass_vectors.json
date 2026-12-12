@@ -3,60 +3,60 @@
  "themes": {
   "dark": {
    "family": "dark",
-   "bg": "#0E0E11",
-   "card": "#1C1C1E",
-   "text": "#F5F5F7",
-   "text2": "#AEAEB2",
-   "accent": "#0A84FF",
-   "accent_hover": "#409CFF",
-   "caption": "#AEAEB2",
-   "glass_primary": "#0A84FF",
-   "glass_secondary": "#64D2FF",
-   "glass_tertiary": "#FF375F",
-   "peak_alpha": 0.5,
+   "bg": "#111318",
+   "card": "#191C20",
+   "text": "#E2E2E9",
+   "text2": "#C4C6D0",
+   "accent": "#A8C7FF",
+   "accent_hover": "#B2CCFB",
+   "caption": "#C4C6D0",
+   "glass_primary": "#A8C7FF",
+   "glass_secondary": "#CCC2DC",
+   "glass_tertiary": "#E3BADA",
+   "peak_alpha": 0.45,
    "panel_alpha": 0.14,
-   "strip_alpha": 0.85,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "strip_alpha": 0.24,
+   "warning": "#E3BADA",
+   "danger": "#F2B8B5",
+   "status_pill_alpha": 0.24
   },
   "black": {
    "family": "black",
    "bg": "#000000",
    "card": "#0A0A0A",
-   "text": "#F5F5F7",
-   "text2": "#AEAEB2",
-   "accent": "#0A84FF",
-   "accent_hover": "#409CFF",
-   "caption": "#AEAEB2",
-   "glass_primary": "#0A84FF",
-   "glass_secondary": "#64D2FF",
-   "glass_tertiary": "#FF375F",
-   "peak_alpha": 0.55,
+   "text": "#E2E2E9",
+   "text2": "#C4C6D0",
+   "accent": "#A8C7FF",
+   "accent_hover": "#B2CCFB",
+   "caption": "#C4C6D0",
+   "glass_primary": "#A8C7FF",
+   "glass_secondary": "#CCC2DC",
+   "glass_tertiary": "#E3BADA",
+   "peak_alpha": 0.5,
    "panel_alpha": 0.14,
-   "strip_alpha": 0.79,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.69
+   "strip_alpha": 0.19,
+   "warning": "#E3BADA",
+   "danger": "#F2B8B5",
+   "status_pill_alpha": 0.19
   },
   "light": {
    "family": "light",
-   "bg": "#F2F2F7",
-   "card": "#FFFFFF",
-   "text": "#1C1C1E",
-   "text2": "#6C6C70",
-   "accent": "#007AFF",
-   "accent_hover": "#0064D6",
-   "caption": "#6C6C70",
-   "glass_primary": "#007AFF",
-   "glass_secondary": "#30B0C7",
-   "glass_tertiary": "#FF2D55",
+   "bg": "#FEF7FF",
+   "card": "#F7F2FA",
+   "text": "#1D1B20",
+   "text2": "#49454F",
+   "accent": "#415F91",
+   "accent_hover": "#3B537D",
+   "caption": "#49454F",
+   "glass_primary": "#415F91",
+   "glass_secondary": "#625B71",
+   "glass_tertiary": "#715573",
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
-   "strip_alpha": 0.85,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "strip_alpha": 0.7,
+   "warning": "#715573",
+   "danger": "#B3261E",
+   "status_pill_alpha": 0.65
   },
   "default@dark": {
    "family": "dark",
@@ -73,9 +73,9 @@
    "peak_alpha": 0.45,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "warning": "#D1C1DB",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.24
   },
   "default@black": {
    "family": "black",
@@ -92,9 +92,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#D1C1DB",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.19
   },
   "default@light": {
    "family": "light",
@@ -111,9 +111,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.7,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#74508A",
+   "danger": "#B81F14",
+   "status_pill_alpha": 0.65
   },
   "colourful@dark": {
    "family": "dark",
@@ -130,9 +130,9 @@
    "peak_alpha": 0.4,
    "panel_alpha": 0.14,
    "strip_alpha": 0.29,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.94
+   "warning": "#F6B5CA",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.24
   },
   "colourful@black": {
    "family": "black",
@@ -149,9 +149,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#F6B5CA",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.19
   },
   "colourful@light": {
    "family": "light",
@@ -168,9 +168,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.85,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#B7174C",
+   "danger": "#B81F14",
+   "status_pill_alpha": 0.75
   },
   "ocean@dark": {
    "family": "dark",
@@ -187,9 +187,9 @@
    "peak_alpha": 0.45,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "warning": "#D2BEF0",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.24
   },
   "ocean@black": {
    "family": "black",
@@ -206,9 +206,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#D2BEF0",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.19
   },
   "ocean@light": {
    "family": "light",
@@ -225,9 +225,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.7,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#7638D1",
+   "danger": "#B81F14",
+   "status_pill_alpha": 0.65
   },
   "forest@dark": {
    "family": "dark",
@@ -244,9 +244,9 @@
    "peak_alpha": 0.45,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "warning": "#B3C9DB",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.24
   },
   "forest@black": {
    "family": "black",
@@ -263,9 +263,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#B3C9DB",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.19
   },
   "forest@light": {
    "family": "light",
@@ -282,9 +282,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.7,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#3D627F",
+   "danger": "#B81F14",
+   "status_pill_alpha": 0.65
   },
   "sunset@dark": {
    "family": "dark",
@@ -301,9 +301,9 @@
    "peak_alpha": 0.4,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.94
+   "warning": "#CDBFF7",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.24
   },
   "sunset@black": {
    "family": "black",
@@ -320,9 +320,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.19,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#CDBFF7",
+   "danger": "#F6B7B2",
+   "status_pill_alpha": 0.19
   },
   "sunset@light": {
    "family": "light",
@@ -339,9 +339,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.85,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#6438E6",
+   "danger": "#B81F14",
+   "status_pill_alpha": 0.75
   },
   "mono@dark": {
    "family": "dark",
@@ -358,9 +358,9 @@
    "peak_alpha": 0.45,
    "panel_alpha": 0.14,
    "strip_alpha": 0.24,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.79
+   "warning": "#C6C6C6",
+   "danger": "#C6C6C6",
+   "status_pill_alpha": 0.24
   },
   "mono@black": {
    "family": "black",
@@ -377,9 +377,9 @@
    "peak_alpha": 0.5,
    "panel_alpha": 0.14,
    "strip_alpha": 0.19,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.64
+   "warning": "#C6C6C6",
+   "danger": "#C6C6C6",
+   "status_pill_alpha": 0.19
   },
   "mono@light": {
    "family": "light",
@@ -396,9 +396,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.65,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#5E5E5E",
+   "danger": "#5E5E5E",
+   "status_pill_alpha": 0.6
   },
   "high-contrast@black": {
    "family": "black",
@@ -415,9 +415,9 @@
    "peak_alpha": 0.45,
    "panel_alpha": 0.14,
    "strip_alpha": 0.14,
-   "warning": "#FF9F0A",
-   "danger": "#FF453A",
-   "status_pill_alpha": 0.69
+   "warning": "#F2E3F7",
+   "danger": "#FCE2E1",
+   "status_pill_alpha": 0.14
   },
   "high-contrast@light": {
    "family": "light",
@@ -434,9 +434,9 @@
    "peak_alpha": 0.55,
    "panel_alpha": 0.55,
    "strip_alpha": 0.55,
-   "warning": "#FF9500",
-   "danger": "#FF3B30",
-   "status_pill_alpha": 1.0
+   "warning": "#57206A",
+   "danger": "#72130D",
+   "status_pill_alpha": 0.55
   }
  }
 }

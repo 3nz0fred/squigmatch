@@ -39,7 +39,7 @@ def _legend() -> list:
     """legend key -> (label, colour) for the active theme (a function: the theme can change before the graph is built)."""
     return [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
             ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
-            ("eq", "EQ", style.EQ), ("error", "Error", style.ERROR)]
+            ("eq", "EQ", style.EQ), ("error", "Error", style.CURVE_ERROR)]
 # the curves whose colour the user can change, in the order the Colours dialog shows them
 CURVE_NAMES = [("target", "Target"), ("source", "Source"), ("post", "Source + EQ"), ("eq", "EQ"), ("error", "Error")]
 
