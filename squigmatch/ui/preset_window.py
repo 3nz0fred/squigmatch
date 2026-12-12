@@ -158,6 +158,7 @@ class PresetWindow(QDialog):
         outer.setSpacing(10)
         outer.addLayout(self._build_header())
         self.tabs = QTabBar()
+        self.tabs.setDrawBase(False)    # Fusion draws a white base line under the tabs in dark themes
         for text in TAB_LABELS:
             self.tabs.addTab(text)
         outer.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
@@ -189,6 +190,9 @@ class PresetWindow(QDialog):
         row.addLayout(col, 1)
         self.import_btn = button("Import…", self.import_file, None, "Import an EQ text file or a SquigMatch library")
         self.export_btn_head = QToolButton()
+        self.export_btn_head.setObjectName("tonalTool")
+        self.export_btn_head.setMinimumHeight(29)
+        style.pill(self.export_btn_head, 29)
         self.export_btn_head.setText("Export  ▾")
         self.export_btn_head.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn_head.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -301,6 +305,9 @@ class PresetWindow(QDialog):
         self.fav_btn = button("☆ Favourite", self.toggle_favourite)
         self.copy_btn = button("Copy as APO", self.copy_apo)
         self.export_btn = QToolButton()
+        self.export_btn.setObjectName("tonalTool")
+        self.export_btn.setMinimumHeight(29)
+        style.pill(self.export_btn, 29)
         self.export_btn.setText("Export…  ▾")
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)

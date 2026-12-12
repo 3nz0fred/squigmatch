@@ -206,8 +206,6 @@ QToolButton#iconBtn {{ background: {c.FILL}; border-radius: {style.RADIUS['chip'
 QToolButton#iconBtn:hover {{ background: {c.FILL_HOVER}; }}
 QToolButton#tinyIcon {{ background: transparent; border-radius: {style.RADIUS['chip']}px; padding: 2px; }}
 QToolButton#tinyIcon:hover {{ background: {c.FILL}; }}
-QToolButton#moreBtn {{ padding: 9px 14px; font-weight: 600; border-radius: {style.RADIUS['input']}px; }}
-QToolButton#moreBtn::menu-indicator {{ image: none; width: 0; }}
 QToolButton#sectionToggle {{ background: transparent; color: {c.TEXT_2}; font-weight: 600; padding: 4px 2px; }}
 QToolButton#sectionToggle:hover {{ color: {c.TEXT}; background: transparent; }}
 QLabel#connPill {{ background: {c.FILL}; color: {c.TEXT_3}; border-radius: {style.RADIUS['chip']}px; padding: 3px 10px; {style.type_css('label', 600)} }}
@@ -263,7 +261,7 @@ class SlotThumb(QWidget):
         base = QColor(style.INK)
         base.setAlphaF(0.14)
         if self.curve is None:
-            pen = QPen(QColor(style.TEXT_3), 1.2, Qt.PenStyle.DashLine)
+            pen = QPen(QColor(style.OUTLINE), 1.2, Qt.PenStyle.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(2, mid), QPointF(w - 2, mid))
             return
@@ -571,7 +569,9 @@ class DeviceTab(QWidget):
         self.write_btn = button("Write to slot", self.write_editor, "start",
                                 "Fit the EQ editor's EQ to this device and write it to the selected slot")
         self.more_btn = QToolButton()
-        self.more_btn.setObjectName("moreBtn")
+        self.more_btn.setObjectName("tonalTool")
+        self.more_btn.setMinimumHeight(37)
+        style.pill(self.more_btn, 37)
         self.more_btn.setText("More ▾")
         self.more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)

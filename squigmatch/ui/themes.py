@@ -281,7 +281,7 @@ def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
     p = dict(
         BG=r["surface"], CARD=r["surfaceContainerLow"], CARD_BORDER=r["outlineVariant"], FILL=r["surfaceContainerHigh"],
         FILL_HOVER=r["surfaceContainerHighest"], FILL_PRESSED=mix(r["surfaceContainerHighest"], r["outline"], 0.3),
-        SEPARATOR=r["outlineVariant"], TEXT=r["onSurface"], TEXT_2=r["onSurfaceVariant"], TEXT_3=r["outline"],
+        SEPARATOR=r["outlineVariant"], TEXT=r["onSurface"], TEXT_2=r["onSurfaceVariant"], TEXT_3=r["outline"],  # replaced below by a text-safe mix
         ACCENT=r["primary"], ACCENT_HOVER=mix(r["primary"], r["onSurface"], 0.18),
         SEGMENT_ON=r["secondaryContainer"], SEGMENT_ON_TEXT=r["onSecondaryContainer"],
         INK="#FFFFFF" if dark else "#000000", ON_ACCENT=r["onPrimary"],
@@ -298,6 +298,11 @@ def roles_to_palette(roles: dict, family: str, chart: dict) -> dict:
     # and CARD). Use these where an accent, warning or error colour draws text or a glyph on FILL or CARD.
     for key, role in (("ACCENT_TEXT", "ACCENT"), ("TERTIARY_TEXT", "TERTIARY"), ("ERROR_TEXT", "ERROR")):
         p[key] = text_safe(p[role], p["TEXT"], p["FILL"])
+    # TEXT_3 draws captions, headers and tick labels: the outline role mixed toward TEXT until it reads 4.5:1 on the
+    # harder of FILL and the dark band-card top (borders and marks keep the raw role as OUTLINE).
+    band_top = mix(p["CARD"], p["INK"], 0.10)
+    harder = min((p["FILL"], band_top), key=lambda bg: contrast_ratio(r["outline"], bg))
+    p["TEXT_3"] = text_safe(r["outline"], p["TEXT"], harder)
     p["SIDE_COLOUR"] = {"source": p["SOURCE"], "target": p["TARGET"]}
     return p
 
