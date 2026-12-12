@@ -37,7 +37,7 @@ class RefRow(QWidget):
         self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self.swatch.setToolTip("Change this reference's colour")
         self.swatch.setStyleSheet(f"QPushButton#swatch {{ background: {ref.colour}; border: 1px dashed {style.SEPARATOR}; "
-                                  f"border-radius: {style.RADIUS['chip']}px; padding: 0; }}")
+                                  f"border-radius: {16 // 2}px; padding: 0; }}")
         self.swatch.clicked.connect(lambda _=False: tab.pick_ref_colour(cid))
         top.addWidget(self.swatch)
         self.name_lbl = QLabel(legend or ref.label or ref.name)

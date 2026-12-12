@@ -107,7 +107,7 @@ class _RowDelegate(QStyledItemDelegate):
         colour = QColor(style.TEXT_2 if badge == "Mine" else style.ACCENT_TEXT)
         p.setPen(QPen(colour, 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(badge_rect, 10, 10)
+        p.drawRoundedRect(badge_rect, badge_rect.height() / 2, badge_rect.height() / 2)
         p.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge)
         if starred:
             p.setFont(self._title_font)
@@ -182,7 +182,7 @@ class PresetWindow(QDialog):
         col = QVBoxLayout()
         col.setSpacing(2)
         title = QLabel("Preset library")
-        title.setFont(self._display_font(20))
+        title.setObjectName("cardTitle")   # the title token (style.py QLabel#cardTitle)
         self.count_head = label("", "caption")
         col.addWidget(title)
         col.addWidget(self.count_head)
@@ -332,13 +332,6 @@ class PresetWindow(QDialog):
         self.detail.setVisible(False)
         v.addWidget(self.detail, 1)
         return box
-
-    @staticmethod
-    def _display_font(pixels: int) -> QFont:
-        font = QFont(style.FONT_DISPLAY)
-        font.setPixelSize(pixels)
-        font.setWeight(QFont.Weight.DemiBold)
-        return font
 
     # ------------------------------------------------------------------ showing and the list
     def present(self) -> None:
