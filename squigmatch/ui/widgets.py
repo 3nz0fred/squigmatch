@@ -173,6 +173,39 @@ class Switch(QCheckBox):
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
 
 
+class _SegmentButton(QPushButton):
+    """One segment. The checked one draws "✓ " before its label, as Android's SegmentedButton does; the text itself
+    (what text() returns) never changes. Every word segment reserves room for the tick in its size hint, so checking
+    one never resizes it and the tick never clips. Number segments (the band counts) are too small to carry one: they
+    reserve nothing and, when too narrow, draw the label alone; the fill still marks the checked one."""
+
+    TICK = "\u2713 "
+    PADDING = 10         # the style sheet's horizontal padding of #segment
+
+    def _tick_room(self) -> int:
+        return 0 if self.text().strip().isdigit() else self.fontMetrics().horizontalAdvance(self.TICK)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setWidth(hint.width() + self._tick_room())
+        return hint
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(hint.width() + self._tick_room())
+        return hint
+
+    def paintEvent(self, event):
+        label = self.TICK + self.text()
+        if not self.isChecked() or self.fontMetrics().horizontalAdvance(label) > self.width() - 2 * self.PADDING:
+            return super().paintEvent(event)
+        from PyQt6.QtWidgets import QStyle, QStyleOptionButton, QStylePainter
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        opt.text = label
+        QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, opt)
+
+
 class Segmented(QFrame):
     """A row of mutually exclusive segments. `clicked(index)` fires when the user picks one."""
 
@@ -188,7 +221,7 @@ class Segmented(QFrame):
         self.group.setExclusive(exclusive)
         self.buttons = []
         for i, text in enumerate(labels):
-            b = QPushButton(text)
+            b = _SegmentButton(text)
             b.setObjectName("segment")
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
