@@ -188,6 +188,7 @@ class SliderTests(_Themed):
                 self.assertLess(_cr(thumb, style.CARD), _cr(en.pixelColor(*at(45)), style.CARD))
                 self.assertLess(_cr(active, style.CARD), _cr(en.pixelColor(*at(25)), style.CARD))
 
+    @unittest.skipUnless((UI / "eq_editor.py").exists(), "the UI sources are only present in a repository checkout")
     def test_the_preamp_is_a_grab_slider(self):
         src = (UI / "eq_editor.py").read_text(encoding="utf-8")
         self.assertIn("self.preamp_slider = GrabSlider(Qt.Orientation.Horizontal)", src)
@@ -468,6 +469,7 @@ class PlainSliderTests(_Themed):
                     self.assertGreaterEqual(_cr(c, style.CARD), 2.0, _hex(c))
                     self.assertLess(_cr(c, style.CARD), _cr(en.pixelColor(x, 6 + 15), style.CARD))
 
+    @unittest.skipUnless((UI / "eq_editor.py").exists(), "the UI sources are only present in a repository checkout")
     def test_the_two_plain_sliders_exist_where_expected(self):
         for name in ("compare_refs.py", "theme_editor.py"):
             self.assertIn("QSlider(", (UI / name).read_text(encoding="utf-8"))

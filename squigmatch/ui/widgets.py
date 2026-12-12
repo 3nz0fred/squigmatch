@@ -465,7 +465,7 @@ class GrabSlider(QSlider):
         p.setPen(QPen(track, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(pt(start), pt(start + length))
         home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
-        p.setPen(QPen(QColor(style.TEXT_3), 1.5))
+        p.setPen(QPen(QColor(style.OUTLINE), 1.5))
         tick = self.THUMB + 4
         if vert:
             p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))

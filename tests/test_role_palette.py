@@ -1,12 +1,13 @@
 """The Windows palettes are Material roles through one mapper (themes.roles_to_palette)."""
 import unittest
+from pathlib import Path
 
 from squigmatch.ui import style, themes
 
 MAPPED = {  # palette key -> role
     "BG": "surface", "CARD": "surfaceContainerLow", "FILL": "surfaceContainerHigh",
     "FILL_HOVER": "surfaceContainerHighest", "CARD_BORDER": "outlineVariant", "SEPARATOR": "outlineVariant",
-    "TEXT": "onSurface", "TEXT_2": "onSurfaceVariant", "TEXT_3": "outline", "ACCENT": "primary",
+    "TEXT": "onSurface", "TEXT_2": "onSurfaceVariant", "ACCENT": "primary",
     "ON_ACCENT": "onPrimary", "SEGMENT_ON": "secondaryContainer", "SEGMENT_ON_TEXT": "onSecondaryContainer",
     "GLASS_PRIMARY": "primary", "GLASS_SECONDARY": "secondary", "GLASS_TERTIARY": "tertiary",
     "PRIMARY_CONTAINER": "primaryContainer", "ON_PRIMARY_CONTAINER": "onPrimaryContainer",
@@ -17,8 +18,9 @@ MAPPED = {  # palette key -> role
 }
 OLD_KEYS = "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO".split()
 EVERY_KEY = (set(MAPPED) | {"FILL_PRESSED", "ACCENT_HOVER", "INK", "SOURCE", "TARGET", "POST", "EQ",
-                                           "CURVE_ERROR", "SIDE_COLOUR", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT"})
+                                           "CURVE_ERROR", "TEXT_3", "SIDE_COLOUR", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT"})
 PAIRS = (("TEXT", "BG"), ("TEXT", "CARD"), ("TEXT", "FILL"), ("TEXT_2", "BG"), ("TEXT_2", "CARD"),
+         ("TEXT_3", "BG"), ("TEXT_3", "CARD"), ("TEXT_3", "FILL"), ("TEXT_3", "BAND_TOP"),
          ("ON_ACCENT", "ACCENT"), ("SEGMENT_ON_TEXT", "SEGMENT_ON"),
          ("ON_SECONDARY_CONTAINER", "SECONDARY_CONTAINER"), ("ON_TERTIARY_CONTAINER", "TERTIARY_CONTAINER"),
          ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"), ("ERROR", "CARD"),
@@ -78,6 +80,8 @@ class RolePaletteTests(unittest.TestCase):
                 if themes.contrast_ratio(p[role], p["FILL"]) >= 4.5:
                     self.assertEqual(p[key], p[role], (label, key))
 
+    @unittest.skipUnless((Path(__file__).resolve().parent.parent / "android/app/src/main/java/app/squigmatch/android/"
+                          "device/DeviceCharts.kt").exists(), "the Android source is only present in a repository checkout")
     def test_compare_colours_are_androids_in_order_and_never_accent(self):
         import re
         from pathlib import Path
@@ -89,6 +93,10 @@ class RolePaletteTests(unittest.TestCase):
         for _, p in _all_palettes():
             self.assertNotIn(p["ACCENT"], style.COMPARE_COLOURS)
 
+    def test_text_3_is_distinct_from_text_2(self):
+        for label, p in _all_palettes():
+            self.assertGreaterEqual(themes.contrast_ratio(p["TEXT_3"], p["TEXT_2"]), 1.1, label)
+
     def test_pill_and_stop_hover_pairs(self):
         for label, p in _all_palettes():
             hover = themes.mix(p["ERROR_CONTAINER"], p["ON_ERROR_CONTAINER"], 0.08)
@@ -96,6 +104,7 @@ class RolePaletteTests(unittest.TestCase):
 
     def test_text_pairs_readable(self):
         for label, p in _all_palettes():
+            p = dict(p, BAND_TOP=themes.mix(p["CARD"], p["INK"], 0.10))
             for fg, bg in PAIRS:
                 self.assertGreaterEqual(themes.contrast_ratio(p[fg], p[bg]), 4.5, (label, fg, bg))
 

@@ -38,7 +38,7 @@ RANGES = [("Sub-bass", 20, 60), ("Bass", 60, 250), ("Low mids", 250, 500), ("Mid
 def _legend() -> list:
     """legend key -> (label, colour) for the active theme (a function: the theme can change before the graph is built)."""
     return [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
-            ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
+            ("target_raw", "Target before preferences", style.OUTLINE), ("spread", "Reviewer spread", style.TEXT_2),
             ("eq", "EQ", style.EQ), ("error", "Error", style.CURVE_ERROR)]
 # the curves whose colour the user can change, in the order the Colours dialog shows them
 CURVE_NAMES = [("target", "Target"), ("source", "Source"), ("post", "Source + EQ"), ("eq", "EQ"), ("error", "Error")]
@@ -353,7 +353,7 @@ class ResponseGraph(QWidget):
         # The target is a wide soft band with a thin core: the green "source + EQ" should run inside it.
         self.curves = {
             "target_glow": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 9, 0.22)),
-            "target_raw": top.plot(FREQ_GRID, z, pen=_pen(style.TEXT_3, 1.3, dash=True)),
+            "target_raw": top.plot(FREQ_GRID, z, pen=_pen(style.OUTLINE, 1.3, dash=True)),
             "source": top.plot(FREQ_GRID, z, pen=_pen(c["source"], 2.0, 0.9)),
             "target": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 1.8)),
             "post": top.plot(FREQ_GRID, z, pen=_pen(c["post"], 2.6)),

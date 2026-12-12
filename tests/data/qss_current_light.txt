@@ -9,7 +9,7 @@ QToolTip { background: #ECE6F0; color: #1D1B20; border: 1px solid #CAC4D0; borde
 /* cards */
 QFrame#card { background: #F7F2FA; border: 1px solid #CAC4D0; border-radius: 20px; }
 QLabel#cardTitle { font-family: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI'; font-size: 16px; font-weight: 600; }
-QLabel#caption { color: #79747E; font-size: 11px; font-weight: 400; }
+QLabel#caption { color: #625E66; font-size: 11px; font-weight: 400; }
 QLabel#secondary { color: #49454F; }
 QLabel#sectionLabel { color: #49454F; font-size: 12px; font-weight: 600; }
 QLabel#pill { background: #ECE6F0; color: #49454F; border-radius: 8px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
@@ -17,7 +17,7 @@ QLabel#warning { color: #715573; }
 QLabel#danger { color: #B3261E; font-weight: 600; }
 QLabel#placebo { color: #715573; font-weight: 600; }
 QLabel#statValue { font-family: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI'; font-size: 22px; font-weight: 600; }
-QLabel#statLabel { color: #79747E; font-size: 11px; font-weight: 600; }
+QLabel#statLabel { color: #625E66; font-size: 11px; font-weight: 600; }
 QFrame#stat { background: #ECE6F0; border-radius: 12px; }
 QFrame#separator { background: #CAC4D0; max-height: 1px; min-height: 1px; border: none; }
 
@@ -28,7 +28,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { background: #E6E0E9; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #415F91; background: #ECE6F0; }
 QLineEdit#search { border-radius: 12px; padding: 7px 12px; }
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #79747E; background: #F7F2FA; }
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #625E66; background: #F7F2FA; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox::down-arrow { image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }
 QComboBox QAbstractItemView { background: #ECE6F0; border: 1px solid #CAC4D0; border-radius: 12px; padding: 4px;
@@ -41,7 +41,7 @@ QPlainTextEdit { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 1
 QTableWidget, QTableView { gridline-color: transparent; }
 QTableWidget::item, QTableView::item { padding: 3px 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.050); }
 QHeaderView { background: transparent; }
-QHeaderView::section { background: transparent; color: #79747E; padding: 5px 6px; border: none;
+QHeaderView::section { background: transparent; color: #625E66; padding: 5px 6px; border: none;
     border-bottom: 1px solid #CAC4D0; font-size: 11px; font-weight: 600; }
 QTableCornerButton::section { background: transparent; border: none; }
 

@@ -35,6 +35,7 @@ HEX = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b")
 OLD = re.compile(r"(?:\b(?:style|c|p|colours|pal|palette|self\._palette)\.|\[[\"'])(%s)\b" % "|".join(OLD_KEYS))
 
 
+@unittest.skipUnless((UI / "style.py").exists(), "the UI sources are only present in a repository checkout")
 class NoLiteralColours(unittest.TestCase):
     def _files(self):
         return [f for f in sorted(UI.glob("*.py")) if f.name not in SKIP and f.name not in ALLOW]
