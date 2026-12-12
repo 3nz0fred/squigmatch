@@ -68,6 +68,12 @@ QPushButton#tinted:pressed { background: #BCCBE8; }
 QPushButton#plain, QToolButton#plain { background: transparent; color: #415F91; padding: 6px 8px; }
 QPushButton#plain:hover, QToolButton#plain:hover { background: rgba(65, 95, 145, 0.080); }
 QPushButton#plain:pressed, QToolButton#plain:pressed { background: rgba(65, 95, 145, 0.120); }
+QPushButton#stepper { background: transparent; color: #1D1B20; padding: 6px 8px; }
+QPushButton#stepper:hover { background: #DBD6DF; }
+QPushButton#stepper:pressed { background: #D3CED7; }
+QToolButton#tonalTool { background: #DAE2F9; color: #131C2B; }
+QToolButton#tonalTool:hover { background: #CAD2E9; }
+QToolButton#tonalTool:pressed { background: #C2CAE0; }
 QPushButton#round { background: #DAE2F9; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px;
     max-height: 34px; padding: 0; font-size: 16px; font-weight: 500; }
 QPushButton#round:hover { background: #CAD2E9; }
@@ -82,9 +88,10 @@ QPushButton#chip:checked { background: #DAE2F9; border: 1px solid #DAE2F9; color
 QPushButton#chip:checked:hover { background: #CAD2E9; }
 QPushButton#chip:checked:pressed { background: #C2CAE0; }
 QPushButton:disabled, QToolButton:disabled, QPushButton#primary:disabled, QPushButton#start:disabled, QPushButton#stop:disabled,
-QPushButton#tinted:disabled, QPushButton#round:disabled { color: rgba(29, 27, 32, 0.380); background: rgba(29, 27, 32, 0.120); }
-QPushButton#plain:disabled, QToolButton#plain:disabled, QPushButton#chip:disabled, QPushButton#chip:checked:disabled {
+QPushButton#tinted:disabled, QPushButton#round:disabled, QToolButton#tonalTool:disabled { color: rgba(29, 27, 32, 0.380); background: rgba(29, 27, 32, 0.120); }
+QPushButton#plain:disabled, QToolButton#plain:disabled, QPushButton#stepper:disabled, QPushButton#chip:disabled {
     color: rgba(29, 27, 32, 0.380); background: transparent; border-color: rgba(29, 27, 32, 0.120); }
+QPushButton#chip:checked:disabled { color: rgba(29, 27, 32, 0.380); background: rgba(29, 27, 32, 0.120); border-color: transparent; }
 
 /* segmented control */
 QFrame#segmented { background: #ECE6F0; border-radius: 12px; }
@@ -97,6 +104,7 @@ QPushButton#segment[placebo="true"] { color: #715573; }
 QPushButton#segment[placebo="true"]:checked { background: #FCD7FB; color: #29132D; }
 QPushButton#segment[placebo="true"]:checked:hover { background: #EBC7EB; color: #29132D; }
 QPushButton#segment:disabled { background: transparent; color: rgba(29, 27, 32, 0.380); }
+QPushButton#segment:checked:disabled { background: rgba(29, 27, 32, 0.120); color: rgba(29, 27, 32, 0.380); }
 
 /* top-level tabs: a centred row of text tabs; the selected one is a SECONDARY_CONTAINER pill; Glass frosts the bar itself */
 QTabWidget::pane { border: none; }

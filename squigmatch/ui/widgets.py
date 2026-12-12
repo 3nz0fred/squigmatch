@@ -4,8 +4,8 @@ from __future__ import annotations
 from PyQt6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
-    QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QStyle,
+    QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
 from . import style
@@ -174,32 +174,26 @@ class Switch(QCheckBox):
 
 
 class _SegmentButton(QPushButton):
-    """One segment. The checked one draws "✓ " before its label, as Android's SegmentedButton does; the text itself
-    (what text() returns) never changes. Every word segment reserves room for the tick in its size hint, so checking
-    one never resizes it and the tick never clips. Number segments (the band counts) are too small to carry one: they
-    reserve nothing and, when too narrow, draw the label alone; the fill still marks the checked one."""
+    """One segment. The checked word segment draws "✓ " before its label, as Android's SegmentedButton does; the text
+    itself (what text() returns) never changes. A word segment reserves room for the tick in its size hint, so checking
+    it never resizes it and the tick never clips. Number segments (the band counts) never draw one; the fill marks them."""
 
     TICK = "\u2713 "
-    PADDING = 10         # the style sheet's horizontal padding of #segment
 
-    def _tick_room(self) -> int:
-        return 0 if self.text().strip().isdigit() else self.fontMetrics().horizontalAdvance(self.TICK)
+    def _is_number(self) -> bool:
+        return self.text().strip().replace(".", "", 1).isdigit()
 
     def sizeHint(self):
         hint = super().sizeHint()
-        hint.setWidth(hint.width() + self._tick_room())
-        return hint
-
-    def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        hint.setWidth(hint.width() + self._tick_room())
+        if not self._is_number():
+            hint.setWidth(hint.width() + self.fontMetrics().horizontalAdvance(self.TICK))
         return hint
 
     def paintEvent(self, event):
         label = self.TICK + self.text()
-        if not self.isChecked() or self.fontMetrics().horizontalAdvance(label) > self.width() - 2 * self.PADDING:
+        if (not self.isChecked() or self._is_number()
+                or self.fontMetrics().horizontalAdvance(label) > self.width() - 2 * style.SEGMENT_PADDING):
             return super().paintEvent(event)
-        from PyQt6.QtWidgets import QStyle, QStyleOptionButton, QStylePainter
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
         opt.text = label
