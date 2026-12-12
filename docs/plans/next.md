@@ -34,6 +34,15 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
 
 ## IN FLIGHT at the 2026-12-12 session (resume here)
 
+### 00. Windows look follows Android (2026-12-12): built on beta, not pushed, not released
+- Spec `docs/superpowers/specs/2026-12-12-windows-look-design.md`, plan `docs/superpowers/plans/2026-12-12-windows-look.md`;
+  6 tasks + final review + one fix wave (beta b938d50..HEAD). Android's resolved default scheme and chart colours
+  are shared in `squigmatch/data/default_scheme.json` (Kotlin `DefaultSchemeExportTest` writes it with
+  `SQUIGMATCH_WRITE_DEFAULT_SCHEME=1`); Windows palettes come from `themes.roles_to_palette`.
+- Android tests: Gradle's build cache replays old results (Python files aren't inputs) — run
+  `--no-build-cache cleanTestDebugUnitTest testDebugUnitTest` and check XML timestamps. CI never runs the Kotlin tests.
+- Left for later: a keyboard focus ring on the tab bar (QSS works, but the tab bar takes focus at launch).
+
 ### 0. Glass style (2026-12-09..12): built on beta, not pushed
 - Spec `docs/superpowers/specs/2026-12-09-glass-style-design.md`, plan `docs/superpowers/plans/2026-12-09-glass-style.md`;
   all 11 tasks done, each reviewed, plus a final whole-branch review and one fix wave (beta 2ffc6a3..cc3e2d8).
