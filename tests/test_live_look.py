@@ -97,16 +97,29 @@ GRAB = BUILD + textwrap.dedent("""
         save_look(switch_to)
         style.apply_look(app, *look_of(switch_to))
         settle()
+    def settled_grab(path):
+        # grab until two grabs in a row are identical (Glass backdrops, caches and queued repaints settle at their own
+        # pace under load), then save: the picture must not depend on how busy the machine is
+        previous = None
+        for _ in range(150):
+            app.processEvents()
+            time.sleep(0.02)
+            img = win.grab().toImage()
+            if previous is not None and img == previous:
+                break
+            previous = img
+        assert img.save(path, "PNG")
+
     n = win.tabs.count()
     for i in range(n):                         # every tab: a window grabs only the one that shows
         win.tabs.setCurrentIndex(i)
         settle(15)
-        assert win.grab().save(f"{out}-{i}.png", "PNG")
+        settled_grab(f"{out}-{i}.png")
     win.tabs.setCurrentIndex(3)                # and the EQ editor's Faders view
     ed.view_seg.set_current(1)
     ed._show_view(1)
     settle(15)
-    assert win.grab().save(f"{out}-{n}.png", "PNG")
+    settled_grab(f"{out}-{n}.png")
     win.close()
     print("OK", flush=True)
     os._exit(0)        # not the interpreter's own shutdown: a garbage collection there can crash Qt/pyqtgraph in Glass

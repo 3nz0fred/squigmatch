@@ -30,7 +30,9 @@ def _decls(body: str) -> dict:
             out[k.strip()] = v.strip()
     bg = out.get("background", "")
     if bg.startswith("qlineargradient"):       # the primary button's sheen: its colour is the gradient's base (last stop)
-        out["background"] = re.findall(r"#[0-9A-Fa-f]{6}", bg)[-1]
+        stops = re.findall(r"#[0-9A-Fa-f]{6}", bg)
+        out["background"] = stops[-1]
+        out["background-stops"] = stops
     return out
 
 
@@ -276,7 +278,11 @@ def _rules(qss: str) -> dict:
     out: dict = {}
     for sel, body in RULE.findall(re.sub(r"/\*.*?\*/", "", qss, flags=re.S)):
         for one in sel.split(","):
-            out.setdefault(one.strip(), {}).update(_decls(body))
+            d = _decls(body)
+            into = out.setdefault(one.strip(), {})
+            if "background" in d and "background-stops" not in d:
+                into.pop("background-stops", None)          # a later plain background replaces a gradient
+            into.update(d)
     return out
 
 
@@ -393,13 +399,15 @@ class ButtonHierarchyTests(unittest.TestCase):
                 chain = [c for c in chain if c in rules]
                 text = next((rules[c]["color"] for c in chain if "color" in rules[c]), None)
                 bg = next((rules[c]["background"] for c in chain if "background" in rules[c]), "transparent")
+                stops = next((rules[c].get("background-stops") for c in chain if "background" in rules[c]), None) or [bg]
                 if text is None:
                     if "background" not in d:
                         continue
                     text = rules["QPushButton"]["color"] if "QPushButton" in sel else p["TEXT"]
                 for under in self._surfaces(sel, p):
-                    fill = _flat(bg, under)
-                    self.assertGreaterEqual(_ratio(_flat(text, fill), fill), 4.5, (name, sel, under, text, bg))
+                    for stop in stops:           # a gradient (the primary button's sheen): the label reads over every stop
+                        fill = _flat(stop, under)
+                        self.assertGreaterEqual(_ratio(_flat(text, fill), fill), 4.5, (name, sel, under, text, stop))
                     checked += 1
         self.assertGreater(checked, 1000)
 
