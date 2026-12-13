@@ -24,7 +24,7 @@ from . import rig_converter, style, ui_settings
 from .compare_graph import CompareGraph
 from .compare_refs import RefRow, TiltPanel
 from .tasks import TaskRunner
-from .widgets import Card, button, glass_strip, label, repolish
+from .widgets import Card, button, glass_strip, label, repolish, toolbar_frame
 
 LAST_KEY = "compare_last"          # the working comparison, kept in ui.json (curves and settings, never downloads)
 KIND_TITLES = ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones"))
@@ -433,7 +433,7 @@ class CompareTab(QWidget):
         right = QVBoxLayout()
         right.setSpacing(8)
         root.addLayout(right, stretch=1)
-        right.addWidget(glass_strip(self._build_toolbar()))
+        right.addWidget(toolbar_frame(self._build_toolbar()))
         self.rig_lbl = label("", "warning", wrap=True)
         self.rig_lbl.setProperty("glassPill", True)           # Glass: a frosted pill behind the status text
         self.rig_lbl.setVisible(False)
@@ -522,8 +522,6 @@ class CompareTab(QWidget):
         self.import_btn = button("Import…", self.import_dialog, None, "Paste a SquigMatch code or a squig.link link")
         self.export_btn = QToolButton()
         self.export_btn.setObjectName("tonalTool")
-        self.export_btn.setMinimumHeight(29)
-        style.pill(self.export_btn, 29)
         self.export_btn.setText("Export ▾")
         self.export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.export_btn)

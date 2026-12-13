@@ -98,10 +98,33 @@ fun glassBackdrops(scheme: ColorScheme, v: GlassValues, peak: Double): List<Int>
     return v.backdrop.blobs.map { composite(scheme.roleColour(it.role).toArgb(), peak, bg) } + bg
 }
 
-/** The panel's fill alpha for [scheme], raised until the text is readable over every backdrop colour (cap 0.85). */
-fun glassPanelAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = safePanelAlpha(
-    scheme.onSurface.toArgb(), scheme.surfaceContainerLow.toArgb(),
-    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
+/**
+ * Every text colour drawn on a panel, a strip or the toolbar, as the PC app draws it (style.glass_panel_texts): body,
+ * secondary, caption (outline made text-safe), link (primary), warning (tertiary) and error text, the last three made
+ * text-safe on the input fill (surfaceContainerHigh) exactly like themes.roles_to_palette.
+ */
+fun glassPanelTexts(scheme: ColorScheme, dark: Boolean): List<Int> {
+    val text = scheme.onSurface.toArgb()
+    val fill = scheme.surfaceContainerHigh.toArgb()
+    val ink = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+    val bandTop = mixColours(scheme.surfaceContainerLow.toArgb(), ink, 0.10)
+    val outline = scheme.outline.toArgb()
+    val harder = listOf(fill, bandTop).minByOrNull { contrastRatio(outline, it) }!!
+    return listOf(
+        text, scheme.onSurfaceVariant.toArgb(), textSafe(outline, text, harder),
+        textSafe(scheme.primary.toArgb(), text, fill), textSafe(scheme.tertiary.toArgb(), text, fill),
+        textSafe(scheme.error.toArgb(), text, fill),
+    )
+}
+
+/**
+ * The panel's fill alpha for [scheme], raised until every text colour of [glassPanelTexts] is readable over every
+ * backdrop colour (cap 0.85); a colour that already fails on the plain window is skipped.
+ */
+fun glassPanelAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = stripAlpha(
+    glassPanelTexts(scheme, dark), scheme.surfaceContainerLow.toArgb(),
+    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), scheme.background.toArgb(),
+    if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
 /** A screen or bar container: transparent in Glass (the backdrop shows through), [normal] otherwise. */
@@ -197,7 +220,7 @@ fun GlassClickSurface(
 
 /** The alpha of a frosted strip (a row of text on the window): every colour a strip carries must read over every blob. */
 fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = stripAlpha(
-    listOf(scheme.onSurface, scheme.onSurfaceVariant, scheme.primary).map { it.toArgb() },
+    glassPanelTexts(scheme, dark) + scheme.primary.toArgb(),
     scheme.surfaceContainerLow.toArgb(), glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), scheme.background.toArgb(),
     if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )

@@ -111,6 +111,7 @@ QPushButton#segment:checked:disabled { background: rgba(226, 226, 233, 0.120); c
 
 /* top-level tabs: a centred row of text tabs; the selected one is a SECONDARY_CONTAINER pill; Glass frosts the bar itself */
 QTabWidget::pane { border: none; }
+QTabWidget#root::pane { margin-top: 5px; }
 QTabWidget::tab-bar { alignment: center; }
 QTabBar { background: transparent; }
 QTabBar::tab { background: transparent; color: #C4C6D0; padding: 6px 26px; margin: 8px 0 4px 0; border: none; border-radius: 12px; font-weight: 600; }

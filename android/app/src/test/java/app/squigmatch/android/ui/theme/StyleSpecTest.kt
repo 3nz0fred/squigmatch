@@ -124,6 +124,30 @@ class StyleSpecTest {
         assertEquals(0.57, safePanelAlpha(w, 0xFF000000.toInt(), listOf(w), 0.015))
     }
 
+    /** The app's own schemes give the vectors' text colours and alphas (not just the formulas on the vectors' colours). */
+    @Test fun appSchemesReproduceTheSharedVectors() {
+        val v = StyleSpecs.parse(text)!!
+        val presets = ThemeSpecs.presets(File("../../squigmatch/data/themes.json").readText())
+        val root = Json.parseToJsonElement(VECTORS.readText()).jsonObject["themes"]!!.jsonObject
+        var n = 0
+        for ((name, e) in root) {
+            val o = e.jsonObject
+            val family = o["family"]!!.jsonPrimitive.content
+            val spec = if ("@" in name) presets.first { it.id == name.substringBefore("@") } else null
+            if (spec?.legacy == true) { n++; continue }      // the original scheme: its vectors are the built-in 'dark' / 'light'
+            val dark = family != "light"
+            val scheme = app.squigmatch.android.ui.schemeFor(spec, dark, family == "black")
+            val texts = glassPanelTexts(scheme, dark)
+            val want = listOf("text", "text2", "text3", "accent_text", "tertiary_text", "error_text").map { hex(o[it]!!.jsonPrimitive.content) }
+            assertEquals(want.map { "%06X".format(it and 0xFFFFFF) }, texts.map { "%06X".format(it and 0xFFFFFF) }, "$name texts")
+            val level = o["colourfulness"]!!.jsonPrimitive.int
+            assertEquals(num(o, "panel_alpha"), glassPanelAlpha(scheme, dark, v, level), "$name app panel")
+            assertEquals(num(o, "strip_alpha"), glassStripAlpha(scheme, dark, v, level), "$name app strip")
+            n++
+        }
+        assertEquals(root.size, n)
+    }
+
     @Test fun glassMathMatchesSharedVectors() {
         val v = StyleSpecs.parse(text)!!
         val root = Json.parseToJsonElement(VECTORS.readText()).jsonObject["themes"]!!.jsonObject
@@ -142,12 +166,9 @@ class StyleSpecTest {
             val peak = backdropPeakAlpha(listOf(c("text")), blobs, bg, v.backdrop.peakStart(level))
             val backs = blobs.map { composite(it, peak, bg) } + bg
             assertEquals(num(o, "peak_alpha"), peak, "$name peak")
-            assertEquals(num(o, "panel_alpha"), safePanelAlpha(c("text"), card, backs, start), "$name panel")
-            assertEquals(
-                num(o, "strip_alpha"),
-                stripAlpha(listOf(c("text"), c("text2"), c("accent"), c("accent_hover")), card, backs, bg, start),
-                "$name strip",
-            )
+            val texts = listOf(c("text"), c("text2"), c("text3"), c("accent_text"), c("tertiary_text"), c("error_text"))
+            assertEquals(num(o, "panel_alpha"), stripAlpha(texts, card, backs, bg, start), "$name panel")
+            assertEquals(num(o, "strip_alpha"), stripAlpha(texts + c("accent"), card, backs, bg, start), "$name strip")
             assertEquals(
                 num(o, "status_pill_alpha"),
                 statusPillAlpha(listOf(c("warning"), c("danger")), bg, backs, start),

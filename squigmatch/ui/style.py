@@ -274,6 +274,7 @@ QPushButton#segment:checked:disabled {{ background: {rgba(c.TEXT, STATE['disable
 
 /* top-level tabs: a centred row of text tabs; the selected one is a SECONDARY_CONTAINER pill; Glass frosts the bar itself */
 QTabWidget::pane {{ border: none; }}
+QTabWidget#root::pane {{ margin-top: 5px; }}
 QTabWidget::tab-bar {{ alignment: center; }}
 QTabBar {{ background: transparent; }}
 QTabBar::tab {{ background: transparent; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; border-radius: {RADIUS['input']}px; font-weight: 600; }}
@@ -375,28 +376,34 @@ def glass_backdrop_colours(p: dict | None = None, level: int | None = None) -> l
     return [glass_spec.composite(b, peak, p["BG"]) for b in glass_blob_colours(p)] + [p["BG"]]
 
 
+def glass_panel_texts(p: dict) -> list[str]:
+    """Every text colour the app draws on panels, strips and the toolbar (body, secondary, caption, link, warning and
+    error text): the Glass alpha is solved over all of them, each skipped if it already fails 4.5:1 on the plain window."""
+    return [p["TEXT"], p["TEXT_2"], p["TEXT_3"], p["ACCENT_TEXT"], p["TERTIARY_TEXT"], p["ERROR_TEXT"]]
+
+
 def glass_panel_alpha_for(p: dict, light: bool | None = None, level: int | None = None) -> float:
-    """The panel alpha for palette `p`: the family's start value, raised until the text reads on every backdrop colour
-    as painted. Light vs dark is the theme's own family (never computed from the colours); `light` overrides the
+    """The panel alpha for palette `p`: the family's start value, raised until every text colour (glass_panel_texts)
+    reads on every backdrop colour as painted. Light vs dark is the theme's own family (never computed from the colours); `light` overrides the
     active theme's family."""
     from . import glass_spec
     glass = _glass_values()
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p, level), start)
+    return glass_spec.strip_alpha(glass_panel_texts(p), p["CARD"], glass_backdrop_colours(p, level), p["BG"], start)
 
 
 def glass_strip_alpha_for(p: dict, light: bool | None = None, level: int | None = None) -> float:
-    """The alpha of the frosted strips (rows of text on the window) for palette `p`: like the panel alpha but for every
-    colour the strips carry (TEXT, TEXT_2, ACCENT, ACCENT_TEXT; the caption is drawn in TEXT_2 on a strip), each
-    skipped if it already fails 4.5:1 on the plain window colour."""
+    """The alpha of the frosted strips and the toolbar (rows of text on the window) for palette `p`: the panel's text
+    colours plus ACCENT (the caption is drawn in TEXT_2 on a strip), each skipped if it already fails 4.5:1 on the
+    plain window colour."""
     from . import glass_spec
     glass = _glass_values()
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.strip_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"], p["ACCENT_TEXT"]], p["CARD"],
+    return glass_spec.strip_alpha(glass_panel_texts(p) + [p["ACCENT"]], p["CARD"],
                                   glass_backdrop_colours(p, level), p["BG"], start)
 
 
@@ -434,6 +441,7 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     edge = rgba(edge_colour, g["edge_alpha"])
     top = rgba("#FFFFFF", g["top_highlight_alpha"])
     panel, fill = rgba(c.CARD, a), rgba(c.FILL, a)
+    strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
     swaps = [
         (f"QMainWindow, QDialog {{ background: {c.BG}; }}", "QMainWindow, QDialog { background: transparent; }"),
         (f"QMainWindow > QWidget, QDialog {{ background: {c.BG}; }}",
@@ -444,7 +452,7 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
          f"QFrame#card {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
          f"border-radius: {r}px; }}"),
         (f"QFrame#toolbar {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}",
-         f"QFrame#toolbar {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
+         f"QFrame#toolbar {{ background: {strip}; border: 1px solid {edge}; border-top: 1px solid {top}; "
          f"border-radius: {r}px; }}"),
         (f"QLabel#pill {{ background: {c.FILL};", f"QLabel#pill {{ background: {fill};"),
         (f"QFrame#stat {{ background: {c.FILL}; border-radius: {RADIUS['menu']}px; }}",
@@ -458,12 +466,11 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     for old, new in swaps:
         qss = qss.replace(old, new, 1)
     # rows of controls and labels drawn straight on the window (widgets.glass_strip, the main tab bar): frosted like a card
-    strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
     pill = rgba(c.BG, glass_status_pill_alpha_for(vars(c)))
     chip = RADIUS["chip"]
     return (qss + f"#glassStrip {{ background: {strip}; border: 1px solid {edge}; border-radius: {chip}px; }}\n"
-            f'QLabel[glassPill="true"] {{ background: {pill}; border: 1px solid {edge}; border-radius: {chip}px; }}\n'
-            f"#glassStrip QLabel#caption {{ color: {c.TEXT_2}; }}\n")
+            f'QLabel[glassPill="true"] {{ background: {pill}; border: 1px solid {edge}; border-radius: {chip}px; padding: 2px 9px; }}\n'
+            f"#glassStrip QLabel#caption, QFrame#toolbar QLabel#caption {{ color: {c.TEXT_2}; }}\n")
 
 
 def _chevron_file() -> str:

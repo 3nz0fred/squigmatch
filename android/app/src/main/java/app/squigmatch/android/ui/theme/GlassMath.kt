@@ -52,6 +52,23 @@ fun backdropPeakAlpha(
     return floor
 }
 
+private fun hexOf(c: Int): String = "#%06X".format(c and 0xFFFFFF)
+
+private fun intOf(hex: String): Int = (0xFF000000L or hex.removePrefix("#").toLong(16)).toInt()
+
+/** `mix(a, b, amount)` of the PC app's themes.py: [a] moved [amount] of the way to [b], per channel. */
+fun mixColours(a: Int, b: Int, amount: Double): Int = intOf(Tonal.mix(hexOf(a), hexOf(b), amount))
+
+/**
+ * themes.text_safe: [colour] itself when it reads [ratio]:1 on [fill]; otherwise [colour] mixed toward [text] in 0.05
+ * steps until it does (the PC app draws captions, links, warnings and errors in these).
+ */
+fun textSafe(colour: Int, text: Int, fill: Int, ratio: Double = GLASS_MIN_CONTRAST): Int {
+    var amount = 0.0
+    while (amount < 1.0 && contrastRatio(mixColours(colour, text, amount), fill) < ratio) amount = round2(amount + 0.05)
+    return if (amount != 0.0) mixColours(colour, text, amount) else colour
+}
+
 fun safePanelAlpha(text: Int, panel: Int, backdrops: List<Int>, start: Double): Double {
     var a = start
     while (a < GLASS_MAX_ALPHA - 1e-9) {

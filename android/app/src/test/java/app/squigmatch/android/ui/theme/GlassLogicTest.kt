@@ -54,14 +54,14 @@ class GlassLogicTest {
         val scheme = schemeFor(spec, dark, black)
         val level = spec?.colourfulness ?: 1
         val alpha = glassPanelAlpha(scheme, dark, v, level)
-        val text = scheme.onSurface.toArgb()
+        val texts = glassPanelTexts(scheme, dark)
         val panel = scheme.surfaceContainerLow.toArgb()
         val bg = scheme.background.toArgb()
         val peak = glassBackdropPeak(scheme, v, level)
         val backs = glassBackdrops(scheme, v, peak)
         assertTrue(backs.isNotEmpty())
         if (alpha == GLASS_MAX_ALPHA) return
-        for (c in backs) {
+        for (text in texts.filter { contrastRatio(it, bg) >= GLASS_MIN_CONTRAST }) for (c in backs) {
             val r = contrastRatio(text, composite(panel, alpha, c))
             assertTrue(r >= GLASS_MIN_CONTRAST, "$label dark=$dark black=$black alpha=$alpha over ${c.toString(16)}: $r (bg ${bg.toString(16)})")
         }
