@@ -32,7 +32,60 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig.
 
-## IN FLIGHT at the 2026-12-12 session (resume here)
+## IN FLIGHT at the 2026-12-13 session (resume here)
+
+### 000. Theme gallery, live theme engine, a hint of depth, Windows polish (started 2026-12-13, on beta)
+**Released so far:** 9.1.0-beta.9 (2026-12-12) = the Windows look that follows Android (section 00 below). Nothing of the gallery work is
+pushed or released.
+
+**What the user approved (2026-12-13):** concept B, a theme gallery, shown as an interactive mockup ("bang on, lets go with that"):
+- Material Flat / Glass ("Current" is renamed Flat) and Mode Dark / Black / Light, above theme cards ordered subtle → colourful
+  (Graphite, High contrast, Slate, Ocean, Forest, Sunset, Colourful, then custom themes, then "Make your own").
+- Everything applies live, with no restart. Text stays legible in every combination.
+- A tiny hint of skeuomorphism: soft card shadow and top edge-light, button sheen, sunk inputs, a shadow on the switch thumb.
+- A polish pass:
+  - the top tab row centred, with no box in Glass
+  - the library / Level match / 711↔5128 row as one tidy bar
+  - Source and Target cards aligned
+  - corners and strips made consistent
+- Make your own: guided (curated colour wheel + Subtle↔Colourful), no hex boxes.
+
+**Docs:**
+- Spec: `docs/superpowers/specs/2026-12-13-theme-gallery-design.md` (read "Calls made after the builder check").
+- Plan: `docs/superpowers/plans/2026-12-13-theme-gallery.md` (7 tasks; the depth values are in Task 4).
+- The SDD ledger, briefs, reports and reviews are in `.superpowers/sdd/2026-12-13-theme-gallery/` (git-ignored; still on disk):
+  `progress.md` has every ruling; `constraints.md` has the binding constraints given to workers.
+
+**Where it stopped:**
+- **Task 1 is done** (`14820bc`): shared theme data, the names Graphite / Slate, colourfulness 0–3 in `themes.json`, and the Glass wash
+  cap `[0.20, 0.32, 0.44, 0.55]` in `styles.json`, applied by Python and Kotlin. The vectors were regenerated. Tests at the time:
+  Python 1047, single-file 738, Android 323 (uncached).
+- **The Task 1 review found an Android bug:**
+  - `ThemeStore.saveAs` keeps a preset's colourfulness until a restart. The fix sets `level = null` at `ThemeStore.kt:72` and `:38`, plus a test.
+  - Also: wallpaper (dynamic) schemes use colourfulness 1 (`Theme.kt:~117`), `loading.py:~417` uses `themes.colourfulness(spec)` of
+    the saved theme, and a stale test name is renamed in `tests/test_glass_qss.py:~1686`.
+- **The fix was running when the session ended.** Its edits may be left uncommitted in `Theme.kt`, `ThemeStore.kt`, `ThemeTest.kt`,
+  `loading.py`, `theme_editor.py`, `test_glass_qss.py`, `test_loading.py` and `test_themes.py`. Next session:
+  - **If `git log` shows a "Task 1 fix" commit after `14820bc`:** run a scoped re-review against `task-1-review.md`.
+  - **If not:** check `git diff` against the four items above and finish them (or `git stash` and re-dispatch). Then run the Python
+    suite, the single-file test and Android uncached, and commit.
+
+**Next:** Task 2, the live theme engine (`style.apply_look` + `style.LOOK.changed`, restyle hooks, Glass on and off live, plus a
+pixel test that a live-switched window equals a fresh one). Then Task 3 polish, Task 4 depth, Task 5 gallery + Make your own,
+Task 6 Android parity, Task 7 checks and builds, then the final director review and one fix wave.
+
+**How the work is run** (the user asked for cheap subworkers, Opus checks and a code review at the end):
+- One Sonnet implementer per task, then an Opus or Sonnet task reviewer, a fix round, and a scoped re-review.
+- Generate briefs and review packages with the SDD skill scripts.
+
+**Verify workers' claims yourself:**
+- **Android:** run `--no-build-cache cleanTestDebugUnitTest testDebugUnitTest` and check the XML timestamps. Two workers reported
+  stale passes, from cache replay and from a run made before the last edit.
+- **Python and screenshots:** run the full Python suite yourself after each task. Take real-font screenshots with
+  `QT_QPA_FONTDIR=C:/Windows/Fonts`. Scratch scripts in the session scratchpad can be overwritten by workers, so give lead scripts
+  their own names.
+
+## Earlier: IN FLIGHT at the 2026-12-12 session
 
 ### 00. Windows look follows Android (2026-12-12): built on beta, not pushed, not released
 - Spec `docs/superpowers/specs/2026-12-12-windows-look-design.md`, plan `docs/superpowers/plans/2026-12-12-windows-look.md`;
