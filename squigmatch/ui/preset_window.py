@@ -165,6 +165,7 @@ class PresetWindow(QDialog):
         outer.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        split.setHandleWidth(style.GAP)   # the QSS handle width is ignored by Qt
         split.addWidget(self._build_left())
         split.addWidget(self._build_right())
         split.setStretchFactor(0, 2)
