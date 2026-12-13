@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * A colour theme: a seed colour (and optional secondary and tertiary seeds) plus how it is drawn. [id] is set for a
@@ -24,7 +25,12 @@ data class ThemeSpec(
     val variant: String = "standard",       // standard | colourful | mono
     val id: String? = null,
     val legacy: Boolean = false,
+    /** A preset's colourfulness (0-3) from themes.json; null for a custom theme (see [colourfulness]). */
+    val level: Int? = null,
 ) {
+    /** How colourful the theme is, 0-3 (it only caps the Glass wash): the preset's value, else 1, or 3 for a colourful custom theme. */
+    val colourfulness: Int get() = level ?: if (variant == "colourful") 3 else 1
+
     fun toJson(): JsonObject = JsonObject(buildMap {
         put("name", JsonPrimitive(name)); put("seed", JsonPrimitive(seed))
         secondary?.let { put("secondary", JsonPrimitive(it)) }
@@ -66,7 +72,10 @@ object ThemeSpecs {
     /** The built-in presets from the shared themes.json text. Anything unreadable gives an empty list. */
     fun presets(text: String): List<ThemeSpec> = try {
         val root = json.parseToJsonElement(text) as JsonObject
-        (root["presets"] as? JsonArray).orEmpty().mapNotNull { clean(it) }.filter { it.id != null }
+        (root["presets"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val level = ((item as? JsonObject)?.get("colourfulness") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+            clean(item)?.copy(level = level?.takeIf { it in 0..3 })
+        }.filter { it.id != null }
     } catch (e: Exception) {
         emptyList()
     }

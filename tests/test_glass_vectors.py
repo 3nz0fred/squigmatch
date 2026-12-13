@@ -28,8 +28,11 @@ DOC = (
     "1.055) ** 2.4. Luminance L = 0.2126 R + 0.7152 G + 0.0722 B (linear). contrast(a, b) = (max(La, Lb) + 0.05) / "
     "(min(La, Lb) + 0.05). composite(top, alpha, under) per channel: round_half_even((t * alpha + u * (1 - alpha)) "
     "* 255) with t and u the 0..1 channels, evaluated in that order in double precision, written as two hex digits.\n"
-    "peak_alpha = backdrop_peak_alpha([text], [glass_primary, glass_secondary, glass_tertiary], bg, start = "
-    "backdrop.stops[0] = 0.55, floor = 0.10). Text colours that do not reach 4.5 against plain bg are skipped (that "
+    "peak_alpha = backdrop_peak_alpha([text], [glass_primary, glass_secondary, glass_tertiary], bg, start, "
+    "floor = 0.10) with start = min(backdrop.stops[0] = 0.55, wash_cap[colourfulness]) (both are fields of the entry: "
+    "colourfulness 0-3 is the theme's level, 1 for dark, black, light and for the default preset; wash_cap is the list "
+    "styles.json backdrop.wash_cap, [0.20, 0.32, 0.44, 0.55]). The cap only lowers the start of the search, never the "
+    "floor. Text colours that do not reach 4.5 against plain bg are skipped (that "
     "failure predates the style); if every text colour is skipped the result is start. Loop: a = start (the "
     "unrounded value); while a > floor + 1e-9: if every kept text colour reaches contrast >= 4.5 over every "
     "composite(blob, a, bg) return a; else a = round(a - 0.05, 2) (re-rounded to 2 decimals each step). The loop "
@@ -58,25 +61,27 @@ DOC = (
 
 def _entries() -> dict:
     out = {}
-    cases = [(t, t, style.PALETTES[t]) for t in style.THEMES]
+    cases = [(t, t, style.PALETTES[t], 1) for t in style.THEMES]
     for spec in themes.load_presets():
         seen = set()
         for choice in ("dark", "black", "light"):
             fam = themes.resolve_family(spec, choice)
             if fam not in seen:
                 seen.add(fam)
-                cases.append((f"{spec['id']}@{fam}", fam, themes.to_windows_palette(spec, fam, style.PALETTES[fam])))
-    for key, fam, p in cases:
-        peak = style.backdrop_peak_alpha_for(p)
+                cases.append((f"{spec['id']}@{fam}", fam, themes.to_windows_palette(spec, fam, style.PALETTES[fam]),
+                              themes.colourfulness(spec)))
+    for key, fam, p, level in cases:
+        peak = style.backdrop_peak_alpha_for(p, level)
         blobs = style.glass_blob_colours(p)
         out[key] = {
-            "family": fam, "bg": p["BG"], "card": p["CARD"], "text": p["TEXT"], "text2": p["TEXT_2"],
+            "family": fam, "colourfulness": level, "wash_cap": glass_spec.glass_values()["backdrop"]["wash_cap"],
+            "bg": p["BG"], "card": p["CARD"], "text": p["TEXT"], "text2": p["TEXT_2"],
             "accent": p["ACCENT"], "accent_hover": p["ACCENT_HOVER"], "caption": p["TEXT_2"],
             "glass_primary": blobs[0], "glass_secondary": blobs[1], "glass_tertiary": blobs[2],
-            "peak_alpha": peak, "panel_alpha": style.glass_panel_alpha_for(p, light=(fam == "light")),
-            "strip_alpha": style.glass_strip_alpha_for(p, light=(fam == "light")),
+            "peak_alpha": peak, "panel_alpha": style.glass_panel_alpha_for(p, light=(fam == "light"), level=level),
+            "strip_alpha": style.glass_strip_alpha_for(p, light=(fam == "light"), level=level),
             "warning": p["TERTIARY"], "danger": p["ERROR"],
-            "status_pill_alpha": style.glass_status_pill_alpha_for(p, light=(fam == "light")),
+            "status_pill_alpha": style.glass_status_pill_alpha_for(p, light=(fam == "light"), level=level),
         }
     return out
 
@@ -103,8 +108,10 @@ class VectorTests(unittest.TestCase):
     def test_vector_numbers_follow_the_rules(self):
         for key, e in json.loads(FILE.read_text(encoding="utf-8"))["themes"].items():
             blobs = [e["glass_primary"], e["glass_secondary"], e["glass_tertiary"]]
+            start = min(glass_spec.glass_values()["backdrop"]["stops"][0], e["wash_cap"][e["colourfulness"]])
             self.assertEqual(e["peak_alpha"], glass_spec.backdrop_peak_alpha(
-                [e["text"]], blobs, e["bg"]), key)
+                [e["text"]], blobs, e["bg"], start), key)
+            self.assertLessEqual(e["peak_alpha"], e["wash_cap"][e["colourfulness"]], key)
             seen = [glass_spec.composite(b, e["peak_alpha"], e["bg"]) for b in blobs] + [e["bg"]]
             g = glass_spec.glass_values()
             start = g["panel_alpha_light" if e["family"] == "light" else "panel_alpha_dark"]

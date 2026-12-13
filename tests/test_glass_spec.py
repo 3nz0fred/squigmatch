@@ -18,7 +18,7 @@ def test_file_has_every_key():
     assert "backdrop_blobs" not in g
     assert g["backdrop"] == dict(
         blobs=[["primary", 0.15, 0.20, 0.45], ["secondary", 0.85, 0.30, 0.45], ["tertiary", 0.50, 0.95, 0.55]],
-        stops=[0.55, 0.30, 0.0], radius_basis="max_side", blur_factor=4)
+        stops=[0.55, 0.30, 0.0], wash_cap=[0.20, 0.32, 0.44, 0.55], radius_basis="max_side", blur_factor=4)
     assert g["plot_alpha_min"] == 0.80 and g["chip_alpha_min"] == 0.75
     assert g["knob"] == dict(
         track_alpha=0.25, arc_width_px=7, cap_top_alpha=0.55, cap_bottom_alpha=0.12, design_px=120, arc_min_px=3,

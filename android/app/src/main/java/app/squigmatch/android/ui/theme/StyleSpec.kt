@@ -13,7 +13,11 @@ data class Blob(val role: String, val x: Double, val y: Double, val r: Double)
 
 data class BackdropValues(
     val blobs: List<Blob>, val stops: List<Double>, val radiusBasis: String, val blurFactor: Double,
-)
+    val washCap: List<Double>,
+) {
+    /** Where the peak search starts for colourfulness [level] (0-3): the first stop, capped by wash_cap[level]. */
+    fun peakStart(level: Int): Double = minOf(stops[0], washCap[level.coerceIn(0, washCap.size - 1)])
+}
 
 /** The knob's values: every key of styles.json's `knob` object, by its file name, plus typed readers. */
 data class KnobValues(val values: Map<String, Double>) {
@@ -109,7 +113,12 @@ object StyleSpecs {
         val stopsJson = b["stops"] as? JsonArray ?: return null
         if (stopsJson.size != 3) return null
         val stops = stopsJson.map { num(it) ?: return null }
-        return BackdropValues(blobs, stops, str(b["radius_basis"]) ?: return null, num(b["blur_factor"]) ?: return null)
+        val capJson = b["wash_cap"] as? JsonArray ?: return null
+        if (capJson.size != 4) return null
+        val washCap = capJson.map { num(it) ?: return null }
+        return BackdropValues(
+            blobs, stops, str(b["radius_basis"]) ?: return null, num(b["blur_factor"]) ?: return null, washCap,
+        )
     }
 
     /** The Glass values in [json], or null on any problem (bad JSON, schema other than 1, a missing or non-number key). */

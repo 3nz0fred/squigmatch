@@ -2,13 +2,13 @@
   "version": 1,
   "about": "Shared by the PC app (squigmatch/ui/themes.py) and the Android app (TonalPalette.kt). presets: built-in themes (legacy = drawn with each app's original palette). golden: expected role colours that both generators are tested against.",
   "presets": [
-    {"id": "default", "name": "Default", "seed": "#415F91", "legacy": true},
-    {"id": "colourful", "name": "Colourful", "seed": "#6D3FE0", "tertiary": "#E8467C", "variant": "colourful"},
-    {"id": "ocean", "name": "Ocean", "seed": "#0B79C4"},
-    {"id": "forest", "name": "Forest", "seed": "#2E8B57"},
-    {"id": "sunset", "name": "Sunset", "seed": "#E03E52", "tertiary": "#7048E8", "variant": "colourful"},
-    {"id": "mono", "name": "Mono", "seed": "#808080", "variant": "mono"},
-    {"id": "high-contrast", "name": "High contrast", "seed": "#1D4ED8", "contrast": "high", "trueBlack": true}
+    {"id": "mono", "name": "Graphite", "seed": "#808080", "variant": "mono", "colourfulness": 0},
+    {"id": "high-contrast", "name": "High contrast", "seed": "#1D4ED8", "contrast": "high", "trueBlack": true, "colourfulness": 0},
+    {"id": "default", "name": "Slate", "seed": "#415F91", "legacy": true, "colourfulness": 1},
+    {"id": "ocean", "name": "Ocean", "seed": "#0B79C4", "colourfulness": 1},
+    {"id": "forest", "name": "Forest", "seed": "#2E8B57", "colourfulness": 2},
+    {"id": "sunset", "name": "Sunset", "seed": "#E03E52", "tertiary": "#7048E8", "variant": "colourful", "colourfulness": 3},
+    {"id": "colourful", "name": "Colourful", "seed": "#6D3FE0", "tertiary": "#E8467C", "variant": "colourful", "colourfulness": 3}
   ],
   "golden": [
     {"spec": {"name": "g1", "seed": "#0B79C4"}, "dark": false, "roles": {"primary": "#09629F", "onPrimary": "#FFFFFF", "primaryContainer": "#C8E7FC", "onPrimaryContainer": "#031D30", "secondary": "#3B627D", "onSecondary": "#FFFFFF", "secondaryContainer": "#D8E4ED", "onSecondaryContainer": "#111D25", "tertiary": "#7638D1", "onTertiary": "#FFFFFF", "tertiaryContainer": "#E8DEF7", "onTertiaryContainer": "#240F42", "error": "#B81F14", "onError": "#FFFFFF", "errorContainer": "#FBDBD9", "onErrorContainer": "#3A0A06", "background": "#F9F9FA", "surface": "#F9F9FA", "onBackground": "#1A1C1D", "onSurface": "#1A1C1D", "surfaceVariant": "#DFE3E5", "onSurfaceVariant": "#3F484E", "outline": "#6B7983", "outlineVariant": "#C1C7CC", "surfaceDim": "#D8DADC", "surfaceBright": "#F9F9FA", "surfaceContainerLowest": "#FFFFFF", "surfaceContainerLow": "#F3F4F4", "surfaceContainer": "#EDEEEF", "surfaceContainerHigh": "#E7E8E9", "surfaceContainerHighest": "#E1E3E4", "inverseSurface": "#2D3133", "inverseOnSurface": "#F0F1F1", "inversePrimary": "#8FCEF9", "surfaceTint": "#09629F", "scrim": "#000000"}},

@@ -244,8 +244,22 @@ def load_presets(path: Path | None = None) -> list[dict]:
         if spec and isinstance(item.get("id"), str):
             spec["id"] = item["id"]
             spec["legacy"] = item.get("legacy") is True
+            level = item.get("colourfulness")
+            if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 3:
+                spec["colourfulness"] = level
             out.append(spec)
     return out
+
+
+def colourfulness(spec: dict | None) -> int:
+    """How colourful a theme is, 0-3 (it only sets how strong the Glass wash may be). A preset says so in themes.json;
+    a custom theme (or none) is 1, or 3 when its variant is "colourful"."""
+    if not spec:
+        return 1
+    level = spec.get("colourfulness")
+    if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 3:
+        return level
+    return 3 if spec.get("variant") == "colourful" else 1
 
 
 def mix(a: str, b: str, amount: float) -> str:

@@ -68,6 +68,38 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(spec, {"name": "a", "seed": "#ABCDEF", "contrast": "standard", "mode": "system",
                                 "trueBlack": False, "variant": "standard", "secondary": "#123456"})
 
+    def test_presets_have_colourfulness_in_gallery_order(self):
+        presets = themes.load_presets()
+        self.assertEqual([p["id"] for p in presets],
+                         ["mono", "high-contrast", "default", "ocean", "forest", "sunset", "colourful"])
+        self.assertEqual([themes.colourfulness(p) for p in presets], [0, 0, 1, 1, 2, 3, 3])
+
+    def test_names(self):
+        names = {p["id"]: p["name"] for p in themes.load_presets()}
+        self.assertEqual(names["mono"], "Graphite")
+        self.assertEqual(names["default"], "Slate")
+
+    def test_wash_cap_bounds_the_peak(self):
+        from squigmatch.ui import glass_spec, style
+        glass = glass_spec.glass_values()
+        caps = glass["backdrop"]["wash_cap"]
+        self.assertEqual(caps, [0.20, 0.32, 0.44, 0.55])
+        for spec in themes.load_presets():
+            level = themes.colourfulness(spec)
+            for family in ("dark", "light"):
+                p = themes.to_windows_palette(spec, family, style.PALETTES[family])
+                self.assertLessEqual(style.backdrop_peak_alpha_for(p, level), caps[level], (spec["id"], family))
+
+    def test_custom_theme_colourfulness_default(self):
+        self.assertEqual(themes.colourfulness(themes.clean_spec({"name": "a", "seed": "#112233"})), 1)
+        self.assertEqual(themes.colourfulness(
+            themes.clean_spec({"name": "a", "seed": "#112233", "variant": "colourful"})), 3)
+        self.assertEqual(themes.colourfulness(
+            themes.clean_spec({"name": "a", "seed": "#112233", "variant": "mono"})), 1)
+        # a stored value is never read from a custom theme's JSON
+        self.assertEqual(themes.colourfulness(
+            themes.clean_spec({"name": "a", "seed": "#112233", "colourfulness": 0})), 1)
+
     def test_family_resolution(self):
         self.assertEqual(themes.resolve_family({"mode": "system"}, "light"), "light")
         self.assertEqual(themes.resolve_family({"mode": "system"}, "dark"), "dark")
