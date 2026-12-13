@@ -56,23 +56,78 @@ pushed or released.
 - The SDD ledger, briefs, reports and reviews are in `.superpowers/sdd/2026-12-13-theme-gallery/` (git-ignored; still on disk):
   `progress.md` has every ruling; `constraints.md` has the binding constraints given to workers.
 
-**Where it stopped:**
-- **Task 1 is done** (`14820bc`): shared theme data, the names Graphite / Slate, colourfulness 0–3 in `themes.json`, and the Glass wash
-  cap `[0.20, 0.32, 0.44, 0.55]` in `styles.json`, applied by Python and Kotlin. The vectors were regenerated. Tests at the time:
-  Python 1047, single-file 738, Android 323 (uncached).
-- **The Task 1 review found an Android bug:**
-  - `ThemeStore.saveAs` keeps a preset's colourfulness until a restart. The fix sets `level = null` at `ThemeStore.kt:72` and `:38`, plus a test.
-  - Also: wallpaper (dynamic) schemes use colourfulness 1 (`Theme.kt:~117`), `loading.py:~417` uses `themes.colourfulness(spec)` of
-    the saved theme, and a stale test name is renamed in `tests/test_glass_qss.py:~1686`.
-- **The fix was running when the session ended.** Its edits may be left uncommitted in `Theme.kt`, `ThemeStore.kt`, `ThemeTest.kt`,
-  `loading.py`, `theme_editor.py`, `test_glass_qss.py`, `test_loading.py` and `test_themes.py`. Next session:
-  - **If `git log` shows a "Task 1 fix" commit after `14820bc`:** run a scoped re-review against `task-1-review.md`.
-  - **If not:** check `git diff` against the four items above and finish them (or `git stash` and re-dispatch). Then run the Python
-    suite, the single-file test and Android uncached, and commit.
+**Where it stopped (paused by the user, 2026-12-13 evening):**
 
-**Next:** Task 2, the live theme engine (`style.apply_look` + `style.LOOK.changed`, restyle hooks, Glass on and off live, plus a
-pixel test that a live-switched window equals a fresh one). Then Task 3 polish, Task 4 depth, Task 5 gallery + Make your own,
-Task 6 Android parity, Task 7 checks and builds, then the final director review and one fix wave.
+| Task | State | Commits |
+|---|---|---|
+| 1 Shared theme data (names, colourfulness, wash cap, Win + Android) | done, reviewed, fix done | `14820bc`, `74ac495` |
+| 2 Live theme engine (`style.apply_look`, `LOOK.changed`, `on_look`, `LOOK_SERIAL`, Glass on/off live, no restart) | done, reviewed, fix done | `39251d4`, `7c8f26e`, `29ca46a` |
+| 3 Polish (centred tab row, `QFrame#toolbar` bars, aligned Source/Target, framed variant combo, pill ☆/Mine, Glass text contrast over every text colour, Win + Android) | done, reviewed, fix done | `a5e5252`, `c37aaf7` |
+| (user) panels never touch: `style.GAP` = 12 on both splitters + Compare column, `tests/test_card_gaps.py` | done (lead) | `d5561f4` |
+| 4 A hint of depth (`depth.py` nine-slice shadow for every panel, edge-light, sheen, sunk inputs, thumb shadow) | done, reviewed, fix done | `4f81819`, `5d9f671` |
+| 5 Appearance gallery + Make your own (`ui/appearance.py`, `themes.readable`, theme_editor.py removed) | committed `c3a2080`; review ❌; **fix round in progress** | — |
+| 6 Android parity | not started | — |
+| 7 Checks, builds, final review | not started | — |
+
+**Task 5 fix round (in progress when paused).** The review is at `.superpowers/sdd/2026-12-13-theme-gallery/task-5-review.md`.
+- What it covers:
+  - (1) Delete, Rename and "Custom colour kept" were shown before they had a parent, so they briefly opened as their own windows
+    and drew dark square boxes in Glass. Fix: parent them first, and test that no extra top-level window opens.
+  - (2) `readable()` gaps: TEXT over the bare Glass wash is never checked, and the skip at `themes.py:424-426` drops text-safe
+    colours. Fix: add the check, drop the skip, add crafted-palette tests.
+  - Minors: Delete asks for confirmation; a caption when saved themes can't be read; dead code removed. Duplicate stays dropped
+    (lead's ruling).
+- **The worker was stopped mid-way.** Its last note says the boxes are gone and it was about to run the tests. Its edits are on disk
+  and **uncommitted and untested**: `squigmatch/ui/appearance.py`, `squigmatch/ui/themes.py`, `tests/test_appearance.py` (about
+  100 lines). They are also saved as `uncommitted.patch` in the backup. To resume:
+  1. Read `git diff` against the review items above.
+  2. Finish anything missing. Check that the Delete confirmation and the unreadable-themes caption are there.
+  3. Run the full Python suite and `packaging/test_single_file.py`.
+  4. Take screenshots of Make your own editing a custom theme (Glass dark, Flat light).
+  5. Commit, then run a scoped re-review against `task-5-review.md`.
+
+**Next, in this order:**
+1. **Finish the Task 5 fix and its re-review** (above).
+2. **Push `beta` to GitHub, then do a Windows build.** The user asked for this before any Android work (2026-12-13).
+   - `origin/beta` is at `89065f6`, the beta.9 release. Everything above is local only.
+   - Push, then run the Tests workflow by hand on beta. tests.yml only runs on main and PRs:
+     `"/c/Program Files/GitHub CLI/gh.exe" workflow run tests.yml --ref beta`
+   - Build with `py -3.10 packaging/build.py`, then `py -3.10 packaging/smoke_test.py dist`.
+   - Copy the binaries to `dist/new`, then `py -3.10 tools/backup_local.py --builds`.
+   - Real-desktop checks: run the built exe and look at the title bar colour after a live look switch, plus the exit crash
+     (Glass with curves loaded, then close; check Event Viewer).
+3. **Task 6, Android parity:**
+   - "Flat" label
+   - theme cards in gallery order with dots, in the chosen material and mode
+   - the depth hint in Compose
+   - Glass text contrast and the wash cap are already done in Tasks 1 and 3
+4. **Task 7:**
+   - full Python, single-file and Android uncached + lintVitalRelease runs
+   - exe + APK builds
+   - screenshots for the user
+   - CHANGELOG `[Unreleased]` (see the plan's Task 7 wording)
+   - commit and back up
+5. **The final whole-branch director review (Opus), one fix wave, then report to the user.**
+
+**Carried to the final review:**
+- Nine-slice shadow: a possible seam at fractional scaling (dpr 1.5), and distortion for panels under 70 px.
+- `TiltPanel` and `SlotThumb` get no shadow.
+- The exit-time GC crash in Glass with curves loaded is pre-existing. It happened 0/9 times on the app's own close path; check it in
+  the built exe.
+- The title bar colour after a switch needs a real-desktop look.
+- The Glass Dark panels became more frosted (alpha 0.14 → 0.49–0.64) under the legibility ruling. Show the user.
+
+**Rulings made** (full list in the ledger `progress.md`):
+- From Task 1:
+  - dynamic wallpaper colours use colourfulness 1
+  - a copy of a preset derives its own level, while an explicitly saved custom level survives a reload
+- Live engine:
+  - a look serial number is part of every colour or pixmap cache key
+  - the Device EQ drop-down stays at its original 230 px
+- Glass panels, strips and the toolbar are solved over every text colour (Windows + Android). Panels are more frosted as a result.
+- One nine-slice shadow serves every panel, so the band cards are lighter than before.
+- The gallery is a wrapping 4-column grid.
+- "Edit this theme…" is kept for Rename and Delete; Duplicate is dropped.
 
 **How the work is run** (the user asked for cheap subworkers, Opus checks and a code review at the end):
 - One Sonnet implementer per task, then an Opus or Sonnet task reviewer, a fix round, and a scoped re-review.
