@@ -1,8 +1,7 @@
 """The colour-theme editor: pick a seed colour (and optional secondary and tertiary colours), see the theme in light
 and dark, and save, load, rename, duplicate and delete your own themes next to the built-in presets.
 
-A theme is shown after SquigMatch restarts (the interface is built once, with one set of colours), so "Use this
-theme" saves the choice and the Settings window offers the restart.
+"Use this theme" saves the choice and applies it at once (style.apply_look restyles the running app).
 """
 from __future__ import annotations
 
@@ -97,7 +96,7 @@ class ThemeEditor(QDialog):
         outer.setSpacing(10)
         outer.addWidget(label("Colour themes", "title"))
         note = label("Pick a seed colour and SquigMatch builds the whole theme from it. Presets can't be changed; "
-                     "Save as... keeps your own version. A theme shows after SquigMatch restarts.", "caption", wrap=True)
+                     "Save as... keeps your own version. Changes show at once.", "caption", wrap=True)
         outer.addWidget(note)
         self.status = label("", "caption", wrap=True)
         outer.addWidget(self.status)

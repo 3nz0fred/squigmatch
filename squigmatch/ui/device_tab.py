@@ -546,7 +546,7 @@ class DeviceTab(QWidget):
         # a width that does not depend on which devices were listed when the tab was first shown (the default policy
         # measures the entries once, then again whenever the style sheet is applied: a look change widened it)
         self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.device_combo.setMinimumContentsLength(20)
+        self.device_combo.setMinimumContentsLength(10)   # 230 px wide, as before; long names elide
         self.device_combo.setMinimumHeight(24)
         self.device_combo.currentIndexChanged.connect(self._select)
         self.conn_lbl = label("", "connPill")
