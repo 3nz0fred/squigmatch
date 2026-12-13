@@ -136,6 +136,40 @@ def state(fill: str, text: str, which: str) -> str:
     return themes.mix(fill, text, STATE[which])
 
 
+# "A hint of depth" (Flat and Glass): the values of the mockup the user approved.
+DEPTH = {
+    "shadow_alpha": {"dark": 0.35, "light": 0.10}, "shadow_blur": 18, "shadow_offset": 6,
+    "edge_light": {"dark": 0.05, "light": 0.8},
+    "sheen": {"dark": 0.22, "light": 0.18}, "sheen_stop": 0.55,
+    "input_top": {"dark": 0.45, "light": 0.10},
+    "thumb_shadow": 0.35,
+}
+MIN_TEXT_CONTRAST = 4.5
+
+
+def depth_family(bg: str) -> str:
+    """"light" for a light window colour, else "dark" (dark and black share their depth values)."""
+    return "light" if themes.luminance(bg) > 0.5 else "dark"
+
+
+def sheen_alpha(accent: str, on_accent: str, family: str) -> float:
+    """The white sheen's alpha at the top of a primary button: the design value, lowered (never below 0) just enough
+    that the label colour still reaches 4.5:1 over the lightest point of the sheen."""
+    a = DEPTH["sheen"][family]
+    while a > 0 and themes.contrast_ratio(themes.mix(accent, "#FFFFFF", a), on_accent) < MIN_TEXT_CONTRAST:
+        a = max(0.0, round(a - 0.01, 4))
+    return a
+
+
+def sheen(base: str, on: str, family: str) -> str:
+    """A QSS background for a filled button: `base` with the sheen over the top, fading out at 55%."""
+    a = sheen_alpha(base, on, family)
+    if a <= 0:
+        return base
+    top = themes.mix(base, "#FFFFFF", a)
+    return (f"qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {top}, stop: {DEPTH['sheen_stop']} {base}, stop: 1 {base})")
+
+
 def rgba(hex_colour: str, alpha: float) -> str:
     """'#RRGGBB' + 0..1 alpha -> 'rgba(r, g, b, a)' for style sheets."""
     h = hex_colour.lstrip("#")
@@ -161,6 +195,7 @@ def stylesheet(p: dict, style_name: str = "flat") -> str:
 
 def _current_qss(p: dict) -> str:
     c = SimpleNamespace(**p)
+    fam = depth_family(c.BG)
     return f"""
 * {{ font-family: {FONT_STACK}; font-size: {TYPE['body'][0]}px; color: {c.TEXT}; }}
 QMainWindow, QDialog {{ background: {c.BG}; }}
@@ -188,7 +223,8 @@ QFrame#separator {{ background: {c.SEPARATOR}; max-height: 1px; min-height: 1px;
 /* text fields and boxes */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px; min-height: 20px;
-    selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER}; }}
+    selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER};
+    border-top: 1px solid {rgba('#000000', DEPTH['input_top'][fam])}; }}
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
 QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 7px 12px; }}
@@ -219,9 +255,9 @@ QToolButton:hover {{ background: {c.FILL_HOVER}; }}
 QToolButton:pressed {{ background: {c.FILL_PRESSED}; }}
 QPushButton:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
 QPushButton:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
-QPushButton#primary, QPushButton#start {{ background: {c.ACCENT}; color: {c.ON_ACCENT}; font-weight: 600; }}
-QPushButton#primary:hover, QPushButton#start:hover {{ background: {state(c.ACCENT, c.ON_ACCENT, 'hover')}; }}
-QPushButton#primary:pressed, QPushButton#start:pressed {{ background: {state(c.ACCENT, c.ON_ACCENT, 'pressed')}; }}
+QPushButton#primary, QPushButton#start {{ background: {sheen(c.ACCENT, c.ON_ACCENT, fam)}; color: {c.ON_ACCENT}; font-weight: 600; }}
+QPushButton#primary:hover, QPushButton#start:hover {{ background: {sheen(state(c.ACCENT, c.ON_ACCENT, 'hover'), c.ON_ACCENT, fam)}; }}
+QPushButton#primary:pressed, QPushButton#start:pressed {{ background: {sheen(state(c.ACCENT, c.ON_ACCENT, 'pressed'), c.ON_ACCENT, fam)}; }}
 QPushButton#start {{ padding: 10px 18px; border-radius: {BUTTON_HEIGHT['start'] // 2}px; }}
 QPushButton#stop {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; font-weight: 600; padding: 10px 18px;
     border-radius: {BUTTON_HEIGHT['start'] // 2}px; }}

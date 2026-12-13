@@ -1,7 +1,7 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QCoreApplication, QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QStyle,
@@ -9,6 +9,123 @@ from PyQt6.QtWidgets import (
 )
 
 from . import style
+
+
+# ---- a hint of depth: soft card shadows -------------------------------------------------------------------------------
+# A card's shadow is painted by its parent (ShadowHost, an event filter on the parent's Paint event, so it lands behind
+# every child), never by a graphics effect and never by the card itself: no card geometry changes, and a plot inside a
+# card repainting under a dragged ball does not touch it (a repaint wholly inside a card draws no shadow at all). The
+# shadow is one pixmap per (size, look), built once; a repaint is a blit.
+
+_shadow_cache: dict[tuple, QPixmap] = {}
+_SHADOW_CACHE_MAX = 48
+_shadow_serial = -1
+SHADOW_STATS = {"builds": 0, "draws": 0}      # tests read these: builds should stay put, draws stay out of a drag
+
+
+def shadow_params() -> tuple[float, float, float]:
+    """(alpha, blur px, offset px) of the card shadow in the current look. Glass keeps styles.json's alpha and blur."""
+    d = style.DEPTH
+    if style.is_glass():
+        from . import glass_spec
+        v = glass_spec.glass_values()
+        if v is not None:
+            return float(v["shadow_alpha"]), float(v["shadow_blur_px"]), float(d["shadow_offset"])
+    return d["shadow_alpha"]["light" if is_light() else "dark"], float(d["shadow_blur"]), float(d["shadow_offset"])
+
+
+def card_radius() -> float:
+    if style.is_glass():
+        from . import glass_spec
+        v = glass_spec.glass_values()
+        if v is not None:
+            return float(v["radius_px"])
+    return float(style.RADIUS["panel"])
+
+
+def shadow_margin() -> int:
+    """How far the shadow reaches beyond the card on the left and right (blur / 2); below it adds the offset."""
+    _, blur, off = shadow_params()
+    return int(blur / 2 + off + 1.5)
+
+
+def shadow_pixmap(w: int, h: int, dpr: float) -> QPixmap:
+    """The shadow of a w x h card (padded by shadow_margin() on every side), with the card's own body cleared so a
+    translucent Glass card shows no shadow through itself. Cached per size, look and pixel ratio."""
+    global _shadow_serial
+    if _shadow_serial != style.LOOK_SERIAL:
+        _shadow_cache.clear()
+        _shadow_serial = style.LOOK_SERIAL
+    a, blur, off = shadow_params()
+    r = card_radius()
+    key = (w, h, dpr, a, blur, off, r)
+    pm = _shadow_cache.get(key)
+    if pm is not None:
+        return pm
+    SHADOW_STATS["builds"] += 1
+    m = shadow_margin()
+    pm = QPixmap(max(1, int((w + 2 * m) * dpr)), max(1, int((h + 2 * m) * dpr)))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    body = QRectF(m, m, w, h)
+    shadow_body = body.translated(0, off)
+    layers = 14
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)      # layers add up to a linear ramp
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, int(round(255 * a / layers))))
+    for k in range(layers):
+        grow = -blur / 2 + blur * (k + 0.5) / layers
+        p.drawRoundedRect(shadow_body.adjusted(-grow, -grow, grow, grow), max(0.0, r + grow), max(0.0, r + grow))
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    p.setBrush(Qt.GlobalColor.black)
+    p.drawRoundedRect(body, r, r)
+    p.end()
+    if len(_shadow_cache) >= _SHADOW_CACHE_MAX:
+        _shadow_cache.pop(next(iter(_shadow_cache)))
+    _shadow_cache[key] = pm
+    return pm
+
+
+class ShadowHost(QObject):
+    """Paints the shadows of the Cards that are direct children of the widget it watches, behind them."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Paint and obj.isVisible():
+            dirty = event.rect()
+            m = shadow_margin()
+            todo = []
+            for child in obj.children():
+                if isinstance(child, Card) and child.isVisible():
+                    g = child.geometry()
+                    if g.contains(dirty) or not g.adjusted(-m, -m, m, m).intersects(dirty):
+                        continue          # wholly inside the card (a plot repainting), or nowhere near it
+                    todo.append(child)
+            if todo:
+                p = QPainter(obj)
+                p.setClipRegion(event.region())
+                dpr = obj.devicePixelRatioF()
+                for card in todo:
+                    SHADOW_STATS["draws"] += 1
+                    g = card.geometry()
+                    p.drawPixmap(g.x() - m, g.y() - m, shadow_pixmap(g.width(), g.height(), dpr))
+                p.end()
+        return False
+
+
+_shadow_host: ShadowHost | None = None
+
+
+def _attach_shadow_host(parent: QWidget | None) -> None:
+    global _shadow_host
+    if parent is None or parent.property("_shadow_host"):
+        return
+    if _shadow_host is None:
+        _shadow_host = ShadowHost(QCoreApplication.instance())
+    parent.setProperty("_shadow_host", True)
+    parent.installEventFilter(_shadow_host)
+    parent.update()
 
 
 class Card(QFrame):
@@ -34,6 +151,20 @@ class Card(QFrame):
         self.header.addStretch(1)
         if title:
             self.body.addLayout(self.header)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        _attach_shadow_host(self.parentWidget())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if event.rect().top() > 2:
+            return                      # the edge-light is the top row: a repaint below it (a plot inside) skips it
+        p = QPainter(self)
+        r = card_radius()
+        p.setPen(QPen(alpha("#FFFFFF", style.DEPTH["edge_light"]["light" if is_light() else "dark"]), 1.0))
+        p.drawLine(QPointF(r * 0.6, 1.5), QPointF(self.width() - r * 0.6, 1.5))
+        p.end()
 
     def setTitle(self, text: str):  # QGroupBox-compatible
         self.title_lbl.setText(text)
@@ -176,6 +307,8 @@ class Switch(QCheckBox):
         d = self.TRACK_H - 4
         x = track.left() + 2 + t * (self.TRACK_W - d - 4)
         p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(alpha("#000000", style.DEPTH["thumb_shadow"] if self.isEnabled() else 0.0))     # a 1 px shadow
+        p.drawEllipse(QRectF(x, y + 3, d, d))
         p.setBrush(thumb)
         p.drawEllipse(QRectF(x, y + 2, d, d))
         self._paint_text(p)
