@@ -22,6 +22,13 @@ PAIRS = [
     ("flat:black:", "glass:dark:"),
     ("flat:dark:", "glass:dark:sunset"),
 ]
+# the same mode and material, another colour theme: the switch the theme gallery makes most often
+SAME_MODE_PAIRS = [
+    ("flat:dark:ocean", "flat:dark:sunset"),
+    ("glass:dark:default", "glass:dark:forest"),
+    ("flat:light:ocean", "flat:light:colourful"),
+    ("flat:dark:", "flat:dark:ocean"),
+]
 
 BUILD = HEADER + textwrap.dedent("""
     import os
@@ -71,14 +78,35 @@ GRAB = BUILD + textwrap.dedent("""
                              Band("PK", 8000, -2.0, 1.0, False)])
         ed.refresh()
         settle()
+    ed = win.eq_editor
+
+    def paint_every_tab():
+        for i in range(win.tabs.count()):      # each tab, and the EQ editor's three views, are painted (and cached)
+            win.tabs.setCurrentIndex(i)
+            if i == 3:
+                for view in (1, 2, 0):
+                    ed.view_seg.set_current(view)
+                    ed._show_view(view)
+                    settle(10)
+            settle(15)
+            win.grab()
+        win.tabs.setCurrentIndex(0)
+        settle(10)
+    paint_every_tab()                          # in look A, in the fresh run too: only then can a stale cache show
     if switch_to:
         save_look(switch_to)
         style.apply_look(app, *look_of(switch_to))
         settle()
-    for i in range(win.tabs.count()):          # every tab: a window grabs only the one that shows
+    n = win.tabs.count()
+    for i in range(n):                         # every tab: a window grabs only the one that shows
         win.tabs.setCurrentIndex(i)
         settle(15)
         assert win.grab().save(f"{out}-{i}.png", "PNG")
+    win.tabs.setCurrentIndex(3)                # and the EQ editor's Faders view
+    ed.view_seg.set_current(1)
+    ed._show_view(1)
+    settle(15)
+    assert win.grab().save(f"{out}-{n}.png", "PNG")
     win.close()
     print("OK", flush=True)
     os._exit(0)        # not the interpreter's own shutdown: a garbage collection there can crash Qt/pyqtgraph in Glass
@@ -106,7 +134,7 @@ def compare_images(live_png, fresh_png):
 
 
 class LiveSwitchTests(unittest.TestCase):
-    TABS = 5
+    TABS = 6         # the five tabs, then the EQ editor in its Faders view
 
     def _grab(self, start, switch_to, out, loaded=False):
         r = _run_qt_script(GRAB, LOOK_START=start, LOOK_SWITCH=switch_to, LOOK_OUT=out, LOADED="1" if loaded else "")
@@ -140,7 +168,7 @@ class LiveSwitchTests(unittest.TestCase):
 
     def test_live_switch_matches_fresh_build_with_curves_loaded(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for a, b in PAIRS:
+            for a, b in PAIRS + SAME_MODE_PAIRS:
                 self._check_pair(a, b, tmp, loaded=True)
 
     def test_open_settings_and_graph_window_restyle(self):
@@ -187,6 +215,101 @@ class LiveSwitchTests(unittest.TestCase):
             assert win.grab().toImage().pixelColor(2, 2).name().upper() != old["BG"].upper()
             dlg.close(); win.close()
             print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
+
+    def test_links_stay_readable_after_a_live_switch(self):
+        r = _run_qt_script(BUILD + textwrap.dedent("""
+            from PyQt6.QtGui import QColor, QImage
+            from PyQt6.QtWidgets import QLabel
+            import numpy as np
+            from squigmatch.ui.settings_window import SettingsWindow
+            from squigmatch.ui.preset_window import PresetWindow
+
+            def lum(c):
+                ch = [v / 255 for v in (c.red(), c.green(), c.blue())]
+                ch = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in ch]
+                return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+            def contrast(a, b):
+                hi, lo = sorted((lum(QColor(a)), lum(QColor(b))), reverse=True)
+                return (hi + 0.05) / (lo + 0.05)
+
+            def link_pixel(label):
+                # the pixel nearest the palette's link colour in the label's grab, and the background beside it
+                img = label.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+                want = QColor(style.ACCENT_TEXT)
+                best, where = 10 ** 9, None
+                for y in range(img.height()):
+                    for x in range(img.width()):
+                        c = QColor(img.pixel(x, y))
+                        d = abs(c.red() - want.red()) + abs(c.green() - want.green()) + abs(c.blue() - want.blue())
+                        if d < best:
+                            best, where = d, (x, y)
+                return QColor(img.pixel(*where)), best
+
+            def check(tag):
+                for name, label in (("settings link", dlg.about_link), ("presets credits", pw.credits_lbl)):
+                    colour, dist = link_pixel(label)
+                    ratio = contrast(colour.name(), style.BG)
+                    assert dist <= 24 and ratio >= 4.5, (tag, name, colour.name(), dist, round(ratio, 2))
+
+            save_look("flat:dark:")
+            win = MainWindow()
+            win.resize(1500, 900); win.show(); settle()
+            ws = win.workspaces["iem"]
+            dlg = SettingsWindow(win.devices, ws, parent=win)
+            dlg.show()
+            pw = PresetWindow(win.eq_editor, win.show_editor_tab, parent=win)
+            pw.show()
+            settle()
+            check("dark at start")
+            style.apply_look(app, "flat", "light", ""); settle()
+            check("dark -> light")
+            style.apply_look(app, "flat", "dark", ""); settle()
+            check("light -> dark")
+            style.apply_look(app, "glass", "light", "ocean"); settle()
+            check("dark -> glass light ocean")
+            dlg.close(); pw.close(); win.close()
+            print("OK", flush=True)
+            os._exit(0)
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
+
+    def test_look_listeners_do_not_leak(self):
+        r = _run_qt_script(BUILD + textwrap.dedent("""
+            from PyQt6.QtWidgets import QWidget
+            base_listeners, base_receivers = style.listener_count(), style.LOOK.receivers(style.LOOK.changed)
+            calls = []
+
+            class W(QWidget):
+                def restyle(self):
+                    calls.append(self)
+            widgets = []
+            for _ in range(500):
+                w = W()
+                style.on_look(w, w.restyle)
+                widgets.append(w)
+            style.apply_look(app, "flat", "dark", ""); settle(2)
+            assert len(calls) == 500 and style.listener_count() == base_listeners + 500
+            kept = widgets[0]
+            for w in widgets[1:]:
+                w.deleteLater()
+            del widgets, w
+            settle(5)
+            calls.clear()
+            style.apply_look(app, "flat", "light", ""); settle(2)
+            assert calls == [kept], len(calls)                   # the destroyed ones are never called
+            assert style.listener_count() == base_listeners + 1, style.listener_count()
+            kept.deleteLater(); del kept, calls[:]
+            settle(5)
+            style.apply_look(app, "flat", "dark", ""); settle(2)
+            assert style.listener_count() == base_listeners, style.listener_count()
+            assert style.LOOK.receivers(style.LOOK.changed) == base_receivers
+            print("OK", flush=True)
+            os._exit(0)
         """))
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])

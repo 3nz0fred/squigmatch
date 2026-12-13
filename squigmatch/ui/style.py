@@ -5,8 +5,8 @@ key names a role by what it means (ACCENT is the primary role, TERTIARY a warnin
 holds a colour literal of its own.
 
 Themes: "dark" (Android's default dark), "black" (true black, for OLED screens) and "light".
-`set_theme()` makes one the active theme: the colours below become that theme's colours. It must run before
-any window is built; SquigMatch restarts to change theme, so the windows never see a half-changed palette.
+`set_theme()` makes one the active theme: the colours below become that theme's colours. `apply_look()` switches the
+running app (palette, style sheet, Glass, then `LOOK.changed`); widgets that fix a colour when built restyle on it.
 """
 from __future__ import annotations
 
@@ -545,25 +545,53 @@ class _Look(QObject):
 LOOK = _Look()
 
 
-class _LookSlot(QObject):
-    """Runs `fn` on a look change; a child of the widget it serves, so Qt drops the connection when the widget goes."""
+LOOK_SERIAL = 0     # counts apply_look calls: part of every cache key for a pixmap or colour that depends on the look
 
-    def __init__(self, widget, fn):
-        super().__init__(widget)
-        self._fn = fn
-        LOOK.changed.connect(self.run)
+_listeners: list = []      # (weak ref to the widget, function) -- one Qt connection serves them all
 
-    def run(self) -> None:
-        self._fn()
+
+def _dispatch() -> None:
+    """Drop the listeners whose widget is gone, then call the rest (one failing does not stop the others)."""
+    from PyQt6 import sip
+    _listeners[:] = [(r, c) for r, c in _listeners if r() is not None and not sip.isdeleted(r())]
+    for ref, call in list(_listeners):
+        widget = ref()
+        if widget is None or sip.isdeleted(widget):       # destroyed by an earlier restyle
+            continue
+        try:
+            call(widget)
+        except Exception:  # noqa: BLE001
+            sys.excepthook(*sys.exc_info())
+
+
+LOOK.changed.connect(_dispatch)
+
+
+def listener_count() -> int:
+    """How many widgets are registered for look changes (dead ones are dropped as they are found)."""
+    return len(_listeners)
 
 
 def on_look(widget, fn) -> None:
-    """Run `fn()` on every look change for as long as `widget` lives (Qt ends the connection when `widget` is destroyed:
-    a bound method of a QObject is a slot of that object, and anything else runs through a child of `widget`)."""
-    if isinstance(getattr(fn, "__self__", None), QObject):
-        LOOK.changed.connect(fn)
-    else:
-        _LookSlot(widget, fn)
+    """Run `fn()` on every look change for as long as `widget` lives. Nothing is connected per widget: a registry of
+    weak references is walked by one slot, so a destroyed widget leaves nothing behind (dead entries go on the next
+    switch or the next registration)."""
+    import weakref
+    from PyQt6 import sip
+    if len(_listeners) > 256 and len(_listeners) % 64 == 0:       # a screen that rebuilds rows must not grow it forever
+        _listeners[:] = [e for e in _listeners if e[0]() is not None and not sip.isdeleted(e[0]())]
+    _listeners.append((weakref.ref(widget), _Bound(widget, fn)))
+
+
+class _Bound:
+    """`fn` as a call: a bound method of `widget` is kept as its function, so the registry does not keep the widget alive."""
+
+    def __init__(self, widget, fn):
+        self._func = fn.__func__ if getattr(fn, "__self__", None) is widget else None
+        self._fn = None if self._func else fn
+
+    def __call__(self, widget):
+        return self._func(widget) if self._func else self._fn()
 
 
 def apply_look(app, material: str, mode: str, theme_id: str = "") -> None:
@@ -571,6 +599,8 @@ def apply_look(app, material: str, mode: str, theme_id: str = "") -> None:
     ("dark", "black" or "light") and `theme_id` ("" for the standard colours, a preset id or "custom:<name>")."""
     from PyQt6.QtWidgets import QApplication, QGraphicsView, QWidget
     from . import glass_paint, ui_settings
+    global LOOK_SERIAL
+    LOOK_SERIAL += 1
 
     mode = mode if mode in THEMES else DEFAULT_THEME
     set_theme(ui_settings.resolve_theme(mode, theme_id or ""))        # 1. the globals
@@ -586,6 +616,7 @@ def apply_look(app, material: str, mode: str, theme_id: str = "") -> None:
         if is_glass():
             if glass_paint.wants_backdrop(w):
                 glass_paint.install_backdrop(w)
+                glass_paint.refresh_backdrop(w)
         else:
             glass_paint.uninstall_backdrop(w)
         for view in w.findChildren(QGraphicsView):

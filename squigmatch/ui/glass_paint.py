@@ -159,6 +159,15 @@ def install_backdrop(window: QWidget) -> None:
     window.update()
 
 
+def refresh_backdrop(window: QWidget) -> None:
+    """A look change: forget the picture last drawn, so the next paint renders the new backdrop at once instead of
+    stretching the old theme's for a moment (the settle delay is for resize drags only)."""
+    for f in window.findChildren(_BackdropFilter, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        f._last = None
+        f._ready = False
+    window.update()
+
+
 def uninstall_backdrop(window: QWidget) -> None:
     """Take the Glass backdrop filter off `window` (the live switch back to Flat); the window repaints with its own colour."""
     if not has_backdrop(window):

@@ -266,6 +266,14 @@ class StatTile(QFrame):
         self.setToolTip(tip)
 
 
+def refresh_links(lbl: QLabel) -> None:
+    """A label with <a> links lays its text out once, in the palette's link colour of that moment. After a look change
+    its text is set again (cleared first: the same text is a no-op) so the links take the new colour."""
+    html = lbl.text()
+    lbl.setText("")
+    lbl.setText(html)
+
+
 def separator() -> QFrame:
     f = QFrame()
     f.setObjectName("separator")
@@ -639,7 +647,7 @@ class RaisedFrame(QFrame):
     def paintEvent(self, _event):
         dpr = self.devicePixelRatioF()
         glass = style.is_glass()
-        key = (self.width(), self.height(), dpr, style.THEME, self._accent) + ((True,) if glass else ())
+        key = (self.width(), self.height(), dpr, style.THEME_ID, style.LOOK_SERIAL, self._accent) + ((True,) if glass else ())
         if key != self._cache_key:
             self._cache = self._build_glass(dpr) if glass else self._build(dpr)
             self._cache_key = key

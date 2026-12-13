@@ -78,7 +78,7 @@ class CompareGraph(QWidget):
 
     def restyle(self) -> None:
         """The look changed: the axes, grid lines, labels, hover items and the left axis label, again; the curves
-        keep their own colours (they belong to the data) and the plot is redrawn from the last result."""
+        keep their own colours (they belong to the data)."""
         plot_style.style_axes(self.plot)
         for t, _lx in self.range_labels:
             t.setColor(style.TEXT_3)
