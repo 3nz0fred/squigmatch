@@ -259,6 +259,11 @@ class ColourSchemePicker(QWidget):
         self.more_btn.setMenu(self.menu)
         h.addWidget(self.more_btn)
         self._populate()
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: the drop-down's little gradients depend on light or dark, so they are drawn again."""
+        self._populate()
 
     # ------------------------------------------------------------------ the drop-down
     def _populate(self) -> None:

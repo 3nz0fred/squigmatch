@@ -99,15 +99,15 @@ class SettingsWindow(QDialog):
 
     # ------------------------------------------------------------------ sections
     def _build_appearance(self):
-        card = Card("Appearance", "takes effect when SquigMatch restarts")
+        card = Card("Appearance")
         self.theme_seg = Segmented([style.THEME_LABELS[t] for t in style.THEMES])
         self.theme_seg.set_current(style.THEMES.index(ui_settings.load_theme()))
         self.theme_seg.clicked.connect(self._on_theme)
         card.add(self.theme_seg)
         style_row = QHBoxLayout()
         style_row.addWidget(label("Style", "secondary"))
-        self.style_seg = Segmented(["Current", "Glass"])
-        self.style_seg.set_current(glass_spec.STYLES.index(ui_settings.load_style()))
+        self.style_seg = Segmented(["Flat", "Glass"])
+        self.style_seg.set_current(style.MATERIALS.index(ui_settings.load_style()))
         if glass_spec.glass_values() is None:
             glass_btn = self.style_seg.buttons[1]
             glass_btn.setEnabled(False)
@@ -348,19 +348,25 @@ class SettingsWindow(QDialog):
         if box.clickedButton() is now:
             restart_app(self.parent())
 
+    def _apply_saved_look(self) -> None:
+        """Switch the running app to the saved material, mode and colour theme (no restart)."""
+        style.apply_look(QApplication.instance(), ui_settings.load_style(), ui_settings.load_theme(),
+                         ui_settings.load_theme_id())
+        self.colour_theme_lbl.setText(self._colour_theme_name())
+
     def _on_theme(self, index: int) -> None:
         name = style.THEMES[index]
         if name == ui_settings.load_theme():
             return
         ui_settings.set_setting("theme", name)
-        self._ask_restart(f"The {style.THEME_LABELS[name]} theme")
+        self._apply_saved_look()
 
     def _on_style(self, index: int) -> None:
-        name = glass_spec.STYLES[index]
+        name = style.MATERIALS[index]
         if name == ui_settings.load_style():
             return
         ui_settings.save_style(name)
-        self._ask_restart(f"The {name.capitalize()} style", title="Style saved")
+        self._apply_saved_look()
 
     def _open_themes(self) -> None:
         from .theme_editor import ThemeEditor
@@ -368,11 +374,10 @@ class SettingsWindow(QDialog):
         editor = ThemeEditor(self, before)
         editor.chosen.connect(self._on_colour_theme)
         editor.exec()
-        self.colour_theme_lbl.setText(self._colour_theme_name())
+        self._apply_saved_look()              # also covers a renamed or deleted theme that was the chosen one
 
     def _on_colour_theme(self, theme_id: str) -> None:
-        self.colour_theme_lbl.setText(self._colour_theme_name())
-        self._ask_restart(f"The {self._colour_theme_name()} colour theme")
+        self._apply_saved_look()
 
     # ------------------------------------------------------------------ defaults
     def _save_defaults(self) -> None:

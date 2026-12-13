@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
-from . import glass_paint, rig_converter, style
+from . import plot_style, glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, StatTile, Switch, glass_strip, label, repolish
@@ -80,10 +80,9 @@ def style_small_plot(p):
     p.hideButtons()
     p.showGrid(x=False, y=True, alpha=0.09)
     font = style.font("caption")
+    plot_style.style_axes(p)
     for name in ("left", "bottom"):
         ax = p.getAxis(name)
-        ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-        ax.setTextPen(pg.mkPen(style.TEXT_3))
         ax.setTickFont(font)
         ax.setStyle(tickLength=0, tickTextOffset=6)
     p.getAxis("left").setWidth(30)
@@ -393,6 +392,7 @@ class Workspace(QWidget):
         self._on_bands_changed(self.bands_spin.value())
         self.refresh_library_views()
         self._refresh()
+        style.on_look(self, self.restyle)
 
     # ------------------------------------------------------------------ lifecycle (called by MainWindow)
     def ensure_index(self):
@@ -546,16 +546,26 @@ class Workspace(QWidget):
         status.addWidget(self.progress)
         root.addWidget(glass_strip(status))
 
+    def _side_title(self, side: str) -> str:
+        return (f"<span style='color:{style.SIDE_COLOUR[side]}'>●</span>&nbsp; {side.title()} "
+                f"<span style='color:{style.TEXT_3}; font-weight:400'>{self.noun}</span>")
+
+    @staticmethod
+    def _completer_qss() -> str:
+        return (f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
+                f"border-radius: {style.RADIUS['menu']}px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
+                f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.SECONDARY_CONTAINER}; color: {style.ON_SECONDARY_CONTAINER}; }}")
+
     def _build_selection(self):
         row = QHBoxLayout()
         row.setSpacing(10)
         self.search, self.completer, self.variant_combo, self.rig_lbl = {}, {}, {}, {}
         self.fav_btn, self.mine_btn, self.quick, self.side_cards = {}, {}, {}, {}
+        self._side_titles, self._completer_popups = {}, []
         for side in SIDES:
-            colour = style.SIDE_COLOUR[side]
             card = Card()
-            card.title_lbl.setText(f"<span style='color:{colour}'>●</span>&nbsp; {side.title()} "
-                                   f"<span style='color:{style.TEXT_3}; font-weight:400'>{self.noun}</span>")
+            self._side_titles[side] = card.title_lbl
+            card.title_lbl.setText(self._side_title(side))
             card.body.addLayout(card.header)
             rig = label("", "pill")
             rig.setVisible(False)
@@ -586,9 +596,8 @@ class Workspace(QWidget):
             comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
             comp.setFilterMode(Qt.MatchFlag.MatchContains)
             comp.setMaxVisibleItems(15)
-            comp.popup().setStyleSheet(f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
-                                       f"border-radius: {style.RADIUS['menu']}px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
-                                       f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.SECONDARY_CONTAINER}; color: {style.ON_SECONDARY_CONTAINER}; }}")
+            comp.popup().setStyleSheet(self._completer_qss())
+            self._completer_popups.append(comp.popup())
             edit.setCompleter(comp)
             comp.activated.connect(lambda text, s=side: self._choose(s, text))
             edit.returnPressed.connect(lambda s=side: self._choose(s, self.search[s].text()))
@@ -890,8 +899,7 @@ class Workspace(QWidget):
         self.hist_plot = pg.PlotWidget()
         style_small_plot(self.hist_plot)
         self.hist_plot.setFixedHeight(120)
-        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:{style.TYPE['caption'][0]}px'>Error by number of bands — "
-                                "where more bands stop helping</span>")
+        self._set_hist_title()
         self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
                                               symbolBrush=style.ACCENT, symbolPen=None)
         self.hist_placebo = pg.InfiniteLine(pos=optimizer.PLACEBO_BANDS, angle=90,
@@ -901,6 +909,30 @@ class Workspace(QWidget):
         self.hist_placebo.label.textItem.setFont(style.font("caption"))
         card.add(self.hist_plot)
         return card
+
+    def _set_hist_title(self):
+        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:{style.TYPE['caption'][0]}px'>Error by number of bands — "
+                                "where more bands stop helping</span>")
+
+    def restyle(self) -> None:
+        """The look changed: titles, the search lists, the small chart and the colours chosen for the numbers on show."""
+        for side, lbl in self._side_titles.items():
+            lbl.setText(self._side_title(side))
+        for popup in self._completer_popups:
+            popup.setStyleSheet(self._completer_qss())
+        plot_style.style_axes(self.hist_plot)
+        self._set_hist_title()
+        self.hist_curve.setPen(pg.mkPen(style.ACCENT, width=2))
+        self.hist_curve.setSymbolBrush(style.ACCENT)
+        self.hist_placebo.setPen(pg.mkPen(style.hexa(style.TERTIARY, 0.7), width=1, style=Qt.PenStyle.DashLine))
+        self.hist_placebo.label.setColor(style.TERTIARY)
+        self._on_bands_changed(self.bands_spin.value())
+        self.push_btn.setIcon(shield_icon())       # a fresh icon: Qt keeps the pictures it derived from the old palette
+        c = self._last
+        if c:
+            self._update_metrics(c)
+            self._update_range_table(c)
+            self._update_filter_table()
 
     def _build_tabs(self):
         card = Card()

@@ -117,13 +117,13 @@ def load_theme() -> str:
 
 
 def load_style() -> str:
-    """The visual style: "current" (default; also for anything unknown) or "glass"."""
-    value = get_setting("style", "current")
-    return value if value in glass_spec.STYLES else "current"
+    """The material: "flat" (default; also for anything unknown, and for the "current" saved before it was renamed) or "glass"."""
+    return "glass" if get_setting("style", "flat") == "glass" else "flat"
 
 
 def save_style(name: str) -> bool:
-    return name in glass_spec.STYLES and set_setting("style", name)
+    """Save the material ("flat" or "glass"; "current" is the old name of "flat")."""
+    return name in ("flat", "current", "glass") and set_setting("style", "glass" if name == "glass" else "flat")
 
 
 # ---- colour themes: the choice is "theme_id" ("" = the standard colours, a preset's id, or "custom:<name>");
@@ -175,18 +175,23 @@ def save_theme_id(theme_id: str) -> bool:
     return set_setting("theme_id", theme_id)
 
 
-def active_theme() -> str:
-    """The theme to start with: registers the chosen colour theme (if any) with `style` and returns the name for
-    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice."""
-    family = load_theme()
-    spec = find_theme(load_theme_id())
+def resolve_theme(family: str, colour_theme: str) -> str:
+    """The id style.set_theme takes for a mode (`family`: "dark", "black" or "light") and a colour theme id ("" is the
+    standard colours): registers a generated theme with `style` first. An id that is not found is the standard colours."""
+    spec = find_theme(colour_theme) if colour_theme else None
     if spec is None or spec.get("legacy"):
         return family
     drawn = themes.resolve_family(spec, family)
-    theme_id = f"{load_theme_id()}@{drawn}"
+    theme_id = f"{colour_theme}@{drawn}"
     style.register_theme(theme_id, drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]),
                          themes.colourfulness(spec))
     return theme_id
+
+
+def active_theme() -> str:
+    """The theme to start with: registers the chosen colour theme (if any) with `style` and returns the name for
+    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice."""
+    return resolve_theme(load_theme(), load_theme_id())
 
 
 def clean_defaults(raw) -> dict:

@@ -36,8 +36,8 @@ class RefRow(QWidget):
         self.swatch.setFixedSize(16, 16)
         self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self.swatch.setToolTip("Change this reference's colour")
-        self.swatch.setStyleSheet(f"QPushButton#swatch {{ background: {ref.colour}; border: 1px dashed {style.SEPARATOR}; "
-                                  f"border-radius: {16 // 2}px; padding: 0; }}")
+        self._colour = ref.colour
+        self.swatch.setStyleSheet(self._swatch_qss())
         self.swatch.clicked.connect(lambda _=False: tab.pick_ref_colour(cid))
         top.addWidget(self.swatch)
         self.name_lbl = QLabel(legend or ref.label or ref.name)
@@ -64,9 +64,21 @@ class RefRow(QWidget):
             text += f" · {converted}"
         self.state_lbl = QLabel(text)
         self.state_lbl.setObjectName("caption")
-        if state and state != "loading":
+        self._failed = bool(state and state != "loading")
+        if self._failed:
             self.state_lbl.setStyleSheet(f"color: {style.ERROR_TEXT};")
         v.addWidget(self.state_lbl)
+        style.on_look(self, self.restyle)
+
+    def _swatch_qss(self) -> str:
+        return (f"QPushButton#swatch {{ background: {self._colour}; border: 1px dashed {style.SEPARATOR}; "
+                f"border-radius: {16 // 2}px; padding: 0; }}")
+
+    def restyle(self) -> None:
+        """The look changed: the swatch rim and a failure message take the new theme's colours."""
+        self.swatch.setStyleSheet(self._swatch_qss())
+        if self._failed:
+            self.state_lbl.setStyleSheet(f"color: {style.ERROR_TEXT};")
 
 
 class TiltPanel(QFrame):

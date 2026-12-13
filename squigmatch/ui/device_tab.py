@@ -377,6 +377,14 @@ class SlotCard(QFrame):
             top.addWidget(self.activate_btn)
             v.addLayout(top)
 
+    def restyle(self, selected: bool, active: bool) -> None:
+        """The look changed: the pencil icon and the thumbnail's line take the new theme's colours."""
+        if self.pencil is not None:
+            self.pencil.setIcon(make_icon("pencil", style.TEXT_3, 14))
+        if self.thumb is not None:
+            self.thumb.colour = style.ACCENT if active else style.TEXT if selected else style.TEXT_2
+            self.thumb.update()
+
     def set_selected(self, selected: bool, active: bool) -> None:
         """Update the selection look in place (cheap: no rebuild)."""
         if bool(self.property("selected")) != selected:
@@ -501,6 +509,7 @@ class DeviceTab(QWidget):
         self.show_all = bool(ui_settings.load_ui().get(SHOW_ALL_KEY, False))
         self.setStyleSheet(_qss())
         self._build()
+        style.on_look(self, self.restyle)
         self.hid_lbl.setVisible(not self._hid_available())
         self.timer = QTimer(self)
         self.timer.setInterval(poll_ms)
@@ -646,7 +655,7 @@ class DeviceTab(QWidget):
         graph_wrap = QWidget()
         stack = QStackedLayout(graph_wrap)
         stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
-        self.graph = EqGraph(curve_colour=style.ACCENT)   # read-only here: nothing connects to its edit signals; the shown slot is ACCENT
+        self.graph = EqGraph(curve_colour=lambda: style.ACCENT)   # read-only here: nothing connects to its edit signals; the shown slot is ACCENT
         stack.addWidget(self.graph)
         self.empty_overlay = QWidget()
         ov = QVBoxLayout(self.empty_overlay)
@@ -1119,6 +1128,18 @@ class DeviceTab(QWidget):
         self._fill_dac(r["dac"])
         off = info is not None and info.disabled_slot is not None and self.active_slot == info.disabled_slot
         self.status("The device's EQ is off." if off else f"Read {len(self.current.bands)} bands from {info.model}.")
+
+    def restyle(self) -> None:
+        """The look changed: this tab's own style sheet, its icons, the greyed-out entries of the device list, the slot
+        cards and the curves drawn over the graph (the graph itself restyles on its own)."""
+        self.setStyleSheet(_qss())
+        self.refresh_btn.setIcon(make_icon("refresh", style.TEXT_2, 18))
+        for i, (_c, info) in enumerate(self.entries):
+            if not info.supported and i < self.device_combo.count():
+                self.device_combo.setItemData(i, QColor(style.TEXT_3), Qt.ItemDataRole.ForegroundRole)
+        for sid, card in self.slot_cards.items():
+            card.restyle(sid == self.selected_id, sid == self.active_slot)
+        self._show_selected()
 
     # ------------------------------------------------------------------ slot cards
     def _fill_slots(self, follow_active: bool = False) -> None:
