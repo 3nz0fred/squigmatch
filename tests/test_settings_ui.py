@@ -97,13 +97,14 @@ class SettingsUiTests(unittest.TestCase):
             QMessageBox.exec = lambda self: seen.append(self.text()) or 0
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            assert [b.text() for b in dlg.style_seg.buttons] == ["Flat", "Glass"]
-            assert dlg.style_seg.current() == 0 and us.load_style() == "flat" and not style.is_glass()
-            dlg.style_seg.clicked.emit(1)
+            g = dlg.gallery
+            assert [b.text() for b in g.material_seg.buttons] == ["Flat", "Glass"]
+            assert g.material_seg.current() == 0 and us.load_style() == "flat" and not style.is_glass()
+            g.material_seg.clicked.emit(1)
             assert us.load_style() == "glass" and style.is_glass() and style.STYLE_ID == "glass"
-            dlg.style_seg.clicked.emit(0)
+            g.material_seg.clicked.emit(0)
             assert us.load_style() == "flat" and not style.is_glass() and style.STYLE_ID == "flat"
-            dlg.theme_seg.clicked.emit(2)
+            g.mode_seg.clicked.emit(2)
             assert us.load_theme() == "light" and style.THEME == "light" and style.BG == style.palette("light")["BG"]
             assert not seen, seen
             dlg.close(); win.close()
@@ -116,7 +117,7 @@ class SettingsUiTests(unittest.TestCase):
             glass_spec.glass_values = lambda: None
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            glass_btn = dlg.style_seg.buttons[1]
+            glass_btn = dlg.gallery.material_seg.buttons[1]
             assert not glass_btn.isEnabled()
             assert glass_btn.toolTip() == "styles.json is missing or damaged"
             dlg.close(); win.close()
@@ -130,7 +131,7 @@ class SettingsUiTests(unittest.TestCase):
             dlg.show()
             app.processEvents()
             assert dlg.isVisible() and dlg.windowTitle() == "SquigMatch Settings"
-            assert dlg.theme_seg.current() == style.THEMES.index("dark")
+            assert dlg.gallery.mode_seg.current() == style.THEMES.index("dark")
             assert dlg.channel_seg.current() == 0 and dlg.start_chk.isChecked()
             assert dlg.profile_list.count() == 0
             dlg._downloading = True                                # a download keeps the window open

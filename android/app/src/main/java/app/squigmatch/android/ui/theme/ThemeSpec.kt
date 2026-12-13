@@ -25,7 +25,7 @@ data class ThemeSpec(
     val variant: String = "standard",       // standard | colourful | mono
     val id: String? = null,
     val legacy: Boolean = false,
-    /** A preset's colourfulness (0-3) from themes.json; null for a custom theme (see [colourfulness]). */
+    /** A preset's colourfulness (0-3) from themes.json, or the level a custom theme was saved with on purpose (Make your own); null when a custom theme derives it (see [colourfulness]). */
     val level: Int? = null,
 ) {
     /** How colourful the theme is, 0-3 (it only caps the Glass wash): the preset's value, else 1, or 3 for a colourful custom theme. */
@@ -37,6 +37,7 @@ data class ThemeSpec(
         tertiary?.let { put("tertiary", JsonPrimitive(it)) }
         put("contrast", JsonPrimitive(contrast)); put("mode", JsonPrimitive(mode))
         put("trueBlack", JsonPrimitive(trueBlack)); put("variant", JsonPrimitive(variant))
+        level?.let { put("colourfulness", JsonPrimitive(it)) }
     })
 }
 
@@ -64,6 +65,7 @@ object ThemeSpecs {
             variant = o.str("variant")?.takeIf { it in VARIANTS } ?: "standard",
             id = o.str("id")?.takeIf { it.isNotEmpty() }?.take(40),
             legacy = (o["legacy"] as? JsonPrimitive)?.booleanOrNull == true,
+            level = (o["colourfulness"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it in 0..3 },
         )
     }
 
@@ -73,8 +75,7 @@ object ThemeSpecs {
     fun presets(text: String): List<ThemeSpec> = try {
         val root = json.parseToJsonElement(text) as JsonObject
         (root["presets"] as? JsonArray).orEmpty().mapNotNull { item ->
-            val level = ((item as? JsonObject)?.get("colourfulness") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
-            clean(item)?.copy(level = level?.takeIf { it in 0..3 })
+            clean(item)
         }.filter { it.id != null }
     } catch (e: Exception) {
         emptyList()

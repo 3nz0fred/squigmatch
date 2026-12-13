@@ -172,13 +172,6 @@ class SizedWidgetTests(unittest.TestCase):
             assert b.height() == 32 and radius(b) == 16, (b.text(), b.height(), radius(b))
         assert ed.push_btn.height() == 36 and radius(ed.push_btn) == 18, (ed.push_btn.height(), radius(ed.push_btn))
 
-        from squigmatch.ui.theme_editor import ThemeEditor
-        te = ThemeEditor(); te.show()
-        seeds = [b for b in te.findChildren(QPushButton) if b.toolTip().startswith("#")]
-        assert len(seeds) > 5
-        for b in seeds:
-            check("seed swatch", b, 22, 22)
-
         from squigmatch.ui.graph import ColoursDialog, ResponseGraph
         dlg = ColoursDialog(ResponseGraph()); dlg.show()
         for sw in dlg._swatches.values():

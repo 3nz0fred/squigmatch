@@ -161,6 +161,9 @@ def clean_spec(raw) -> dict | None:
             spec[key] = value
     if isinstance(raw.get("id"), str) and raw["id"]:
         spec["id"] = raw["id"][:40]
+    level = raw.get("colourfulness")
+    if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 3:
+        spec["colourfulness"] = level          # a preset's level, or one a custom theme saved on purpose (Make your own)
     return spec
 
 
@@ -244,9 +247,6 @@ def load_presets(path: Path | None = None) -> list[dict]:
         if spec and isinstance(item.get("id"), str):
             spec["id"] = item["id"]
             spec["legacy"] = item.get("legacy") is True
-            level = item.get("colourfulness")
-            if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 3:
-                spec["colourfulness"] = level
             out.append(spec)
     return out
 
@@ -348,3 +348,94 @@ def default_roles(family: str) -> dict:
 def default_chart(light: bool) -> dict:
     """Android's default curve colours (target, source, post, eq, error) for a light or a dark surface."""
     return dict(_default_scheme()["chart"]["light" if light else "dark"])
+
+
+# ---- is a look readable? (pure Python: the gallery hides a theme where this is False, Make your own refuses to save it)
+# Every text pair the app paints on Flat surfaces: (text colour, surface colour), palette keys. BAND_TOP is the dark
+# band-card top (CARD mixed 10% toward INK).
+TEXT_PAIRS = (("TEXT", "BG"), ("TEXT", "CARD"), ("TEXT", "FILL"), ("TEXT_2", "BG"), ("TEXT_2", "CARD"),
+              ("TEXT_3", "BG"), ("TEXT_3", "CARD"), ("TEXT_3", "FILL"), ("TEXT_3", "BAND_TOP"),
+              ("ON_ACCENT", "ACCENT"), ("SEGMENT_ON_TEXT", "SEGMENT_ON"),
+              ("ON_SECONDARY_CONTAINER", "SECONDARY_CONTAINER"), ("ON_TERTIARY_CONTAINER", "TERTIARY_CONTAINER"),
+              ("ON_ERROR_CONTAINER", "ERROR_CONTAINER"), ("ERROR", "CARD"),
+              ("ON_PRIMARY_CONTAINER", "PRIMARY_CONTAINER"),
+              ("ACCENT_TEXT", "FILL"), ("TERTIARY_TEXT", "FILL"), ("ERROR_TEXT", "FILL"),
+              ("ACCENT_TEXT", "CARD"), ("TERTIARY_TEXT", "CARD"), ("ERROR_TEXT", "CARD"),
+              ("ACCENT", "CARD"), ("TERTIARY", "CARD"), ("TERTIARY", "BG"), ("ERROR", "BG"), ("ACCENT", "BG"))
+MATERIALS = ("flat", "glass")
+FAMILIES = ("dark", "black", "light")
+MIN_TEXT = 4.5
+# the text colours drawn on panels, strips and inputs in Glass (style.glass_panel_texts)
+_PANEL_TEXTS = ("TEXT", "TEXT_2", "TEXT_3", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT")
+
+
+def palette_for(spec: dict | None, mode: str) -> dict:
+    """The style.py palette of `spec` drawn in `mode` ("dark", "black" or "light"): None (or the app's own Slate, the
+    "legacy" preset) is the built-in palette, anything else is generated. A theme that says light or dark itself
+    (spec["mode"]) is drawn that way whatever `mode` is (resolve_family)."""
+    mode = mode if mode in FAMILIES else "dark"
+    if not spec or spec.get("legacy"):
+        return roles_to_palette(default_roles(mode), mode, default_chart(mode == "light"))
+    return to_windows_palette(spec, resolve_family(spec, mode))
+
+
+def glass_alphas(p: dict, light: bool, level: int) -> dict:
+    """The Glass numbers the app works out for palette `p` (pure Python; style.py's *_alpha_for functions give the same):
+    the wash peak (capped for colourfulness `level`), the colours text can sit over (`behind`), and the panel, strip and
+    status-pill alphas solved over them. Needs the Glass values (styles.json)."""
+    from . import glass_spec
+    glass = glass_spec.glass_values()
+    backdrop = glass["backdrop"]
+    blobs = [p[glass_spec.blob_colour_key(b[0])] for b in backdrop["blobs"]]
+    peak = glass_spec.backdrop_peak_alpha([p["TEXT"]], blobs, p["BG"], start=glass_spec.wash_start(backdrop, level))
+    behind = [glass_spec.composite(b, peak, p["BG"]) for b in blobs] + [p["BG"]]
+    start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
+    texts = [p[k] for k in _PANEL_TEXTS]
+    return {"peak": peak, "behind": behind,
+            "panel": glass_spec.strip_alpha(texts, p["CARD"], behind, p["BG"], start),
+            "strip": glass_spec.strip_alpha(texts + [p["ACCENT"]], p["CARD"], behind, p["BG"], start),
+            "pill": glass_spec.status_pill_alpha([p["TERTIARY"], p["ERROR"]], p["BG"], behind, start)}
+
+
+def unreadable(spec: dict | None, material: str, mode: str) -> list[str]:
+    """What does not read at 4.5:1 for `spec` in `material` ("flat" or "glass") and `mode`, as short plain phrases; an empty
+    list means readable. It checks every text pair the app paints on Flat surfaces (TEXT_PAIRS); in Glass also the text
+    over the frosted panel, the strips and the status pill at the alphas the app solves, and the text on inputs, segment
+    tracks and other FILL surfaces drawn over a panel, each over every backdrop colour. A text colour that already
+    fails on the plain window or fill is judged by the Flat pairs only (the Glass solver skips it too)."""
+    from . import glass_spec
+    p = palette_for(spec, mode)
+    p = dict(p, BAND_TOP=mix(p["CARD"], p["INK"], 0.10))
+    bad = [f"{fg} on {bg}" for fg, bg in TEXT_PAIRS if contrast_ratio(p[fg], p[bg]) < MIN_TEXT]
+    glass = glass_spec.glass_values() if material == "glass" else None
+    if glass is None:
+        return bad
+    family = resolve_family(spec, mode) if spec and not spec.get("legacy") else (mode if mode in FAMILIES else "dark")
+    a = glass_alphas(p, family == "light", colourfulness(spec))
+    behind, panel, strip, pill = a["behind"], a["panel"], a["strip"], a["pill"]
+
+    def over(surface: str, alpha: float, under: list[str]) -> list[str]:
+        return [glass_spec.composite(surface, alpha, b) for b in under]
+
+    def check(label: str, names, plain: str, surfaces: list[str], relative: bool = False):
+        """`relative`: the status-pill rule (min(4.5, the ratio on the plain window)); else 4.5, for text that reads on
+        `plain` (one that does not is skipped, as the solver skips it)."""
+        for key in names:
+            ratio = contrast_ratio(p[key], plain)
+            if not relative and ratio < MIN_TEXT:
+                continue
+            want = min(MIN_TEXT, ratio) if relative else MIN_TEXT
+            if any(contrast_ratio(p[key], s) < want - 1e-9 for s in surfaces):
+                bad.append(f"{key} {label}")
+
+    check("over a Glass panel", _PANEL_TEXTS, p["BG"], over(p["CARD"], panel, behind))
+    check("over a Glass strip", _PANEL_TEXTS + ("ACCENT",), p["BG"], over(p["CARD"], strip, behind))
+    check("on the Glass status pill", ("TERTIARY", "ERROR"), p["BG"], over(p["BG"], pill, behind), relative=True)
+    fills = [glass_spec.composite(p["FILL"], panel, c) for c in over(p["CARD"], panel, behind)]
+    check("on a Glass input or fill", _PANEL_TEXTS, p["FILL"], fills)
+    return bad
+
+
+def readable(spec: dict | None, material: str, mode: str) -> bool:
+    """True when every text the app paints reads (4.5:1) for `spec` in `material` and `mode` (see unreadable)."""
+    return not unreadable(spec, material, mode)

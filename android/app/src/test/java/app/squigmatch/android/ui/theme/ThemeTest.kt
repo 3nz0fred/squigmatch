@@ -92,12 +92,30 @@ class TonalPaletteTest {
         assertEquals(3, ThemeLibrary.saveAs(emptyList(), "S", colourful)!!.single().colourfulness)
     }
 
-    @Test fun storeLoadDropsAPresetLevel(@TempDir dir: File) {
+    @Test fun storeLoadKeepsAnExplicitlySavedLevel(@TempDir dir: File) {
         val forest = ThemeSpecs.presets(SHARED.readText()).first { it.id == "forest" }
         val file = File(dir, "themes.json")
-        file.writeText("""{"version":1,"themes":[{"name":"Mine","seed":"#2E8B57","colourfulness":2}]}""")
-        assertEquals(1, ThemeStore(file).load().themes.single().colourfulness)
+        file.writeText("""{"version":1,"themes":[{"name":"Mine","seed":"#2E8B57","colourfulness":2},{"name":"Bad","seed":"#2E8B57","colourfulness":9},{"name":"Plain","seed":"#2E8B57"}]}""")
+        assertEquals(listOf(2, 1, 1), ThemeStore(file).load().themes.map { it.colourfulness })
         assertEquals(2, forest.colourfulness)
+    }
+
+    @Test fun aCustomLevelSavedOnPurposeSurvivesAReload(@TempDir dir: File) {
+        val base = ThemeSpec(name = "x", seed = "#2D6FD2")
+        val file = File(dir, "themes.json")
+        for (level in 0..3) {
+            val list = ThemeLibrary.saveAs(emptyList(), "L$level", base, level = level)!!
+            assertEquals(level, list.single().colourfulness)
+            assertTrue(ThemeStore(file).save(list))
+            val back = ThemeStore(file).load().themes.single()
+            assertEquals(level, back.colourfulness)
+            assertEquals(level, back.level)
+        }
+        // a copy of a preset still derives its level, and a level out of range is ignored
+        val forest = ThemeSpecs.presets(SHARED.readText()).first { it.id == "forest" }
+        assertEquals(1, ThemeLibrary.saveAs(emptyList(), "F", forest)!!.single().colourfulness)
+        assertEquals(1, ThemeLibrary.saveAs(emptyList(), "F", forest, level = 7)!!.single().colourfulness)
+        assertEquals(null, ThemeLibrary.saveAs(emptyList(), "F", forest)!!.single().level)
     }
 
     @Test fun wallpaperColoursAlwaysUseLevelOne() {
@@ -111,7 +129,8 @@ class TonalPaletteTest {
         val j = Json
         assertEquals(1, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233"}"""))!!.colourfulness)
         assertEquals(3, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","variant":"colourful"}"""))!!.colourfulness)
-        assertEquals(1, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","colourfulness":0}"""))!!.colourfulness)
+        assertEquals(0, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","colourfulness":0}"""))!!.colourfulness)   // an explicit level is used when present
+        assertEquals(1, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","colourfulness":9}"""))!!.colourfulness)
     }
 
     @Test fun everyPresetKeepsTextReadable() {
