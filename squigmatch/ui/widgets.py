@@ -1,7 +1,7 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import QCoreApplication, QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QStyle,
@@ -280,21 +280,46 @@ def separator() -> QFrame:
     return f
 
 
-def glass_strip(layout, pill_height: int | None = None) -> QWidget:
+def glass_strip(layout) -> QWidget:
     """A row of controls drawn straight on the window, as a widget named "glassStrip": in Glass the style sheet frosts it
     like a card so the text on it stays readable; in Current the name matches no rule and it is invisible. It adds no
-    margin, so the row keeps its size and position. A strip of text has the chip corner (the style sheet's); one that
-    holds a single pill gives `pill_height` (its fixed height) and is a pill itself: radius = half the height."""
+    margin, so the row keeps its size and position."""
     strip = _Strip()
     strip.setObjectName("glassStrip")
-    if pill_height:
-        strip.setFixedHeight(pill_height)
-        strip.setStyleSheet(f"#glassStrip {{ border-radius: {pill_height // 2}px; }}")
     strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     layout.setContentsMargins(0, 0, 0, 0)
     strip.setLayout(layout)
     strip.watch_children()
     return strip
+
+
+def control_height() -> int:
+    """The height the style gives an input (a combo box's size hint, which a spin box and a line edit share)."""
+    from PyQt6.QtWidgets import QComboBox
+    probe = QComboBox()
+    probe.ensurePolished()
+    return probe.sizeHint().height()
+
+
+def toolbar_frame(layout, plain_first: bool = False) -> QFrame:
+    """A row of controls as one bar: a QFrame named "toolbar" (card-coloured with the panel radius in Flat, the frosted
+    strip in Glass) around `layout`. Every button, drop-down, number box and switch in it gets the input height, and
+    the buttons are pills of that height, so the row shares one centre line. `plain_first`: the row starts with a plain
+    (text) button, whose own 8 px padding is taken off the left margin so both ends of the row have the same inset."""
+    from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox, QToolButton
+    frame = QFrame()
+    frame.setObjectName("toolbar")
+    layout.setContentsMargins(6 if plain_first else 14, 8, 14, 8)
+    frame.setLayout(layout)
+    h = control_height()
+    for w in frame.findChildren(QWidget):
+        if isinstance(w, (QPushButton, QToolButton)):
+            w.setMinimumHeight(h)
+            w.setMaximumHeight(h)
+            style.pill(w, h)
+        elif isinstance(w, (QComboBox, QAbstractSpinBox, QCheckBox)):
+            w.setFixedHeight(h)
+    return frame
 
 
 class _Strip(QWidget):
@@ -341,8 +366,12 @@ def button(text: str, slot, name: str | None = None, tip: str | None = None) -> 
 
 
 def repolish(widget):
+    """Apply the style sheet rules a changed property now selects. A frame also needs a StyleChange to take in a new
+    border and padding (without it a label that becomes a bordered pill keeps its old, zero padding)."""
     widget.style().unpolish(widget)
     widget.style().polish(widget)
+    QCoreApplication.sendEvent(widget, QEvent(QEvent.Type.StyleChange))
+    widget.updateGeometry()
 
 
 def is_light() -> bool:

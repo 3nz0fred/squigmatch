@@ -37,7 +37,9 @@ SCRIPT = HEADER + textwrap.dedent("""
         c = win.grab().toImage().pixelColor(w.mapTo(win, QPoint(x, y)).x(), w.mapTo(win, QPoint(x, y)).y())
         return [c.red(), c.green(), c.blue()]
 
-    out = {"width": width, "win_w": win.width(), "glass": style.is_glass()}
+    probe = QComboBox()
+    probe.ensurePolished()
+    out = {"probe_h": probe.sizeHint().height(), "width": width, "win_w": win.width(), "glass": style.is_glass()}
     tb = win.tabs.tabBar()
     span_l = tb.mapTo(win, QPoint(tb.tabRect(0).left(), 0)).x()
     span_r = tb.mapTo(win, QPoint(tb.tabRect(tb.count() - 1).right(), 0)).x()
@@ -45,6 +47,7 @@ SCRIPT = HEADER + textwrap.dedent("""
     out["tab_span"] = [span_l, span_r]
     out["tabbar_name"] = tb.objectName()
     out["tabbar_sheet"] = tb.styleSheet()
+    out["tab_y"] = [tb.mapTo(win, QPoint(0, 0)).y(), tb.height()]
     out["presets"] = box(win.presets_btn)
     out["settings"] = box(win.settings_btn)
     if style.is_glass():
@@ -90,6 +93,9 @@ SCRIPT = HEADER + textwrap.dedent("""
         if bar is None:
             continue
         # stress: a long rig warning, the converter button and the badge, at this width
+        ws.rig_warn.setProperty("glassPill", True)
+        from squigmatch.ui.widgets import repolish
+        repolish(ws.rig_warn)
         ws.rig_warn.setText("The target was measured on another rig: " + "levels may differ, " * 12)
         ws.rig_badge_lbl.setText("711 to 5128")
         ws.rig_badge_lbl.setVisible(True)
@@ -104,7 +110,22 @@ SCRIPT = HEADER + textwrap.dedent("""
                 st["kids"].append({"name": type(w).__name__ + ":" + (getattr(w, "text", lambda: "")() or ""),
                                    "box": box(w), "min_w": w.minimumSizeHint().width(),
                                    "is_label": isinstance(w, QLabel), "hint_h": w.sizeHint().height()})
+        long_text = ws.rig_warn.text()
+        ws.rig_warn.setWordWrap(False)
+        ws.rig_warn.setText("Rig mismatch")
+        ws.rig_warn.setMinimumWidth(0)
+        settle()
+        img = ws.rig_warn.grab().toImage()              # where the first glyph pixel is, from the left edge of the box
+        bgc = img.pixelColor(4, img.height() // 2)
+        first = next(x for x in range(2, img.width())
+                     if any(abs(getattr(img.pixelColor(x, y), c)() - getattr(bgc, c)()) > 60
+                            for y in range(img.height() // 2 - 3, img.height() // 2 + 4) for c in ("red", "green", "blue")))
+        st["warn_inset"] = [first, 0]
+        ws.rig_warn.setWordWrap(True)
+        ws.rig_warn.setText(long_text)
         out["stress_" + kind] = st
+        ws.rig_warn.setProperty("glassPill", False)
+        repolish(ws.rig_warn)
         ws.rig_warn.setText("")
         ws.rig_badge_lbl.setVisible(False)
         ws.converter_btn.setVisible(False)
@@ -128,6 +149,18 @@ SCRIPT = HEADER + textwrap.dedent("""
                            "variant_visible": ws.variant_combo[side].isVisibleTo(card),
                            "variant_count": ws.variant_combo[side].count()}
         out["cards_" + kind] = sides
+
+    ct = win.compare_tab
+    win.tabs.setCurrentWidget(ct)
+    settle()
+    cbar = ct.norm_combo.parentWidget()
+    ckids = []
+    for i in range(cbar.layout().count()):
+        w = cbar.layout().itemAt(i).widget()
+        if w is not None and w.isVisibleTo(cbar):
+            ckids.append({"name": type(w).__name__ + ":" + (getattr(w, "text", lambda: "")() or ""), "box": box(w),
+                          "is_label": isinstance(w, QLabel)})
+    out["compare_bar"] = {"name": cbar.objectName(), "box": box(cbar), "kids": ckids}
 
     # the per-side combo: hidden while empty; with items it has the input frame (same pixels as the search field's)
     ws = win.workspaces["iem"]
@@ -201,6 +234,18 @@ class TabRowTests(unittest.TestCase):
                 self.assertLessEqual(d["settings"][0] + d["settings"][2], d["win_w"])
                 self.assertLess(d["tabbar"][0] + d["tabbar"][2], d["presets"][0], (look, width))
 
+    def test_presets_and_settings_sit_on_the_tab_row_centre_line(self):
+        for look in LOOKS:
+            d = run(look)
+            row = d["tab_y"][0] + d["tab_y"][1] / 2
+            for key in ("presets", "settings"):
+                self.assertLessEqual(abs(cy(d[key]) - row), 1, (look, key, cy(d[key]), row))
+
+    def test_glass_tab_pill_has_air_below_it(self):
+        d = run("glass")
+        gap = d["cards_iem"]["source"]["card"][1] - (d["tab_y"][0] + d["tab_y"][1])
+        self.assertGreaterEqual(gap, 8, gap)
+
     def test_glass_tab_bar_is_no_square_box(self):
         d = run("glass")
         h = d["tabbar"][3]
@@ -236,7 +281,8 @@ class ToolbarTests(unittest.TestCase):
         for look in LOOKS:
             for kind in ("iem", "headphone"):
                 d = run(look)["toolbar_" + kind]
-                combo_h = d["combo_h"]
+                combo_h = run(look)["probe_h"]            # an unconstrained combo box, as the style sizes it
+                self.assertEqual(d["combo_h"], combo_h)
                 controls = [k for k in d["kids"] if not k["is_label"]]
                 self.assertGreaterEqual(len(controls), 5 if kind == "iem" else 4)
                 for k in controls:
@@ -306,6 +352,36 @@ class CardTests(unittest.TestCase):
                         self.assertLessEqual(abs(cy(c[key]) - cy(c["quick"])), 1)
 
 
+class GlassPaddingTests(unittest.TestCase):
+    def test_rig_warning_box_has_padding_in_glass(self):
+        for kind in ("iem", "headphone"):
+            side, _ = run("glass", 1720)["stress_" + kind]["warn_inset"]
+            self.assertGreaterEqual(side, 9, (kind, side))         # the first glyph is at least the chip padding in
+
+    def test_toolbar_text_insets_match_at_both_ends(self):
+        for look in LOOKS:
+            d = run(look)["toolbar_iem"]
+            first, last = d["kids"][0], d["kids"][-1]
+            left = first["box"][0] - d["bar"][0] + 8 + 1          # a plain button's text starts 8 px inside it
+            right = d["bar"][0] + d["bar"][2] - (last["box"][0] + last["box"][2])
+            self.assertLessEqual(abs(left - right - 1), 3, (look, left, right))
+
+    def test_compare_toolbar_is_a_bar_with_inner_padding(self):
+        for look in LOOKS:
+            c = run(look)["compare_bar"]
+            self.assertEqual(c["name"], "toolbar")
+            h = run(look)["probe_h"]
+            bar = c["box"]
+            first, last = c["kids"][0], c["kids"][-1]
+            self.assertGreaterEqual(first["box"][0] - bar[0], 12, look)
+            self.assertGreaterEqual(bar[0] + bar[2] - (last["box"][0] + last["box"][2]), 12, look)
+            for k in c["kids"]:
+                if not k["is_label"]:
+                    self.assertEqual(k["box"][3], h, (look, k["name"]))
+            centres = [cy(k["box"]) for k in c["kids"]]
+            self.assertLessEqual(max(centres) - min(centres), 1, (look, centres))
+
+
 class StripCornerTests(unittest.TestCase):
     def test_strip_radius_is_the_chip_radius_and_pills_are_pills(self):
         from squigmatch.ui import style
@@ -317,21 +393,6 @@ class StripCornerTests(unittest.TestCase):
             self.assertIn(f"border-radius: {chip}px", r)
         d = run("glass")
         self.assertEqual(len(d["strip_qss"]), 2)
-
-
-class GlassStripPillTests(unittest.TestCase):
-    def test_a_pill_strip_has_half_its_height_as_radius(self):
-        import sys
-        from PyQt6.QtWidgets import QApplication, QHBoxLayout, QPushButton
-        app = QApplication.instance() or QApplication(sys.argv)
-        from squigmatch.ui import widgets
-        row = QHBoxLayout()
-        row.addWidget(QPushButton("x"))
-        strip = widgets.glass_strip(row, pill_height=30)
-        self.assertEqual(strip.height() if False else strip.minimumHeight(), 30)
-        self.assertIn("border-radius: 15px", strip.styleSheet())
-        flat = widgets.glass_strip(QHBoxLayout())
-        self.assertEqual(flat.styleSheet(), "")
 
 
 if __name__ == "__main__":

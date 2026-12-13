@@ -37,8 +37,8 @@ class StripTests(unittest.TestCase):
             ws0 = win.workspaces["iem"]
             ws0._refresh()
             assert not ws0.rig_warn.text() and ws0.rig_warn.property("glassPill") is False, "no pill without a message"
-            assert strip_of(ct.norm_combo) is not None and strip_of(ct.norm_combo) is strip_of(ct.channel_combo)
-            assert strip_of(ct.use_source_btn) is not None and strip_of(ct.use_source_btn) is not strip_of(ct.norm_combo)
+            assert ct.norm_combo.parentWidget().objectName() == "toolbar" and ct.norm_combo.parentWidget() is ct.channel_combo.parentWidget()
+            assert strip_of(ct.use_source_btn) is not None and strip_of(ct.norm_combo) is None
             win.close()
             print("OK")
         """))

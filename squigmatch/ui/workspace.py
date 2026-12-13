@@ -27,7 +27,7 @@ from ..dsp import FREQ_GRID, PEQFilter
 from . import plot_style, glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, Switch, glass_strip, label, repolish
+from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, repolish, toolbar_frame
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
@@ -51,9 +51,6 @@ PLACEBO_LINES = [
     (optimizer.PLACEBO_BANDS, "🧪 Placebo mode: past 30 bands you're EQing the measurement rig, not the "
                               "{noun}. Your ears won't notice — the graph will look amazing."),
 ]
-
-# An input's height in the style sheet (min-height 20 + padding 5 + 5 + border 1 + 1): what every control in a row is given.
-CONTROL_HEIGHT = 32
 
 NOUNS = {squig.KIND_IEM: ("IEM", "IEMs", "e.g. Blessing 2, Monarch MkIV"),
          squig.KIND_HEADPHONE: ("headphone", "headphones", "e.g. HD 600, Sundara, DT 880")}
@@ -574,11 +571,11 @@ class Workspace(QWidget):
             rig.setVisible(False)
             card.header.insertWidget(1, rig)
 
-            fav = self._tonal_tool("star")
+            fav = self._tonal_tool()
             fav.setText("☆")
             fav.setToolTip(f"Add or remove this {self.noun} (and variant) in your Favourites")
             fav.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.FAVOURITES))
-            mine = self._tonal_tool("mine")
+            mine = self._tonal_tool()
             mine.setText("+ Mine")
             mine.setToolTip(f"Add or remove this {self.noun} in My {self.noun_plural} (the ones you own)")
             mine.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.OWNED))
@@ -655,15 +652,15 @@ class Workspace(QWidget):
         gap.hide()
         return gap
 
-    def _tonal_tool(self, role: str) -> QToolButton:
+    def _tonal_tool(self) -> QToolButton:
         """A ☆ / Mine button: a tonal pill as tall as the row's combo (the style marks it `on` when the item is in the list)."""
         b = QToolButton()
         b.setObjectName("tonalTool")
-        b.setProperty("tool", role)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setMinimumHeight(CONTROL_HEIGHT)
-        b.setMaximumHeight(CONTROL_HEIGHT)
-        style.pill(b, CONTROL_HEIGHT)
+        h = control_height()
+        b.setMinimumHeight(h)
+        b.setMaximumHeight(h)
+        style.pill(b, h)
         return b
 
     def _build_curve_picker(self):
@@ -698,19 +695,8 @@ class Workspace(QWidget):
         return line
 
     def _toolbar_frame(self) -> QFrame:
-        """The toolbar row as one bar: a card-coloured frame (a frosted panel in Glass) with every control at one height."""
-        frame = QFrame()
-        frame.setObjectName("toolbar")
-        bar = self._build_toolbar()
-        bar.setContentsMargins(14, 8, 14, 8)
-        frame.setLayout(bar)
-        for b in frame.findChildren(QPushButton):
-            b.setFixedHeight(CONTROL_HEIGHT)
-            style.pill(b, CONTROL_HEIGHT)
-        self.comp_chk.setFixedHeight(CONTROL_HEIGHT)
-        for w in (self.norm_combo, self.norm_spin):
-            w.setFixedHeight(CONTROL_HEIGHT)
-        return frame
+        """The toolbar row as one bar: a card-coloured frame (the frosted strip in Glass) with every control at one height."""
+        return toolbar_frame(self._build_toolbar(), plain_first=True)
 
     def _build_toolbar(self):
         bar = QHBoxLayout()

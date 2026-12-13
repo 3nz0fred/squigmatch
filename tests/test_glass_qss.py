@@ -117,6 +117,53 @@ class ContrastTests(_RestoreTheme):
             n += 1
         self.assertGreater(n, 10)
 
+    PANEL_TEXTS = ("TEXT", "TEXT_2", "TEXT_3", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT")
+
+    def test_every_text_colour_reads_on_panels_strips_and_the_toolbar(self):
+        """Every text colour the app draws on panels (body, secondary, caption, link, warning, error) reaches 4.5:1 over
+        the panel / strip fill composited on every painted backdrop colour, unless it already fails on the plain window
+        (skipped) or the alpha is at its 0.85 cap. The toolbar is painted at the strip alpha."""
+        n = 0
+        for case in _all_cases():
+            label, tid = self._register(case)
+            p = style.palette(tid)
+            backs = style.glass_backdrop_colours()
+            for what, a in (("panel", style.glass_panel_alpha()), ("strip/toolbar", style.glass_strip_alpha())):
+                self.assertLessEqual(a, glass_spec.MAX_ALPHA)
+                for key in self.PANEL_TEXTS:
+                    if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
+                        continue
+                    for b in backs:
+                        ok = glass_spec.contrast_ratio(p[key], glass_spec.composite(p["CARD"], a, b)) >= 4.5
+                        self.assertTrue(ok or a == glass_spec.MAX_ALPHA, (label, what, key, b, a))
+            self.assertGreaterEqual(style.glass_strip_alpha(), style.glass_panel_alpha())
+            qss = style.stylesheet(p, "glass")
+            toolbar = next(l for l in qss.splitlines() if l.startswith("QFrame#toolbar"))
+            self.assertIn(style.rgba(p["CARD"], style.glass_strip_alpha()), toolbar, label)
+            n += 1
+        self.assertGreater(n, 10)
+
+    def test_disabled_inputs_keep_the_input_fill_and_read_dimmer(self):
+        """A disabled input is drawn on the same fill as an enabled one (Flat: FILL; Glass: FILL at the panel alpha over
+        the panel over every backdrop colour); its text (TEXT_3) keeps at least 2.0:1 there and is dimmer than TEXT."""
+        for case in _all_cases():
+            label, tid = self._register(case)
+            p = style.palette(tid)
+            for look in ("flat", "glass"):
+                qss = style.stylesheet(p, look)
+                rule = next(l for l in qss.splitlines() if l.startswith("QLineEdit:disabled"))
+                self.assertNotIn("background", rule, (label, look))
+                self.assertIn(f"color: {p['TEXT_3']}", rule)
+            fills = [p["FILL"]]
+            a = style.glass_panel_alpha()
+            for b in style.glass_backdrop_colours():
+                panel = glass_spec.composite(p["CARD"], a, b)
+                fills.append(glass_spec.composite(p["FILL"], a, panel))
+            for f in fills:
+                dim = glass_spec.contrast_ratio(p["TEXT_3"], f)
+                self.assertGreaterEqual(dim, 2.0, (label, f))
+                self.assertLess(dim, glass_spec.contrast_ratio(p["TEXT"], f), (label, f))
+
     def test_text_on_the_backdrop_reads_over_every_painted_blob(self):
         """D1b: body text (TEXT) keeps 4.5:1 over every blob at its peak (links and captions sit on frosted strips)."""
         n = 0
@@ -135,11 +182,12 @@ class ContrastTests(_RestoreTheme):
         self.assertGreater(n, 10)
 
     def test_panel_alpha_is_checked_against_the_blob_as_painted(self):
-        """D3: the dark panel sits near the mockup's 0.14, not the old 0.54 from testing the blob at full strength."""
+        """D3: the panel alpha is solved over every text colour (TEXT_3 sets the dark ones), against the blob as painted
+        (not at full strength)."""
         style.set_theme("dark")
-        self.assertEqual(style.glass_panel_alpha(), 0.14)
+        self.assertEqual(style.glass_panel_alpha(), 0.49)
         style.set_theme("black")
-        self.assertEqual(style.glass_panel_alpha(), 0.14)
+        self.assertEqual(style.glass_panel_alpha(), 0.44)
         style.set_theme("light")
         self.assertEqual(style.glass_panel_alpha(), 0.55)
 
@@ -185,7 +233,7 @@ class ContrastTests(_RestoreTheme):
             a = style.glass_strip_alpha()
             self.assertGreaterEqual(a, style.glass_panel_alpha())
             self.assertLessEqual(a, glass_spec.MAX_ALPHA)
-            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_HOVER"):
+            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_TEXT"):
                 if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
                     continue
                 for b in style.glass_backdrop_colours():
@@ -206,7 +254,7 @@ class ContrastTests(_RestoreTheme):
             backs = style.glass_backdrop_colours()
             a = style.glass_strip_alpha()
             self.assertLessEqual(a, glass_spec.MAX_ALPHA)
-            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_HOVER"):
+            for key in ("TEXT", "TEXT_2", "ACCENT", "ACCENT_TEXT"):
                 if glass_spec.contrast_ratio(p[key], p["BG"]) < 4.5:
                     continue
                 for b in backs:

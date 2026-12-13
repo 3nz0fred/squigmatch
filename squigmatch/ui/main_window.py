@@ -154,7 +154,7 @@ class MainWindow(QMainWindow):
         box = QWidget()
         self._corner_box = box
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 5, 12, 0)
+        row.setContentsMargins(0, 0, 12, 0)
         row.setSpacing(8)
         self.update_btn = QPushButton("")
         self.update_btn.setObjectName("tinted")
