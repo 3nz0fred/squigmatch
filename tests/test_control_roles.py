@@ -471,7 +471,7 @@ class PlainSliderTests(_Themed):
 
     @unittest.skipUnless((UI / "eq_editor.py").exists(), "the UI sources are only present in a repository checkout")
     def test_the_two_plain_sliders_exist_where_expected(self):
-        for name in ("compare_refs.py", "theme_editor.py"):
+        for name in ("compare_refs.py",):
             self.assertIn("QSlider(", (UI / name).read_text(encoding="utf-8"))
 
 

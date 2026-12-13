@@ -17,7 +17,8 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__, apo_outputs, export, updates
 from ..hwpeq import catalogue
-from . import glass_spec, style, ui_settings
+from . import style, ui_settings
+from .appearance import AppearanceGallery
 from .rig_converter import ConverterCard
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, refresh_links, separator
@@ -90,37 +91,9 @@ class SettingsWindow(QDialog):
     # ------------------------------------------------------------------ sections
     def _build_appearance(self):
         card = Card("Appearance")
-        self.theme_seg = Segmented([style.THEME_LABELS[t] for t in style.THEMES])
-        self.theme_seg.set_current(style.THEMES.index(ui_settings.load_theme()))
-        self.theme_seg.clicked.connect(self._on_theme)
-        card.add(self.theme_seg)
-        style_row = QHBoxLayout()
-        style_row.addWidget(label("Style", "secondary"))
-        self.style_seg = Segmented(["Flat", "Glass"])
-        self.style_seg.set_current(style.MATERIALS.index(ui_settings.load_style()))
-        if glass_spec.glass_values() is None:
-            glass_btn = self.style_seg.buttons[1]
-            glass_btn.setEnabled(False)
-            glass_btn.setToolTip("styles.json is missing or damaged")
-        self.style_seg.clicked.connect(self._on_style)
-        style_row.addWidget(self.style_seg, stretch=1)
-        card.add(style_row)
-        row = QHBoxLayout()
-        row.addWidget(label("Colour theme", "secondary"))
-        self.colour_theme_lbl = label(self._colour_theme_name(), "caption")
-        row.addWidget(self.colour_theme_lbl, stretch=1)
-        self.themes_btn = QPushButton("Themes...")
-        self.themes_btn.setToolTip("Presets (Colourful, Ocean, Forest...) and your own colour themes: save, load, edit")
-        self.themes_btn.clicked.connect(self._open_themes)
-        row.addWidget(self.themes_btn)
-        card.add(row)
+        self.gallery = AppearanceGallery()
+        card.add(self.gallery)
         return card
-
-    @staticmethod
-    def _colour_theme_name() -> str:
-        theme_id = ui_settings.load_theme_id()
-        spec = ui_settings.find_theme(theme_id) if theme_id else None
-        return spec["name"] if spec and not spec.get("legacy") else "Standard"
 
     def _build_defaults(self):
         card = Card("Start-up defaults", "used the next time SquigMatch starts")
@@ -333,41 +306,6 @@ class SettingsWindow(QDialog):
     def _relink(self) -> None:
         """The look changed: the GitHub link takes the new theme's link colour."""
         refresh_links(self.about_link)
-
-    def _apply_saved_look(self) -> None:
-        """Switch the running app to the saved material, mode and colour theme (no restart)."""
-        style.apply_look(QApplication.instance(), ui_settings.load_style(), ui_settings.load_theme(),
-                         ui_settings.load_theme_id())
-        self.colour_theme_lbl.setText(self._colour_theme_name())
-
-    def _on_theme(self, index: int) -> None:
-        name = style.THEMES[index]
-        if name == ui_settings.load_theme():
-            return
-        ui_settings.set_setting("theme", name)
-        self._apply_saved_look()
-
-    def _on_style(self, index: int) -> None:
-        name = style.MATERIALS[index]
-        if name == ui_settings.load_style():
-            return
-        ui_settings.save_style(name)
-        self._apply_saved_look()
-
-    def _open_themes(self) -> None:
-        from .theme_editor import ThemeEditor
-        before = ui_settings.load_theme_id()
-        self._theme_applied = False
-        editor = ThemeEditor(self, before)
-        editor.chosen.connect(self._on_colour_theme)
-        editor.exec()
-        if not self._theme_applied and ui_settings.load_theme_id() != before:
-            self._apply_saved_look()          # a renamed or deleted theme that was the chosen one; Cancel changes nothing
-        self.colour_theme_lbl.setText(self._colour_theme_name())
-
-    def _on_colour_theme(self, theme_id: str) -> None:
-        self._theme_applied = True
-        self._apply_saved_look()
 
     # ------------------------------------------------------------------ defaults
     def _save_defaults(self) -> None:

@@ -96,9 +96,11 @@ class GeneratorTests(unittest.TestCase):
             themes.clean_spec({"name": "a", "seed": "#112233", "variant": "colourful"})), 3)
         self.assertEqual(themes.colourfulness(
             themes.clean_spec({"name": "a", "seed": "#112233", "variant": "mono"})), 1)
-        # a stored value is never read from a custom theme's JSON
+        # a level a custom theme was saved with (Make your own) is used when present; a bad one is ignored
         self.assertEqual(themes.colourfulness(
-            themes.clean_spec({"name": "a", "seed": "#112233", "colourfulness": 0})), 1)
+            themes.clean_spec({"name": "a", "seed": "#112233", "colourfulness": 0})), 0)
+        self.assertEqual(themes.colourfulness(
+            themes.clean_spec({"name": "a", "seed": "#112233", "colourfulness": 9})), 1)
 
     def test_family_resolution(self):
         self.assertEqual(themes.resolve_family({"mode": "system"}, "light"), "light")
@@ -130,8 +132,8 @@ class QtThemeTests(unittest.TestCase):
             problems = []
             assert us.load_custom_themes(problems) == {} and problems
             us.save_custom_themes({"Copy": {"seed": "#2E8B57", "colourfulness": 0}, "Hot": {"seed": "#2E8B57", "variant": "colourful", "colourfulness": 0}})
-            assert themes.colourfulness(us.find_theme("custom:Copy")) == 1   # a copied preset never keeps its level
-            assert themes.colourfulness(us.find_theme("custom:Hot")) == 3
+            assert themes.colourfulness(us.find_theme("custom:Copy")) == 0   # a level saved on purpose is kept
+            assert themes.colourfulness(us.find_theme("custom:Hot")) == 0
             us.save_custom_themes({"Mine": {"seed": "#336699"}})
             us.save_theme_id("custom:Mine"); assert us.load_theme_id() == "custom:Mine"
             us.save_theme_id("custom:Gone"); assert us.load_theme_id() == ""
@@ -165,39 +167,12 @@ class QtThemeTests(unittest.TestCase):
             print("OK")
         """)
 
-    def test_theme_editor_save_rename_duplicate_delete(self):
-        self._check("""
-            from squigmatch.ui.theme_editor import ThemeEditor
-            ed = ThemeEditor()
-            ids = [ed.chooser.itemData(i) for i in range(ed.chooser.count())]
-            assert ids[0] == "" and "colourful" in ids and "default" not in ids, ids
-            ed.chooser.setCurrentIndex(ids.index("ocean"))
-            assert ed.spec["seed"] == "#0B79C4" and not ed.btn_delete.isEnabled()
-            ed._set_colour("seed", "#AA3355"); ed.contrast.setCurrentIndex(2); ed.black.setChecked(True)
-            assert ed.spec["contrast"] == "high" and ed.spec["trueBlack"] is True
-            QInputDialog.getText = staticmethod(lambda *a, **k: ("Berry", True))
-            assert ed.save_as()
-            assert us.load_custom_themes()["Berry"]["seed"] == "#AA3355"
-            assert ed.selected_id() == "custom:Berry" and ed.btn_delete.isEnabled()
-            ed.duplicate(); assert "Berry copy" in us.load_custom_themes()
-            ed.chooser.setCurrentIndex([ed.chooser.itemData(i) for i in range(ed.chooser.count())].index("custom:Berry"))
-            QInputDialog.getText = staticmethod(lambda *a, **k: ("Plum", True))
-            ed.rename(); assert "Plum" in us.load_custom_themes() and "Berry" not in us.load_custom_themes()
-            got = []
-            ed.chosen.connect(got.append); ed.use()
-            assert got == ["custom:Plum"] and us.load_theme_id() == "custom:Plum"
-            ed2 = ThemeEditor(current_id="custom:Plum"); ed2.delete()
-            assert "Plum" not in us.load_custom_themes() and us.load_theme_id() == ""
-            print("OK")
-        """)
-
-    def test_settings_window_has_theme_button(self):
+    def test_settings_window_has_the_appearance_gallery(self):
         self._check("""
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            assert dlg.colour_theme_lbl.text() == "Standard" and dlg.themes_btn.text().startswith("Themes")
-            us.save_theme_id("forest")
-            assert dlg._colour_theme_name() == "Forest"
+            assert not hasattr(dlg, "themes_btn") and not hasattr(dlg, "colour_theme_lbl")
+            assert dlg.gallery.current()[2] == "default"
             dlg.close(); win.close()
             print("OK")
         """)

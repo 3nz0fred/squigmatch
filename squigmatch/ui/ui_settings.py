@@ -157,13 +157,71 @@ def save_custom_themes(custom: dict) -> bool:
     return set_setting("custom_themes", custom)
 
 
+PREVIEW_ID = "preview:make-your-own"
+_preview: dict | None = None
+
+
+def set_preview_theme(spec: dict | None) -> None:
+    """Make Make your own's unsaved theme findable as PREVIEW_ID (so style.apply_look can show it live); None clears it."""
+    global _preview
+    _preview = dict(spec) if spec else None
+
+
 def find_theme(theme_id: str) -> dict | None:
     """The spec (with 'name') of a preset id or "custom:<name>", or None."""
+    if theme_id == PREVIEW_ID:
+        return dict(_preview, name="Preview") if _preview else None
     if theme_id.startswith(CUSTOM_PREFIX):
         name = theme_id[len(CUSTOM_PREFIX):]
         spec = load_custom_themes().get(name)
         return dict(spec, name=name) if spec else None
     return next((p for p in themes.load_presets() if p["id"] == theme_id), None)
+
+
+def store_custom_theme(name: str, spec: dict) -> str:
+    """Save `spec` as the custom theme `name` (replacing one of that name); every field is kept, "colourfulness" (the
+    level Make your own chose) included. Returns "" or a plain reason it was refused."""
+    custom = load_custom_themes()
+    if name not in custom and len(custom) >= MAX_CUSTOM_THEMES:
+        return "That is the most themes SquigMatch keeps. Delete one first."
+    custom[name] = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy")}
+    return "" if save_custom_themes(custom) else "The theme could not be saved (the disk refused the write)."
+
+
+def rename_custom_theme(old: str, new: str) -> str:
+    """Rename a custom theme (and the saved choice when it was the chosen one). Returns "" or a plain reason."""
+    custom = load_custom_themes()
+    if old not in custom:
+        return "That theme no longer exists."
+    if new != old and new in custom:
+        return f'A theme called "{new}" already exists. Pick another name.'
+    custom[new] = custom.pop(old)
+    if not save_custom_themes(custom):
+        return "The theme could not be saved (the disk refused the write)."
+    if get_setting("theme_id") == CUSTOM_PREFIX + old:
+        save_theme_id(CUSTOM_PREFIX + new)
+    return ""
+
+
+def delete_custom_theme(name: str) -> bool:
+    """Delete a custom theme; when it was the chosen one the choice goes back to the standard colours."""
+    custom = load_custom_themes()
+    custom.pop(name, None)
+    if not save_custom_themes(custom):
+        return False
+    if get_setting("theme_id") == CUSTOM_PREFIX + name:
+        save_theme_id("")
+    return True
+
+
+def unique_custom_name(base: str) -> str:
+    """`base`, or `base 2`, `base 3`... the first not used by a custom theme."""
+    names = load_custom_themes()
+    name, n = base[:40], 2
+    while name in names:
+        name = f"{base[:36]} {n}"
+        n += 1
+    return name
 
 
 def load_theme_id() -> str:

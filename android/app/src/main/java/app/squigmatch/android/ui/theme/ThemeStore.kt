@@ -35,7 +35,7 @@ class ThemeStore(private val file: File) {
         val seen = HashSet<String>()
         var skipped = 0
         val themes = list.mapNotNull { item ->
-            val spec = ThemeSpecs.clean(item)?.copy(id = null, legacy = false, level = null)
+            val spec = ThemeSpecs.clean(item)?.copy(id = null, legacy = false)      // an explicitly saved level stays
             if (spec == null || !seen.add(spec.name.lowercase()) || seen.size > MAX_THEMES) { skipped++; null } else spec
         }
         return StoredThemes(themes, if (skipped > 0) "$skipped saved theme(s) could not be read and were skipped." else null)
@@ -63,13 +63,16 @@ object ThemeLibrary {
     fun nameTaken(themes: List<ThemeSpec>, name: String, except: String? = null) =
         themes.any { it.name.equals(name, ignoreCase = true) && !it.name.equals(except, ignoreCase = true) }
 
-    /** Saves [spec] under [name] (replacing a theme of that name). Null when the name is empty or the list is full. */
-    fun saveAs(themes: List<ThemeSpec>, name: String, spec: ThemeSpec): List<ThemeSpec>? {
+    /**
+     * Saves [spec] under [name] (replacing a theme of that name). Null when the name is empty or the list is full. The copy
+     * derives its colourfulness (a copy of a preset does not keep the preset's level) unless [level] (0-3) says otherwise.
+     */
+    fun saveAs(themes: List<ThemeSpec>, name: String, spec: ThemeSpec, level: Int? = null): List<ThemeSpec>? {
         val n = clean(name)
         if (n.isEmpty()) return null
         val others = themes.filterNot { it.name.equals(n, ignoreCase = true) }
         if (others.size >= ThemeStore.MAX_THEMES) return null
-        return (others + spec.copy(name = n, id = null, legacy = false, level = null)).sortedBy { it.name.lowercase() }
+        return (others + spec.copy(name = n, id = null, legacy = false, level = level?.takeIf { it in 0..3 })).sortedBy { it.name.lowercase() }
     }
 
     /** Null when [to] is empty or taken by another theme, or [from] does not exist. */

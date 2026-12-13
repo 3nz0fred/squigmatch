@@ -9,7 +9,7 @@ UI = Path(__file__).resolve().parent.parent / "squigmatch" / "ui"
 SKIP = {"style.py", "themes.py"}   # the palette itself
 ALLOW = {
     "icon.py": "the app icon's own brand colours (not part of any theme)",
-    "theme_editor.py": "SWATCHES: the seed-colour picks offered in the theme editor",
+    "appearance.py": "SEEDS: the 20 curated wheel colours offered by Make your own",
 }
 # Pure white and pure black are light and shadow shading (always with an alpha) or the "white ink on a dark
 # surface"; they are not theme colours.
