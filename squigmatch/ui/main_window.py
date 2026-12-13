@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
@@ -51,6 +51,22 @@ def destroy_windows() -> None:
     end_all_tasks()   # anything started while the windows were closing
 
 
+class _PillTabBar(QTabBar):
+    """The root tab bar. In Glass it is a frosted strip, and a strip around pills is a pill: its corner radius is half its
+    height (kept as it resizes). In Flat no rule draws it, so the radius changes nothing."""
+
+    def __init__(self):
+        super().__init__()
+        self._radius = -1
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        r = self.height() // 2
+        if r != self._radius and self.height() > 0:
+            self._radius = r
+            self.setStyleSheet(f"QTabBar#glassStrip {{ border-radius: {r}px; }}")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, progress=None):
         """`progress(step)` (optional) is told as each part of start-up begins, for the loading window."""
@@ -75,9 +91,16 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
-        self.tabs.tabBar().setObjectName("glassStrip")     # Glass: the tab bar is a frosted strip (no rule in Current)
+        self.tabs.setTabBar(_PillTabBar())
+        self.tabs.tabBar().setDrawBase(False)
+        self.tabs.tabBar().setObjectName("glassStrip")     # Glass: the tab bar is a frosted pill (no rule in Flat)
         self.tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # paint the theme's window colour
-        self.setCentralWidget(self.tabs)
+        holder = QWidget()                                # a little air above the Glass tab pill
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 3, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.tabs)
+        self.setCentralWidget(holder)
         self.workspaces: dict[str, Workspace] = {}
         progress("workspaces")
         for kind, title in ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones")):
@@ -129,8 +152,9 @@ class MainWindow(QMainWindow):
 
     def _build_corner(self):
         box = QWidget()
+        self._corner_box = box
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 8, 12, 0)
+        row.setContentsMargins(0, 5, 12, 0)
         row.setSpacing(8)
         self.update_btn = QPushButton("")
         self.update_btn.setObjectName("tinted")
@@ -148,7 +172,25 @@ class MainWindow(QMainWindow):
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.open_settings)
         row.addWidget(self.settings_btn)
-        self.tabs.setCornerWidget(box, Qt.Corner.TopRightCorner)
+        # Presets and Settings sit over the right end of the tab row instead of in a corner widget: a corner widget takes
+        # room from the tab bar's centring, which then centres on what is left, not on the window.
+        box.setParent(self.tabs)
+        box.installEventFilter(self)
+        self.tabs.installEventFilter(self)
+        self._place_corner()
+
+    def _place_corner(self):
+        box = self._corner_box
+        w = box.sizeHint().width()
+        box.setGeometry(self.tabs.width() - w, 0, w, self.tabs.tabBar().sizeHint().height())
+        box.raise_()
+        box.show()
+
+    def eventFilter(self, obj, event):
+        if (obj is getattr(self, "_corner_box", None) and event.type() == QEvent.Type.LayoutRequest) or \
+                (obj is getattr(self, "tabs", None) and event.type() in (QEvent.Type.Resize, QEvent.Type.Show)):
+            self._place_corner()
+        return super().eventFilter(obj, event)
 
     def open_settings(self):
         # profiles load into and save from a workspace: the visible one, or the last one on the EQ editor tab

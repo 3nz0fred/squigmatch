@@ -37,7 +37,7 @@ def _px(v: str) -> int:
 
 def _check_radii(test, qss: str, label: str, glass_ok: bool, glass_radius: int | None = None) -> int:
     """Every radius in `qss` is a RADIUS token, a TRACK radius on its own selector, a button pill (half a measured class
-    height, on a QPushButton selector), or (Glass only) the strip/pill 6 and the panel radius_px on their selectors."""
+    height, on a QPushButton selector), or (Glass only) the panel radius_px on a card, stat or toolbar selector."""
     n = 0
     qss = re.sub(r"/\*.*?\*/", "", qss, flags=re.S)
     for sel, body in RULE.findall(qss):
@@ -52,8 +52,7 @@ def _check_radii(test, qss: str, label: str, glass_ok: bool, glass_radius: int |
                 ok = ok or (r == style.TRACK_RADIUS[name] and any(sel.startswith(s) for s in sels))
             ok = ok or (r in PILL_RADII and "QPushButton" in sel)
             if glass_ok:
-                ok = ok or (r == 6 and (sel.startswith("#glassStrip") or sel.startswith("QLabel[glassPill")))
-                ok = ok or (r == glass_radius and sel.split(" ")[0] in ("QFrame#card", "QFrame#stat"))
+                ok = ok or (r == glass_radius and sel.split(" ")[0] in ("QFrame#card", "QFrame#stat", "QFrame#toolbar"))
             test.assertTrue(ok, f"{label}: {sel} {key}: {val}")
     return n
 
@@ -71,7 +70,7 @@ class RadiusTests(unittest.TestCase):
             self.assertGreater(_check_radii(self, style.stylesheet(style.palette(t), "glass"), f"{t}/glass", True, radius), 20)
 
     def test_current_qss_has_no_glass_radius(self):
-        """6 (Glass strip and pill) is not a Current radius, and the Current card uses the panel token."""
+        """6 (the old Glass strip and pill) is no radius any more, and the Current card uses the panel token."""
         qss = style.stylesheet(style.palette("dark"), "current")
         self.assertNotIn("border-radius: 6px", qss)
         card = next(l for l in qss.splitlines() if l.startswith("QFrame#card"))

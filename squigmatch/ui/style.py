@@ -171,6 +171,7 @@ QToolTip {{ background: {c.FILL}; color: {c.TEXT}; border: 1px solid {c.SEPARATO
 
 /* cards */
 QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}
+QFrame#toolbar {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}
 QLabel#cardTitle {{ font-family: '{FONT_DISPLAY}', '{FONT}', 'Segoe UI'; {type_css('title')} }}
 QLabel#caption {{ color: {c.TEXT_3}; {type_css('caption')} }}
 QLabel#secondary {{ color: {c.TEXT_2}; }}
@@ -191,7 +192,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
 QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 7px 12px; }}
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c.TEXT_3}; background: {c.CARD}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c.TEXT_3}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }}
 QComboBox QAbstractItemView {{ background: {c.FILL}; border: 1px solid {c.SEPARATOR}; border-radius: {RADIUS['menu']}px; padding: 4px;
@@ -242,8 +243,9 @@ QPushButton#round {{ background: {c.SECONDARY_CONTAINER}; border-radius: {BUTTON
     max-height: 34px; padding: 0; {type_css('title', 500)} }}
 QPushButton#round:hover {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
 QPushButton#round:pressed {{ background: {state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'pressed')}; }}
-QToolButton#star[on="true"] {{ color: {c.TERTIARY_TEXT}; }}
-QToolButton#mine[on="true"] {{ color: {c.ACCENT_TEXT}; }}
+QToolButton#tonalTool[on="true"] {{ background: {c.PRIMARY_CONTAINER}; color: {c.ON_PRIMARY_CONTAINER}; }}
+QToolButton#tonalTool[on="true"]:hover {{ background: {state(c.PRIMARY_CONTAINER, c.ON_PRIMARY_CONTAINER, 'hover')}; }}
+QToolButton#tonalTool[on="true"]:pressed {{ background: {state(c.PRIMARY_CONTAINER, c.ON_PRIMARY_CONTAINER, 'pressed')}; }}
 QPushButton#chip {{ background: transparent; border: 1px solid {c.OUTLINE}; border-radius: {BUTTON_HEIGHT['chip'] // 2}px; padding: 3px 11px;
     color: {c.TEXT_2}; {type_css('label')} }}
 QPushButton#chip:hover {{ background: {rgba(c.TEXT, STATE['hover'])}; }}
@@ -275,6 +277,9 @@ QTabWidget::pane {{ border: none; }}
 QTabWidget::tab-bar {{ alignment: center; }}
 QTabBar {{ background: transparent; }}
 QTabBar::tab {{ background: transparent; color: {c.TEXT_2}; padding: 6px 26px; margin: 8px 0 4px 0; border: none; border-radius: {RADIUS['input']}px; font-weight: 600; }}
+QTabWidget#root > QTabBar::tab {{ margin: 5px 0 5px 0; }}
+QTabWidget#root > QTabBar::tab:first {{ margin-left: 6px; }}
+QTabWidget#root > QTabBar::tab:last {{ margin-right: 6px; }}
 QTabBar::tab:selected {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
 QTabBar::tab:hover:!selected {{ color: {c.TEXT}; background: {rgba(c.TEXT, STATE['hover'])}; }}
 QTabBar::tab:disabled {{ color: {rgba(c.TEXT, STATE['disabled_text'])}; }}
@@ -438,6 +443,9 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
         (f"QFrame#card {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}",
          f"QFrame#card {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
          f"border-radius: {r}px; }}"),
+        (f"QFrame#toolbar {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {RADIUS['panel']}px; }}",
+         f"QFrame#toolbar {{ background: {panel}; border: 1px solid {edge}; border-top: 1px solid {top}; "
+         f"border-radius: {r}px; }}"),
         (f"QLabel#pill {{ background: {c.FILL};", f"QLabel#pill {{ background: {fill};"),
         (f"QFrame#stat {{ background: {c.FILL}; border-radius: {RADIUS['menu']}px; }}",
          f"QFrame#stat {{ background: {fill}; border: 1px solid {edge}; border-top: 1px solid {top}; "
@@ -452,8 +460,9 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     # rows of controls and labels drawn straight on the window (widgets.glass_strip, the main tab bar): frosted like a card
     strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
     pill = rgba(c.BG, glass_status_pill_alpha_for(vars(c)))
-    return (qss + f"#glassStrip {{ background: {strip}; border: 1px solid {edge}; border-radius: 6px; }}\n"
-            f'QLabel[glassPill="true"] {{ background: {pill}; border: 1px solid {edge}; border-radius: 6px; }}\n'
+    chip = RADIUS["chip"]
+    return (qss + f"#glassStrip {{ background: {strip}; border: 1px solid {edge}; border-radius: {chip}px; }}\n"
+            f'QLabel[glassPill="true"] {{ background: {pill}; border: 1px solid {edge}; border-radius: {chip}px; }}\n'
             f"#glassStrip QLabel#caption {{ color: {c.TEXT_2}; }}\n")
 
 
