@@ -97,6 +97,7 @@ FONT_STACK = f"'{FONT}', 'Segoe UI', 'Helvetica Neue', sans-serif"
 # (radius = half its fixed height, declared next to that height in its rule). TRACK_RADIUS are the thin things (a
 # progress bar, a scroll-bar handle, a check box mark) that no token fits. TYPE is (size px, weight) by the text's role.
 RADIUS = {"panel": 20, "menu": 12, "input": 12, "chip": 8}
+GAP = 12   # the space between neighbouring panels and cards, everywhere (layouts and splitter handles alike)
 TRACK_RADIUS = {"track": 2, "scrollbar": 3, "check": 4, "slider": 3, "slider_handle": 10}
 # Heights (px) of the button classes as they render, from the QSS padding and the 13 px text. Nothing fixes them in the
 # style sheet (code sizes some buttons itself); they only give each class its pill radius, half the height.

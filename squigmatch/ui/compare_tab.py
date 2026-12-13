@@ -431,7 +431,7 @@ class CompareTab(QWidget):
         left.add(bar2)
 
         right = QVBoxLayout()
-        right.setSpacing(8)
+        right.setSpacing(style.GAP)
         root.addLayout(right, stretch=1)
         right.addWidget(toolbar_frame(self._build_toolbar()))
         self.rig_lbl = label("", "warning", wrap=True)

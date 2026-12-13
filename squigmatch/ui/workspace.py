@@ -503,6 +503,7 @@ class Workspace(QWidget):
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        split.setHandleWidth(style.GAP)   # the QSS handle width is ignored by Qt; without this the cards touch
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
