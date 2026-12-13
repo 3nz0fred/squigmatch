@@ -9,6 +9,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.squigmatch.android.ui.glassLevel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -78,6 +79,32 @@ class TonalPaletteTest {
         }
         assertEquals("Graphite", presets.first { it.id == "mono" }.name)
         assertEquals("Slate", presets.first { it.id == "default" }.name)
+    }
+
+    @Test fun savedCopyOfAPresetDerivesItsLevelBeforeAndAfterAReload() {
+        val forest = ThemeSpecs.presets(SHARED.readText()).first { it.id == "forest" }
+        assertEquals(2, forest.colourfulness)
+        val saved = ThemeLibrary.saveAs(emptyList(), "Mine", forest)!!.single()
+        assertEquals(1, saved.colourfulness)
+        val reloaded = ThemeSpecs.clean(saved.toJson())!!
+        assertEquals(1, reloaded.colourfulness)
+        val colourful = ThemeSpecs.presets(SHARED.readText()).first { it.id == "sunset" }
+        assertEquals(3, ThemeLibrary.saveAs(emptyList(), "S", colourful)!!.single().colourfulness)
+    }
+
+    @Test fun storeLoadDropsAPresetLevel(@TempDir dir: File) {
+        val forest = ThemeSpecs.presets(SHARED.readText()).first { it.id == "forest" }
+        val file = File(dir, "themes.json")
+        file.writeText("""{"version":1,"themes":[{"name":"Mine","seed":"#2E8B57","colourfulness":2}]}""")
+        assertEquals(1, ThemeStore(file).load().themes.single().colourfulness)
+        assertEquals(2, forest.colourfulness)
+    }
+
+    @Test fun wallpaperColoursAlwaysUseLevelOne() {
+        val forest = ThemeSpecs.presets(SHARED.readText()).first { it.id == "forest" }
+        assertEquals(2, glassLevel(forest, dynamicInUse = false))
+        assertEquals(1, glassLevel(forest, dynamicInUse = true))
+        assertEquals(1, glassLevel(null, dynamicInUse = false))
     }
 
     @Test fun customThemesGetTheDefaultColourfulness() {

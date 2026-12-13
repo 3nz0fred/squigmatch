@@ -35,7 +35,7 @@ class ThemeStore(private val file: File) {
         val seen = HashSet<String>()
         var skipped = 0
         val themes = list.mapNotNull { item ->
-            val spec = ThemeSpecs.clean(item)?.copy(id = null, legacy = false)
+            val spec = ThemeSpecs.clean(item)?.copy(id = null, legacy = false, level = null)
             if (spec == null || !seen.add(spec.name.lowercase()) || seen.size > MAX_THEMES) { skipped++; null } else spec
         }
         return StoredThemes(themes, if (skipped > 0) "$skipped saved theme(s) could not be read and were skipped." else null)
@@ -69,7 +69,7 @@ object ThemeLibrary {
         if (n.isEmpty()) return null
         val others = themes.filterNot { it.name.equals(n, ignoreCase = true) }
         if (others.size >= ThemeStore.MAX_THEMES) return null
-        return (others + spec.copy(name = n, id = null, legacy = false)).sortedBy { it.name.lowercase() }
+        return (others + spec.copy(name = n, id = null, legacy = false, level = null)).sortedBy { it.name.lowercase() }
     }
 
     /** Null when [to] is empty or taken by another theme, or [from] does not exist. */
