@@ -6,15 +6,18 @@ to build and draw no shadow; the primary button label is checked for contrast ov
 every preset theme in every mode."""
 import os
 import re
+import textwrap
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QRect
-from PyQt6.QtGui import QColor
+from PyQt6.QtCore import QRect, QRectF, Qt
+from PyQt6.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from squigmatch.ui import style, themes, ui_settings, widgets
+from squigmatch.ui import depth, style, themes, ui_settings, widgets
+from tests.test_audio_and_ui import _run_qt_script
+from tests.test_settings_ui import HEADER
 from squigmatch.ui.widgets import Card, Switch
 
 app = QApplication.instance() or QApplication([])
@@ -109,9 +112,6 @@ class DepthLooks(unittest.TestCase):
         _look("dark")
         outer, parent, card = _stage()
         self.assertEqual(card.geometry(), QRect(40, 40, 200, 100))
-        sizes = [(c.geometry().width(), c.geometry().height()) for c in (card,)]
-        parent.removeEventFilter(widgets._shadow_host)
-        self.assertEqual(sizes, [(card.width(), card.height())])
         lay_parent = QWidget()
         lay = QVBoxLayout(lay_parent)
         a, b = Card("A"), Card("B")
@@ -151,21 +151,166 @@ class DepthLooks(unittest.TestCase):
         self.assertGreater(widgets.SHADOW_STATS["builds"], builds)
         outer.close()
 
-    def test_dragging_inside_a_card_builds_and_draws_no_shadow(self):
+    def test_a_frame_that_repaints_inside_two_cards_draws_no_shadow(self):
         _look("dark")
-        outer, parent, card = _stage((300, 200))
-        plot = QWidget(card)
-        plot.setGeometry(10, 30, 280, 160)
-        plot.show()
+        outer = QWidget()
+        outer.setObjectName("bgd")
+        outer.setStyleSheet(f"#bgd {{ background: {BG}; }}")
+        outer.resize(700, 300)
+        parent = QWidget(outer)
+        parent.resize(700, 300)
+        cards = []
+        for i in range(3):
+            c = Card("", "", parent)
+            c.setGeometry(20 + i * 225, 20, 200, 260)
+            w = QWidget(c)
+            w.setGeometry(10, 30, 180, 220)
+            cards.append((c, w))
+        outer.show()
         outer.grab()
         app.processEvents()
         before = dict(widgets.SHADOW_STATS)
-        for i in range(60):             # a ball dragged: the plot (inside the card) repaints every frame
-            plot.update(QRect(10 + i, 20 + i, 40, 40))
-            plot.repaint()
+        for i in range(60):             # a drag: the insides of every card repaint each frame (several cards at once)
+            for _c, w in cards:
+                w.update(QRect(10 + i % 100, 20 + i % 100, 40, 40))
             app.processEvents()
         self.assertEqual(widgets.SHADOW_STATS, before)
         outer.close()
+
+    # ---- the nine-slice ----
+    def test_a_resize_builds_nothing_and_holds_a_few_kib(self):
+        _look("dark")
+        outer, parent, card = _stage()
+        outer.grab()
+        builds, held = widgets.SHADOW_STATS["builds"], depth.cache_bytes()
+        for i in range(60):
+            card.resize(120 + i * 9, 70 + i * 4)
+            parent.resize(card.width() + 90, card.height() + 90)
+            outer.resize(parent.size())
+            outer.grab()
+        self.assertEqual(widgets.SHADOW_STATS["builds"], builds)
+        self.assertEqual(depth.cache_bytes(), held)
+        self.assertLess(held, 100 * 1024, held)
+
+    def test_cache_bytes_do_not_depend_on_card_size(self):
+        _look("dark")
+        sizes = []
+        for w, h in ((90, 70), (700, 400), (2400, 1500)):
+            depth._tiles.clear()
+            img = QImage(w + 60, h + 60, QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(0)
+            p = QPainter(img)
+            depth.paint_shadow(p, 30, 30, w, h, 20.0, 1.0)
+            p.end()
+            sizes.append(depth.cache_bytes())
+        self.assertEqual(len(set(sizes)), 1, sizes)
+        self.assertGreater(sizes[0], 0)
+
+    def _reference(self, w, h, radius, dpr):
+        """The old full-card-sized shadow pixmap (the layered ramp with the body cleared), for comparison."""
+        pr = depth.params()
+        m = pr.margin
+        pm = QPixmap(round((w + 2 * m) * dpr), round((h + 2 * m) * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        q = QPainter(pm)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = QRectF(m, m, w, h)
+        layers, total = 14, int(round(255 * pr.alpha))
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        q.setPen(Qt.PenStyle.NoPen)
+        for k in range(layers):
+            q.setBrush(QColor(0, 0, 0, round(total * (k + 1) / layers) - round(total * k / layers)))
+            g = -pr.blur / 2 + pr.blur * (k + 0.5) / layers
+            q.drawRoundedRect(body.translated(0, pr.offset).adjusted(-g, -g, g, g), max(0.0, radius + g), max(0.0, radius + g))
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        q.setBrush(QColor("black"))
+        q.drawRoundedRect(body, radius, radius)
+        q.end()
+        return pm
+
+    def test_nine_slice_matches_the_full_pixmap_shadow(self):
+        for mode, material in (("dark", "flat"), ("light", "flat"), ("dark", "glass")):
+            _look(mode, material)
+            pr = depth.params()
+            for (w, h) in ((200, 100), (640, 333)):
+                for dpr in (1.0, 2.0):
+                    m = pr.margin
+                    ref_pm = self._reference(w, h, pr.radius_card, dpr)
+                    imgs = []
+                    for how in ("ref", "slices"):
+                        img = QImage(round((w + 2 * m + 20) * dpr), round((h + 2 * m + 20) * dpr), QImage.Format.Format_ARGB32_Premultiplied)
+                        img.setDevicePixelRatio(dpr)
+                        img.fill(QColor(BG))
+                        p = QPainter(img)
+                        if how == "ref":
+                            p.drawPixmap(10, 10, ref_pm)
+                        else:
+                            depth.paint_shadow(p, 10 + m, 10 + m, w, h, pr.radius_card, dpr)
+                        p.end()
+                        imgs.append(img)
+                    worst = 0
+                    for y in range(imgs[0].height()):
+                        for x in range(imgs[0].width()):
+                            a, b = imgs[0].pixelColor(x, y), imgs[1].pixelColor(x, y)
+                            worst = max(worst, abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+                    self.assertLessEqual(worst, 2, (mode, material, w, h, dpr, worst))
+
+    def test_peak_shadow_alpha_is_the_design_value(self):
+        for mode in ("dark", "light"):
+            _look(mode)
+            pr = depth.params()
+            pm = self._reference(200, 100, pr.radius_card, 1.0)
+            m = pr.margin
+            img = pm.toImage()
+            # the first row below the card is (offset - 0.5) px inside the shadow's edge: the linear ramp is at
+            # alpha * (0.5 + that / blur) there, so a quantised peak (0.329 for 0.35) shows
+            a = img.pixelColor(m + 100, m + 100).alphaF()
+            self.assertAlmostEqual(a, pr.alpha * (0.5 + (pr.offset - 0.5) / pr.blur), delta=0.008, msg=mode)
+
+    # ---- real drags in the EQ editor (own process: the main window must not leak style state) ----
+    def test_real_ball_knob_and_preamp_drags_draw_no_shadow_after_the_first_frame(self):
+        r = _run_qt_script(HEADER + textwrap.dedent("""
+            from PyQt6.QtCore import Qt, QPoint
+            from PyQt6.QtTest import QTest
+            from squigmatch.ui import widgets
+            from squigmatch.manual_eq import Band, ManualEq
+            from squigmatch.ui.eq_editor import BandCard
+            win = MainWindow(); win.resize(1720, 1040); win.show()
+            def settle(n=30):
+                for _ in range(n):
+                    app.processEvents(); time.sleep(0.005)
+            settle()
+            ed = win.eq_editor
+            ed.model = ManualEq([Band("PK", 80, 3.0, 1.0), Band("PK", 250, -2.5, 1.0), Band("PK", 1000, -4.5, 1.41),
+                                 Band("PK", 3000, 5.0, 2.0), Band("PK", 6000, -3.0, 2.0), Band("PK", 10000, 2.0, 1.0)])
+            ed.refresh(); win.tabs.setCurrentIndex(3); settle(40)
+            ed.view_seg.set_current(0); ed._show_view(0); settle(30)
+            win.grab()
+            S = widgets.SHADOW_STATS
+            def run(name, step):
+                later = later_passes = 0
+                builds0 = S["builds"]
+                for i in range(60):
+                    d0, p0 = S["draws"], S["passes"]
+                    step(i); app.processEvents()
+                    if i:                       # frame 0 may repaint panels whole (the selection moves to the dragged band)
+                        later += S["draws"] - d0
+                        later_passes += S["passes"] - p0
+                print(name, "draws after frame 0:", later, "paint passes after frame 0:", later_passes, "builds", S["builds"] - builds0)
+                assert later == 0 and later_passes == 0 and S["builds"] == builds0, (name, later, later_passes)
+            run("ball", lambda i: ed.graph.band_dragged.emit(2, 800 + i * 10, -4 + 0.05 * i))
+            knob = win.findChildren(BandCard)[0].gain_knob
+            c = QPoint(knob.width() // 2, knob.height() // 2)
+            QTest.mousePress(knob, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, c)
+            run("knob", lambda i: QTest.mouseMove(knob, QPoint(c.x(), c.y() - i)))
+            QTest.mouseRelease(knob, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(c.x(), c.y() - 60))
+            sl = ed.preamp_slider
+            run("preamp", lambda i: sl.setValue(sl.minimum() + i * 5))
+            print("OK")
+        """))
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
 
     # ---- edge-light ----
     def test_edge_light_is_a_top_inner_line(self):
@@ -223,7 +368,7 @@ class DepthLooks(unittest.TestCase):
                     if not stops:
                         reduced.append((preset or "default", mode, sel.split(",")[0] + " (no sheen)"))
         self.assertGreater(count, 100)
-        print("sheen reduced or dropped:", len(reduced), reduced[:12])
+        self.assertEqual([r for r in reduced if "(no sheen)" in r[2]], [], "the sheen must never be dropped")
 
     # ---- sunk inputs ----
     def test_inputs_have_a_darker_top_edge(self):

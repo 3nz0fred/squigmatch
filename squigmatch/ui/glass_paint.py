@@ -214,9 +214,10 @@ def uninstall_app_backdrops(app) -> None:
         app._squigmatch_backdrops = None
 
 
-def paint_frosted(p: QPainter, rect: QRectF, colours: dict, values: dict, radius: float | None = None) -> None:
+def paint_frosted(p: QPainter, rect: QRectF, colours: dict, values: dict, radius: float | None = None,
+                  edge_light: bool = False) -> None:
     """A frosted panel for custom painters: translucent fill, glass edge and a brighter top highlight.
-    `colours` needs CARD and INK (as in the palette)."""
+    `colours` needs CARD and INK (as in the palette). `edge_light` adds depth.py's top edge-light (panels, not chips)."""
     r = float(values["radius_px"] if radius is None else radius)
     a = style.glass_panel_alpha()
     light = style.THEME == "light"
@@ -243,6 +244,9 @@ def paint_frosted(p: QPainter, rect: QRectF, colours: dict, values: dict, radius
     g.setColorAt(1.0, clear)
     p.setPen(QPen(QBrush(g), 1.0))
     p.drawRoundedRect(body, r, r)
+    if edge_light:                  # a panel (not a small chip): the shared 1 px top inner line
+        from . import depth
+        depth.paint_edge_light(p, rect.width(), r, rect.left(), rect.top())
     p.restore()
 
 
