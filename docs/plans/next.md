@@ -42,6 +42,8 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
 - Android tests: Gradle's build cache replays old results (Python files aren't inputs) — run
   `--no-build-cache cleanTestDebugUnitTest testDebugUnitTest` and check XML timestamps. CI never runs the Kotlin tests.
 - Left for later: a keyboard focus ring on the tab bar (QSS works, but the tab bar takes focus at launch).
+- Saved for later (user, 2026-12-13): run the Android Kotlin unit tests in CI (`tests.yml`, uncached Gradle) — the
+  Android half of the parity checks only runs locally today.
 
 ### 0. Glass style (2026-12-09..12): built on beta, not pushed
 - Spec `docs/superpowers/specs/2026-12-09-glass-style-design.md`, plan `docs/superpowers/plans/2026-12-09-glass-style.md`;
