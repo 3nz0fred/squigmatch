@@ -159,7 +159,7 @@ class ContrastTests(_RestoreTheme):
         self.assertNotEqual(pal["GLASS_SECONDARY"], base["GLASS_SECONDARY"])
         self.assertNotEqual(pal["GLASS_TERTIARY"], base["GLASS_TERTIARY"])
 
-    def test_default_themes_keep_a_strong_blob_field(self):
+    def test_default_dark_blob_field_is_the_level_one_cap(self):
         style.set_theme("dark")
         self.assertEqual(style.backdrop_peak_alpha(), 0.32)   # the built-in dark is colourfulness 1: the wash cap 0.32 (it read 0.45 uncapped)
 

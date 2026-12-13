@@ -129,6 +129,9 @@ class QtThemeTests(unittest.TestCase):
             us.set_setting("custom_themes", ["not", "a", "dict"])
             problems = []
             assert us.load_custom_themes(problems) == {} and problems
+            us.save_custom_themes({"Copy": {"seed": "#2E8B57", "colourfulness": 0}, "Hot": {"seed": "#2E8B57", "variant": "colourful", "colourfulness": 0}})
+            assert themes.colourfulness(us.find_theme("custom:Copy")) == 1   # a copied preset never keeps its level
+            assert themes.colourfulness(us.find_theme("custom:Hot")) == 3
             us.save_custom_themes({"Mine": {"seed": "#336699"}})
             us.save_theme_id("custom:Mine"); assert us.load_theme_id() == "custom:Mine"
             us.save_theme_id("custom:Gone"); assert us.load_theme_id() == ""

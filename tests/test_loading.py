@@ -72,6 +72,11 @@ class LoadingWindowTests(unittest.TestCase):
             from squigmatch.ui import style
             save({"theme": "dark", "theme_id": "ocean", "style": "glass"})
             w = build()
+            assert loading.peek_colour_theme()[2] == 1 and w._level == 1
+            save({"theme": "dark", "theme_id": "mono", "style": "glass"})
+            assert loading.peek_colour_theme()[2] == 0 and build()._level == 0, "the loader uses the saved theme's level"
+            save({"theme": "dark", "theme_id": "ocean", "style": "glass"})
+            w = build()
             want = themes.to_windows_palette(ocean, themes.resolve_family(ocean, "dark"), style.PALETTES["dark"])["ACCENT"]
             assert blob(w) == want != style.PALETTES["dark"]["ACCENT"], (blob(w), want)
             dp = themes.to_windows_palette(ocean, "dark")

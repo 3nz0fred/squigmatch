@@ -330,7 +330,7 @@ class ThemeEditor(QDialog):
         if name not in custom and len(custom) >= ui_settings.MAX_CUSTOM_THEMES:
             QMessageBox.information(self, "Colour themes", "That is the most themes SquigMatch keeps. Delete one first.")
             return False
-        custom[name] = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy")}
+        custom[name] = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy", "colourfulness")}
         if not ui_settings.save_custom_themes(custom):
             QMessageBox.warning(self, "Colour themes", "The theme could not be saved (the disk refused the write).")
             return False

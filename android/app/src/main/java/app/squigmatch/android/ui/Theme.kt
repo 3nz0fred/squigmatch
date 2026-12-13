@@ -111,9 +111,12 @@ fun SquigMatchTheme(
         else -> schemeFor(spec, dark, black)
     }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
-        CompositionLocalProvider(LocalStyle provides StyleState(style, glass, dark, spec?.colourfulness ?: 1), content = content)
+        CompositionLocalProvider(LocalStyle provides StyleState(style, glass, dark, glassLevel(spec, wallpaper != null)), content = content)
     }
 }
+
+/** The colourfulness that caps the Glass wash: 1 for the wallpaper (dynamic) colours, else the theme's own (1 without one). */
+fun glassLevel(spec: ThemeSpec?, dynamicInUse: Boolean): Int = if (dynamicInUse) 1 else spec?.colourfulness ?: 1
 
 /** Near-black surfaces for OLED screens. The accent colours are unchanged. */
 internal fun ColorScheme.blackened(): ColorScheme = copy(

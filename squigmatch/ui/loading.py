@@ -87,8 +87,8 @@ def peek_theme() -> str | None:
     return theme if isinstance(theme, str) else None
 
 
-def peek_colour_theme() -> tuple[str, dict] | None:
-    """The saved colour theme ("theme_id" in ui.json) as (family, Windows palette), built the way
+def peek_colour_theme() -> tuple[str, dict, int] | None:
+    """The saved colour theme ("theme_id" in ui.json) as (family, Windows palette, colourfulness), built the way
     ui_settings.active_theme() builds it but from the raw files: themes.py and style.py are Qt-free and light,
     whereas ui_settings would load squig and scipy. None when there is no colour theme (none chosen, the legacy
     Default, an unknown id) or anything cannot be read: the loader then uses the plain family palette."""
@@ -113,7 +113,7 @@ def peek_colour_theme() -> tuple[str, dict] | None:
         if spec is None or spec.get("legacy"):
             return None
         drawn = themes.resolve_family(spec, family)
-        return drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn])
+        return drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]), themes.colourfulness(spec)
     except Exception:  # noqa: BLE001 - the loader must never fail on a damaged settings file
         return None
 
@@ -285,7 +285,7 @@ class LoadingWindow(QWidget):
     (the big imports) goes through run(fn), which runs it on a worker thread while the window keeps animating."""
 
     def __init__(self, version: str, theme: str | None = None, style_name: str = "current",
-                 colour_theme: tuple[str, dict] | None = None):
+                 colour_theme: tuple[str, dict, int] | None = None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.SplashScreen)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -296,6 +296,7 @@ class LoadingWindow(QWidget):
         # Glass is decided here, once, from the peeked style and theme; the window never asks the style module later
         self._glass_values = None
         self._palette = None
+        self._level = colour_theme[2] if colour_theme and len(colour_theme) > 2 else 1   # colourfulness: caps the wash
         if style_name == "glass":
             from . import glass_spec, style
             self._glass_values = glass_spec.glass_values()
@@ -414,7 +415,7 @@ class LoadingWindow(QWidget):
         values, pal = self._glass_values, self._palette
         bd = values["backdrop"]
         # the same peak the window's backdrop uses for this palette, scaled to the loader card (the middle stop)
-        tint_alpha = style.backdrop_peak_alpha_for(pal) * float(bd["stops"][1]) / float(bd["stops"][0])
+        tint_alpha = style.backdrop_peak_alpha_for(pal, self._level) * float(bd["stops"][1]) / float(bd["stops"][0])
         body = QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1)
         r = float(values["radius_px"])
         clip = QPainterPath()
