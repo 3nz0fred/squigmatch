@@ -111,7 +111,7 @@ fun SquigMatchTheme(
         else -> schemeFor(spec, dark, black)
     }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
-        CompositionLocalProvider(LocalStyle provides StyleState(style, glass, dark), content = content)
+        CompositionLocalProvider(LocalStyle provides StyleState(style, glass, dark, spec?.colourfulness ?: 1), content = content)
     }
 }
 

@@ -4,7 +4,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -134,7 +136,10 @@ class StyleSpecTest {
             val start = if (dark) v.panelAlphaDark else v.panelAlphaLight
             val bg = c("bg"); val card = c("card")
             val blobs = listOf(c("glass_primary"), c("glass_secondary"), c("glass_tertiary"))
-            val peak = backdropPeakAlpha(listOf(c("text")), blobs, bg, v.backdrop.stops[0])
+            val level = o["colourfulness"]!!.jsonPrimitive.int
+            val caps = o["wash_cap"]!!.jsonArray.map { it.jsonPrimitive.double }
+            assertEquals(v.backdrop.washCap, caps, "$name wash cap")
+            val peak = backdropPeakAlpha(listOf(c("text")), blobs, bg, v.backdrop.peakStart(level))
             val backs = blobs.map { composite(it, peak, bg) } + bg
             assertEquals(num(o, "peak_alpha"), peak, "$name peak")
             assertEquals(num(o, "panel_alpha"), safePanelAlpha(c("text"), card, backs, start), "$name panel")

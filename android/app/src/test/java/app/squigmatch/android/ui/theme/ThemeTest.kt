@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,6 +65,26 @@ class TonalPaletteTest {
             val expected = o["roles"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
             assertEquals(expected, roles, "spec ${spec.seed} ${spec.variant}")
         }
+    }
+
+    @Test fun presetsCarryTheSharedColourfulnessAndNames() {
+        val raw = Json.parseToJsonElement(SHARED.readText()).jsonObject["presets"]!!.jsonArray
+        val presets = ThemeSpecs.presets(SHARED.readText())
+        assertEquals(raw.map { it.jsonObject["id"]!!.jsonPrimitive.content }, presets.map { it.id })
+        assertEquals(listOf(0, 0, 1, 1, 2, 3, 3), presets.map { it.colourfulness })
+        for ((r, p) in raw.zip(presets)) {
+            assertEquals(r.jsonObject["colourfulness"]!!.jsonPrimitive.int, p.colourfulness, p.id)
+            assertEquals(r.jsonObject["name"]!!.jsonPrimitive.content, p.name, p.id)
+        }
+        assertEquals("Graphite", presets.first { it.id == "mono" }.name)
+        assertEquals("Slate", presets.first { it.id == "default" }.name)
+    }
+
+    @Test fun customThemesGetTheDefaultColourfulness() {
+        val j = Json
+        assertEquals(1, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233"}"""))!!.colourfulness)
+        assertEquals(3, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","variant":"colourful"}"""))!!.colourfulness)
+        assertEquals(1, ThemeSpecs.clean(j.parseToJsonElement("""{"name":"a","seed":"#112233","colourfulness":0}"""))!!.colourfulness)
     }
 
     @Test fun everyPresetKeepsTextReadable() {

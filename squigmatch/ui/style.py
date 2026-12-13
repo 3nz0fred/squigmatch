@@ -31,12 +31,19 @@ PALETTES = {f: themes.roles_to_palette(themes.default_roles(f), f, themes.defaul
 _GENERATED: dict = {}
 
 
-def register_theme(theme_id: str, family: str, colours: dict) -> None:
+def register_theme(theme_id: str, family: str, colours: dict, colourfulness: int = 1) -> None:
     """Add a generated theme. `family` ("dark", "black" or "light") is the base it is drawn in: code that only needs
-    to know dark from light reads THEME, which is the family."""
+    to know dark from light reads THEME, which is the family. `colourfulness` (0-3) caps its Glass wash."""
     if family not in PALETTES:
         raise ValueError(f"unknown base theme {family!r}")
-    _GENERATED[theme_id] = (family, dict(PALETTES[family], **colours))
+    _GENERATED[theme_id] = (family, dict(PALETTES[family], **colours), int(colourfulness))
+
+
+def colourfulness_of(theme_id: str | None = None) -> int:
+    """The colourfulness (0-3) of a theme id (the active theme by default). The built-in Dark / True black / Light take
+    the default preset's level, 1."""
+    entry = _GENERATED.get(THEME_ID if theme_id is None else theme_id)
+    return entry[2] if entry else 1
 
 
 def palette(name: str) -> dict:
@@ -330,16 +337,20 @@ def glass_blob_colours(p: dict | None = None) -> list[str]:
     return [p[glass_spec.blob_colour_key(b[0])] for b in _glass_values()["backdrop"]["blobs"]]
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=256)
 def _peak_cached(text: str, blobs: tuple, bg: str, start: float) -> float:
     from . import glass_spec
     return glass_spec.backdrop_peak_alpha([text], list(blobs), bg, start=start)
 
 
-def backdrop_peak_alpha_for(p: dict) -> float:
+def backdrop_peak_alpha_for(p: dict, level: int | None = None) -> float:
     """The strongest the blobs may be painted so body text (TEXT) keeps 4.5:1 over every blob; it starts at the first
-    backdrop stop in styles.json. Other text on the window sits on frosted strips (#glassStrip), not on the blobs."""
-    return _peak_cached(p["TEXT"], tuple(glass_blob_colours(p)), p["BG"], float(_glass_values()["backdrop"]["stops"][0]))
+    backdrop stop in styles.json, capped by wash_cap for the theme's colourfulness `level` (the active theme's by
+    default). Other text on the window sits on frosted strips (#glassStrip), not on the blobs."""
+    from . import glass_spec
+    level = colourfulness_of() if level is None else level
+    start = glass_spec.wash_start(_glass_values()["backdrop"], level)
+    return _peak_cached(p["TEXT"], tuple(glass_blob_colours(p)), p["BG"], start)
 
 
 def backdrop_peak_alpha() -> float:
@@ -347,16 +358,16 @@ def backdrop_peak_alpha() -> float:
     return backdrop_peak_alpha_for(palette(THEME_ID))
 
 
-def glass_backdrop_colours(p: dict | None = None) -> list[str]:
+def glass_backdrop_colours(p: dict | None = None, level: int | None = None) -> list[str]:
     """The colours text on a frosted panel can sit over: each blob as painted at its peak over the window colour,
     and the plain window colour."""
     from . import glass_spec
     p = p or palette(THEME_ID)
-    peak = backdrop_peak_alpha_for(p)
+    peak = backdrop_peak_alpha_for(p, level)
     return [glass_spec.composite(b, peak, p["BG"]) for b in glass_blob_colours(p)] + [p["BG"]]
 
 
-def glass_panel_alpha_for(p: dict, light: bool | None = None) -> float:
+def glass_panel_alpha_for(p: dict, light: bool | None = None, level: int | None = None) -> float:
     """The panel alpha for palette `p`: the family's start value, raised until the text reads on every backdrop colour
     as painted. Light vs dark is the theme's own family (never computed from the colours); `light` overrides the
     active theme's family."""
@@ -365,10 +376,10 @@ def glass_panel_alpha_for(p: dict, light: bool | None = None) -> float:
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p), start)
+    return glass_spec.safe_panel_alpha(p["TEXT"], p["CARD"], glass_backdrop_colours(p, level), start)
 
 
-def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
+def glass_strip_alpha_for(p: dict, light: bool | None = None, level: int | None = None) -> float:
     """The alpha of the frosted strips (rows of text on the window) for palette `p`: like the panel alpha but for every
     colour the strips carry (TEXT, TEXT_2, ACCENT, ACCENT_TEXT; the caption is drawn in TEXT_2 on a strip), each
     skipped if it already fails 4.5:1 on the plain window colour."""
@@ -378,10 +389,10 @@ def glass_strip_alpha_for(p: dict, light: bool | None = None) -> float:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
     return glass_spec.strip_alpha([p["TEXT"], p["TEXT_2"], p["ACCENT"], p["ACCENT_TEXT"]], p["CARD"],
-                                  glass_backdrop_colours(p), p["BG"], start)
+                                  glass_backdrop_colours(p, level), p["BG"], start)
 
 
-def glass_status_pill_alpha_for(p: dict, light: bool | None = None) -> float:
+def glass_status_pill_alpha_for(p: dict, light: bool | None = None, level: int | None = None) -> float:
     """The alpha of the BG-coloured pill behind a status label on a strip (the rig warning: TERTIARY, or ERROR when it is
     an error): each colour reads min(4.5, its contrast on the plain window) over every painted blob, so it is never
     worse than in Current; the cap is 1.00 (the plain window colour)."""
@@ -390,7 +401,7 @@ def glass_status_pill_alpha_for(p: dict, light: bool | None = None) -> float:
     if light is None:
         light = THEME == "light"
     start = glass["panel_alpha_light" if light else "panel_alpha_dark"]
-    return glass_spec.status_pill_alpha([p["TERTIARY"], p["ERROR"]], p["BG"], glass_backdrop_colours(p), start)
+    return glass_spec.status_pill_alpha([p["TERTIARY"], p["ERROR"]], p["BG"], glass_backdrop_colours(p, level), start)
 
 
 def glass_status_pill_alpha() -> float:

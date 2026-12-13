@@ -54,7 +54,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlin.math.max
 
 /** The chosen style and, for Glass, the shared values. [dark] is the resolved theme family (never computed from colours). */
-data class StyleState(val name: String, val glass: GlassValues?, val dark: Boolean = false)
+data class StyleState(val name: String, val glass: GlassValues?, val dark: Boolean = false, val colourfulness: Int = 1)
 
 val StyleState.isGlass: Boolean get() = name == StyleSpecs.GLASS && glass != null
 
@@ -83,10 +83,13 @@ private fun ColorScheme.roleColour(role: String): Color = when (role) {
     else -> primary
 }
 
-/** The backdrop's peak blob alpha for [scheme]: the strongest at which the text stays readable over every blob. */
-fun glassBackdropPeak(scheme: ColorScheme, v: GlassValues): Double = backdropPeakAlpha(
+/**
+ * The backdrop's peak blob alpha for [scheme]: the strongest at which the text stays readable over every blob, searched
+ * down from the first stop capped by the wash cap of the theme's colourfulness [level].
+ */
+fun glassBackdropPeak(scheme: ColorScheme, v: GlassValues, level: Int = 1): Double = backdropPeakAlpha(
     listOf(scheme.onSurface.toArgb()), v.backdrop.blobs.map { scheme.roleColour(it.role).toArgb() },
-    scheme.background.toArgb(), start = v.backdrop.stops[0], floor = 0.10,
+    scheme.background.toArgb(), start = v.backdrop.peakStart(level), floor = 0.10,
 )
 
 /** What the window looks like behind a panel: every blob at [peak] over the window colour, and the bare window colour. */
@@ -96,9 +99,9 @@ fun glassBackdrops(scheme: ColorScheme, v: GlassValues, peak: Double): List<Int>
 }
 
 /** The panel's fill alpha for [scheme], raised until the text is readable over every backdrop colour (cap 0.85). */
-fun glassPanelAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double = safePanelAlpha(
+fun glassPanelAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = safePanelAlpha(
     scheme.onSurface.toArgb(), scheme.surfaceContainerLow.toArgb(),
-    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
+    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
 /** A screen or bar container: transparent in Glass (the backdrop shows through), [normal] otherwise. */
@@ -108,7 +111,7 @@ fun containerFor(style: StyleState, normal: Color): Color = if (style.isGlass) C
 fun tintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color {
     val v = style.glass
     if (!style.isGlass || v == null) return normal
-    return scheme.surfaceContainerLow.copy(alpha = glassPanelAlpha(scheme, style.dark, v).toFloat())
+    return scheme.surfaceContainerLow.copy(alpha = glassPanelAlpha(scheme, style.dark, v, style.colourfulness).toFloat())
 }
 
 /**
@@ -193,9 +196,9 @@ fun GlassClickSurface(
 }
 
 /** The alpha of a frosted strip (a row of text on the window): every colour a strip carries must read over every blob. */
-fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double = stripAlpha(
+fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = stripAlpha(
     listOf(scheme.onSurface, scheme.onSurfaceVariant, scheme.primary).map { it.toArgb() },
-    scheme.surfaceContainerLow.toArgb(), glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), scheme.background.toArgb(),
+    scheme.surfaceContainerLow.toArgb(), glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), scheme.background.toArgb(),
     if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
@@ -211,16 +214,17 @@ fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     if (!style.isGlass || v == null) { content(); return }
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
-    val alpha = remember(scheme, dark) { glassStripAlpha(scheme, dark, v).toFloat() }
+    val level = style.colourfulness
+    val alpha = remember(scheme, dark, level) { glassStripAlpha(scheme, dark, v, level).toFloat() }
     Box(modifier.outsetFill(scheme.surfaceContainerLow.copy(alpha = alpha))) {
         content()
     }
 }
 
 /** The alpha of the window-coloured pill behind a status label: each colour reads at least min(4.5, its contrast on the plain window) over every blob. */
-fun glassStatusPillAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues): Double = statusPillAlpha(
+fun glassStatusPillAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: Int = 1): Double = statusPillAlpha(
     listOf(scheme.error, scheme.tertiary).map { it.toArgb() }, scheme.background.toArgb(),
-    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
+    glassBackdrops(scheme, v, glassBackdropPeak(scheme, v, level)), if (dark) v.panelAlphaDark else v.panelAlphaLight,
 )
 
 /**
@@ -234,7 +238,8 @@ fun GlassStatusPill(modifier: Modifier = Modifier, content: @Composable () -> Un
     if (!style.isGlass || v == null) { content(); return }
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
-    val alpha = remember(scheme, dark) { glassStatusPillAlpha(scheme, dark, v).toFloat() }
+    val level = style.colourfulness
+    val alpha = remember(scheme, dark, level) { glassStatusPillAlpha(scheme, dark, v, level).toFloat() }
     Box(modifier.outsetFill(scheme.background.copy(alpha = alpha))) {
         content()
     }
@@ -263,7 +268,8 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit
     if (!style.isGlass || v == null) { content(); return }
     val scheme = MaterialTheme.colorScheme
     val hazeState = remember { HazeState() }
-    val peak = remember(scheme) { glassBackdropPeak(scheme, v).toFloat() }
+    val level = style.colourfulness
+    val peak = remember(scheme, level) { glassBackdropPeak(scheme, v, level).toFloat() }
     Box(modifier) {
         Box(
             Modifier.matchParentSize().hazeSource(hazeState).background(scheme.background).drawBehind {
@@ -316,7 +322,8 @@ fun GlassSurface(
     }
     val scheme = MaterialTheme.colorScheme
     val dark = style.dark
-    val alpha = remember(scheme, dark) { glassPanelAlpha(scheme, dark, v).toFloat() }
+    val level = style.colourfulness
+    val alpha = remember(scheme, dark, level) { glassPanelAlpha(scheme, dark, v, level).toFloat() }
     val tint = scheme.surfaceContainerLow.copy(alpha = alpha)
     val hazeState = LocalHaze.current
     val panelShape = shape ?: RoundedCornerShape(v.radiusPx.dp)

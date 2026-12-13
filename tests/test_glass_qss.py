@@ -97,7 +97,8 @@ class ContrastTests(_RestoreTheme):
     def _register(self, case):
         if len(case) == 4:
             label, tid, family, spec = case
-            style.register_theme(tid, family, themes.to_windows_palette(spec, family, style.PALETTES[family]))
+            style.register_theme(tid, family, themes.to_windows_palette(spec, family, style.PALETTES[family]),
+                                 themes.colourfulness(spec))
         else:
             label, tid, family = case
         style.set_theme(tid)
@@ -160,7 +161,7 @@ class ContrastTests(_RestoreTheme):
 
     def test_default_themes_keep_a_strong_blob_field(self):
         style.set_theme("dark")
-        self.assertGreaterEqual(style.backdrop_peak_alpha(), 0.45)   # Android's pastel blobs: 0.45, was 0.50 on the iOS ones
+        self.assertEqual(style.backdrop_peak_alpha(), 0.32)   # the built-in dark is colourfulness 1: the wash cap 0.32 (it read 0.45 uncapped)
 
     def test_glass_strip_rule_is_a_frosted_panel_and_absent_in_current(self):
         for t in style.THEMES:
@@ -227,7 +228,7 @@ class ContrastTests(_RestoreTheme):
         style.set_theme("dark")
         p = style.palette("dark")
         a = style.glass_status_pill_alpha()
-        self.assertEqual(a, 0.24)                      # the first step at which ERROR reads its plain-window contrast over every blob
+        self.assertEqual(a, 0.14)                      # the family start: ERROR reads its plain-window contrast over the capped (0.32) blobs already
         own = glass_spec.contrast_ratio(p["ERROR"], p["BG"])
         for b in style.glass_backdrop_colours():
             self.assertGreaterEqual(round(glass_spec.contrast_ratio(p["ERROR"], glass_spec.composite(p["BG"], a, b)), 2),

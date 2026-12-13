@@ -52,11 +52,12 @@ class GlassLogicTest {
 
     private fun check(label: String, spec: ThemeSpec?, dark: Boolean, black: Boolean, v: GlassValues) {
         val scheme = schemeFor(spec, dark, black)
-        val alpha = glassPanelAlpha(scheme, dark, v)
+        val level = spec?.colourfulness ?: 1
+        val alpha = glassPanelAlpha(scheme, dark, v, level)
         val text = scheme.onSurface.toArgb()
         val panel = scheme.surfaceContainerLow.toArgb()
         val bg = scheme.background.toArgb()
-        val peak = glassBackdropPeak(scheme, v)
+        val peak = glassBackdropPeak(scheme, v, level)
         val backs = glassBackdrops(scheme, v, peak)
         assertTrue(backs.isNotEmpty())
         if (alpha == GLASS_MAX_ALPHA) return

@@ -53,6 +53,7 @@ def _valid_backdrop(b) -> bool:
             and all(isinstance(x, list) and len(x) == 4 and isinstance(x[0], str) and all(_num(n) for n in x[1:])
                     for x in blobs)
             and isinstance(stops, list) and len(stops) == 3 and all(_num(n) for n in stops)
+            and isinstance(b.get("wash_cap"), list) and len(b["wash_cap"]) == 4 and all(_num(n) for n in b["wash_cap"])
             and isinstance(b.get("radius_basis"), str) and _num(b.get("blur_factor")))
 
 
@@ -98,6 +99,12 @@ def composite(top_hex: str, alpha: float, under_hex: str) -> str:
     """`top` at `alpha` over opaque `under`, as #RRGGBB."""
     t, u = _rgb(top_hex), _rgb(under_hex)
     return "#" + "".join(f"{round((a * alpha + b * (1 - alpha)) * 255):02X}" for a, b in zip(t, u))
+
+
+def wash_start(backdrop: dict, level: int) -> float:
+    """Where the backdrop peak search starts for colourfulness `level` (0-3): the first stop, capped by wash_cap[level]."""
+    caps = backdrop["wash_cap"]
+    return min(float(backdrop["stops"][0]), float(caps[max(0, min(len(caps) - 1, int(level)))]))
 
 
 def backdrop_peak_alpha(text_hexes: list[str], blob_hexes: list[str], bg_hex: str, start: float = 0.55,

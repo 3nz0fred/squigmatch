@@ -184,7 +184,8 @@ def active_theme() -> str:
         return family
     drawn = themes.resolve_family(spec, family)
     theme_id = f"{load_theme_id()}@{drawn}"
-    style.register_theme(theme_id, drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]))
+    style.register_theme(theme_id, drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]),
+                         themes.colourfulness(spec))
     return theme_id
 
 
