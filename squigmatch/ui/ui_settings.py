@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from .. import squig
-from . import glass_spec, style, themes
+from . import style, themes
 
 GRAPH_KEYS = ("target", "source", "post", "eq", "error")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

@@ -1,7 +1,7 @@
 """The Settings window: appearance, start-up defaults, profiles, and about & updates.
 
-Opened from the gear button in the main window. Everything is saved to ui.json as it changes. Themes and
-start-up defaults are read at start-up, so changing them asks for (or waits for) a restart.
+Opened from the gear button in the main window. Everything is saved to ui.json as it changes. The look (mode,
+material, colour theme) applies at once; the start-up defaults are used the next time SquigMatch starts.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 import sys
 import webbrowser
 
-from PyQt6.QtCore import QProcess, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMessageBox,
     QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
@@ -20,7 +20,7 @@ from ..hwpeq import catalogue
 from . import glass_spec, style, ui_settings
 from .rig_converter import ConverterCard
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, Switch, label, separator
+from .widgets import Card, Segmented, Switch, label, refresh_links, separator
 from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, write_assignments
 
 CHANNEL_LABELS = ("Stable", "Beta")
@@ -38,16 +38,6 @@ def devices_line(status: dict) -> str:
     if status.get("error"):
         text += f". {status['error']}"
     return text
-
-
-def restart_app(main_window=None) -> None:
-    """Start this same SquigMatch again, then close this copy (used after a theme change)."""
-    program, args = updates.relaunch_command()
-    os.environ.update(updates.independent_env())  # startDetached passes this process's environment on
-    QProcess.startDetached(program, args)
-    if main_window is not None:
-        main_window.close()
-    QApplication.quit()
 
 
 class SettingsWindow(QDialog):
@@ -287,6 +277,8 @@ class SettingsWindow(QDialog):
         head.addStretch(1)
         link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption")
         link.setOpenExternalLinks(True)
+        self.about_link = link
+        style.on_look(self, self._relink)
         head.addWidget(link)
         card.add(head)
         card.add(separator())
@@ -338,15 +330,9 @@ class SettingsWindow(QDialog):
         return card
 
     # ------------------------------------------------------------------ appearance
-    def _ask_restart(self, what: str, title: str = "Theme saved") -> None:
-        box = QMessageBox(self)
-        box.setWindowTitle(title)
-        box.setText(f"{what} shows when SquigMatch restarts.")
-        now = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is now:
-            restart_app(self.parent())
+    def _relink(self) -> None:
+        """The look changed: the GitHub link takes the new theme's link colour."""
+        refresh_links(self.about_link)
 
     def _apply_saved_look(self) -> None:
         """Switch the running app to the saved material, mode and colour theme (no restart)."""
@@ -371,12 +357,16 @@ class SettingsWindow(QDialog):
     def _open_themes(self) -> None:
         from .theme_editor import ThemeEditor
         before = ui_settings.load_theme_id()
+        self._theme_applied = False
         editor = ThemeEditor(self, before)
         editor.chosen.connect(self._on_colour_theme)
         editor.exec()
-        self._apply_saved_look()              # also covers a renamed or deleted theme that was the chosen one
+        if not self._theme_applied and ui_settings.load_theme_id() != before:
+            self._apply_saved_look()          # a renamed or deleted theme that was the chosen one; Cancel changes nothing
+        self.colour_theme_lbl.setText(self._colour_theme_name())
 
     def _on_colour_theme(self, theme_id: str) -> None:
+        self._theme_applied = True
         self._apply_saved_look()
 
     # ------------------------------------------------------------------ defaults

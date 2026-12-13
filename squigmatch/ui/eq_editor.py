@@ -659,7 +659,7 @@ class Knob(QWidget):
         it (alpha 0.10 and 0.22, or 0.20 and 0.40 while turning), then the pointer with its shadow, the lit dot at the
         tip and a small cap. The arc is the band colour, never the accent."""
         dpr = self.devicePixelRatioF()
-        key = (self.width(), style.THEME_ID, dpr)
+        key = (self.width(), style.THEME_ID, style.LOOK_SERIAL, dpr)
         if key != self._static_key:
             self._static = self._build_static(dpr)
             self._static_key = key

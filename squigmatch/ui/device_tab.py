@@ -543,6 +543,10 @@ class DeviceTab(QWidget):
         row.setSpacing(10)
         self.device_combo = QComboBox()
         self.device_combo.setMinimumWidth(230)
+        # a width that does not depend on which devices were listed when the tab was first shown (the default policy
+        # measures the entries once, then again whenever the style sheet is applied: a look change widened it)
+        self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.setMinimumContentsLength(20)
         self.device_combo.setMinimumHeight(24)
         self.device_combo.currentIndexChanged.connect(self._select)
         self.conn_lbl = label("", "connPill")

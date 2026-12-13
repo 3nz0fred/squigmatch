@@ -110,19 +110,6 @@ class SettingsUiTests(unittest.TestCase):
             print("OK")
         """)
 
-    def test_restart_prompt_titles(self):
-        self._check("""
-            from PyQt6.QtWidgets import QMessageBox
-            seen = []
-            QMessageBox.exec = lambda self: seen.append((self.windowTitle(), self.text())) or 0
-            win = MainWindow()
-            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            dlg._ask_restart("The Dark theme")
-            assert seen == [("Theme saved", "The Dark theme shows when SquigMatch restarts.")], seen
-            dlg.close(); win.close()
-            print("OK")
-        """)
-
     def test_glass_segment_disabled_without_styles_json(self):
         self._check("""
             from squigmatch.ui import glass_spec

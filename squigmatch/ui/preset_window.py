@@ -22,7 +22,7 @@ from ..presets import Preset
 from . import style
 from .eq_editor import EqGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, button, label, repolish
+from .widgets import Card, Segmented, StatTile, button, label, refresh_links, repolish
 
 ROLE_FIELDS = Qt.ItemDataRole.UserRole + 1   # (title, detail, badge, starred): read by the row delegate
 ROLE_TOKEN = Qt.ItemDataRole.UserRole + 2    # ("local", preset id) or ("online", result key)
@@ -174,6 +174,7 @@ class PresetWindow(QDialog):
         outer.addWidget(self.status_lbl)
         credits = label(ONLINE_CREDITS, "caption")
         credits.setOpenExternalLinks(True)
+        self.credits_lbl = credits
         outer.addWidget(credits)
         # connected last: adding tabs and filling the widgets above must not reach the handlers below
         self.tabs.currentChanged.connect(self._on_tab)
@@ -461,6 +462,7 @@ class PresetWindow(QDialog):
     def restyle(self) -> None:
         """The look changed: the numbers coloured by meaning (Fits) take the new theme's colours; the list and the
         graph restyle on their own."""
+        refresh_links(self.credits_lbl)
         if self._shown is not None:
             self._fill_detail(self._shown)
 
