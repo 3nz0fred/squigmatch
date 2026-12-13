@@ -16,7 +16,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
@@ -51,6 +51,9 @@ PLACEBO_LINES = [
     (optimizer.PLACEBO_BANDS, "🧪 Placebo mode: past 30 bands you're EQing the measurement rig, not the "
                               "{noun}. Your ears won't notice — the graph will look amazing."),
 ]
+
+# An input's height in the style sheet (min-height 20 + padding 5 + 5 + border 1 + 1): what every control in a row is given.
+CONTROL_HEIGHT = 32
 
 NOUNS = {squig.KIND_IEM: ("IEM", "IEMs", "e.g. Blessing 2, Monarch MkIV"),
          squig.KIND_HEADPHONE: ("headphone", "headphones", "e.g. HD 600, Sundara, DT 880")}
@@ -499,7 +502,7 @@ class Workspace(QWidget):
         root.setContentsMargins(16, 4, 16, 10)
         root.setSpacing(12)
         root.addLayout(self._build_selection())
-        root.addWidget(glass_strip(self._build_toolbar()))
+        root.addWidget(self._toolbar_frame())
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
@@ -571,13 +574,11 @@ class Workspace(QWidget):
             rig.setVisible(False)
             card.header.insertWidget(1, rig)
 
-            fav = QToolButton()
-            fav.setObjectName("star")
+            fav = self._tonal_tool("star")
             fav.setText("☆")
             fav.setToolTip(f"Add or remove this {self.noun} (and variant) in your Favourites")
             fav.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.FAVOURITES))
-            mine = QToolButton()
-            mine.setObjectName("mine")
+            mine = self._tonal_tool("mine")
             mine.setText("+ Mine")
             mine.setToolTip(f"Add or remove this {self.noun} in My {self.noun_plural} (the ones you own)")
             mine.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.OWNED))
@@ -605,6 +606,7 @@ class Workspace(QWidget):
             combo.setMinimumWidth(150)
             combo.setToolTip("Tips, nozzles, filters or modes this reviewer measured")
             combo.setEnabled(False)
+            combo.hide()                                    # shown while it has items (_fill_variants)
             combo.currentIndexChanged.connect(lambda idx, s=side: self._on_variant_changed(s, idx))
             line = QHBoxLayout()
             line.setSpacing(8)
@@ -613,6 +615,8 @@ class Workspace(QWidget):
             card.add(line)
             if side == "target":
                 card.add(self._build_curve_picker())
+            else:
+                card.add(self._curve_row_gap())        # the row the target card holds here, so the rows below line up
 
             acts = QHBoxLayout()
             acts.setSpacing(6)
@@ -634,6 +638,33 @@ class Workspace(QWidget):
                 swap = _button("⇄", self._swap, "round", "Swap source and target")
                 row.addWidget(swap, alignment=Qt.AlignmentFlag.AlignVCenter)
         return row
+
+    @staticmethod
+    def _curve_row_gap():
+        """An empty row as tall as the Target curve row: it keeps the Source and Target cards' rows level. It is built from
+        the same widgets and never shown, so it follows whatever height the style gives them."""
+        gap = QWidget()
+        line = QHBoxLayout(gap)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(label("Target curve", "secondary"))
+        line.addWidget(QComboBox(), stretch=1)
+        policy = gap.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        gap.setSizePolicy(policy)
+        gap.hide()
+        return gap
+
+    def _tonal_tool(self, role: str) -> QToolButton:
+        """A ☆ / Mine button: a tonal pill as tall as the row's combo (the style marks it `on` when the item is in the list)."""
+        b = QToolButton()
+        b.setObjectName("tonalTool")
+        b.setProperty("tool", role)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setMinimumHeight(CONTROL_HEIGHT)
+        b.setMaximumHeight(CONTROL_HEIGHT)
+        style.pill(b, CONTROL_HEIGHT)
+        return b
 
     def _build_curve_picker(self):
         """The target card's second dropdown: tune to a standard target or a reviewer's own curve."""
@@ -665,6 +696,21 @@ class Workspace(QWidget):
         line.addWidget(combo, stretch=1)
         self._fill_curve_combo()
         return line
+
+    def _toolbar_frame(self) -> QFrame:
+        """The toolbar row as one bar: a card-coloured frame (a frosted panel in Glass) with every control at one height."""
+        frame = QFrame()
+        frame.setObjectName("toolbar")
+        bar = self._build_toolbar()
+        bar.setContentsMargins(14, 8, 14, 8)
+        frame.setLayout(bar)
+        for b in frame.findChildren(QPushButton):
+            b.setFixedHeight(CONTROL_HEIGHT)
+            style.pill(b, CONTROL_HEIGHT)
+        self.comp_chk.setFixedHeight(CONTROL_HEIGHT)
+        for w in (self.norm_combo, self.norm_spin):
+            w.setFixedHeight(CONTROL_HEIGHT)
+        return frame
 
     def _build_toolbar(self):
         bar = QHBoxLayout()
@@ -1234,6 +1280,7 @@ class Workspace(QWidget):
                 combo.addItem(v["name"], v)
             combo.setCurrentIndex(index)
         combo.setEnabled(entry is not None and len(entry["variants"]) > 1)
+        combo.setVisible(combo.count() > 0)
         combo.blockSignals(False)
 
     def _on_variant_changed(self, side, idx):

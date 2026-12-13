@@ -14,7 +14,8 @@ class StripTests(unittest.TestCase):
             us.save_style("glass")
             win = MainWindow()
             assert style.is_glass()
-            assert win.tabs.tabBar().objectName() == "glassStrip"
+            tab_bar = win.tabs.tabBar()
+            assert tab_bar.objectName() == "glassStrip"          # a pill around the tabs, not a square box
 
             def strip_of(w):
                 while w is not None and w.objectName() != "glassStrip":
@@ -24,9 +25,10 @@ class StripTests(unittest.TestCase):
                 ws = win.workspaces[kind]
                 lib = next(b for b in ws.findChildren(QPushButton) if b.text().endswith("library…"))
                 reindex = next(b for b in ws.findChildren(QPushButton) if b.text() == "Re-index")
-                assert strip_of(lib) is not None and strip_of(lib) is strip_of(reindex) is strip_of(ws.norm_combo)
+                bar = ws.norm_combo.parentWidget()               # the toolbar is one bar of its own (QFrame#toolbar)
+                assert bar.objectName() == "toolbar" and lib.parentWidget() is bar and reindex.parentWidget() is bar
+                assert strip_of(lib) is None
                 assert strip_of(ws.status_lbl) is not None and strip_of(ws.status_lbl) is strip_of(ws.progress)
-                assert strip_of(ws.status_lbl) is not strip_of(lib)
             ct = win.compare_tab
             for w in (ct.rig_lbl, ct.converter_btn, ct.note_lbl):
                 assert strip_of(w) is not None, w
@@ -51,7 +53,7 @@ class StripTests(unittest.TestCase):
             win.resize(1200, 800); win.show()
             for _ in range(10): app.processEvents()
             ws = win.workspaces["iem"]
-            strip = ws.norm_combo.parentWidget()
+            strip = ws.progress.parentWidget()
             assert strip.objectName() == "glassStrip" and strip.layout().contentsMargins().left() == 0
             img = win.grab().toImage()
             c = img.pixelColor(strip.mapTo(win, strip.rect().center()).x(), strip.mapTo(win, strip.rect().topLeft()).y() + 1)

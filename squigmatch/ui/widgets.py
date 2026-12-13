@@ -280,12 +280,16 @@ def separator() -> QFrame:
     return f
 
 
-def glass_strip(layout) -> QWidget:
+def glass_strip(layout, pill_height: int | None = None) -> QWidget:
     """A row of controls drawn straight on the window, as a widget named "glassStrip": in Glass the style sheet frosts it
     like a card so the text on it stays readable; in Current the name matches no rule and it is invisible. It adds no
-    margin, so the row keeps its size and position."""
+    margin, so the row keeps its size and position. A strip of text has the chip corner (the style sheet's); one that
+    holds a single pill gives `pill_height` (its fixed height) and is a pill itself: radius = half the height."""
     strip = _Strip()
     strip.setObjectName("glassStrip")
+    if pill_height:
+        strip.setFixedHeight(pill_height)
+        strip.setStyleSheet(f"#glassStrip {{ border-radius: {pill_height // 2}px; }}")
     strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     layout.setContentsMargins(0, 0, 0, 0)
     strip.setLayout(layout)
