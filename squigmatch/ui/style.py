@@ -14,6 +14,7 @@ import sys
 from functools import lru_cache
 from types import SimpleNamespace
 
+from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QFont
 
 from . import themes
@@ -147,9 +148,9 @@ def hexa(hex_colour: str, alpha: float) -> str:
     return f"{hex_colour}{int(round(alpha * 255)):02x}"
 
 
-def stylesheet(p: dict, style_name: str = "current") -> str:
+def stylesheet(p: dict, style_name: str = "flat") -> str:
     """The application style sheet for the colours in `p` (a dict from palette()). `style_name` "glass" gives the
-    frosted-panel look (when its values are available); anything else gives the current look, unchanged."""
+    frosted-panel look (when its values are available); anything else ("flat", or the old name "current") gives the flat look."""
     qss = _current_qss(p)
     if style_name == "glass":
         glass = _glass_values()
@@ -310,7 +311,8 @@ QCheckBox::indicator:checked:disabled {{ background: {rgba(c.TEXT, STATE['disabl
 
 
 # ---- the optional Glass style (values: squigmatch/data/styles.json, via glass_spec)
-STYLE_ID = "current"
+STYLE_ID = "flat"      # the material in use: "flat" (once called "current") or "glass"
+MATERIALS = ("flat", "glass")
 
 
 def _glass_values() -> dict | None:
@@ -319,10 +321,11 @@ def _glass_values() -> dict | None:
 
 
 def set_style(name: str) -> None:
-    """Make `name` ("current" or "glass") the active style; an unknown name, or Glass without its values, is "current"."""
+    """Make `name` ("flat" or "glass"; "current" is the old name of "flat") the active style; an unknown name, or Glass
+    without its values, is "flat"."""
     global STYLE_ID
     from . import glass_spec
-    STYLE_ID = "glass" if name == "glass" and "glass" in glass_spec.STYLES and _glass_values() is not None else "current"
+    STYLE_ID = "glass" if name == "glass" and "glass" in glass_spec.STYLES and _glass_values() is not None else "flat"
 
 
 def is_glass() -> bool:
@@ -494,19 +497,10 @@ def fill_assets(qss: str) -> str:
             .replace("__TICK__", tick_file(p["ON_ACCENT"])))
 
 
-def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
-    """Fusion + the active theme's palette + the style sheet, on the whole application (dialogs included).
-
-    `theme` (optional) is passed to set_theme first; `style_name` (optional) to set_style. Applying a second time does nothing.
-    """
+def _install(app) -> None:
+    """The active theme's QPalette, the app font and the application style sheet, on `app`."""
     from PyQt6.QtGui import QColor, QFont, QPalette
 
-    if getattr(app, "_squigmatch_styled", False):
-        return
-    if theme is not None:
-        set_theme(theme)
-    if style_name is not None:
-        set_style(style_name)
     app.setStyle("Fusion")
     pal = QPalette()
     roles = {QPalette.ColorRole.Window: BG, QPalette.ColorRole.WindowText: TEXT, QPalette.ColorRole.Base: FILL,
@@ -524,7 +518,86 @@ def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
     font.setPointSizeF(10)
     app.setFont(font)
     app.setStyleSheet(fill_assets(stylesheet(palette(THEME_ID), STYLE_ID)))
+
+
+def apply(app, theme: str | None = None, style_name: str | None = None) -> None:
+    """Fusion + the active theme's palette + the style sheet, on the whole application (dialogs included).
+
+    `theme` (optional) is passed to set_theme first; `style_name` (optional) to set_style. Applying a second time does
+    nothing (apply_look is the way to change the look of a running app).
+    """
+    if getattr(app, "_squigmatch_styled", False):
+        return
+    if theme is not None:
+        set_theme(theme)
+    if style_name is not None:
+        set_style(style_name)
+    _install(app)
     app._squigmatch_styled = True
+
+
+class _Look(QObject):
+    """`changed` fires after apply_look has switched the palette, style sheet and Glass state: widgets that fixed a colour
+    when they were built restyle on it. It must never be connected to anything that runs while dragging."""
+    changed = pyqtSignal()
+
+
+LOOK = _Look()
+
+
+class _LookSlot(QObject):
+    """Runs `fn` on a look change; a child of the widget it serves, so Qt drops the connection when the widget goes."""
+
+    def __init__(self, widget, fn):
+        super().__init__(widget)
+        self._fn = fn
+        LOOK.changed.connect(self.run)
+
+    def run(self) -> None:
+        self._fn()
+
+
+def on_look(widget, fn) -> None:
+    """Run `fn()` on every look change for as long as `widget` lives (Qt ends the connection when `widget` is destroyed:
+    a bound method of a QObject is a slot of that object, and anything else runs through a child of `widget`)."""
+    if isinstance(getattr(fn, "__self__", None), QObject):
+        LOOK.changed.connect(fn)
+    else:
+        _LookSlot(widget, fn)
+
+
+def apply_look(app, material: str, mode: str, theme_id: str = "") -> None:
+    """Switch the running app to a look, with no restart: `material` ("flat" or "glass"; "current" is "flat"), `mode`
+    ("dark", "black" or "light") and `theme_id` ("" for the standard colours, a preset id or "custom:<name>")."""
+    from PyQt6.QtWidgets import QApplication, QGraphicsView, QWidget
+    from . import glass_paint, ui_settings
+
+    mode = mode if mode in THEMES else DEFAULT_THEME
+    set_theme(ui_settings.resolve_theme(mode, theme_id or ""))        # 1. the globals
+    set_style(material)
+    _install(app)                                                      # 2. QPalette and the app style sheet
+    app._squigmatch_styled = True
+    if is_glass():                                                     # 3. Glass on or off, app-wide
+        glass_paint.install_app_backdrops(app)
+    else:
+        glass_paint.uninstall_app_backdrops(app)
+    windows = [w for w in QApplication.topLevelWidgets() if w.isWindow()]
+    for w in windows:                                                  # 4. backdrops and plot backgrounds
+        if is_glass():
+            if glass_paint.wants_backdrop(w):
+                glass_paint.install_backdrop(w)
+        else:
+            glass_paint.uninstall_backdrop(w)
+        for view in w.findChildren(QGraphicsView):
+            if hasattr(view, "setBackground"):
+                glass_paint.set_plot_background(view)
+    for w in windows:                                                  # 5. the OS title bar
+        if w.isVisible():
+            dark_title_bar(w)
+    LOOK.changed.emit()                                                # 6. widgets that fixed a colour restyle
+    for w in QApplication.allWidgets():                                # 7. painted widgets repaint
+        if isinstance(w, QWidget):
+            w.update()
 
 
 def dark_title_bar(widget) -> None:

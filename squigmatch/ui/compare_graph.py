@@ -14,7 +14,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
-from . import glass_paint, style
+from . import plot_style, glass_paint, style
 from .graph import RANGES, X_MAX, X_MIN, ResponseGraph, _GraphViewBox, _pen, y_ticks
 
 
@@ -48,6 +48,7 @@ class CompareGraph(QWidget):
                 shade.setZValue(-10)
                 self.plot.addItem(shade, ignoreBounds=True)
         self.range_labels = []
+        self._dividers = []
         font = style.font("caption")
         for name, f1, f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 0.0))
@@ -55,9 +56,9 @@ class CompareGraph(QWidget):
             self.plot.addItem(t, ignoreBounds=True)
             self.range_labels.append((t, math.log10(math.sqrt(f1 * f2))))
             if f1 > 20:
-                self.plot.addItem(pg.InfiniteLine(pos=math.log10(f1), angle=90,
-                                                  pen=pg.mkPen(style.hexa(style.INK, 0.08), width=1,
-                                                               style=Qt.PenStyle.DotLine)), ignoreBounds=True)
+                line = pg.InfiniteLine(pos=math.log10(f1), angle=90, pen=plot_style.divider_pen())
+                self._dividers.append(line)
+                self.plot.addItem(line, ignoreBounds=True)
         self.zero_line = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.2), width=1))
         self.plot.addItem(self.zero_line, ignoreBounds=True)
         self.vline = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen(style.hexa(style.INK, 0.35), width=1))
@@ -73,6 +74,23 @@ class CompareGraph(QWidget):
         self.plot.addItem(self.panel, ignoreBounds=True)
         self.view.scene().sigMouseMoved.connect(self._on_mouse)
         self._sync_ticks()
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: the axes, grid lines, labels, hover items and the left axis label, again; the curves
+        keep their own colours (they belong to the data) and the plot is redrawn from the last result."""
+        plot_style.style_axes(self.plot)
+        for t, _lx in self.range_labels:
+            t.setColor(style.TEXT_3)
+        for line in self._dividers:
+            line.setPen(plot_style.divider_pen())
+        self.zero_line.setPen(pg.mkPen(style.hexa(style.INK, 0.2), width=1))
+        self.vline.setPen(pg.mkPen(style.hexa(style.INK, 0.35), width=1))
+        self.dots.setPen(pg.mkPen(style.CARD, width=2))
+        self.panel.fill = pg.mkBrush(style.hexa(style.CARD, 0.92))
+        self.panel.border = pg.mkPen(style.SEPARATOR)
+        self.panel.update()
+        self.plot.getAxis("left").setLabel(self.y_label(), color=style.TEXT_3)
 
     # ------------------------------------------------------------------ view
     def _mark_zoomed(self):

@@ -62,7 +62,7 @@ class GlassQssTests(_RestoreTheme):
         glass_spec.glass_values = lambda: None
         try:
             style.set_style("glass")
-            self.assertEqual(style.STYLE_ID, "current")
+            self.assertEqual(style.STYLE_ID, "flat")
             self.assertFalse(style.is_glass())
             p = style.palette("dark")
             self.assertEqual(style.stylesheet(p, "glass"), _golden("dark"))
@@ -73,7 +73,7 @@ class GlassQssTests(_RestoreTheme):
         style.set_style("glass")
         self.assertTrue(style.is_glass())
         style.set_style("weird")
-        self.assertEqual(style.STYLE_ID, "current")
+        self.assertEqual(style.STYLE_ID, "flat")
         self.assertFalse(style.is_glass())
 
 
@@ -284,9 +284,9 @@ class SettingTests(unittest.TestCase):
             self.assertTrue(ui_settings.save_style("glass"))
             self.assertEqual(ui_settings.load_style(), "glass")
             ui_settings.set_setting("style", "weird")
-            self.assertEqual(ui_settings.load_style(), "current")
+            self.assertEqual(ui_settings.load_style(), "flat")
             ui_settings.set_setting("style", 7)
-            self.assertEqual(ui_settings.load_style(), "current")
+            self.assertEqual(ui_settings.load_style(), "flat")
             self.assertFalse(ui_settings.save_style("weird") and ui_settings.load_style() == "weird")
         finally:
             ui_settings.set_setting("style", before if before is not None else "current")
@@ -295,7 +295,7 @@ class SettingTests(unittest.TestCase):
         data = ui_settings.load_ui()
         data.pop("style", None)
         self.assertTrue(ui_settings.save_ui(data))
-        self.assertEqual(ui_settings.load_style(), "current")
+        self.assertEqual(ui_settings.load_style(), "flat")
 
 
 if __name__ == "__main__":

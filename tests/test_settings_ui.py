@@ -90,22 +90,22 @@ class SettingsUiTests(unittest.TestCase):
             print("OK")
         """)
 
-    def test_style_choice_saves_and_asks_restart(self):
+    def test_style_and_theme_choice_apply_live_without_a_restart_prompt(self):
         self._check("""
+            from PyQt6.QtWidgets import QMessageBox
+            seen = []
+            QMessageBox.exec = lambda self: seen.append(self.text()) or 0
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            asked = []
-            titles = []
-            dlg._ask_restart = lambda what, title="Theme saved": (asked.append(what), titles.append(title))
-            assert [b.text() for b in dlg.style_seg.buttons] == ["Current", "Glass"]
-            assert dlg.style_seg.current() == 0 and us.load_style() == "current"
+            assert [b.text() for b in dlg.style_seg.buttons] == ["Flat", "Glass"]
+            assert dlg.style_seg.current() == 0 and us.load_style() == "flat" and not style.is_glass()
             dlg.style_seg.clicked.emit(1)
-            assert us.load_style() == "glass" and asked == ["The Glass style"], asked
-            assert titles == ["Style saved"], titles
-            dlg.style_seg.clicked.emit(1)
-            assert asked == ["The Glass style"], "unchanged choice must not ask again"
+            assert us.load_style() == "glass" and style.is_glass() and style.STYLE_ID == "glass"
             dlg.style_seg.clicked.emit(0)
-            assert us.load_style() == "current" and asked[-1] == "The Current style", asked
+            assert us.load_style() == "flat" and not style.is_glass() and style.STYLE_ID == "flat"
+            dlg.theme_seg.clicked.emit(2)
+            assert us.load_theme() == "light" and style.THEME == "light" and style.BG == style.palette("light")["BG"]
+            assert not seen, seen
             dlg.close(); win.close()
             print("OK")
         """)
@@ -117,11 +117,8 @@ class SettingsUiTests(unittest.TestCase):
             QMessageBox.exec = lambda self: seen.append((self.windowTitle(), self.text())) or 0
             win = MainWindow()
             dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
-            dlg.style_seg.clicked.emit(1)
             dlg._ask_restart("The Dark theme")
-            assert seen == [("Style saved", "The Glass style shows when SquigMatch restarts."),
-                            ("Theme saved", "The Dark theme shows when SquigMatch restarts.")], seen
-            us.save_style("current")
+            assert seen == [("Theme saved", "The Dark theme shows when SquigMatch restarts.")], seen
             dlg.close(); win.close()
             print("OK")
         """)

@@ -148,6 +148,7 @@ class PresetWindow(QDialog):
         self._online_query = ""                   # the last query searched online ("" = none yet)
         self._fetched: dict[str, Preset] = {}     # online presets already downloaded, by result key
         self._shown: Preset | None = None         # the preset in the right pane
+        style.on_look(self, self.restyle)
         self._build()
         self._on_tab(MY)
 
@@ -456,6 +457,12 @@ class PresetWindow(QDialog):
         if preset is not None:
             self._fill_detail(preset)
         self._sync_buttons()
+
+    def restyle(self) -> None:
+        """The look changed: the numbers coloured by meaning (Fits) take the new theme's colours; the list and the
+        graph restyle on their own."""
+        if self._shown is not None:
+            self._fill_detail(self._shown)
 
     def _fill_detail(self, preset: Preset) -> None:
         eq = preset.manual_eq()

@@ -159,22 +159,50 @@ def install_backdrop(window: QWidget) -> None:
     window.update()
 
 
+def uninstall_backdrop(window: QWidget) -> None:
+    """Take the Glass backdrop filter off `window` (the live switch back to Flat); the window repaints with its own colour."""
+    if not has_backdrop(window):
+        return
+    for f in window.findChildren(_BackdropFilter, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        window.removeEventFilter(f)
+        f.setParent(None)
+        f.deleteLater()
+    window.setProperty(_MARK, False)
+    window.update()
+
+
+def wants_backdrop(w) -> bool:
+    """Which top-level windows get the backdrop: QMainWindow, QDialog and plain top-level QWidgets (not menus or tooltips)."""
+    return (isinstance(w, QWidget) and w.isWindow()
+            and (isinstance(w, (QMainWindow, QDialog)) or w.windowType() == Qt.WindowType.Window))
+
+
 class _AppFilter(QObject):
     """Gives every top-level window the Glass style sheet makes transparent the backdrop the first time it is shown:
     QMainWindow, QDialog (QMessageBox, non-native file dialogs, ad-hoc dialogs) and plain top-level QWidgets (the
     full-screen graph window). Menus, tooltips and other popups keep their own look."""
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow() and style.is_glass()                 and (isinstance(obj, (QMainWindow, QDialog)) or obj.windowType() == Qt.WindowType.Window):
+        if event.type() == QEvent.Type.Show and style.is_glass() and wants_backdrop(obj):
             install_backdrop(obj)
         return False
 
 
 def install_app_backdrops(app) -> None:
-    """Install the application-level filter (once), only in Glass (a style change restarts the app)."""
+    """Install the application-level filter (once), only in Glass."""
     if style.is_glass() and getattr(app, "_squigmatch_backdrops", None) is None:
         app._squigmatch_backdrops = _AppFilter(app)
         app.installEventFilter(app._squigmatch_backdrops)
+
+
+def uninstall_app_backdrops(app) -> None:
+    """Remove the application-level filter (the live switch to Flat); windows opened later get no backdrop."""
+    f = getattr(app, "_squigmatch_backdrops", None)
+    if f is not None:
+        app.removeEventFilter(f)
+        f.setParent(None)
+        f.deleteLater()
+        app._squigmatch_backdrops = None
 
 
 def paint_frosted(p: QPainter, rect: QRectF, colours: dict, values: dict, radius: float | None = None) -> None:
@@ -224,8 +252,10 @@ def set_plot_background(view) -> None:
     backdrop, so the view must not paint an opaque base: pyqtgraph's GraphicsView caches its background in an
     opaque pixmap (CacheBackground), which hid whatever is behind it, so Glass turns that cache off (a solid
     fill is cheap to repaint) and keeps the viewport from auto-filling."""
+    from PyQt6.QtWidgets import QGraphicsView
     view.setBackground(plot_background())
     if style.is_glass():
-        from PyQt6.QtWidgets import QGraphicsView
         view.setCacheMode(QGraphicsView.CacheModeFlag.CacheNone)
         view.viewport().setAutoFillBackground(False)
+    else:        # pyqtgraph's own cached background (a live switch back from Glass restores it; the style sheet
+        view.setCacheMode(QGraphicsView.CacheModeFlag.CacheBackground)   # already keeps the viewport from auto-filling)

@@ -211,6 +211,25 @@ class SetsDialog(QDialog):
 class CurveRow(QWidget):
     """Colour swatch, name, reviewer · rig, the imbalance "!", variant dropdown, hide, pin, offset and remove."""
 
+    def _swatch_qss(self) -> str:
+        return (f"QPushButton#swatch {{ background: {self._colour}; border: 1px solid {style.SEPARATOR}; "
+                f"border-radius: {18 // 2}px; padding: 0; }}")
+
+    @staticmethod
+    def _flag_qss() -> str:
+        return f"color: {style.ERROR_TEXT}; font-weight: 800;"
+
+    @staticmethod
+    def _error_html(state) -> str:
+        return f"<span style='color:{style.ERROR_TEXT}'>{state}</span>"
+
+    def restyle(self) -> None:
+        """The look changed: the swatch rim, the "!" and an error message take the new theme's colours."""
+        self.swatch.setStyleSheet(self._swatch_qss())
+        self.flag.setStyleSheet(self._flag_qss())
+        if self._state and self._state != "loading":
+            self.state_lbl.setText(self._error_html(self._state))
+
     def __init__(self, tab: "CompareTab", ref: compare.CurveRef, state, entry, variant_index, imbalance, converted=""):
         super().__init__()
         self.cid = ref.id
@@ -225,8 +244,8 @@ class CurveRow(QWidget):
         self.swatch.setFixedSize(18, 18)
         self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
         self.swatch.setToolTip("Change this curve's colour")
-        self.swatch.setStyleSheet(f"QPushButton#swatch {{ background: {ref.colour}; border: 1px solid {style.SEPARATOR}; "
-                                  f"border-radius: {18 // 2}px; padding: 0; }}")
+        self._colour = ref.colour
+        self.swatch.setStyleSheet(self._swatch_qss())
         self.swatch.clicked.connect(lambda _=False: tab.pick_colour(cid))
         top.addWidget(self.swatch)
         name = ref.model or ref.name or ref.label
@@ -238,7 +257,7 @@ class CurveRow(QWidget):
         self.name_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(self.name_lbl, stretch=1)
         self.flag = QLabel("!")
-        self.flag.setStyleSheet(f"color: {style.ERROR_TEXT}; font-weight: 800;")
+        self.flag.setStyleSheet(self._flag_qss())
         self.flag.setVisible(bool(imbalance and imbalance.get("flag")))
         if imbalance and imbalance.get("flag"):
             self.flag.setToolTip(f"Left and right differ by about {imbalance['worst_db']:.1f} dB between "
@@ -260,12 +279,14 @@ class CurveRow(QWidget):
         if state == "loading":
             self.state_lbl.setText("loading…")
         elif state:
-            self.state_lbl.setText(f"<span style='color:{style.ERROR_TEXT}'>{state}</span>")
+            self.state_lbl.setText(self._error_html(state))
             self.state_lbl.setTextFormat(Qt.TextFormat.RichText)
             self.state_lbl.setToolTip(state)
         else:
             self.state_lbl.setText(who)
+        self._state = state
         self.state_lbl.setMinimumWidth(40)
+        style.on_look(self, self.restyle)
         sub = QHBoxLayout()
         sub.addWidget(self.state_lbl, stretch=1)
         self.retry_btn = None

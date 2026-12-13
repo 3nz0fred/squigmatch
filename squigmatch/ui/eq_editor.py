@@ -32,7 +32,7 @@ from ..manual_eq import (
     COLLIDE_OCTAVES, FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, next_set_point, q_for_octaves,
     strongest_filters,
 )
-from . import glass_paint, glass_spec, style, ui_settings
+from . import glass_paint, glass_spec, plot_style, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import (
@@ -245,17 +245,16 @@ class EqGraph(QWidget):
         self.plot.disableAutoRange()
         self.plot.setXRange(X_MIN, X_MAX, padding=0.0)
         font = style.font("caption")
+        plot_style.style_axes(self.plot)
         for name in ("left", "bottom"):
             ax = self.plot.getAxis(name)
-            ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-            ax.setTextPen(pg.mkPen(style.TEXT_3))
             ax.setTickFont(font)
             ax.setStyle(tickLength=0, tickTextOffset=8)
         self.plot.getAxis("left").setWidth(44)
         self.plot.getAxis("bottom").setTicks([[(math.log10(f), s) for f, s in MAJOR_HZ],
                                               [(math.log10(f), "") for f in MINOR_HZ]])
-        self.plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)),
-                          ignoreBounds=True)
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=plot_style.zero_pen())
+        self.plot.addItem(self._zero_line, ignoreBounds=True)
 
         self._regions = []
         region_font = style.font("caption")
@@ -278,7 +277,8 @@ class EqGraph(QWidget):
         self.sel_curve.setFillLevel(0)
         self.sel_curve.setVisible(False)
         self.plot.addItem(self.sel_curve)
-        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(curve_colour or style.EQ, 3.5))
+        self._curve_colour = curve_colour          # a colour, or a function giving it (it follows a look change)
+        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(self._total_colour(), 3.5))
         self.curve.setZValue(3)
         self.plot.addItem(self.curve)
         self.halo = pg.ScatterPlotItem(pxMode=True)
@@ -297,9 +297,32 @@ class EqGraph(QWidget):
         self._label_font = style.font("caption")
         self._label_font.setBold(True)
         self._label_state: list = []
+        self._last_redraw = None
+        self._shine_on = False
         self._lim = 12
         self.set_limit(12)
         v.addWidget(self.view)
+        style.on_look(self, self.restyle)
+
+    def _total_colour(self) -> str:
+        c = self._curve_colour() if callable(self._curve_colour) else self._curve_colour
+        return c or style.EQ
+
+    def restyle(self) -> None:
+        """The look changed: the axes, grid, region names, curves and band balls take the new theme's colours."""
+        plot_style.style_axes(self.plot)
+        self._zero_line.setPen(plot_style.zero_pen())
+        for t, _lx in self._regions:
+            t.setColor(style.TEXT_3)
+        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST)):
+            self.pair_items[key].setPen(_pen(colour, 2))
+        self.sel_curve.setPen(_pen(style.TEXT, 2))
+        self.curve.setPen(_pen(self._total_colour(), 3.5))
+        _glass_ball_pen.cache_clear()          # keyed on light/dark only; the rim colour is the theme's INK
+        self._sel_colour = None
+        self._label_state = [None] * len(self._labels)
+        if self._last_redraw is not None:
+            self.redraw(*self._last_redraw)
 
     # ------------------------------------------------------------------ drawing
     def set_limit(self, lim: float) -> None:
@@ -312,6 +335,7 @@ class EqGraph(QWidget):
             t.setPos(lx + 0.012, lim - 0.5)
 
     def redraw(self, model, selected: int, pair: dict | None, colours=None) -> None:
+        self._last_redraw = (model, selected, pair, colours)
         bands = model.bands
         if colours is None or len(colours) != len(bands):
             colours = [band_colour(i) for i in range(len(bands))]
@@ -366,8 +390,12 @@ class EqGraph(QWidget):
                 brushes.append(_node_brush(style.CARD))
                 pens.append(_node_pen(style.hexa(c, BYPASS_RING_ALPHA), 2))
         if glass:
+            self._shine_on = True
             self.shine.setData(x=[xs[i] for i in shines], y=[ys[i] for i in shines], size=[sizes[i] for i in shines],
                                brush=[pg.mkBrush(_qcolour("#FFFFFF", glass["ball"]["highlight_alpha"]))] * len(shines))
+        elif self._shine_on:                         # back from Glass: the highlights go
+            self._shine_on = False
+            self.shine.setData(x=[], y=[])
         self.nodes.setData(x=xs, y=ys, size=sizes, brush=brushes, pen=pens)
         self._sync_labels(bands, colours)
 
@@ -1055,6 +1083,12 @@ class EqEditor(QWidget):
         self._colours: list[str] = []              # one per band, by frequency rank (see _update_colours)
         self._colour_key = None
         self._build()
+        self.refresh()
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: band colours depend on light or dark, so they are drawn again (graph, balls, table, cards)."""
+        self.push_btn.setIcon(shield_icon())       # a fresh icon: Qt keeps the pictures it derived from the old palette
         self.refresh()
 
     def _snapshot(self) -> tuple:
