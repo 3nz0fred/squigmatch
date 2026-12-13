@@ -25,7 +25,8 @@ QFrame#separator { background: #44474F; max-height: 1px; min-height: 1px; border
 /* text fields and boxes */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     background: #161616; border: 1px solid transparent; border-radius: 12px; padding: 5px 9px; min-height: 20px;
-    selection-background-color: #3E4759; selection-color: #DAE2F9; }
+    selection-background-color: #3E4759; selection-color: #DAE2F9;
+    border-top: 1px solid rgba(0, 0, 0, 0.450); }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { background: #1C1C1C; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #A8C7FF; background: #161616; }
 QLineEdit#search { border-radius: 12px; padding: 7px 12px; }
@@ -56,9 +57,9 @@ QToolButton:hover { background: #1C1C1C; }
 QToolButton:pressed { background: #3E3F42; }
 QPushButton:hover { background: #4A5366; }
 QPushButton:pressed { background: #515A6C; }
-QPushButton#primary, QPushButton#start { background: #A8C7FF; color: #0A305F; font-weight: 600; }
-QPushButton#primary:hover, QPushButton#start:hover { background: #9BBBF2; }
-QPushButton#primary:pressed, QPushButton#start:pressed { background: #95B5EC; }
+QPushButton#primary, QPushButton#start { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #BBD3FF, stop: 0.55 #A8C7FF, stop: 1 #A8C7FF); color: #0A305F; font-weight: 600; }
+QPushButton#primary:hover, QPushButton#start:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #B1CAF5, stop: 0.55 #9BBBF2, stop: 1 #9BBBF2); }
+QPushButton#primary:pressed, QPushButton#start:pressed { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #ACC5F0, stop: 0.55 #95B5EC, stop: 1 #95B5EC); }
 QPushButton#start { padding: 10px 18px; border-radius: 18px; }
 QPushButton#stop { background: #8C1D18; color: #F9DEDC; font-weight: 600; padding: 10px 18px;
     border-radius: 18px; }

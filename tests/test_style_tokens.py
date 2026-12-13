@@ -28,6 +28,9 @@ def _decls(body: str) -> dict:
         if ":" in part:
             k, v = part.split(":", 1)
             out[k.strip()] = v.strip()
+    bg = out.get("background", "")
+    if bg.startswith("qlineargradient"):       # the primary button's sheen: its colour is the gradient's base (last stop)
+        out["background"] = re.findall(r"#[0-9A-Fa-f]{6}", bg)[-1]
     return out
 
 
