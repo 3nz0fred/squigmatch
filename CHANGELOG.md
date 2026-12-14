@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.10] - 2026-12-14
+
 ### Changed
 - Appearance is now one live gallery: Flat or Glass, Dark, Black or Light, and themes from subtle to colourful, all applied instantly with no restart. Make your own picks a colour and how colourful it is. Every combination stays readable. A hint of depth on cards and buttons, and a polish pass on spacing, alignment and corners.
 - Renamed the `mono` and `default` themes to **Graphite** and **Slate** (ids and saved settings unchanged).
@@ -705,7 +707,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.9...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.10...HEAD
+[9.1.0-beta.10]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.10
 [9.1.0-beta.9]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.9
 [9.1.0-beta.8]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.8
 [9.1.0-beta.7]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.7
