@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.PresetDto
 import app.squigmatch.android.eq.BandBadge
 import androidx.compose.foundation.layout.Box
@@ -136,7 +137,7 @@ fun PresetDetailSheet(
                 preset == null -> Text(
                     "This preset could not be opened. Check the connection and try again.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = glassSafeTextColor(MaterialTheme.colorScheme.error),
                 )
                 else -> PresetPreview(preset)
             }
@@ -207,7 +208,7 @@ private fun StatTiles(preset: PresetDto) {
         Text(
             fitsHint(preset.eq.bands.size),
             style = MaterialTheme.typography.bodySmall,
-            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else glassSafeTextColor(MaterialTheme.colorScheme.error),
         )
     }
 }
@@ -325,7 +326,7 @@ private fun PresetActions(
         if (inLibrary) {
             TextButton(
                 onClick = { onDelete(preset) },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.textButtonColors(contentColor = glassSafeTextColor(MaterialTheme.colorScheme.error)),
             ) { Text("Delete") }
         }
     }

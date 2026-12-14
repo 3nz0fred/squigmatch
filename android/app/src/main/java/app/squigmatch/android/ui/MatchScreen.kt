@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.RectangleShape
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.BarEdge
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.DepthDefaults
@@ -302,7 +303,7 @@ private fun StepHeaderRow(n: Int, title: String, summary: String?, done: Boolean
         )
         if (summary != null) {
             Text(
-                summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                summary, style = MaterialTheme.typography.bodyMedium, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
         }

@@ -272,4 +272,33 @@ class AppearanceTest {
         assertEquals(0f, DepthDefaults.sheenAlpha(Color(0xFF767676).toArgb(), Color.White.toArgb(), dark = true))
         assertEquals(0f, DepthDefaults.sheenAlpha(Color(0xFF767676).toArgb(), Color.White.toArgb(), dark = false))
     }
+
+    @Test fun glassSafeTextColorAchievesContrastOnSunsetAndColourfulLightPanels() {
+        val presets = ThemeSpecs.presets(SHARED_THEMES.readText())
+        val glass = StyleSpecs.parse(SHARED_STYLES.readText())!!
+        for (id in listOf("sunset", "colourful")) {
+            val spec = presets.first { it.id == id }
+            val scheme = schemeFor(spec, dark = false, trueBlack = false)
+            val peak = glassBackdropPeak(scheme, glass, spec.colourfulness)
+            assertEquals(0.55, peak, 1e-6, id)
+            val alpha = glassPanelAlpha(scheme, dark = false, glass, spec.colourfulness)
+            assertEquals(0.75, alpha, 1e-6, id)
+            val backs = glassBackdrops(scheme, glass, peak)
+            val panel = scheme.surfaceContainerLow.toArgb()
+            val panelSurfaces = backs.map { composite(panel, alpha, it) }
+            for ((role, color) in listOf(
+                "primary" to scheme.primary,
+                "tertiary" to scheme.tertiary,
+                "error" to scheme.error,
+                "outline" to scheme.outline,
+            )) {
+                val safe = glassSafeTextColor(color, scheme, dark = false, isGlass = true).toArgb()
+                for (surface in panelSurfaces) {
+                    val ratio = contrastRatio(safe, surface)
+                    assertTrue(ratio >= GLASS_MIN_CONTRAST - 1e-9, "$id $role ratio=$ratio")
+                }
+            }
+            assertEquals(scheme.primary, glassSafeTextColor(scheme.primary, scheme, dark = false, isGlass = false))
+        }
+    }
 }

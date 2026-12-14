@@ -115,23 +115,52 @@ fun glassBackdrops(scheme: ColorScheme, v: GlassValues, peak: Double): List<Int>
 }
 
 /**
+ * Returns [color] adjusted for >= 4.5:1 readability on Glass panels when [isGlass] is true (matching [glassPanelTexts]);
+ * returns [color] unchanged in Flat. For [ColorScheme.outline], checks the harder of `surfaceContainerHigh` and
+ * `bandTop`; for all other roles (`primary`, `tertiary`, `error`), checks `surfaceContainerHigh`.
+ */
+fun glassSafeTextColor(
+    color: Color,
+    scheme: ColorScheme,
+    dark: Boolean,
+    isGlass: Boolean = true,
+): Color {
+    if (!isGlass) return color
+    val text = scheme.onSurface.toArgb()
+    val fill = scheme.surfaceContainerHigh.toArgb()
+    val targetFill = if (color == scheme.outline) {
+        val ink = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        val bandTop = mixColours(scheme.surfaceContainerLow.toArgb(), ink, 0.10)
+        listOf(fill, bandTop).minByOrNull { contrastRatio(color.toArgb(), it) }!!
+    } else {
+        fill
+    }
+    return Color(textSafe(color.toArgb(), text, targetFill))
+}
+
+/** Composable convenience for [glassSafeTextColor] using the active [LocalStyle] and [MaterialTheme.colorScheme]. */
+@Composable
+fun glassSafeTextColor(color: Color): Color {
+    val style = LocalStyle.current
+    val scheme = MaterialTheme.colorScheme
+    return remember(color, scheme, style.dark, style.isGlass) {
+        glassSafeTextColor(color, scheme, style.dark, style.isGlass)
+    }
+}
+
+/**
  * Every text colour drawn on a panel, a strip or the toolbar, as the PC app draws it (style.glass_panel_texts): body,
  * secondary, caption (outline made text-safe), link (primary), warning (tertiary) and error text, the last three made
  * text-safe on the input fill (surfaceContainerHigh) exactly like themes.roles_to_palette.
  */
-fun glassPanelTexts(scheme: ColorScheme, dark: Boolean): List<Int> {
-    val text = scheme.onSurface.toArgb()
-    val fill = scheme.surfaceContainerHigh.toArgb()
-    val ink = if (dark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-    val bandTop = mixColours(scheme.surfaceContainerLow.toArgb(), ink, 0.10)
-    val outline = scheme.outline.toArgb()
-    val harder = listOf(fill, bandTop).minByOrNull { contrastRatio(outline, it) }!!
-    return listOf(
-        text, scheme.onSurfaceVariant.toArgb(), textSafe(outline, text, harder),
-        textSafe(scheme.primary.toArgb(), text, fill), textSafe(scheme.tertiary.toArgb(), text, fill),
-        textSafe(scheme.error.toArgb(), text, fill),
-    )
-}
+fun glassPanelTexts(scheme: ColorScheme, dark: Boolean): List<Int> = listOf(
+    scheme.onSurface.toArgb(),
+    scheme.onSurfaceVariant.toArgb(),
+    glassSafeTextColor(scheme.outline, scheme, dark, isGlass = true).toArgb(),
+    glassSafeTextColor(scheme.primary, scheme, dark, isGlass = true).toArgb(),
+    glassSafeTextColor(scheme.tertiary, scheme, dark, isGlass = true).toArgb(),
+    glassSafeTextColor(scheme.error, scheme, dark, isGlass = true).toArgb(),
+)
 
 /**
  * The panel's fill alpha for [scheme], raised until every text colour of [glassPanelTexts] is readable over every
@@ -304,12 +333,11 @@ fun Modifier.inputTopEdge(
     cornerRadius: Dp = 16.dp,
     dark: Boolean = LocalStyle.current.dark,
 ): Modifier {
-    if (hasLabel && hasFloatingLabel) return this
     var focused by remember { mutableStateOf(false) }
     val alpha = DepthDefaults.inputTopEdgeAlpha(dark)
     val base = if (hasLabel) onFocusChanged { focused = it.hasFocus } else this
     return base.drawBehind {
-        if (hasLabel && focused) return@drawBehind
+        if (hasLabel && (hasFloatingLabel || focused)) return@drawBehind
         val topOffset = if (hasLabel) 8.dp.toPx() else 0f
         val y = topOffset + 1.5.dp.toPx()
         val inset = (cornerRadius.toPx() * 0.6f).coerceAtMost(size.width / 4f)

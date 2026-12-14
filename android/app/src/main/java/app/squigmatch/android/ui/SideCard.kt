@@ -63,6 +63,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.inputTopEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -185,7 +186,7 @@ fun SideCard(
         AnimatedVisibility(visible = stacking) {
             Text(
                 "Search or browse, then pick a measurement to add to the $side's average.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
             )
         }
         if (browsing) {

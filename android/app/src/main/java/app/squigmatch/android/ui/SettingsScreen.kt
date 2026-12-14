@@ -103,6 +103,7 @@ import app.squigmatch.android.ui.theme.glassBackdropPeak
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassPanelAlpha
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
@@ -309,7 +310,7 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
                             val id = t.id ?: (CUSTOM_PREFIX + t.name)
                             ThemeThumbnailCard(
                                 spec = t,
-                                selected = settings.themeId == id && !(settings.dynamicColour && wallpaperOk),
+                                selected = (settings.themeId.ifEmpty { "default" }) == id && !(settings.dynamicColour && wallpaperOk),
                                 appTheme = settings.theme,
                                 systemDark = systemDark,
                                 glass = galleryGlass,
@@ -324,7 +325,7 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
         }
         FilledTonalButton(onClick = { editing = true }) { Text("Edit and save themes…") }
         themes.message?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(it, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
         }
     }
     if (editing) {
@@ -675,7 +676,7 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
             style = MaterialTheme.typography.bodyMedium,
         )
         catalogue.status?.error?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
         }
         FilledTonalButton(
             onClick = { vm.checkCatalogue() }, enabled = !catalogue.checking,
@@ -716,7 +717,7 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
                 style = MaterialTheme.typography.bodyMedium,
             )
             is UpdateCheck.Failed -> Text(
-                check.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                check.message, style = MaterialTheme.typography.bodyMedium, color = glassSafeTextColor(MaterialTheme.colorScheme.error),
             )
             is UpdateCheck.Available -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

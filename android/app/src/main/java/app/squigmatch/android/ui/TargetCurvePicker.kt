@@ -41,6 +41,7 @@ import app.squigmatch.android.CurveEntry
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 
@@ -118,7 +119,7 @@ fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onP
                             heading = h
                             item(key = "h-$h") {
                                 Text(
-                                    h, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                    h, style = MaterialTheme.typography.labelLarge, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
                                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                                 )
                             }

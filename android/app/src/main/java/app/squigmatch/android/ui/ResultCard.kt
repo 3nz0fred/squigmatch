@@ -1,6 +1,7 @@
 package app.squigmatch.android.ui
 
 import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +117,7 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
         }
         if (curves.converted.isNotBlank()) ConvertedBadge(curves.converted)
         engine.problems.forEach {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(it, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
         }
 
         // Error by number of bands: from the finished fit, or growing while one runs

@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
 import app.squigmatch.android.ui.theme.GlassCard
 import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 
 /**
@@ -151,7 +152,7 @@ fun AbCard(
                 )
                 Text("%.0f dB".format(ui.levelDb), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
             }
-            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error)) }
         }
     }
 

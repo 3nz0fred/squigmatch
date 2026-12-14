@@ -7,13 +7,13 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout,
+    QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout,
     QWidget,
 )
 
 from .. import compare
 from . import style
-from .widgets import button, label
+from .widgets import Card, button, label
 
 TILT_FIELDS = (("tilt_db_oct", "Tilt", " dB/oct", 0.1), ("bass_db", "Bass", " dB", 0.5),
                ("treble_db", "Treble", " dB", 0.5), ("ear_db", "Ear gain", " dB", 0.5))
@@ -81,19 +81,17 @@ class RefRow(QWidget):
             self.state_lbl.setStyleSheet(f"color: {style.ERROR_TEXT};")
 
 
-class TiltPanel(QFrame):
+class TiltPanel(Card):
     """Four sliders with number boxes and Reset. Emits `changed(dict)` with the changed field(s) only."""
 
     changed = pyqtSignal(dict)
     reset = pyqtSignal()
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("card")
+        super().__init__("", "", parent)
         self._busy = False
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 8, 12, 8)
-        outer.setSpacing(4)
+        self.body.setContentsMargins(12, 8, 12, 8)
+        self.body.setSpacing(4)
         head = QHBoxLayout()
         self.title = label("Tilt", "cardTitle")
         head.addWidget(self.title)
@@ -101,7 +99,7 @@ class TiltPanel(QFrame):
         head.addStretch(1)
         self.reset_btn = button("Reset", self.reset.emit, "plain", "Set every adjustment back to 0")
         head.addWidget(self.reset_btn)
-        outer.addLayout(head)
+        self.add(head)
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(2)
@@ -125,7 +123,7 @@ class TiltPanel(QFrame):
             grid.addWidget(spin, 0, col * 2 + 1)
             grid.addWidget(slider, 1, col * 2, 1, 2)
             self.sliders[key], self.spins[key] = slider, spin
-        outer.addLayout(grid)
+        self.add(grid)
 
     def _from_slider(self, key, v):
         if self._busy:

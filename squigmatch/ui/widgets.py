@@ -700,7 +700,7 @@ class RaisedFrame(QFrame):
         from . import glass_paint, glass_spec
         values = glass_spec.glass_values()
         w, h = self.width(), self.height()
-        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
@@ -723,7 +723,7 @@ class RaisedFrame(QFrame):
 
     def _build(self, dpr: float) -> QPixmap:
         w, h = self.width(), self.height()
-        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)

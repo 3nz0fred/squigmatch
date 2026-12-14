@@ -107,6 +107,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val loadJobs = mutableMapOf<String, Job>()
 
     init {
+        val current = repo.settings.value
+        if (resolveFallback(current) != current) repo.update(::resolveFallback)
         viewModelScope.launch {
             val e = io { Engine.get(getApplication()) }
             if (e == null) {

@@ -81,6 +81,7 @@ import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
@@ -496,12 +497,12 @@ private fun CurveRow(curve: CmpCurve, series: CmpSeries?, isBaseline: Boolean, s
                 if (!curve.loaded) {
                     Text(
                         "Not loaded: open the curve's menu and remove it, then add it again.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error),
                     )
                 }
             }
             if (series?.imbalance?.flag == true) {
-                Text("!", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+                Text("!", color = glassSafeTextColor(MaterialTheme.colorScheme.error), style = MaterialTheme.typography.titleMedium)
             }
             IconButton(onClick = onOpen) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options for ${curve.title()}") }
         }
@@ -518,7 +519,7 @@ private fun PendingCurveRow(p: PendingRow, onRetry: () -> Unit, onDismiss: () ->
                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 Text("Downloading…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text(p.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(p.error, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
                 Row {
                     TextButton(onClick = onRetry) { Text("Retry") }
                     TextButton(onClick = onDismiss) { Text("Dismiss") }
