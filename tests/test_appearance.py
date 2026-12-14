@@ -55,6 +55,40 @@ class ReadableTests(unittest.TestCase):
         finally:
             themes.palette_for = real
 
+    def test_glass_body_text_over_the_bare_wash_is_checked(self):
+        """The wash peak bottoms out at the 0.10 floor when nothing passes; TEXT over it must still read."""
+        real = themes.palette_for
+        grey = "#767676"
+        pal = dict(real(None, "dark"), FILL="#000000", CARD="#000000", BG="#000000", INK="#000000", TEXT=grey, TEXT_2=grey,
+                   TEXT_3=grey, ACCENT_TEXT=grey, TERTIARY_TEXT=grey, ERROR_TEXT=grey, ACCENT=grey, ON_ACCENT="#000000",
+                   TERTIARY=grey, ERROR=grey, GLASS_PRIMARY="#FFFFFF", GLASS_SECONDARY="#FFFFFF", GLASS_TERTIARY="#FFFFFF")
+        try:
+            themes.palette_for = lambda spec, mode: pal
+            self.assertEqual(themes.unreadable(None, "flat", "dark"), [])
+            glass = themes.unreadable(None, "glass", "dark")
+            self.assertIn("TEXT over the Glass wash", glass)
+            self.assertFalse(themes.readable(None, "glass", "dark"))
+        finally:
+            themes.palette_for = real
+
+    def test_a_text_that_fails_on_the_plain_window_is_still_judged_in_glass(self):
+        """ACCENT_TEXT black on a black window reads nowhere on it, but it passes the Flat pairs (CARD and FILL are white).
+        The Glass solver skips it, so only an unskipped check can see it fail on a thin panel."""
+        real, real_alphas = themes.palette_for, themes.glass_alphas
+        grey = "#767676"
+        pal = dict(real(None, "dark"), FILL="#FFFFFF", CARD="#FFFFFF", BG="#000000", INK="#FFFFFF", TEXT=grey, TEXT_2=grey,
+                   TEXT_3=grey, ACCENT_TEXT="#000000", TERTIARY_TEXT=grey, ERROR_TEXT=grey, ACCENT=grey, ON_ACCENT="#000000",
+                   TERTIARY=grey, ERROR=grey, GLASS_PRIMARY="#000000", GLASS_SECONDARY="#000000", GLASS_TERTIARY="#000000")
+        try:
+            themes.palette_for = lambda spec, mode: pal
+            themes.glass_alphas = lambda p, light, level: {"peak": 0.1, "behind": ["#000000"], "panel": 0.3, "strip": 0.3, "pill": 1.0}
+            self.assertEqual(themes.unreadable(None, "flat", "dark"), [])
+            glass = themes.unreadable(None, "glass", "dark")
+            self.assertIn("ACCENT_TEXT over a Glass panel", glass)
+            self.assertFalse(themes.readable(None, "glass", "dark"))
+        finally:
+            themes.palette_for, themes.glass_alphas = real, real_alphas
+
     def test_the_glass_alphas_are_the_ones_style_works_out(self):
         for spec in themes.load_presets():
             for mode in MODES:
@@ -368,6 +402,41 @@ class GalleryTests(unittest.TestCase):
             assert all(not c.theme_id.startswith("custom:") for c in g.cards) and not g.edit_btn.isVisible()
             # a new theme has neither button
             dlg = MakeYourOwn(); assert not dlg.btn_delete.isVisible() and not dlg.btn_rename.isVisible(); dlg.reject()
+            print("OK")
+        """, pre=self.PRE)
+
+    def test_make_your_own_opens_no_stray_windows(self):
+        self._check("""
+            us.store_custom_theme("Vintage", {"seed": "#123456", "secondary": "#AA5500", "variant": "standard"})
+            us.store_custom_theme("Berry", {"seed": appearance.SEEDS[18], "variant": "standard", "colourfulness": 1})
+            for material in ("flat", "glass"):
+                us.save_style(material); style.apply_look(app, material, "dark", "")
+                for name in (None, "Berry", "Vintage"):
+                    before = set(QApplication.topLevelWidgets())
+                    dlg = MakeYourOwn(None, name); dlg.show(); app.processEvents()
+                    extra = [w for w in QApplication.topLevelWidgets() if w not in before and w is not dlg]
+                    assert not extra, (material, name, [type(w).__name__ + ":" + (w.text() if hasattr(w, "text") else "") for w in extra])
+                    from squigmatch.ui import glass_paint
+                    assert not any(glass_paint.has_backdrop(w) for w in dlg.findChildren(QPushButton)), (material, name)
+                    dlg.reject()
+            print("OK")
+        """, pre=self.PRE + "from PyQt6.QtWidgets import QApplication, QPushButton\n")
+
+    def test_delete_asks_first_and_unreadable_saved_themes_are_mentioned(self):
+        self._check("""
+            us.store_custom_theme("Berry", {"seed": appearance.SEEDS[18], "variant": "standard", "colourfulness": 1})
+            dlg = MakeYourOwn(None, "Berry")
+            QMessageBox.question = staticmethod(lambda *a, **k: seen_boxes.append(a[2]) or QMessageBox.StandardButton.No)
+            dlg.delete()
+            assert "Berry" in us.load_custom_themes() and seen_boxes == ["Delete the theme Berry? This can't be undone."], seen_boxes
+            QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+            dlg.delete()
+            assert "Berry" not in us.load_custom_themes()
+            us.set_setting("custom_themes", {"Fine": {"seed": "#336699"}, "Broken": {"seed": "blue"}})
+            g = AppearanceGallery(); g.show(); app.processEvents()
+            assert g.problem_lbl.isVisible() and "Broken" in g.problem_lbl.text()
+            us.set_setting("custom_themes", {"Fine": {"seed": "#336699"}}); g.rebuild()
+            assert not g.problem_lbl.isVisible()
             print("OK")
         """, pre=self.PRE)
 
