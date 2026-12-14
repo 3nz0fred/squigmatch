@@ -1,6 +1,6 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-08. `origin` = 3nz0fred/squigmatch. Branch: `beta` (last published: 9.1.0-beta.7). `main` = 9.0.5 (Latest).
+Last updated: 2026-12-14 02:38Z. `origin` = 3nz0fred/squigmatch. Branch: `beta` (`fcc264e`, pushed; `9.1.0-beta.10` ready to cut once CI `49198673859` is green). `main` = `782160b` (`9.0.5` + GitHub Pages/SEO).
 
 ## Done and released in 9.1.0-beta.1
 - Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
@@ -67,12 +67,21 @@ pushed or released.
 | 4 A hint of depth (`depth.py` nine-slice shadow for every panel, edge-light, sheen, sunk inputs, thumb shadow) | done, reviewed, fix done | `4f81819`, `5d9f671` |
 | 5 Appearance gallery + Make your own (`ui/appearance.py`, `themes.readable`, theme_editor.py removed) | done, reviewed, fix done | `c3a2080`, `6b256be` |
 | 6 Android parity ("Flat" label, gallery thumbnail cards with dots, Flat depth hint, readability filter & fallback) | done, reviewed, fix done | `7b64992`, `dcf4022` |
-| 7 Checks, builds, final review | done | — |
+| 7 Checks, builds, final review | done | `e5b361f`, `59c415e`, `fcc264e` |
 
-**Note:**
-- `origin/beta` is at `6b256be` (Task 5); Task 6 (`7b64992`, `dcf4022`) and Task 7 are committed locally on `beta`.
-- CI run `49187015089` on `6b256be` passed `engine-on-android-versions` and 802/803 tests on `windows-latest`; only `test_current_is_pixel_identical_to_before_glass (widget='loading')` failed due to Windows Server `'Segoe UI'` font rasterization. Fixed in `tests/test_glass_widgets.py` (strict byte-for-byte for all other 17 widgets; numpy >=98.5% / <=4 channel diff for `loading`).
-- Verified builds in `dist/` and `dist/new/`: `SquigMatch.py` (1246 KB), `SquigMatch.exe` (89 MB, smoke-tested), `squigmatch-cli.exe` (88 MB, smoke-tested), `SquigMatch.apk` (129 MB).
+**Paused at `2026-12-14 02:38Z` — Pickup state:**
+- `beta` & `origin/beta`: `fcc264e` (Tasks 1–7 + Whole-Branch Director Review fix wave `59c415e` + parallel CI split `fcc264e`).
+- `main` & `origin/main`: `782160b` (SEO + GitHub Pages landing site).
+- GitHub Pages: **live (`built`)** at <https://3nz0fred.github.io/squigmatch/> (`main /docs`), repo homepage URL updated.
+- CI run `49198673859` (<https://github.com/3nz0fred/squigmatch/actions/runs/49198673859>) on `beta` (`fcc264e`): `engine-on-android-versions` passed (1m28s); `test` and `test-single-file` running in parallel with 30m timeouts.
+- Verified local artifacts in `dist/new/`: `SquigMatch.exe` (89 MB, smoke-tested), `squigmatch-cli.exe` (88 MB, smoke-tested), `SquigMatch.py` (1,247 KB, smoke-tested), `SquigMatch.apk` (129 MB).
+- Latest `--builds` backup: `%USERPROFILE%\Documents\SquigMatch Backups\2026-12-14_0159_beta-59c415e` (314.1 MB).
+
+**Pickup checklist:**
+1. Check CI run `49198673859`: `gh run view 49198673859` (confirm `test`, `test-single-file`, `engine-on-android-versions` all green).
+2. Push this hand-off commit on `beta` and cut `9.1.0-beta.10`: `py -3.10 packaging/release.py cut 9.1.0-beta.10 --push --skip-tests`, then `py -3.10 tools/backup_local.py`.
+3. Manual checks: Windows desktop `dist/new/SquigMatch.exe` (title bar colour after live switch, Glass close Event Viewer check, Glass Dark frosted sign-off) and Android phone check on `dist/new/SquigMatch.apk`.
+4. SEO follow-ups: upload Social Preview (`docs/screenshots/desktop.png`) in GitHub Settings → General, submit `https://3nz0fred.github.io/squigmatch/sitemap.xml` in Google Search Console, and share on `r/iems` / Head-Fi / ASR for backlinks.
 
 **Next, in this order:**
 1. **Finish the Task 5 fix and its re-review** (above).
