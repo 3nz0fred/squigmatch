@@ -285,3 +285,44 @@ def test_unplugged_device_still_times_out_after_retry():
     with pytest.raises(DeviceTimeout, match="band 1"):
         d.read_eq()
     assert len(t.writes) == 1 + ktmicro.READ_RETRIES
+
+
+# ------------------------------------------------------------------ phase 2 ktmicro hardening
+def test_pad_band_strips_cleanly_under_fractional_freq_scale_and_peak_q_scale():
+    from squigmatch.hwpeq import devspec
+    base_info = identify(kt_candidate(0x0113, "Chu2 DSP"))
+    info = dataclasses.replace(
+        base_info,
+        params={**base_info.params, "quirks": {"freq_scale": 0.9775, "peak_q_scale": 0.7075}},
+    )
+    sim = SimKt(info.params["model"])
+    d = KtMicroDriver(info, FakeTransport(sim), sleep=lambda s: None)
+    eq = HwEq((HwBand("PK", 500.0, 2.5, 1.5),), 0.0)
+    d.write_eq(eq, 3)
+    got = d.read_eq()
+    assert len(got.bands) == 1
+    assert got.bands[0].gain == 2.5
+
+
+def test_freq_scale_and_compensate2x_do_not_double_scale():
+    base = identify(kt_candidate(0x0111, "JCally KT02H20"))
+    assert base.params["model"].compensate2x is True
+    # Even if a Model has compensate2x=True AND a schema-2 freq_scale quirk, only freq_scale applies.
+    info = dataclasses.replace(base, params={**base.params, "quirks": {"freq_scale": 0.5}})
+    sim = SimKt(dataclasses.replace(base.params["model"], compensate2x=False))
+    tr = FakeTransport(sim)
+    d = KtMicroDriver(info, tr, sleep=lambda s: None)
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 2.0, 1.0),), 0.0), 3)
+    gf_write = next(p for p in sim.log if p[4] == ktmicro.OP_WRITE and p[0] == 0x26)
+    assert int.from_bytes(gf_write[8:10], "little") == 500
+    got = d.read_eq()
+    assert len(got.bands) == 1 and got.bands[0].fc == 1000.0
+
+    # Schema-2 entry refusing both compensate2x and freq_scale
+    from squigmatch.hwpeq import devspec
+    spec = devspec.parse_spec({
+        "family": "ktmicro", "vid": 0x31B2, "pid": 0x0111, "name": "Bad KT",
+        "bands": 5, "quirks": {"freq_scale": 0.5},
+    })
+    with pytest.raises(ValueError, match="compensate2x"):
+        ktmicro.from_spec(spec, {"compensate2x": True})

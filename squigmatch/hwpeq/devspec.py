@@ -308,6 +308,11 @@ def hs_via_ls(info: DeviceInfo) -> bool:
     return bool(quirks_of(info).get("hs_via_ls_preamp"))
 
 
+def _round_whole(x: float) -> float:
+    """Round to the nearest whole number symmetrically around zero (half away from zero)."""
+    return math.copysign(math.floor(abs(x) + 0.5), x) + 0.0
+
+
 def to_device_eq(info: DeviceInfo, eq):
     """`eq` in the device's own terms. Only the hs_via_ls_preamp quirk changes anything: with H_HS(A) =
     A^2 * H_LS(1/A) (RBJ), a high shelf of g dB is the same filter as a low shelf of -g dB plus g dB of pre-gain.
@@ -321,7 +326,7 @@ def to_device_eq(info: DeviceInfo, eq):
         if b.type != "HSC":
             bands.append(b)
             continue
-        g = float(math.floor(b.gain + 0.5)) if b.enabled else 0.0
+        g = _round_whole(b.gain) if b.enabled else 0.0
         added += g
         bands.append(dataclasses.replace(b, type="LSC", gain=-g if g else 0.0))
     return HwEq(tuple(bands), eq.pregain + added)

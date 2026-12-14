@@ -455,7 +455,7 @@ class DeviceTabTests(unittest.TestCase):
             loaded(tab)
             assert "Retro Nano" in tab.device_combo.itemText(0) and "Bluetooth" in tab.device_combo.itemText(0)
             assert "Bluetooth" in tab.device_report() and "0000:0000" not in tab.device_report()
-            assert len(tab.entries) == 1 and tab.current is not None and len(tab.current.bands) == 10
+            assert len(tab.entries) == 1 and tab.current is not None and tab.current.bands == ()
             ed = w.eq_editor
             ed.model.reset(); ed.model.add(2000.0, "PK", 4.0, 1.5)
             auto_fit_dialog("write")

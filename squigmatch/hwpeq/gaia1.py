@@ -126,6 +126,11 @@ def decode_s16(raw: int) -> int:
     return raw - 0x10000 if raw >= 0x8000 else raw
 
 
+def _is_pad(idx: int, b: HwBand) -> bool:
+    return (b.enabled and b.type == "PK" and abs(b.fc - FACTORY_BANDS[idx]) <= 0.5
+            and b.gain == 0.0 and abs(b.q - PAD_Q) <= 0.01)
+
+
 # ---------------------------------------------------------------------------------------------- driver
 class GaiaV1Driver(Driver):
     def __init__(self, info: DeviceInfo, transport, sleep=time.sleep, timeout_ms: int = READ_TIMEOUT_MS):
@@ -224,8 +229,10 @@ class GaiaV1Driver(Driver):
         return decode_s16(self._get_param(0, MASTER_FIELD)) / MASTER_READ_SCALE
 
     def read_eq(self) -> HwEq:
-        bands = tuple(self.read_band(b) for b in range(1, BANDS + 1))
-        return HwEq(bands, round(self.read_master_gain(), 3))
+        bands = [self.read_band(b) for b in range(1, BANDS + 1)]
+        while bands and _is_pad(len(bands) - 1, bands[-1]):
+            bands.pop()
+        return HwEq(tuple(bands), round(self.read_master_gain(), 3))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
@@ -246,10 +253,15 @@ class GaiaV1Driver(Driver):
             raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
 
     def write_band(self, band: int, b: HwBand) -> None:
-        gain = b.gain if b.enabled else 0.0     # a disabled band is sent as 0 dB
+        if not b.enabled:
+            self._set_param(band, FIELD_TYPE, TYPE_BYPASS)
+            self._set_param(band, FIELD_FREQ, _clamp(b.fc * FREQ_SCALE, 0, 0xFFFF))
+            self._set_param(band, FIELD_GAIN, encode_gain(0.0))
+            self._set_param(band, FIELD_Q, _clamp(b.q * Q_SCALE, 0, 0xFFFF))
+            return
         self._set_param(band, FIELD_TYPE, TYPE_CODES[b.type])
         self._set_param(band, FIELD_FREQ, _clamp(b.fc * FREQ_SCALE, 0, 0xFFFF))
-        self._set_param(band, FIELD_GAIN, encode_gain(gain))
+        self._set_param(band, FIELD_GAIN, encode_gain(b.gain))
         self._set_param(band, FIELD_Q, _clamp(b.q * Q_SCALE, 0, 0xFFFF))
 
     def write_eq(self, eq: HwEq, slot: int) -> None:

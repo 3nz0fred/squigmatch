@@ -1099,12 +1099,16 @@ def _hw_info(info_json):
 
 def _hw_info_json(info, d: dict) -> dict:
     p = info.profile
+    params = info.params or {}
+    can_disable = bool(params.get("can_disable",
+                                  info.disabled_slot is not None or params.get("switch_cmd") is not None))
     return {
         "key": info.key, "vid": info.vid, "pid": info.pid, "product": info.product,
         "manufacturer": d.get("manufacturer") or "", "serial": d.get("serial") or "",
         "interface": d.get("interface", 0), "usage_page": d.get("usage_page", 0xFF00),
         "family": info.family, "model": info.model, "supported": info.supported, "note": info.note,
-        "types": list(info.types), "disabled_slot": info.disabled_slot, "max_bands": p.max_bands,
+        "types": list(info.types), "disabled_slot": info.disabled_slot, "can_disable": can_disable,
+        "max_bands": p.max_bands,
         "slots": [{"id": s.id, "name": s.name, "writable": s.writable} for s in info.slots],
         "pregain_min": info.pregain_range[0], "pregain_max": info.pregain_range[1],
         "gain_min": p.gain_min, "gain_max": p.gain_max, "q_min": p.q_min, "q_max": p.q_max,
@@ -1338,7 +1342,7 @@ def hw_enable(transport, info_json, on: bool) -> str:
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
-        driver.set_enabled(bool(on))
+        service.set_enabled(driver, info, bool(on))
         return _dump({"enabled": bool(on), "slot": driver.read_slot()})
 
 
@@ -1354,7 +1358,7 @@ def hw_restore(transport, info_json, then_slot=None) -> str:
         then_slot = int(then_slot)
         with service.device_lock(info.key):
             if then_slot == info.disabled_slot:
-                driver.set_enabled(False)
+                service.set_enabled(driver, info, False)
             elif info.slot(then_slot) is not None:
                 driver.select_slot(then_slot)
     with service.device_lock(info.key):

@@ -52,6 +52,7 @@ GAIN_SCALE, FREQ_SCALE, Q_SCALE = 60.0, 3.0, 4096.0
 TYPE_PEAKING = 13
 CODE_TYPES = {13: "PK", 10: "LSC", 11: "HSC", 7: "LPQ", 8: "HPQ", 9: "AP"}
 SLOT_USER, SLOT_OFF = USER_SET, 0
+FACTORY_PRESETS = frozenset({1, 2, 3, 8, 9})
 
 READ_TIMEOUT_MS = 2000
 MAX_PUMPS = 40
@@ -73,7 +74,8 @@ def make_info(key: str, product: str, address: str) -> DeviceInfo:
                       profile=make_profile(), types=("PK",), slots=(Slot(SLOT_USER, "Custom", True),),
                       disabled_slot=SLOT_OFF, pregain_range=(0.0, 0.0), note=NOTE,
                       params={"bt": "spp", "address": address, "needs_audio": False, "gaia": 3,
-                              "fixed_bands": [list(b) for b in FIXED_BANDS], "pregain_step": 0.1})
+                              "fixed_bands": [list(b) for b in FIXED_BANDS], "pregain_step": 0.1,
+                              "can_disable": False})
 
 
 # ---------------------------------------------------------------------------------------------- frames
@@ -85,14 +87,24 @@ def frame(cmd: int, payload: bytes = b"", vendor: int = VENDOR) -> bytes:
     return bytes([0xFF, VERSION, 0, len(payload), vendor >> 8, vendor & 0xFF, cmd >> 8, cmd & 0xFF]) + payload
 
 
+def frame_check(data: bytes) -> int:
+    """GAIA check byte: XOR of every preceding byte in the frame."""
+    c = 0
+    for b in data:
+        c ^= b
+    return c
+
+
 def parse_frame(data: bytes) -> tuple[int, int, bytes]:
     """(vendor, command, payload) of one complete frame. DeviceProtocolError if it isn't one."""
     data = bytes(data)
-    if len(data) < 8 or data[0] != 0xFF:
+    if len(data) < 8 or data[0] != 0xFF or data[1] != VERSION:
         raise DeviceProtocolError("The BTR17 sent something that isn't a GAIA frame.")
     flags, n = data[2], data[3]
     if len(data) < 8 + n + (1 if flags & 1 else 0):
         raise DeviceProtocolError("The BTR17 sent a cut-off GAIA frame.")
+    if (flags & 1) and data[8 + n] != frame_check(data[:8 + n]):
+        raise DeviceProtocolError("The BTR17 sent a GAIA frame with a bad check byte.")
     return (data[4] << 8) | data[5], (data[6] << 8) | data[7], data[8:8 + n]
 
 
@@ -150,8 +162,10 @@ class GaiaV3Driver(Driver):
                 if r is None:
                     break
                 try:
-                    _vendor, got, data = parse_frame(r[1])
+                    vendor, got, data = parse_frame(r[1])
                 except DeviceProtocolError:
+                    continue
+                if vendor != VENDOR:
                     continue
                 if got == want_ok:
                     return data
@@ -165,7 +179,12 @@ class GaiaV3Driver(Driver):
         data = self._request(CMD_GET_EQ_SET)
         if not data:
             raise DeviceProtocolError("The BTR17 sent an empty answer for its EQ set.")
-        return SLOT_USER if data[-1] == USER_SET else SLOT_OFF
+        val = data[-1]
+        if val == USER_SET:
+            return SLOT_USER
+        if val == SLOT_OFF:
+            return SLOT_OFF
+        return val
 
     def band_count(self) -> int:
         data = self._request(CMD_GET_BAND_COUNT)
@@ -200,8 +219,28 @@ class GaiaV3Driver(Driver):
             gains[i] = b.gain if b.enabled else 0.0
         return gains
 
+    def _check_not_parametric(self) -> None:
+        """Protect USB-written parametric EQs: refuse to write gains-only if current bands have custom
+        frequencies, Qs, or non-peaking filter types."""
+        current = self.read_eq()
+        fixed = [tuple(b) for b in self.info.params.get("fixed_bands") or FIXED_BANDS]
+        for i, cur in enumerate(current.bands):
+            if i >= len(fixed):
+                raise DeviceError(
+                    f"{self.info.model}'s Custom slot holds {len(current.bands)} bands (a parametric EQ). "
+                    "Writing gains-only over Bluetooth would corrupt it; use USB or reset the slot first."
+                )
+            fc, q = fixed[i]
+            if not cur.enabled or cur.type != "PK" or abs(cur.fc - fc) > FC_MATCH * fc or abs(cur.q - q) > 0.05:
+                raise DeviceError(
+                    f"{self.info.model}'s Custom slot currently holds a parametric EQ (band {i + 1} is {cur.type} "
+                    f"{cur.fc:g} Hz, Q {cur.q:.2f}). Writing gains-only over Bluetooth would overwrite its gains "
+                    "without matching its bands; use the USB connection or reset the slot in FiiO Control first."
+                )
+
     def write_eq(self, eq: HwEq, slot: int) -> None:
         gains = self._check(eq, slot)
+        self._check_not_parametric()
         self._request(CMD_SET_CONFIG, gains_payload(gains))
         self.select_slot(slot)
 

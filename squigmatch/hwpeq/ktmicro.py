@@ -203,6 +203,8 @@ def from_spec(spec, entry: dict) -> Model:
             raise ValueError("a writable 'preamp' range needs 'pregain_reg': without it the pre-gain is never sent")
         if spec.preamp_step != 1.0:
             raise ValueError("ktmicro writes the pre-gain in whole dB: 'preamp_step' must be 1.0")
+    if catalogue.get_bool(entry, "compensate2x", False) and "freq_scale" in spec.quirks:
+        raise ValueError("'compensate2x' and 'freq_scale' cannot both be set")
     return Model(spec.name, (spec.pid,), bands=bands, types=tuple(spec.filters), gain=spec.gain, q=spec.q, regs=regs,
                  base=base, pregain_reg=pregain_reg, pregain=spec.preamp, verified=spec.verified, tokens=spec.tokens,
                  note=spec.note, spec=spec)
@@ -252,6 +254,8 @@ class KtMicroDriver(Driver):
         self._sleep = sleep
         self._timeout_ms = timeout_ms
         self._m: Model = info.params["model"]
+        # Prevent multiplicative double scaling if a model has both compensate2x and a schema-2 freq_scale quirk.
+        self._compensate2x = bool(self._m.compensate2x and "freq_scale" not in devspec.quirks_of(info))
         self._got: dict = {}
 
     # -- plumbing
@@ -298,10 +302,15 @@ class KtMicroDriver(Driver):
         bands = []
         for i in range(m.bands):
             gf_reg, qt_reg = m.band_regs(i)
-            gain, fc = decode_gain_freq(self._read_reg(gf_reg, f"band {i + 1}"), m.compensate2x)
+            gain, fc = decode_gain_freq(self._read_reg(gf_reg, f"band {i + 1}"), self._compensate2x)
             q, type_ = decode_q_type(self._read_reg(qt_reg, f"band {i + 1}"))
             bands.append(devspec.decode_band(self.info, HwBand(type_, fc, gain, q)))
-        pad = devspec.decode_band(self.info, devspec.encode_band(self.info, pad_band()))
+        wire_pad = devspec.encode_band(self.info, pad_band())
+        pad_gain, pad_fc = decode_gain_freq(
+            encode_gain_freq(wire_pad.gain, wire_pad.fc, self._compensate2x), self._compensate2x
+        )
+        pad_q, pad_type = decode_q_type(encode_q_type(wire_pad.q, wire_pad.type))
+        pad = devspec.decode_band(self.info, HwBand(pad_type, pad_fc, pad_gain, pad_q))
         while bands and bands[-1] == pad:
             bands.pop()
         pregain = 0.0
@@ -326,7 +335,7 @@ class KtMicroDriver(Driver):
             b = devspec.encode_band(self.info, b)   # quirks: freq_scale, shelf/peak Q ...
             gf_reg, qt_reg = m.band_regs(i)
             gain = b.gain if b.enabled else 0.0  # a disabled band is sent as 0 dB
-            packets.append(packet(gf_reg, OP_WRITE, encode_gain_freq(gain, b.fc, m.compensate2x)))
+            packets.append(packet(gf_reg, OP_WRITE, encode_gain_freq(gain, b.fc, self._compensate2x)))
             packets.append(packet(qt_reg, OP_WRITE, encode_q_type(b.q, b.type)))
         if m.pregain_reg:
             # whole dB, rounded down (more attenuation, never less), like walkplay

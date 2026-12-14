@@ -161,7 +161,7 @@ def test_gaia1_reads_the_real_band_reply():
     sim.params[(3, 2)] = 0x00B2     # +2.97 dB, the bytes of `00 0a 82 9a 00 01 32 00 b2`
     drv = gaia1.GaiaV1Driver(RETRO, FakeTransport(sim), timeout_ms=1)
     eq = drv.read_eq()
-    assert len(eq.bands) == 10
+    assert len(eq.bands) == 3       # bands 4..10 match FACTORY_BANDS at 0.0 dB and are stripped as pads
     b3 = eq.bands[2]
     assert b3.type == "PK" and b3.fc == 125.0 and abs(b3.gain - 178 / 60) < 1e-9 and abs(b3.q - 0.71) < 0.001
     assert eq.pregain == -10.0     # factory 0xF600 read in 1/256 dB
@@ -279,8 +279,8 @@ def test_gaia1_skips_stray_notifications_and_stale_data():
     drv, sim = retro(stray=True)
     drv.transport.push(0, hx("00 0a 82 9a 00 01 11 00 05"))     # stale reply left over from before
     eq = drv.read_eq()
-    assert [b.fc for b in eq.bands] == list(gaia1.FACTORY_BANDS)
-    assert eq.bands[0].type == "PK" and eq.bands[0].gain == 0.0
+    assert eq.bands == () and eq.pregain == -10.0
+    assert len(sim.log) == 10 * 4 + 1                           # all 10 bands + master gain were read
 
 
 def test_gaia1_timeout_after_one_resend():
@@ -296,9 +296,27 @@ def test_gaia1_filter_types_and_bypass_on_read():
     sim.params[(2, 0)] = 11
     sim.params[(3, 0)] = 0
     sim.params[(4, 0)] = 99
+    sim.params[(5, 2)] = 60         # +1.0 dB so band 5 isn't stripped as an unused factory pad
     bands = drv.read_eq().bands
     assert [b.type for b in bands[:4]] == ["LSC", "HSC", "PK", "PK"]
     assert [b.enabled for b in bands[:5]] == [True, True, False, False, True]
+
+
+def test_gaia1_write_band_uses_type_bypass_and_read_strips_trailing_pads_only():
+    drv, sim = retro()
+    eq = HwEq((HwBand("PK", 32.0, 0.0, 0.71), HwBand("PK", 125.0, 0.0, 0.71, enabled=False)), -2.0)
+    drv.write_eq(eq, 1)
+    assert sim.params[(2, 0)] == gaia1.TYPE_BYPASS
+    assert sim.params[(2, 2)] == 0
+    got = drv.read_eq()
+    assert len(got.bands) == 2
+    assert got.bands[1].enabled is False and got.bands[1].fc == 125.0
+
+    # A trailing band at FACTORY_BANDS frequency with custom Q is NOT stripped as a pad
+    drv2, sim2 = retro()
+    drv2.write_eq(HwEq((HwBand("PK", 32.0, 0.0, 2.0),), 0.0), 1)
+    got2 = drv2.read_eq()
+    assert len(got2.bands) == 1 and abs(got2.bands[0].q - 2.0) < 0.01
 
 
 def test_gaia1_write_and_verify_through_the_service_with_rounding(config_dir):
@@ -452,9 +470,71 @@ def test_gaia3_error_frame_and_stray_frames():
         gaia3.GaiaV3Driver(BTR17, FakeTransport(), timeout_ms=1).read_slot()
 
 
-def test_gaia3_preset_playing_reads_as_off():
-    drv, _ = btr(active=0x02)
-    assert drv.read_slot() == BTR17.disabled_slot
+def test_gaia3_preset_playing_reads_as_off_and_separates_factory_presets():
+    assert BTR17.params["can_disable"] is False
+    drv_off, _ = btr(active=0x00)
+    assert drv_off.read_slot() == BTR17.disabled_slot == 0
+    for preset in (1, 2, 3, 8, 9):
+        drv, _ = btr(active=preset)
+        assert drv.read_slot() == preset and drv.read_slot() != BTR17.disabled_slot
+
+
+def test_gaia3_verifies_check_byte_and_vendor_id():
+    raw = gaia3.frame(gaia3.CMD_GET_EQ_SET | 0x0100, b"\x3f")
+    with_flag = bytearray(raw)
+    with_flag[2] = 0x01
+    good = bytes(with_flag) + bytes([gaia3.frame_check(with_flag)])
+    assert gaia3.parse_frame(good) == (gaia3.VENDOR, gaia3.CMD_GET_EQ_SET | 0x0100, b"\x3f")
+    bad = good[:-1] + bytes([good[-1] ^ 0xFF])
+    with pytest.raises(DeviceProtocolError, match="check byte"):
+        gaia3.parse_frame(bad)
+
+    # Non-0x001D vendor frame (e.g. standard 0x000A) is ignored by _request
+    other_vendor = gaia3.frame(gaia3.CMD_GET_EQ_SET | 0x0100, b"\x00", vendor=0x000A)
+    real_reply = gaia3.frame(gaia3.CMD_GET_EQ_SET | 0x0100, b"\x3f", vendor=0x001D)
+    drv = gaia3.GaiaV3Driver(
+        BTR17,
+        FakeTransport(lambda rid, p: [(0, other_vendor), (0, real_reply)]),
+        sleep=lambda s: None,
+        timeout_ms=1,
+    )
+    assert drv.read_slot() == 0x3F
+
+
+def test_gaia3_protects_usb_written_parametric_eq_from_gains_only_overwrite():
+    class SimParametricBtr(SimBtr):
+        def __init__(self, custom_bands):
+            super().__init__(active=0x3F)
+            self.custom_bands = custom_bands
+
+        def __call__(self, rid, p):
+            cmd = (p[6] << 8) | p[7]
+            if cmd == gaia3.CMD_GET_CONFIG:
+                s, e = p[8], p[9]
+                body = b"".join(
+                    struct.pack(">HHBh", int(b.fc * 3), round(b.q * 4096), gaia3.TYPE_PEAKING if b.type == "PK" else 10,
+                                round(b.gain * 60))
+                    for i, b in enumerate(self.custom_bands) if s <= i <= e
+                )
+                return [(0, gaia3.frame(cmd | 0x0100, bytes([s, e]) + body))]
+            return super().__call__(rid, p)
+
+    fixed_eq = HwEq(tuple(HwBand("PK", fc, 1.0, q) for fc, q in gaia3.FIXED_BANDS), 0.0)
+    custom_cases = [
+        # custom frequency (e.g. 2500 Hz instead of 2000 Hz)
+        [HwBand("PK", 2500.0 if i == 6 else fc, 0.0, q) for i, (fc, q) in enumerate(gaia3.FIXED_BANDS)],
+        # custom Q (e.g. Q=3.5 instead of 0.71)
+        [HwBand("PK", fc, 0.0, 3.5 if i == 4 else q) for i, (fc, q) in enumerate(gaia3.FIXED_BANDS)],
+        # shelf filter type
+        [HwBand("LSC" if i == 0 else "PK", fc, 0.0, q) for i, (fc, q) in enumerate(gaia3.FIXED_BANDS)],
+    ]
+    for custom in custom_cases:
+        sim = SimParametricBtr(custom)
+        tr = FakeTransport(sim)
+        drv = gaia3.GaiaV3Driver(BTR17, tr, sleep=lambda s: None, timeout_ms=1)
+        with pytest.raises(DeviceError, match="parametric EQ"):
+            drv.write_eq(fixed_eq, 0x3F)
+        assert not any(w[1][6:8] == b"\x0a\x06" for w in tr.writes)
 
 
 # ------------------------------------------------------------------ fixed-frequency fit
