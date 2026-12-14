@@ -369,6 +369,14 @@ MIN_TEXT = 4.5
 _PANEL_TEXTS = ("TEXT", "TEXT_2", "TEXT_3", "ACCENT_TEXT", "TERTIARY_TEXT", "ERROR_TEXT")
 
 
+def family_for(spec: dict | None, mode: str) -> str:
+    """The base ("dark", "black" or "light") `spec` is drawn in for the Mode choice `mode`: the built-in colours (None, or
+    the legacy Slate) follow `mode`; a generated theme goes through resolve_family."""
+    if not spec or spec.get("legacy"):
+        return mode if mode in FAMILIES else "dark"
+    return resolve_family(spec, mode)
+
+
 def palette_for(spec: dict | None, mode: str) -> dict:
     """The style.py palette of `spec` drawn in `mode` ("dark", "black" or "light"): None (or the app's own Slate, the
     "legacy" preset) is the built-in palette, anything else is generated. A theme that says light or dark itself
@@ -401,8 +409,8 @@ def unreadable(spec: dict | None, material: str, mode: str) -> list[str]:
     """What does not read at 4.5:1 for `spec` in `material` ("flat" or "glass") and `mode`, as short plain phrases; an empty
     list means readable. It checks every text pair the app paints on Flat surfaces (TEXT_PAIRS); in Glass also the text
     over the frosted panel, the strips and the status pill at the alphas the app solves, and the text on inputs, segment
-    tracks and other FILL surfaces drawn over a panel, each over every backdrop colour. A text colour that already
-    fails on the plain window or fill is judged by the Flat pairs only (the Glass solver skips it too)."""
+    tracks and other FILL surfaces drawn over a panel, each over every backdrop colour. Body text (TEXT) is also
+    checked over the bare wash. No text is skipped."""
     from . import glass_spec
     p = palette_for(spec, mode)
     p = dict(p, BAND_TOP=mix(p["CARD"], p["INK"], 0.10))
@@ -410,7 +418,7 @@ def unreadable(spec: dict | None, material: str, mode: str) -> list[str]:
     glass = glass_spec.glass_values() if material == "glass" else None
     if glass is None:
         return bad
-    family = resolve_family(spec, mode) if spec and not spec.get("legacy") else (mode if mode in FAMILIES else "dark")
+    family = family_for(spec, mode)
     a = glass_alphas(p, family == "light", colourfulness(spec))
     behind, panel, strip, pill = a["behind"], a["panel"], a["strip"], a["pill"]
 
@@ -418,16 +426,14 @@ def unreadable(spec: dict | None, material: str, mode: str) -> list[str]:
         return [glass_spec.composite(surface, alpha, b) for b in under]
 
     def check(label: str, names, plain: str, surfaces: list[str], relative: bool = False):
-        """`relative`: the status-pill rule (min(4.5, the ratio on the plain window)); else 4.5, for text that reads on
-        `plain` (one that does not is skipped, as the solver skips it)."""
+        """Every text in `names` must read 4.5:1 on every one of `surfaces` (no text is skipped: they are text-safe
+        colours). `relative` is the status-pill rule: min(4.5, the ratio on the plain window `plain`)."""
         for key in names:
-            ratio = contrast_ratio(p[key], plain)
-            if not relative and ratio < MIN_TEXT:
-                continue
-            want = min(MIN_TEXT, ratio) if relative else MIN_TEXT
+            want = min(MIN_TEXT, contrast_ratio(p[key], plain)) if relative else MIN_TEXT
             if any(contrast_ratio(p[key], s) < want - 1e-9 for s in surfaces):
                 bad.append(f"{key} {label}")
 
+    check("over the Glass wash", ("TEXT",), p["BG"], behind)
     check("over a Glass panel", _PANEL_TEXTS, p["BG"], over(p["CARD"], panel, behind))
     check("over a Glass strip", _PANEL_TEXTS + ("ACCENT",), p["BG"], over(p["CARD"], strip, behind))
     check("on the Glass status pill", ("TERTIARY", "ERROR"), p["BG"], over(p["BG"], pill, behind), relative=True)

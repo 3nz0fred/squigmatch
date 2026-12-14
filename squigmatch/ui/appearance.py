@@ -12,7 +12,7 @@ import math
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (
-    QApplication, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout,
+    QApplication, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
     QWidget,
 )
 
@@ -52,15 +52,11 @@ THUMB_RENDERS = 0                         # counts real renders (tests: a repain
 _thumbs: dict[tuple, QPixmap] = {}
 
 
-def _family(spec: dict | None, mode: str) -> str:
-    return themes.resolve_family(spec, mode) if spec and not spec.get("legacy") else (mode if mode in themes.FAMILIES else "dark")
-
-
 def paint_thumbnail(p: QPainter, rect: QRectF, spec: dict | None, material: str, mode: str) -> None:
     """A mini app in `spec`'s own palette (`mode`): the window, a card with two text bars, a primary pill and a tonal pill;
     in Glass the window carries the colour wash at the theme's capped peak and the card is frosted."""
     pal = themes.palette_for(spec, mode)
-    family = _family(spec, mode)
+    family = themes.family_for(spec, mode)
     values = glass_spec.glass_values() if material == "glass" else None
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -286,8 +282,6 @@ class MakeCard(ThemeCard):
 class AppearanceGallery(QWidget):
     """Material and Mode switches over a grid of theme cards (presets in order, then your own, then Make your own)."""
 
-    changed = pyqtSignal()
-
     def __init__(self, parent=None):
         super().__init__(parent)
         outer = QVBoxLayout(self)
@@ -319,6 +313,9 @@ class AppearanceGallery(QWidget):
         edit_row.addWidget(self.edit_btn)
         edit_row.addStretch(1)
         outer.addLayout(edit_row)
+        self.problem_lbl = label("", "caption", wrap=True)
+        outer.addWidget(self.problem_lbl)
+        self.problem_lbl.setVisible(False)
         self.cards: list[ThemeCard] = []
         self.make_card: MakeCard | None = None
         self.rebuild()
@@ -337,7 +334,10 @@ class AppearanceGallery(QWidget):
             card.deleteLater()
         material, mode, _ = self.current()
         ids = [p["id"] for p in themes.load_presets()]
-        ids += [ui_settings.CUSTOM_PREFIX + n for n in sorted(ui_settings.load_custom_themes())]
+        problems: list = []
+        ids += [ui_settings.CUSTOM_PREFIX + n for n in sorted(ui_settings.load_custom_themes(problems))]
+        self.problem_lbl.setText("Some saved themes could not be read and were skipped: " + ", ".join(problems[:5]))
+        self.problem_lbl.setVisible(bool(problems))
         self.cards = [ThemeCard(i, material, mode) for i in ids]
         for card in self.cards:
             card.clicked.connect(lambda theme_id: self.apply(theme_id=theme_id))
@@ -377,14 +377,12 @@ class AppearanceGallery(QWidget):
         ui_settings.save_theme_id(theme_id)
         style.apply_look(QApplication.instance(), material, mode, theme_id)
         self.sync()
-        self.changed.emit()
 
     # ---- Make your own
     def open_make_your_own(self, name: str | None = None) -> None:
         dlg = MakeYourOwn(self.window(), name)
         dlg.exec()
         self.rebuild()
-        self.changed.emit()
 
     def edit_selected(self) -> None:
         theme_id = self.current()[2]
@@ -475,8 +473,6 @@ class MakeYourOwn(QDialog):
     colour is picked; the panel says "Custom colour kept" while that is so.
     """
 
-    saved = pyqtSignal(str)
-
     def __init__(self, parent=None, name: str | None = None):
         super().__init__(parent)
         self.setWindowTitle("Make your own")
@@ -508,8 +504,8 @@ class MakeYourOwn(QDialog):
         outer.addWidget(self.wheel, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.kept_lbl = label("Custom colour kept", "caption")
         self.kept_lbl.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.kept_lbl.setVisible(self.kept)
         outer.addWidget(self.kept_lbl)
+        self.kept_lbl.setVisible(self.kept)
         outer.addWidget(label("Feel", "secondary"))
         self.feel = Segmented(list(FEEL_LABELS))
         self.feel.set_current(step)
@@ -525,7 +521,6 @@ class MakeYourOwn(QDialog):
         self.btn_delete = QPushButton("Delete")
         self.btn_rename = QPushButton("Rename")
         for b in (self.btn_delete, self.btn_rename):
-            b.setVisible(name is not None)
             row.addWidget(b)
         row.addStretch(1)
         self.btn_cancel = QPushButton("Cancel")
@@ -534,6 +529,8 @@ class MakeYourOwn(QDialog):
         row.addWidget(self.btn_cancel)
         row.addWidget(self.btn_save)
         outer.addLayout(row)
+        for b in (self.btn_delete, self.btn_rename):      # only now that they have the dialog as parent (a parentless
+            b.setVisible(name is not None)                # widget made visible opens as its own window)
         self.btn_cancel.clicked.connect(self.reject)
         self.btn_save.clicked.connect(self.save)
         self.btn_delete.clicked.connect(self.delete)
@@ -622,7 +619,6 @@ class MakeYourOwn(QDialog):
         ui_settings.set_preview_theme(None)
         self._finished = True
         style.apply_look(QApplication.instance(), self._material, self._mode, theme_id)
-        self.saved.emit(theme_id)
         self.accept()
         return True
 
@@ -644,6 +640,11 @@ class MakeYourOwn(QDialog):
 
     def delete(self) -> None:
         if not self._orig_name:
+            return
+        ask = QMessageBox.question(self, "Delete theme", f"Delete the theme {self._orig_name}? This can't be undone.",
+                                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                   QMessageBox.StandardButton.No)
+        if ask != QMessageBox.StandardButton.Yes:
             return
         ui_settings.delete_custom_theme(self._orig_name)
         if self._theme_id == ui_settings.CUSTOM_PREFIX + self._orig_name:
