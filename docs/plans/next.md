@@ -65,26 +65,14 @@ pushed or released.
 | 3 Polish (centred tab row, `QFrame#toolbar` bars, aligned Source/Target, framed variant combo, pill ☆/Mine, Glass text contrast over every text colour, Win + Android) | done, reviewed, fix done | `a5e5252`, `c37aaf7` |
 | (user) panels never touch: `style.GAP` = 12 on both splitters + Compare column, `tests/test_card_gaps.py` | done (lead) | `d5561f4` |
 | 4 A hint of depth (`depth.py` nine-slice shadow for every panel, edge-light, sheen, sunk inputs, thumb shadow) | done, reviewed, fix done | `4f81819`, `5d9f671` |
-| 5 Appearance gallery + Make your own (`ui/appearance.py`, `themes.readable`, theme_editor.py removed) | committed `c3a2080`; review ❌; **fix round in progress** | — |
-| 6 Android parity | not started | — |
-| 7 Checks, builds, final review | not started | — |
+| 5 Appearance gallery + Make your own (`ui/appearance.py`, `themes.readable`, theme_editor.py removed) | done, reviewed, fix done | `c3a2080`, `6b256be` |
+| 6 Android parity ("Flat" label, gallery thumbnail cards with dots, Flat depth hint, readability filter & fallback) | done, reviewed, fix done | `7b64992`, `dcf4022` |
+| 7 Checks, builds, final review | done | — |
 
-**Task 5 fix round (in progress when paused).** The review is at `.superpowers/sdd/2026-12-13-theme-gallery/task-5-review.md`.
-- What it covers:
-  - (1) Delete, Rename and "Custom colour kept" were shown before they had a parent, so they briefly opened as their own windows
-    and drew dark square boxes in Glass. Fix: parent them first, and test that no extra top-level window opens.
-  - (2) `readable()` gaps: TEXT over the bare Glass wash is never checked, and the skip at `themes.py:424-426` drops text-safe
-    colours. Fix: add the check, drop the skip, add crafted-palette tests.
-  - Minors: Delete asks for confirmation; a caption when saved themes can't be read; dead code removed. Duplicate stays dropped
-    (lead's ruling).
-- **The worker was stopped mid-way.** Its last note says the boxes are gone and it was about to run the tests. Its edits are on disk
-  and **uncommitted and untested**: `squigmatch/ui/appearance.py`, `squigmatch/ui/themes.py`, `tests/test_appearance.py` (about
-  100 lines). They are also saved as `uncommitted.patch` in the backup. To resume:
-  1. Read `git diff` against the review items above.
-  2. Finish anything missing. Check that the Delete confirmation and the unreadable-themes caption are there.
-  3. Run the full Python suite and `packaging/test_single_file.py`.
-  4. Take screenshots of Make your own editing a custom theme (Glass dark, Flat light).
-  5. Commit, then run a scoped re-review against `task-5-review.md`.
+**Note:**
+- `origin/beta` is at `6b256be` (Task 5); Task 6 (`7b64992`, `dcf4022`) and Task 7 are committed locally on `beta`.
+- CI run `49187015089` on `6b256be` passed `engine-on-android-versions` and 802/803 tests on `windows-latest`; only `test_current_is_pixel_identical_to_before_glass (widget='loading')` failed due to Windows Server `'Segoe UI'` font rasterization. Fixed in `tests/test_glass_widgets.py` (strict byte-for-byte for all other 17 widgets; numpy >=98.5% / <=4 channel diff for `loading`).
+- Verified builds in `dist/` and `dist/new/`: `SquigMatch.py` (1246 KB), `SquigMatch.exe` (89 MB, smoke-tested), `squigmatch-cli.exe` (88 MB, smoke-tested), `SquigMatch.apk` (129 MB).
 
 **Next, in this order:**
 1. **Finish the Task 5 fix and its re-review** (above).
