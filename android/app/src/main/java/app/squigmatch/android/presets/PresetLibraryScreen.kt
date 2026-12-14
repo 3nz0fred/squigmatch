@@ -89,6 +89,7 @@ import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -226,7 +227,7 @@ fun PresetLibraryScreen(
                         OutlinedTextField(
                             value = ui.query,
                             onValueChange = vm::setQuery,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).inputTopEdge(hasLabel = false),
                             singleLine = true,
                             shape = MaterialTheme.shapes.large,
                             placeholder = { Text(if (online) "Search AutoEQ and OPRA" else "Search my presets") },

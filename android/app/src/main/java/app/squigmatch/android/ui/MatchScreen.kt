@@ -66,6 +66,7 @@ import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
@@ -399,7 +400,7 @@ private fun NextSteps(
         title = "Next steps", subtitle = "Use the EQ you just made", modifier = modifier,
         container = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Button(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Button(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).buttonSheen(enabled = enabled)) {
             Icon(Icons.Rounded.Usb, null, Modifier.size(ButtonDefaults.IconSize))
             Text("Send to DAC", Modifier.padding(start = 8.dp))
         }

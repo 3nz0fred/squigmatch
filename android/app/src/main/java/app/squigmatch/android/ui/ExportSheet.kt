@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import app.squigmatch.android.ui.theme.buttonSheen
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ExportedFile
 import app.squigmatch.android.ui.theme.glassTint
@@ -145,7 +146,7 @@ fun ExportActions(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { withExport { pending = it; saver.launch(it.name) } },
-                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp).buttonSheen(enabled = ready && chosen != null),
             ) {
                 Icon(Icons.Rounded.Save, null, Modifier.size(ButtonDefaults.IconSize))
                 Text("Save", Modifier.padding(start = 6.dp), maxLines = 1)

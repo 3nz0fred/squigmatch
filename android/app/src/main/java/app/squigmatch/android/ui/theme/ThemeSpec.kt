@@ -31,6 +31,9 @@ data class ThemeSpec(
     /** How colourful the theme is, 0-3 (it only caps the Glass wash): the preset's value, else 1, or 3 for a colourful custom theme. */
     val colourfulness: Int get() = level ?: if (variant == "colourful") 3 else 1
 
+    /** Number of colourfulness dots shown in the gallery (1-4). */
+    val dots: Int get() = colourfulness + 1
+
     fun toJson(): JsonObject = JsonObject(buildMap {
         put("name", JsonPrimitive(name)); put("seed", JsonPrimitive(seed))
         secondary?.let { put("secondary", JsonPrimitive(it)) }

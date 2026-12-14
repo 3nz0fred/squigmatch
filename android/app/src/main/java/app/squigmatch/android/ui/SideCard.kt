@@ -63,6 +63,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import app.squigmatch.android.ui.theme.inputTopEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -135,7 +136,7 @@ fun SideCard(
                 }
             },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().inputTopEdge(),
         )
         AnimatedVisibility(visible = search.searching) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         // Results appear under the field: scroll them into view, above the keyboard.

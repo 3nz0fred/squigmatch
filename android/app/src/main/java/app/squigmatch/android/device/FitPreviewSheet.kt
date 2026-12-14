@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassTint
 import java.util.Locale
 
@@ -93,7 +94,7 @@ fun FitPreviewSheet(
             )
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onWrite, enabled = eq.bands.isNotEmpty()) { Text("Write to ${c.slotName}") }
+                Button(onClick = onWrite, enabled = eq.bands.isNotEmpty(), modifier = Modifier.buttonSheen(enabled = eq.bands.isNotEmpty())) { Text("Write to ${c.slotName}") }
                 FilledTonalButton(onClick = onOpenInEditor) { Text("Open in EQ editor") }
                 OutlinedButton(onClick = onCancel) { Text("Cancel") }
             }

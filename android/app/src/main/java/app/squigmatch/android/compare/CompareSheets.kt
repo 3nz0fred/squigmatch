@@ -68,7 +68,9 @@ import app.squigmatch.android.ui.BrowseScreen
 import app.squigmatch.android.ui.CurveList
 import app.squigmatch.android.ui.fileStem
 import app.squigmatch.android.ui.readPickedFile
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -238,7 +240,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
                     trailingIcon = {
                         if (ui.searchText.isNotEmpty()) IconButton(onClick = { vm.search("") }) { Icon(Icons.Rounded.Clear, "Clear search") }
                     },
-                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
                 )
                 if (ui.searching || !ui.indexReady) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
@@ -312,14 +314,14 @@ internal fun ShareSheet(share: CmpShare?, onImport: (text: String, replace: Bool
                 LinearWavyIndicator()
             } else {
                 Text("SquigMatch code (opens in SquigMatch, keeps colours, offsets and settings)", style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(value = share.code, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = share.code, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth().inputTopEdge(hasLabel = false, cornerRadius = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { copyText(context, "SquigMatch comparison", share.code) }) { Text("Copy code") }
                     OutlinedButton(onClick = { shareText(context, share.code) }) { Text("Share code") }
                 }
                 if (share.squigLink != null) {
                     Text("squig.link address (opens in a browser)", style = MaterialTheme.typography.labelLarge)
-                    OutlinedTextField(value = share.squigLink, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = share.squigLink, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth().inputTopEdge(hasLabel = false, cornerRadius = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { copyText(context, "squig link", share.squigLink) }) { Text("Copy link") }
                         OutlinedButton(onClick = { shareText(context, share.squigLink) }) { Text("Share link") }
@@ -335,13 +337,13 @@ internal fun ShareSheet(share: CmpShare?, onImport: (text: String, replace: Bool
             Text("Import", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, label = { Text("Code or squig.link address") },
-                maxLines = 3, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                maxLines = 3, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
                 trailingIcon = {
                     TextButton(onClick = { text = clipboardText(context) }) { Text("Paste") }
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onImport(text, true) }, enabled = text.isNotBlank()) { Text("Replace") }
+                Button(onClick = { onImport(text, true) }, enabled = text.isNotBlank(), modifier = Modifier.buttonSheen(enabled = text.isNotBlank())) { Text("Replace") }
                 OutlinedButton(onClick = { onImport(text, false) }, enabled = text.isNotBlank()) { Text("Add to the list") }
             }
         }

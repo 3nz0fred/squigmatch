@@ -93,6 +93,7 @@ import app.squigmatch.android.ui.theme.glassBallRimWidth
 import app.squigmatch.android.ui.theme.glassEdge
 import app.squigmatch.android.ui.theme.glassKnobCapBrush
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
 import kotlin.math.abs
 import kotlin.math.ln
@@ -134,7 +135,7 @@ fun NumberField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit() }),
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.onFocusChanged { if (!it.isFocused) commit() },
+        modifier = modifier.inputTopEdge().onFocusChanged { if (!it.isFocused) commit() },
     )
 }
 
@@ -648,7 +649,7 @@ fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String
             label = { Text("Shape") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().clickable { open = true },
+            modifier = Modifier.fillMaxWidth().inputTopEdge().clickable { open = true },
         )
         DropdownMenu(
             containerColor = glassTint(MenuDefaults.containerColor),
