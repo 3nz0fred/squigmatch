@@ -68,6 +68,7 @@ import app.squigmatch.android.ui.CurveList
 import app.squigmatch.android.ui.fileStem
 import app.squigmatch.android.ui.readPickedFile
 import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +115,7 @@ internal fun CurveSheet(
             }
             imbalanceText(series)?.let {
                 Text(
-                    "! $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    "! $it", style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error),
                 )
             }
 
@@ -164,7 +165,7 @@ internal fun CurveSheet(
             }
             TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp))
-                Text("Remove from comparison", Modifier.padding(start = 6.dp), color = MaterialTheme.colorScheme.error)
+                Text("Remove from comparison", Modifier.padding(start = 6.dp), color = glassSafeTextColor(MaterialTheme.colorScheme.error))
             }
         }
     }
@@ -221,7 +222,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
             } else {
                 Text("Add to the comparison", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp))
                 if (atCapNow) {
-                    Text(capMessage(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text(capMessage(), style = MaterialTheme.typography.bodyMedium, color = glassSafeTextColor(MaterialTheme.colorScheme.error), modifier = Modifier.padding(horizontal = 8.dp))
                 }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     KINDS.forEachIndexed { i, (key, label) ->

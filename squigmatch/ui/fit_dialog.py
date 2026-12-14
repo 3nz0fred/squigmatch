@@ -189,6 +189,10 @@ class FitDialog(QDialog):
         self.legend.setBrush(pg.mkBrush(style.hexa(style.CARD, 0.8)))
         self.legend.setLabelTextColor(style.TEXT_2)
 
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        style.dark_title_bar(self)
+
 
 def _esc(text: str) -> str:
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

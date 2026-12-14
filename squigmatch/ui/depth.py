@@ -60,13 +60,18 @@ def _build(radius: float, p: Params, dpr: float) -> dict:
     STATS["builds"] += 1
     m = p.margin
     c = int(radius + p.blur / 2) + 2
-    size = 2 * c + 2 * m
-    ref = QPixmap(max(1, round(size * dpr)), max(1, round(size * dpr)))
+    t = c + m                      # logical corner extent; physical tiles snap to exact integer pixels
+    tp = max(1, round(t * dpr))
+    sp = max(1, round(dpr))
+    t_draw = tp / dpr
+    s_draw = sp / dpr
+    phys = 2 * tp + sp
+    ref = QPixmap(phys, phys)
     ref.setDevicePixelRatio(dpr)
     ref.fill(Qt.GlobalColor.transparent)
     q = QPainter(ref)
     q.setRenderHint(QPainter.RenderHint.Antialiasing)
-    body = QRectF(m, m, 2 * c, 2 * c)
+    body = QRectF(m, m, 2 * t_draw + s_draw - 2 * m, 2 * t_draw + s_draw - 2 * m)
     shadow = body.translated(0, p.offset)
     layers = 14
     total = int(round(255 * p.alpha))
@@ -81,14 +86,19 @@ def _build(radius: float, p: Params, dpr: float) -> dict:
     q.setBrush(Qt.GlobalColor.black)
     q.drawRoundedRect(body, radius, radius)
     q.end()
-    t = c + m                      # a corner tile is t x t logical px; an edge strip is 1 px across the middle
-    def cut(x, y, w, h):
-        return ref.copy(round(x * dpr), round(y * dpr), max(1, round(w * dpr)), max(1, round(h * dpr)))
-    pix = {"tl": cut(0, 0, t, t), "tr": cut(size - t, 0, t, t), "bl": cut(0, size - t, t, t), "br": cut(size - t, size - t, t, t),
-           "top": cut(t, 0, 1, t), "bottom": cut(t, size - t, 1, t), "left": cut(0, t, t, 1), "right": cut(size - t, t, t, 1)}
+    pix = {
+        "tl": ref.copy(0, 0, tp, tp),
+        "tr": ref.copy(tp + sp, 0, tp, tp),
+        "bl": ref.copy(0, tp + sp, tp, tp),
+        "br": ref.copy(tp + sp, tp + sp, tp, tp),
+        "top": ref.copy(tp, 0, sp, tp),
+        "bottom": ref.copy(tp, tp + sp, sp, tp),
+        "left": ref.copy(0, tp, tp, sp),
+        "right": ref.copy(tp + sp, tp, tp, sp),
+    }
     for pm in pix.values():
         pm.setDevicePixelRatio(dpr)
-    return {"t": t, "pix": pix}
+    return {"t": t_draw, "tp": tp, "sp": sp, "dpr": dpr, "pix": pix}
 
 
 def _tile_set(radius: float, dpr: float) -> dict:
@@ -110,19 +120,30 @@ def paint_shadow(painter: QPainter, x: int, y: int, w: int, h: int, radius: floa
     p = params()
     m = p.margin
     ts = _tile_set(radius, dpr)
-    t, pix = ts["t"], ts["pix"]
+    t_draw, tp, pix = ts["t"], ts["tp"], ts["pix"]
     X, Y, W, H = x - m, y - m, w + 2 * m, h + 2 * m
-    if W < 2 * t or H < 2 * t:
-        # a panel smaller than two tiles: shrink the tile drawn (rare; the tiles overlap by less than a corner)
-        t = min(W // 2, H // 2)
-    def put(rect, pm):
-        painter.drawPixmap(QRectF(*rect), pm, QRectF(0, 0, pm.width(), pm.height()))
-    put((X, Y, t, t), pix["tl"]); put((X + W - t, Y, t, t), pix["tr"])
-    put((X, Y + H - t, t, t), pix["bl"]); put((X + W - t, Y + H - t, t, t), pix["br"])
-    if W - 2 * t > 0:
-        put((X + t, Y, W - 2 * t, t), pix["top"]); put((X + t, Y + H - t, W - 2 * t, t), pix["bottom"])
-    if H - 2 * t > 0:
-        put((X, Y + t, t, H - 2 * t), pix["left"]); put((X + W - t, Y + t, t, H - 2 * t), pix["right"])
+    if W <= 0 or H <= 0:
+        return
+    # Draw corners using exact logical extent t_draw = tp / dpr so tiles align to integer device pixels.
+    # When W < 2 * t_draw or H < 2 * t_draw, crop the inner edge of the source tile instead of squashing it.
+    tx = min(t_draw, W / 2)
+    ty = min(t_draw, H / 2)
+    sx = tp if tx >= t_draw else tx * dpr
+    sy = tp if ty >= t_draw else ty * dpr
+
+    def put(rect, pm, src):
+        painter.drawPixmap(QRectF(*rect), pm, QRectF(*src))
+
+    put((X, Y, tx, ty), pix["tl"], (0, 0, sx, sy))
+    put((X + W - tx, Y, tx, ty), pix["tr"], (tp - sx, 0, sx, sy))
+    put((X, Y + H - ty, tx, ty), pix["bl"], (0, tp - sy, sx, sy))
+    put((X + W - tx, Y + H - ty, tx, ty), pix["br"], (tp - sx, tp - sy, sx, sy))
+    if W - 2 * tx > 0:
+        put((X + tx, Y, W - 2 * tx, ty), pix["top"], (0, 0, pix["top"].width(), sy))
+        put((X + tx, Y + H - ty, W - 2 * tx, ty), pix["bottom"], (0, tp - sy, pix["bottom"].width(), sy))
+    if H - 2 * ty > 0:
+        put((X, Y + ty, tx, H - 2 * ty), pix["left"], (0, 0, sx, pix["left"].height()))
+        put((X + W - tx, Y + ty, tx, H - 2 * ty), pix["right"], (tp - sx, 0, sx, pix["right"].height()))
 
 
 def paint_edge_light(painter: QPainter, width: float, radius: float, left: float = 0.0, top: float = 0.0) -> None:

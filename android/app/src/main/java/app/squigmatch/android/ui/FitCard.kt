@@ -5,6 +5,7 @@ import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "${set.nBands}", style = MaterialTheme.typography.displayMedium,
-                color = if (placebo) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                color = glassSafeTextColor(if (placebo) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary),
             )
             Text("bands", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp).weight(1f))
             NumberField(
@@ -97,7 +98,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AnimatedVisibility(visible = engine.placebo.isNotBlank()) {
-            Text(engine.placebo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(engine.placebo, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.tertiary))
         }
 
         DropdownField(
@@ -265,7 +266,7 @@ private fun AdvancedLimits(engine: EngineState, vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (set.maxOut) {
-            Text("Max out is on: these are the values the fit uses.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text("Max out is on: these are the values the fit uses.", style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.tertiary))
         }
     }
 }

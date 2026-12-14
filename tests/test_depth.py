@@ -233,8 +233,9 @@ class DepthLooks(unittest.TestCase):
         for mode, material in (("dark", "flat"), ("light", "flat"), ("dark", "glass")):
             _look(mode, material)
             pr = depth.params()
-            for (w, h) in ((200, 100), (640, 333)):
-                for dpr in (1.0, 2.0):
+            cases = [((200, 100), (1.0, 1.5, 2.0)), ((640, 332), (1.0, 1.5, 2.0)), ((640, 333), (1.0, 2.0))]
+            for (w, h), dprs in cases:
+                for dpr in dprs:
                     m = pr.margin
                     ref_pm = self._reference(w, h, pr.radius_card, dpr)
                     imgs = []
@@ -255,6 +256,45 @@ class DepthLooks(unittest.TestCase):
                             a, b = imgs[0].pixelColor(x, y), imgs[1].pixelColor(x, y)
                             worst = max(worst, abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
                     self.assertLessEqual(worst, 2, (mode, material, w, h, dpr, worst))
+
+    def test_nine_slice_tile_dimensions_and_sub_2t_cropping(self):
+        for mode, material in (("dark", "flat"), ("dark", "glass")):
+            _look(mode, material)
+            pr = depth.params()
+            m = pr.margin
+            c = int(pr.radius_card + pr.blur / 2) + 2
+            t_logical = c + m
+            for dpr in (1.0, 1.5, 2.0):
+                depth._tiles.clear()
+                ts = depth._tile_set(pr.radius_card, dpr)
+                tp = round(t_logical * dpr)
+                sp = max(1, round(dpr))
+                self.assertEqual(ts["tp"], tp)
+                self.assertEqual(ts["sp"], sp)
+                self.assertAlmostEqual(ts["t"], tp / dpr)
+                for key in ("tl", "tr", "bl", "br"):
+                    self.assertEqual((ts["pix"][key].width(), ts["pix"][key].height()), (tp, tp), (key, dpr))
+                for key in ("top", "bottom"):
+                    self.assertEqual((ts["pix"][key].width(), ts["pix"][key].height()), (sp, tp), (key, dpr))
+                for key in ("left", "right"):
+                    self.assertEqual((ts["pix"][key].width(), ts["pix"][key].height()), (tp, sp), (key, dpr))
+
+                # Sub-2*t panels (< 70 px) crop inner edges rather than squashing corners:
+                # verify zero shadow bleed inside the panel body and un-squashed outer ramp below it.
+                ref_img = self._reference(200, 100, pr.radius_card, dpr).toImage()
+                for w, h in ((36, 36), (32, 20), (200, 20), (20, 200)):
+                    img = QImage(round((w + 2 * m + 20) * dpr), round((h + 2 * m + 20) * dpr), QImage.Format.Format_ARGB32_Premultiplied)
+                    img.setDevicePixelRatio(dpr)
+                    img.fill(Qt.GlobalColor.transparent)
+                    p = QPainter(img)
+                    depth.paint_shadow(p, 10 + m, 10 + m, w, h, pr.radius_card, dpr)
+                    p.end()
+                    cx = round((10 + m + w / 2) * dpr)
+                    cy = round((10 + m + h / 2) * dpr)
+                    self.assertEqual(img.pixelColor(cx, cy).alpha(), 0, (mode, material, w, h, dpr))
+                    below = img.pixelColor(cx, round((10 + m + h + 4) * dpr)).alpha()
+                    ref_alpha = ref_img.pixelColor(round((m + min(w / 2, 100)) * dpr), round((m + 100 + 4) * dpr)).alpha()
+                    self.assertLessEqual(abs(below - ref_alpha), 3, (mode, material, w, h, dpr, below, ref_alpha))
 
     def test_peak_shadow_alpha_is_the_design_value(self):
         for mode in ("dark", "light"):

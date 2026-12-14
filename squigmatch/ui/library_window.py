@@ -324,3 +324,7 @@ class LibraryWindow(QDialog):
             self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
                                        f"{'to' if now_in else 'from'} {title}.")
         self.ws.refresh_library_views()
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        style.dark_title_bar(self)

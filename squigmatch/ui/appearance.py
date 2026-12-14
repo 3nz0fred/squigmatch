@@ -128,7 +128,7 @@ def thumbnail(theme_id: str, spec: dict | None, material: str, mode: str, size: 
     pm = _thumbs.get(key)
     if pm is None:
         THUMB_RENDERS += 1
-        pm = QPixmap(int(size.width() * dpr), int(size.height() * dpr))
+        pm = QPixmap(max(1, round(size.width() * dpr)), max(1, round(size.height() * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
@@ -583,6 +583,10 @@ class MakeYourOwn(QDialog):
         if not bad:
             return ""
         return "This can't be saved: its text would be hard to read in " + ", ".join(bad) + "."
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        style.dark_title_bar(self)
 
     # ---- leaving
     def _restore(self) -> None:

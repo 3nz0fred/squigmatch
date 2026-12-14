@@ -458,6 +458,22 @@ class GalleryTests(unittest.TestCase):
             print("OK")
         """, pre=self.PRE)
 
+    def test_startup_unreadable_theme_falls_back_to_default(self):
+        self._check("""
+            us.store_custom_theme("Odd", {"seed": "#2D6FD2", "variant": "standard", "colourfulness": 1})
+            us.save_style("glass")
+            us.set_setting("theme", "dark")
+            us.save_theme_id("custom:Odd")
+            real = themes.readable
+            themes.readable = lambda spec, material, mode: not (spec and spec.get("name") == "Odd" and material == "glass")
+            try:
+                assert us.active_theme() == "dark"
+                assert us.load_theme_id() == "default"
+            finally:
+                themes.readable = real
+            print("OK")
+        """, pre=self.PRE)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -97,6 +97,7 @@ import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.writeButtonLabel
@@ -817,7 +818,7 @@ private fun PresetsSection(presets: List<DeviceSlotDto>, info: DeviceInfoDto, ui
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Built-in presets (${presets.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = glassSafeTextColor(MaterialTheme.colorScheme.primary))
             }
         }
         if (open) presets.forEach { SlotCard(it, info, ui, vm, paste) }
@@ -896,7 +897,7 @@ private fun OutcomeSheet(o: DeviceOutcome, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(o.title, style = MaterialTheme.typography.headlineSmall, color = if (o.verified) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+            Text(o.title, style = MaterialTheme.typography.headlineSmall, color = if (o.verified) MaterialTheme.colorScheme.onSurface else glassSafeTextColor(MaterialTheme.colorScheme.error))
             if (o.detail.isNotBlank()) Text(o.detail, style = MaterialTheme.typography.bodyMedium)
             if (o.verified) {
                 Text("The device reports exactly what was written.", style = MaterialTheme.typography.bodyMedium)

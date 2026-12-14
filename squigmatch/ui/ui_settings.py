@@ -248,8 +248,16 @@ def resolve_theme(family: str, colour_theme: str) -> str:
 
 def active_theme() -> str:
     """The theme to start with: registers the chosen colour theme (if any) with `style` and returns the name for
-    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice."""
-    return resolve_theme(load_theme(), load_theme_id())
+    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice. An
+    unreadable saved theme falls back to "default" so startup never lands on illegible text."""
+    family = load_theme()
+    theme_id = load_theme_id()
+    if theme_id:
+        spec = find_theme(theme_id)
+        if spec is not None and not spec.get("legacy") and not themes.readable(spec, load_style(), family):
+            save_theme_id("default")
+            theme_id = "default"
+    return resolve_theme(family, theme_id)
 
 
 def clean_defaults(raw) -> dict:

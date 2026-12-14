@@ -198,7 +198,7 @@ fun ThemeEditorDialog(
                             label = { Text("Name") }, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
                         )
                         if (taken && !renaming) Text("This replaces your theme of that name.", style = MaterialTheme.typography.bodySmall)
-                        if (taken && renaming) Text("That name is taken.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (taken && renaming) Text("That name is taken.", style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
                     }
                 },
                 confirmButton = {
