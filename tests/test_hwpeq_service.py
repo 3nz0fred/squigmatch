@@ -434,3 +434,82 @@ def test_device_refit_spends_no_bands_on_the_top_of_the_range():
     plan = service.plan_fit(filters, MELODY)
     assert plan.method == "refit" or len(plan.device.bands) <= 10
     assert [b for b in plan.device.bands if b.fc > 16000 and b.type == "PK"] == []
+
+
+# ------------------------------------------------------------------ phase 2 service hardening
+def test_resume_slot_persists_across_ephemeral_fiio_drivers():
+    sim = SimFiio(active=8, bands=list(OLD))
+    d1 = FiioDriver(KA15, FakeTransport(sim), sleep=lambda s: None)
+    service.set_enabled(d1, KA15, False)
+    assert sim.active == 10 and service.resume_slot(KA15) == 8
+    # A brand-new FiioDriver (like desktop/Android open per operation) restores slot 8, not USER1 (7)
+    d2 = FiioDriver(KA15, FakeTransport(sim), sleep=lambda s: None)
+    service.set_enabled(d2, KA15, True)
+    assert sim.active == 8
+
+
+def test_read_all_slots_skips_missing_unless_force_all():
+    d, sim = driver(info=MELODY, active=161, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 162):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    service.set_missing_slots(MELODY, range(163, 170))
+    r = service.read_all_slots(d, MELODY)
+    selected = [data[0] for cmd, is_set, data in sim.log if is_set and cmd == 0x16]
+    assert not any(s in selected for s in range(163, 170))
+    assert r["missing"] == list(range(163, 170))
+
+    d2, sim2 = driver(info=MELODY, active=161, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162})
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 162):
+        sim2.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    r2 = service.read_all_slots(d2, MELODY, force_all=True)
+    selected2 = [data[0] for cmd, is_set, data in sim2.log if is_set and cmd == 0x16]
+    assert all(s in selected2 for s in range(163, 170))
+    assert r2["missing"] == list(range(163, 170))
+
+
+def test_read_all_from_eq_off_does_not_call_read_eq_at_end_including_retro_nano():
+    retro_info = identify(candidate(0x0A12, 0x4007, "RETRO NANO"))
+    d, sim = driver(info=retro_info, active=11, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162, 11}, no_pregain=True)
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161, 162):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0)
+    # Fail read_eq() if it is ever invoked while active == disabled_slot (11)
+    orig_read_eq = d.read_eq
+
+    def guarded_read_eq():
+        assert sim.active != 11, "read_eq() must not be called when EQ is off (slot 11)"
+        return orig_read_eq()
+
+    d.read_eq = guarded_read_eq
+    r = service.read_all_slots(d, retro_info)
+    assert r["slot"] == 11 and r["eq"] == HwEq((), 0.0) and sim.active == 11
+
+
+def test_melody_read_all_find_playing_starts_from_eq_off():
+    d, sim = melody_sim(active=240)
+    sim.saved[240] = HwEq((), 0.0)
+    sim.ram = [HwBand("PK", 0.0, 0.0, 1.0)] * 10
+    sim.count = 10
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161, 162):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    r = service.read_all_slots(d, MELODY)
+    assert sim.active == 240 and r["slot"] == 240 and r["eq"] == HwEq((), 0.0)
+    assert set(r["eqs"]) == {0, 1, 2, 3, 4, 5, 6, 160, 161, 162}
+
+
+def test_read_active_slot_is_non_disruptive_and_handles_eq_off():
+    d, sim = driver(active=8, bands=[HwBand("PK", 800.0, 2.0, 1.0)])
+    r = service.read_active_slot(d, KA15)
+    assert r["slot"] == 8 and r["eq"] == HwEq((HwBand("PK", 800.0, 2.0, 1.0),), 0.0)
+    assert r["eqs"] == {8: r["eq"]}
+    assert not any(is_set and cmd == 0x16 for cmd, is_set, _ in sim.log)
+
+    d_off, _ = driver(active=10)
+    d_off.read_eq = lambda: (_ for _ in ()).throw(AssertionError("read_eq should not run when EQ is off"))
+    r_off = service.read_active_slot(d_off, KA15)
+    assert r_off["slot"] == 10 and r_off["eq"] == HwEq((), 0.0) and r_off["eqs"] == {}
+
+
+def test_dac_options_uses_human_readable_filter_names():
+    from squigmatch.hwpeq import walkplay
+    assert service.DAC_OPTIONS["filter"] == list(walkplay.DAC_FILTERS.items())
+    assert ("FAST-LL" in [name for _, name in service.DAC_OPTIONS["filter"]])

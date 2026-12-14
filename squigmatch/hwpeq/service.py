@@ -19,7 +19,7 @@ import numpy as np
 
 from .. import dsp
 from ..manual_eq import BAND_TYPES, Band, ManualEq, strongest_filters
-from . import devspec
+from . import devspec, walkplay
 from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq
 
 TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
@@ -34,6 +34,7 @@ def pregain_step(info: DeviceInfo) -> float:
 
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+_resume_slots: dict[str, int] = {}
 
 
 def device_lock(key: str) -> threading.Lock:
@@ -41,6 +42,37 @@ def device_lock(key: str) -> threading.Lock:
     yourself (`with device_lock(info.key):`) around any other multi-step operation on that device."""
     with _locks_guard:
         return _locks.setdefault(key, threading.Lock())
+
+
+def resume_slot(info: DeviceInfo) -> int | None:
+    """The last active non-disabled slot remembered before EQ was switched off for `info`."""
+    with _locks_guard:
+        return _resume_slots.get(info.key)
+
+
+def set_resume_slot(info: DeviceInfo, slot: int | None) -> None:
+    with _locks_guard:
+        if slot is None or slot == info.disabled_slot:
+            _resume_slots.pop(info.key, None)
+        else:
+            _resume_slots[info.key] = int(slot)
+
+
+def set_enabled(driver, info: DeviceInfo, on: bool) -> None:
+    """Turn EQ on or off, persisting the user's prior slot in `_resume_slots` across ephemeral drivers."""
+    if not on:
+        driver.set_enabled(False)
+        resumed = getattr(driver, "_resume_slot", None)
+        if resumed is not None and resumed != info.disabled_slot:
+            with _locks_guard:
+                _resume_slots[info.key] = int(resumed)
+        return
+    with _locks_guard:
+        target = _resume_slots.get(info.key)
+    try:
+        driver.set_enabled(True, resume_slot=target)
+    except TypeError:
+        driver.set_enabled(True)
 
 
 # ---------------------------------------------------------------------------------------------- fitting
@@ -56,7 +88,7 @@ def _pregain_for(fitted, wanted_pre, info: DeviceInfo, warnings: list) -> float:
     # register then holds pre + shift: the range left for our own pre-gain moves down by that shift.
     shift = 0.0
     if devspec.hs_via_ls(info):
-        shift = sum(float(math.floor(f.gain + 0.5)) for f in fitted
+        shift = sum(devspec._round_whole(f.gain) for f in fitted
                     if f.type == "HSC" and getattr(f, "enabled", True))
     lo, hi = lo - shift, hi - shift
     if pre < lo:
@@ -108,7 +140,7 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
 
     if devspec.hs_via_ls(info):
         for i, f in enumerate(fitted, 1):
-            whole = float(math.floor(f.gain + 0.5))
+            whole = devspec._round_whole(f.gain)
             if f.type == "HSC" and abs(f.gain - whole) > 1e-9:
                 warnings.append(f"Band {i}: {info.model} makes its high shelf from a low shelf plus pre-gain, in whole "
                                 f"dB, so {f.gain:g} dB is sent as {whole:g} dB"
@@ -235,12 +267,38 @@ def _refit(original_db: np.ndarray, wanted_pre, info: DeviceInfo, should_stop,
     return HwEq(tuple(HwBand(f.type, f.fc, f.gain, f.q) for f in fitted), pre), warnings
 
 
-def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
+def check_preamp_read_only(info: DeviceInfo, eq: HwEq, current_pregain: float) -> None:
+    """Refuse a write when the device's pre-gain is read-only and doesn't match the target EQ's register value."""
+    if not devspec.quirks_of(info).get("preamp_read_only"):
+        return
+    target = devspec.to_device_eq(info, eq).pregain
+    if abs(current_pregain - target) > 0.5 + 1e-9:
+        raise DeviceUnsupported(
+            f"{info.model}'s pre-gain can't be changed (it is {current_pregain:g} dB), so a "
+            f"profile with a pre-gain of {target:g} dB can't be sent. Set the "
+            f"pre-gain to {current_pregain:g} dB, or use cuts instead of boosts."
+        )
+
+
+def plan_fit(eq, info: DeviceInfo, should_stop=None, current_eq: HwEq | None = None, driver=None) -> FitPlan:
     """The best this device can do for `eq` (a ManualEq or list of PEQFilters): stored as asked when it fits,
     otherwise the better of "strongest N bands, clamped" and "re-fitted to the same curve". Raises
-    DeviceUnsupported only for a device that isn't supported at all."""
+    DeviceUnsupported only for a device that isn't supported at all (or when a read-only pre-gain conflicts
+    with `current_eq`/`driver`)."""
     if not info.supported:
         raise DeviceUnsupported(info.note or f"{info.model} isn't supported.")
+    cur_pre = None
+    if devspec.quirks_of(info).get("preamp_read_only"):
+        if current_eq is not None:
+            cur_pre = current_eq.pregain
+        elif driver is not None:
+            cur_pre = driver.read_eq().pregain
+
+    def finish(plan: FitPlan) -> FitPlan:
+        if cur_pre is not None:
+            check_preamp_read_only(info, plan.device, cur_pre)
+        return plan
+
     if isinstance(eq, ManualEq):
         filters, wanted_pre = eq.to_filters(), eq.preamp
     else:
@@ -252,8 +310,8 @@ def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
         reasons = [f"The {info.model} has {len(bands)} fixed bands ({bands[0][0]:g} Hz to {bands[-1][0]:g} Hz) "
                    "and only their gain can be set, so SquigMatch matched the curve of your EQ with those gains."]
         rms, mx, at = _compare_curves(original_db, dsp.cascade_db(_hw_filters(device)))
-        return FitPlan(filters, wanted_pre, device, "refit", reasons + warnings, rms, mx, at, original_db,
-                       dsp.cascade_db(_hw_filters(device)))
+        return finish(FitPlan(filters, wanted_pre, device, "refit", reasons + warnings, rms, mx, at, original_db,
+                              dsp.cascade_db(_hw_filters(device))))
     problems = _problems(filters, info)
 
     def make(device: HwEq, method: str, reasons: list) -> FitPlan:
@@ -263,7 +321,7 @@ def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
 
     if not problems:
         device, warnings = fit_for_device(eq, info)
-        return make(device, "direct", warnings)  # only a pre-gain limit warning can be left here
+        return finish(make(device, "direct", warnings))  # only a pre-gain limit warning can be left here
 
     candidates = []
     try:
@@ -294,7 +352,7 @@ def plan_fit(eq, info: DeviceInfo, should_stop=None) -> FitPlan:
     if _excess_db(candidates[-1], original_peak) > 1.0 and not (should_stop and should_stop()):
         add_refit(False)
     # Closest curve wins; each dB of volume lost to headroom the original didn't need counts as 0.25 dB of error.
-    return min(candidates, key=lambda c: c.rms_db + 0.25 * _excess_db(c, original_peak))
+    return finish(min(candidates, key=lambda c: c.rms_db + 0.25 * _excess_db(c, original_peak)))
 
 
 def _excess_db(plan: "FitPlan", original_peak: float) -> float:
@@ -358,25 +416,35 @@ def set_missing_slots(info: DeviceInfo, ids) -> None:
     _save_file(info, missing=sorted({int(i) for i in ids}))
 
 
-def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
+def read_active_slot(driver, info: DeviceInfo) -> dict:
+    """Read only the currently active slot (non-disruptive initial connect read: never switches audio through
+    other slots). Returns {"slot", "eq", "eqs", "dac"}."""
+    slot = driver.read_slot()
+    eq = HwEq((), 0.0) if slot is not None and slot == info.disabled_slot else driver.read_eq()
+    eqs = {slot: eq} if slot is not None and info.slot(slot) is not None else {}
+    return {"slot": slot, "eq": eq, "eqs": eqs, "dac": driver.dac_settings()}
+
+
+def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: bool = False) -> dict:
     """Read every slot by selecting each in turn, then select the one that was playing again.
 
     A slot is real when the device confirms it after being selected; one it refuses (the Melody answers an
-    unknown slot with 0xF0) is listed in "missing". Factory presets never change, so only those not in `known`
-    are read. Returns {"slot", "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing",
-    "dac"}."""
+    unknown slot with 0xF0) is listed in "missing". Previously discovered missing slots are skipped unless
+    `force_all=True`. Factory presets never change, so only those not in `known` are read. Returns {"slot",
+    "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing", "dac"}."""
+    missing_before = set() if force_all else missing_slots(info)
     active = driver.read_slot()
-    real = [s for s in info.slots if s.id != info.disabled_slot]
+    real = [s for s in info.slots if s.id != info.disabled_slot and s.id not in missing_before]
     if active is None and len(real) > 1 and info.params.get("slot_echo"):
-        return _read_all_find_playing(driver, info, real, report)
+        return _read_all_find_playing(driver, info, real, report, missing_before)
     if len(real) <= 1 or active is None:
         # one slot (WalkPlay, KT Micro), or a device that can't say which slot plays: nothing to switch between,
         # and selecting would have side effects (it turns a WalkPlay's EQ on), so just read what plays
-        eq = driver.read_eq()
-        eqs = {active: eq} if active is not None and active != info.disabled_slot else {}
-        return {"slot": active, "eq": eq, "eqs": eqs, "missing": [], "dac": driver.dac_settings()}
-    eqs, missing = {}, []
-    if active != info.disabled_slot:
+        eq = HwEq((), 0.0) if active is not None and active == info.disabled_slot else driver.read_eq()
+        eqs = {active: eq} if active is not None and info.slot(active) is not None else {}
+        return {"slot": active, "eq": eq, "eqs": eqs, "missing": sorted(missing_before), "dac": driver.dac_settings()}
+    eqs, missing = {}, list(missing_before)
+    if active != info.disabled_slot and info.slot(active) is not None:
         eqs[active] = driver.read_eq()          # the playing slot first, without switching
     todo = [s for s in real if s.id != active and (s.writable or s.id not in known)]
     try:
@@ -395,8 +463,9 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None) -> dict:
                 driver.select_slot(active)   # put back what was playing, whatever happened above
             except DeviceUnsupported:
                 driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
-    return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
-            "dac": driver.dac_settings()}
+    end_slot = driver.read_slot()
+    eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
+    return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)), "dac": driver.dac_settings()}
 
 
 def _eq_distance(a: HwEq, b: HwEq) -> float:
@@ -408,12 +477,12 @@ def _eq_distance(a: HwEq, b: HwEq) -> float:
     return d
 
 
-def _read_all_find_playing(driver, info: DeviceInfo, real, report=None) -> dict:
+def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_before=()) -> dict:
     """read_all_slots for a model that can't say which slot plays (SnowSky Melody, before SquigMatch has selected
     one): read what plays now, then every slot, and select again the slot holding that EQ (the closest one if none
     matches exactly), so the sound ends as it started."""
     playing = driver.read_eq()
-    eqs, missing = {}, []
+    eqs, missing = {}, list(missing_before)
     for n, s in enumerate(real, 1):
         if report:
             report(f"Reading {s.name} ({n} of {len(real)})…")
@@ -423,10 +492,19 @@ def _read_all_find_playing(driver, info: DeviceInfo, real, report=None) -> dict:
             missing.append(s.id)
             continue
         eqs[s.id] = driver.read_eq()
+    if info.disabled_slot is not None and not playing.bands and all(eq.bands for eq in eqs.values()):
+        try:
+            driver.select_slot(info.disabled_slot)
+        except DeviceUnsupported:
+            driver.set_enabled(False)
+        return {"slot": driver.read_slot(), "eq": HwEq((), 0.0), "eqs": eqs, "missing": sorted(set(missing)),
+                "dac": driver.dac_settings()}
     if eqs:
         back = min(eqs, key=lambda sid: _eq_distance(playing, eqs[sid]))
         driver.select_slot(back)
-    return {"slot": driver.read_slot(), "eq": driver.read_eq(), "eqs": eqs, "missing": missing,
+    end_slot = driver.read_slot()
+    eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
+    return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)),
             "dac": driver.dac_settings()}
 
 
@@ -542,7 +620,9 @@ def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
         active = driver.read_slot()
         if active is not None and active != slot:
             driver.select_slot(slot)
-        path = _save_backup(info, slot, driver.read_eq(), active)
+        current = driver.read_eq()
+        check_preamp_read_only(info, eq, current.pregain)
+        path = _save_backup(info, slot, current, active)
         diffs, got = _write_and_verify(driver, info, eq, slot)
         if not diffs:
             remember_slot(info, slot, got, "written")
@@ -636,4 +716,4 @@ def slot_names_of(key: str) -> dict[int, str]:
 
 # ---------------------------------------------------------------------------------------------- DAC settings
 DAC_LABELS = {"filter": "DAC filter", "gain_mode": "Gain mode"}
-DAC_OPTIONS = {"filter": [(i, f"Filter {i}") for i in range(1, 6)], "gain_mode": [(0, "Mode 0"), (1, "Mode 1")]}
+DAC_OPTIONS = {"filter": list(walkplay.DAC_FILTERS.items()), "gain_mode": [(0, "Mode 0"), (1, "Mode 1")]}

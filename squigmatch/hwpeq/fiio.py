@@ -119,7 +119,10 @@ def parse_reply(payload: bytes) -> tuple[int, bytes]:
     """(command, data) of a reply. Raises DeviceProtocolError for something too short to be one."""
     if len(payload) < 6:
         raise DeviceProtocolError(f"The device sent a {len(payload)}-byte reply, too short to be a FiiO reply.")
-    return payload[4], bytes(payload[6:])
+    length = payload[5]
+    if len(payload) < 6 + length:
+        raise DeviceProtocolError(f"The device sent a {len(payload)}-byte reply, expected at least {6 + length} bytes.")
+    return payload[4], bytes(payload[6:6 + length])
 
 
 def crc8_maxim(data: bytes) -> int:
@@ -192,6 +195,7 @@ class Model:
     preamp_offset: float = 0.0    # dB the device's pre-gain register holds on top of the pre-gain (JA11: 12)
     pregain: bool = True      # False: the device never answers the pre-gain GET (Retro Nano), so it is neither read nor written
     slot_echo: bool = False   # GET 0x16 echoes the previous reply instead of the active slot (see module doc)
+    post_save_wait_s: float = WAIT_SAVE  # pause after save_cmd (JA11 drops off USB for ~2 s after save)
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
 
 
@@ -209,14 +213,14 @@ MODELS = (
     # JA11: USER1 is slot 3 and "EQ off" is slot 4 (register reads from the Contour protocol notes). Its pre-gain
     # register holds the pre-gain plus 12 dB, in 0.1 dB steps.
     Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11",), report_id=2, bands=5, users=USERS_JA11, factory=(),
-          off=4, preamp=(-24.0, 0.0), preamp_offset=12.0,
+          off=4, preamp=(-24.0, 0.0), preamp_offset=12.0, post_save_wait_s=2.2,
           note="JA11's slots come from the vendor protocol notes, not from a capture here. Every write is read "
                "back and checked."),
     # JIEZI: report 7, USER1-3 are slots 160-162, EQ off is 240; whole-dB pre-gain written as is.
     Model("JadeAudio JIEZI", pids=(0x0151,), tokens=("JIEZI",), types=TYPES_7, users=USERS_B[:3], off=240,
           preamp=(-12.0, 12.0), pregain_step=1.0, note=_UNCONFIRMED),
     Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
-    Model("FiiO Retro Nano", tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, verified=True,
+    Model("FiiO Retro Nano", pids=(0x4007,), tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, verified=True,
           pregain=False,
           note="Works over USB when the Retro Nano is in a USB mode: bands read and write and read back exactly. "
                "It has no pre-gain over USB. Its 'EQ off' slot (11) isn't confirmed."),
@@ -245,7 +249,7 @@ def _has_word(upper_product: str, token: str) -> bool:
 
 
 def _find_model(c: UsbCandidate) -> Model | None:
-    if c.vid == FIIO_VID:
+    if c.vid in FIIO_VIDS:
         for m in MODELS:
             if c.pid in m.pids:
                 return m
@@ -263,7 +267,7 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                       disabled_slot=m.off, pregain_range=(m.preamp or m.gain) if m.pregain else (0.0, 0.0), note=m.note,
                       params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
                               "pregain_step": m.pregain_step, "slot_echo": m.slot_echo,
-                              "preamp_offset": m.preamp_offset,
+                              "preamp_offset": m.preamp_offset, "post_save_wait_s": m.post_save_wait_s,
                               **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
                                                        "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
@@ -294,6 +298,13 @@ def _slot_list(value, key: str, names: dict, default: tuple, most: int, least: i
     return tuple(out)
 
 
+def _post_save_wait(entry: dict) -> float:
+    wait = entry.get("post_save_wait_s", WAIT_SAVE)
+    if not catalogue._is_num(wait) or not 0.0 <= wait <= 10.0:
+        raise ValueError("'post_save_wait_s' must be a number from 0 to 10")
+    return float(wait)
+
+
 def from_catalogue(entry: dict) -> Model:
     """A catalogue entry as a Model. ValueError with the reason when it isn't valid."""
     c = catalogue.common(entry)
@@ -306,18 +317,26 @@ def from_catalogue(entry: dict) -> Model:
     if off is not None:
         off = catalogue.get_int(entry, "off", 0, 255)
     save = catalogue.get_choice(entry, "save", tuple(_SAVE_CMDS), "v1")
+    switch = CMD_SWITCH if catalogue.get_bool(entry, "switch", False) else None
     note = c["note"] or ("" if c["verified"] else _UNCONFIRMED)
     step = entry.get("pregain_step", 0.1)
     if not catalogue._is_num(step) or step not in (0.1, 0.5, 1.0):
         raise ValueError("'pregain_step' must be 0.1, 0.5 or 1.0")
+    preamp = (catalogue.get_range(entry, "preamp", -30.0, 30.0, None, allow_equal=True)
+              if entry.get("preamp") is not None else None)
+    offset = entry.get("preamp_offset", 0.0)
+    if not catalogue._is_num(offset) or not -30.0 <= offset <= 30.0:
+        raise ValueError("'preamp_offset' must be a number from -30 to 30")
     return Model(c["name"], pids=(c["pid"],), tokens=c["tokens"],
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7),
                  bands=catalogue.get_int(entry, "bands", 1, 31, 10),
                  gain=catalogue.get_range(entry, "gain", -24.0, 24.0, (-12.0, 12.0)),
                  types=_TYPE_SETS[catalogue.get_choice(entry, "types", tuple(_TYPE_SETS), "TYPES_3")],
-                 users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save], verified=c["verified"], note=note,
-                 pregain_step=step,
-                 slot_echo=catalogue.get_bool(entry, "slot_echo", False))
+                 users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save], switch_cmd=switch,
+                 verified=c["verified"], note=note, pregain_step=step, preamp=preamp, preamp_offset=float(offset),
+                 pregain=catalogue.get_bool(entry, "pregain", True),
+                 slot_echo=catalogue.get_bool(entry, "slot_echo", False),
+                 post_save_wait_s=_post_save_wait(entry))
 
 
 def from_spec(spec, entry: dict) -> Model:
@@ -342,7 +361,8 @@ def from_spec(spec, entry: dict) -> Model:
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7), bands=spec.bands, gain=spec.gain,
                  types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
                  switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
-                 slot_echo=catalogue.get_bool(entry, "slot_echo", False), spec=spec)
+                 slot_echo=catalogue.get_bool(entry, "slot_echo", False),
+                 post_save_wait_s=_post_save_wait(entry), spec=spec)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:
@@ -361,16 +381,19 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
 
 # ---------------------------------------------------------------------------------------------- driver
 class FiioDriver(Driver):
-    def __init__(self, info: DeviceInfo, transport, sleep=time.sleep, timeout_ms: int = READ_TIMEOUT_MS):
+    def __init__(self, info: DeviceInfo, transport, sleep=time.sleep, timeout_ms: int = READ_TIMEOUT_MS,
+                 resume_slot: int | None = None):
         super().__init__(info, transport)
         self._sleep = sleep            # injectable, so tests don't wait
         self._timeout_ms = timeout_ms
         self._rid = info.params.get("report_id", 7)
         self._got: dict = {}           # replies seen so far: cmd -> data, or (0x15, idx) -> data
-        self._resume_slot: int | None = None
-        # Set once a reply's check byte has matched: from then on a reply whose check fails is dropped as damaged.
-        # Until then nothing is rejected, so a model that frames replies differently still works.
+        self._resume_slot: int | None = resume_slot
+        # Set once a reply's check byte has matched (and is non-zero, without having seen an unchecked reply): from then
+        # on a reply whose check fails is dropped as damaged. Until then nothing is rejected, so a model without CRC
+        # (whose 0x00 trailer hits crc8_maxim == 0 in 1/256 packets) cannot latch CRC checking on for the session.
         self._checked = False
+        self._unchecked = False
         self._slot_echo = bool(info.params.get("slot_echo"))
         self._slot_fresh = False       # the last command was a slot select, so a slot_echo device's answer is true
 
@@ -391,11 +414,17 @@ class FiioDriver(Driver):
                 break
         self._got.clear()
 
-    def _await(self, key, what: str) -> bytes:
+    def _await(self, key, what: str, timeout_s: float | None = None) -> bytes:
+        limit = (self._timeout_ms / 1000.0 if self._timeout_ms > 0 else 1.0) if timeout_s is None else float(timeout_s)
+        deadline = time.monotonic() + max(limit, 0.0)
         for _ in range(MAX_PUMPS):
             if key in self._got:
                 return self._got.pop(key)
-            r = self.transport.read(self._timeout_ms)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            read_ms = min(self._timeout_ms, max(1, int(remaining * 1000))) if self._timeout_ms > 0 else 0
+            r = self.transport.read(read_ms)
             if r is None:
                 raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
                                     "use by the FiiO app?")
@@ -403,10 +432,12 @@ class FiioDriver(Driver):
             if not payload or payload[0] != REPLY_HEADER:
                 continue  # some other input report, not a FiiO reply
             ok = reply_check(payload)
-            if ok:
+            if ok and not self._unchecked and payload[6 + payload[5]] != 0:
                 self._checked = True
-            elif ok is False and self._checked:
-                continue  # damaged: its GET is sent again if nothing better arrives
+            elif ok is False:
+                if self._checked:
+                    continue  # damaged: its GET is sent again if nothing better arrives
+                self._unchecked = True
             cmd, data = parse_reply(payload)
             self._got[(cmd, data[0]) if cmd == CMD_BAND and data else cmd] = data
         raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
@@ -512,7 +543,7 @@ class FiioDriver(Driver):
                 self._sleep(pace)   # K13: faster writes read back fine but don't survive switching it off
         self._sleep(WAIT_BANDS)
         self._set(self.info.params.get("save_cmd", CMD_SAVE), bytes([slot]))
-        self._sleep(WAIT_SAVE)
+        self._sleep(float(self.info.params.get("post_save_wait_s", WAIT_SAVE)))
         self._drain()
         self.select_slot(slot)
 
@@ -523,12 +554,16 @@ class FiioDriver(Driver):
         self._set(CMD_SLOT, bytes([slot]))
         if self._slot_echo:
             _last_selected[self.info.key] = slot
+        switch = self.info.params.get("switch_cmd")
+        if switch is not None:
+            self._set(switch, bytes([0 if slot == self.info.disabled_slot else 1]))
         self._sleep(WAIT_BANDS)
 
-    def set_enabled(self, on: bool) -> None:
+    def set_enabled(self, on: bool, resume_slot: int | None = None) -> None:
         switch = self.info.params.get("switch_cmd")
         if switch is not None:
             self._set(switch, bytes([1 if on else 0]))
+            self._sleep(WAIT_BANDS)
             return
         off = self.info.disabled_slot
         if off is None:
@@ -539,7 +574,9 @@ class FiioDriver(Driver):
                 self._resume_slot = current
             self.select_slot(off)
             return
-        if self._resume_slot is not None:
+        if resume_slot is not None:
+            target = resume_slot
+        elif self._resume_slot is not None:
             target = self._resume_slot
         else:
             target = next((s.id for s in self.info.slots if s.writable), None)

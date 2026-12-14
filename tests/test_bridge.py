@@ -966,9 +966,10 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertEqual(json.loads(self.bridge.hw_names(self.info)), {})
 
     def test_dac_labels_match_the_desktops(self):
+        from squigmatch.hwpeq import walkplay
         d = json.loads(self.bridge.hw_dac_labels())
         self.assertEqual(d["filter"]["label"], "DAC filter")
-        self.assertEqual([o["label"] for o in d["filter"]["options"]], [f"Filter {i}" for i in range(1, 6)])
+        self.assertEqual([o["label"] for o in d["filter"]["options"]], list(walkplay.DAC_FILTERS.values()))
         self.assertEqual(d["gain_mode"]["options"], [{"value": 0, "label": "Mode 0"}, {"value": 1, "label": "Mode 1"}])
 
     def test_transport_adapter_maps_none_and_ids(self):

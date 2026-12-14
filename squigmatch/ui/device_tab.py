@@ -827,7 +827,9 @@ class DeviceTab(QWidget):
         self.eq_switch.blockSignals(True)
         self.eq_switch.setChecked(on)
         self.eq_switch.blockSignals(False)
-        self.eq_switch.setEnabled(ok and self.active_slot is not None)
+        can_disable = bool(info is not None and info.params.get(
+            "can_disable", info.disabled_slot is not None or info.params.get("switch_cmd") is not None))
+        self.eq_switch.setEnabled(ok and self.active_slot is not None and (can_disable or not on))
         for box in self.dac_boxes.values():
             box.setEnabled(ok)
         self._update_cards_enabled()
@@ -1083,7 +1085,7 @@ class DeviceTab(QWidget):
         self.status(f"Reading {info.model}…")
 
         def work(drv):
-            return {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
+            return service.read_active_slot(drv, info)
 
         self._run(work, self._read_done)
 
@@ -1451,8 +1453,8 @@ class DeviceTab(QWidget):
         info, prev = self.info(), self.active_slot
 
         def work(drv):
-            drv.set_enabled(on)
-            return {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
+            service.set_enabled(drv, info, on)
+            return service.read_active_slot(drv, info)
 
         def done(r):
             self._read_done(r)
@@ -1554,7 +1556,7 @@ class DeviceTab(QWidget):
 
         def job(_report, should_stop):
             try:
-                return ("ok", service.plan_fit(eq, info, should_stop))
+                return ("ok", service.plan_fit(eq, info, should_stop, current_eq=self.current))
             except DeviceError as e:
                 return ("error", plain_error(e))
 
@@ -1642,7 +1644,7 @@ class DeviceTab(QWidget):
             res = service.restore_last_backup(drv, info)
             if then_slot is not None and then_slot != res.get("slot"):
                 if then_slot == info.disabled_slot:
-                    drv.set_enabled(False)
+                    service.set_enabled(drv, info, False)
                 elif info.slot(then_slot) is not None:
                     drv.select_slot(then_slot)
             res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())

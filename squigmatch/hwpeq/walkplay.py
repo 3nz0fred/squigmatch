@@ -70,10 +70,14 @@ def _clamp_int(v: float, lo: int, hi: int) -> int:
     return max(lo, min(hi, int(round(v))))
 
 
+def _clamp_fc(fc: float, fs: float) -> float:
+    return min(max(fc, 1.0), fs / 2 - 1.0)
+
+
 def biquad_ints(type_: str, fc: float, gain: float, q: float, fs: float = FS) -> bytes:
     """The 20 biquad bytes: b0, b1, b2, -a1, -a2 divided by a0, x 2^30, int32 LE (RBJ cookbook at `fs`, 96 kHz
     unless the device's `fs_hz` quirk says otherwise: the Protocol Micro and Echo-A run at 93 750 Hz)."""
-    fc = min(max(fc, 1.0), fs / 2 - 1.0)
+    fc = _clamp_fc(fc, fs)
     q = max(q, 0.01)
     if type_ in DSP_CODES:
         b0, b1, b2, a0, a1, a2 = (float(np.asarray(x)) for x in dsp.biquad_coeffs(fc, gain, q, DSP_CODES[type_], fs))
@@ -93,8 +97,9 @@ def biquad_ints(type_: str, fc: float, gain: float, q: float, fs: float = FS) ->
 def band_payload(idx: int, band: HwBand, slot: int = CUSTOM_SLOT, fs: float = FS) -> bytes:
     """The 37-byte band write. A disabled band is sent as 0 dB: the old gain would stay active otherwise."""
     gain = band.gain if band.enabled else 0.0
-    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, band.fc, gain, band.q, fs)
-            + _clamp_int(band.fc, 0, 65535).to_bytes(2, "little")
+    fc = _clamp_fc(band.fc, fs)
+    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, fc, gain, band.q, fs)
+            + _clamp_int(fc, 0, 65535).to_bytes(2, "little")
             + _clamp_int(band.q * 256, 0, 65535).to_bytes(2, "little")
             + _clamp_int(gain * 256, -32768, 32767).to_bytes(2, "little", signed=True)
             + bytes([TYPE_CODES[band.type], 0x00, slot & 0xFF, 0x00]))
@@ -394,18 +399,27 @@ class WalkPlayDriver(Driver):
         self._count = self.probe_bands(probe_max) if probe_max else self.info.profile.max_bands
         return self._count
 
+    @staticmethod
+    def _strip_copy0(raws: list[RawBand]) -> None:
+        # Firmware that repeats band 0 for out-of-range indices leaves trailing copies of raws[0] at the end;
+        # only strip a trailing suffix when bands aren't all identical, so legitimately identical band 0 and band 1
+        # (followed by distinct bands or pads) never truncate reads early.
+        if len({r.key for r in raws}) > 1:
+            while len(raws) > 2 and raws[-1].key == raws[0].key:
+                raws.pop()
+
     def probe_bands(self, limit: int) -> int:
-        """Read bands 0.. until one is junk (frequency outside 10..24000, Q 0, type outside 1..5, or an exact copy
+        """Read bands 0.. until one is junk (frequency outside 10..24000, Q 0, type outside 1..5, or trailing copies
         of band 0); the number of good ones before that is the real count."""
         self._drain()
-        first = None
-        n = 0
+        raws: list[RawBand] = []
         for idx in range(limit):
             raw = self._request_band(idx)
-            if not raw.valid or (first is not None and raw.key == first.key):
+            if not raw.valid:
                 break
-            first = first or raw
-            n += 1
+            raws.append(raw)
+        self._strip_copy0(raws)
+        n = len(raws)
         if n == 0:
             raise DeviceProtocolError(f"{self.info.model} sent no usable band, so its band count is unknown.")
         return n
@@ -420,15 +434,17 @@ class WalkPlayDriver(Driver):
         raws: list[RawBand] = []
         for idx in range(count):
             raw = self._request_band(idx)
-            if not raw.valid or (raws and raw.key == raws[0].key):
+            if not raw.valid:
                 break
             raws.append(raw)
+        self._strip_copy0(raws)
         bands = [HwBand(CODE_TYPES[r.type_code], float(r.fc), r.gain, r.q) for r in raws]
         while bands and _is_pad(len(bands) - 1, bands[-1]):
             bands.pop()
         bands = [devspec.decode_band(self.info, b) for b in bands]
-        self._send(pregain_read_payload())
-        d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain")
+        pkt = pregain_read_payload()
+        self._send(pkt)
+        d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain", resend=lambda: self._send(pkt)), 5, "pre-gain")
         return HwEq(tuple(bands), parse_pregain(d))
 
     # -- writing
@@ -440,8 +456,10 @@ class WalkPlayDriver(Driver):
 
     def _read_pregain(self) -> float:
         self._drain()
-        self._send(pregain_read_payload())
-        return parse_pregain(_reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain"))
+        pkt = pregain_read_payload()
+        self._send(pkt)
+        return parse_pregain(_reply_ok(self._await(CMD_PREGAIN, "pre-gain", resend=lambda: self._send(pkt)), 5,
+                                        "pre-gain"))
 
     def _pace(self) -> None:
         self._sleep(max(WAIT_WRITE, devspec.pacing_s(self.info)))
@@ -451,7 +469,7 @@ class WalkPlayDriver(Driver):
         eq = devspec.to_device_eq(self.info, eq)   # no high shelf on some DSPs: a low shelf plus pre-gain
         if devspec.quirks_of(self.info).get("preamp_read_only"):
             now = self._read_pregain()
-            if abs(now - eq.pregain) > 0.5:
+            if abs(now - eq.pregain) > 0.5 + 1e-9:
                 raise DeviceUnsupported(f"{self.info.model}'s pre-gain can't be changed (it is {now:g} dB), so a "
                                         f"profile with a pre-gain of {eq.pregain:g} dB can't be sent. Set the "
                                         f"pre-gain to {now:g} dB, or use cuts instead of boosts.")
@@ -488,9 +506,10 @@ class WalkPlayDriver(Driver):
         out = {}
         self._drain()
         for name, cmd in (("filter", CMD_FILTER), ("gain_mode", CMD_GAIN_MODE)):
-            self._send(bytes([READ, cmd, 0x00]))
+            pkt = bytes([READ, cmd, 0x00])
+            self._send(pkt)
             try:
-                d = _reply_ok(self._await(cmd, f"DAC {name}"), 4, name)
+                d = _reply_ok(self._await(cmd, f"DAC {name}", resend=lambda p=pkt: self._send(p)), 4, name)
             except DeviceTimeout:
                 continue  # firmware without this setting
             out[name] = d[3]
