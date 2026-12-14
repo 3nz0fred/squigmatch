@@ -560,3 +560,319 @@ def test_a_late_expiry_never_closes_a_connection_handed_out_again():
     pool._expire("k", t, stale_timer)             # the old callback runs anyway
     assert not t.closed and pool._items["k"][0] is t
     pool.close_all()
+
+
+def test_split_frames_validates_gaia3_version_byte():
+    from squigmatch.hwpeq import bt_windows
+    f1 = gaia3.frame(0x0B02, b"\x3f")
+    # Stray 0xFF with non-0x03 version byte (even with huge length 0x99) must not stall syncing
+    buf = bytearray(b"\xff\x01\x00\x99" + f1)
+    assert bt_windows.split_frames(buf) == [f1] and not buf
+    # A lone trailing 0xFF is preserved until the 0x03 byte arrives in the next chunk
+    buf = bytearray(b"\x01\xff")
+    assert bt_windows.split_frames(buf) == []
+    assert buf == bytearray(b"\xff")
+    buf += f1[1:]
+    assert bt_windows.split_frames(buf) == [f1] and not buf
+
+
+def test_silent_stream_token_matching_prefers_headphones_and_stereo_over_hands_free(monkeypatch):
+    import sys
+    import types
+    from squigmatch.hwpeq import bt_windows, discovery
+
+    hostapis = {0: {"name": "MME"}, 1: {"name": "Windows WASAPI"}}
+    devices = [
+        {"name": "Headphones (RETRO NANO Stereo)", "max_output_channels": 2, "hostapi": 0, "default_samplerate": 48000},
+        {"name": "Headset (RETRO NANO Hands-Free)", "max_output_channels": 1, "hostapi": 1, "default_samplerate": 16000},
+        {"name": "Speakers (RETRO NANO)", "max_output_channels": 2, "hostapi": 1, "default_samplerate": 48000},
+        {"name": "Headphones (RETRO NANO)", "max_output_channels": 2, "hostapi": 1, "default_samplerate": 48000},
+    ]
+    assert bt_windows._pick_wasapi_output(devices, lambda i: hostapis[i]["name"], "RETRO NANO") == 3
+    assert bt_windows._pick_wasapi_output(devices, lambda i: hostapis[i]["name"], "FiiO Retro Nano") == 3
+    # If only Hands-Free is available over WASAPI, it still falls back to it rather than MME
+    hf_only = devices[:2]
+    assert bt_windows._pick_wasapi_output(hf_only, lambda i: hostapis[i]["name"], "RETRO NANO") == 1
+    assert bt_windows._pick_wasapi_output(devices, lambda i: hostapis[i]["name"], "NONEXISTENT") is None
+
+    # Verify SilentStream acquires SD_LOCK when refreshing PortAudio via _terminate/_initialize
+    calls = []
+
+    class FakeStream:
+        def __init__(self, **kw):
+            calls.append(("stream", kw["device"]))
+
+        def start(self):
+            pass
+
+        def write(self, _z):
+            pass
+
+        def stop(self):
+            pass
+
+        def close(self):
+            pass
+
+    refreshed = {"done": False}
+
+    def query_devices(idx=None):
+        assert discovery.SD_LOCK.locked()
+        if idx is not None:
+            return devices[idx]
+        return [] if not refreshed["done"] else devices
+
+    def terminate():
+        assert discovery.SD_LOCK.locked()
+        calls.append("terminate")
+
+    def initialize():
+        assert discovery.SD_LOCK.locked()
+        refreshed["done"] = True
+        calls.append("initialize")
+
+    fake_sd = types.SimpleNamespace(
+        query_devices=query_devices,
+        query_hostapis=lambda i: hostapis[i],
+        _terminate=terminate,
+        _initialize=initialize,
+        OutputStream=FakeStream,
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
+    s = bt_windows.SilentStream("RETRO NANO")
+    try:
+        assert s.running and s.error == ""
+        assert calls == ["terminate", "initialize", ("stream", 3)]
+    finally:
+        s.close()
+
+
+def test_ble_transport_connect_defaults_stop_silence_order_and_disconnect(monkeypatch):
+    import sys
+    import types
+    from squigmatch.hwpeq import bt_windows
+
+    assert bt_windows.CONNECT_TIMEOUT_S == 10.0 and bt_windows.CONNECT_TRIES == 2
+
+    events = []
+
+    class FakeClient:
+        def __init__(self, addr, timeout=0, disconnected_callback=None, winrt=None):
+            self.addr = addr
+            self.cb = disconnected_callback
+            events.append(("init", addr, timeout))
+
+        async def connect(self):
+            events.append("connect")
+            if state["fail"]:
+                raise OSError("offline")
+
+        async def start_notify(self, _uuid, _handler):
+            events.append("notify")
+
+        async def disconnect(self):
+            events.append("disconnect")
+            if self.cb is not None:
+                self.cb(self)
+
+    class FakeSilence:
+        def __init__(self, name):
+            events.append(("silence", name))
+            self.error = "no WASAPI endpoint"
+
+        def close(self):
+            events.append("silence_close")
+
+    monkeypatch.setitem(sys.modules, "bleak", types.SimpleNamespace(BleakClient=FakeClient))
+    monkeypatch.setattr(bt_windows, "SilentStream", FakeSilence)
+    monkeypatch.setattr(bt_windows, "SETTLE_S", 0.0)
+    monkeypatch.setattr(bt_windows, "CONNECT_WAIT_S", 0.0)
+
+    # Failed connect must NOT start SilentStream, and stop() halts retries
+    state = {"fail": True}
+    checks = {"n": 0}
+
+    def stop_after_one():
+        checks["n"] += 1
+        return checks["n"] >= 2
+
+    with pytest.raises(DeviceError, match="cancelled"):
+        bt_windows.BleGaiaTransport(ADDR, "RETRO NANO", needs_audio=True, tries=2, stop=stop_after_one)
+    assert not any(e[0] == "silence" for e in events if isinstance(e, tuple))
+
+    # Successful connect starts SilentStream AFTER connect/notify and stores silence_error
+    events.clear()
+    state["fail"] = False
+    tr = bt_windows.BleGaiaTransport(ADDR, "RETRO NANO", needs_audio=True, tries=2)
+    assert events.index("notify") < events.index(("silence", "RETRO NANO"))
+    assert tr.silence_error == "no WASAPI endpoint"
+
+    # Remote disconnect marks closed=True, and close() still cleans up loop & silence once
+    tr._client.cb(tr._client)
+    assert tr.closed is True
+    tr.close()
+    assert "silence_close" in events
+    assert not tr._loop._thread.is_alive()
+
+    # GaiaV1Driver surfaces transport.silence_error on status 6 (and keeps exact DSP_OFF_TEXT when empty)
+    sim = SimRetro(dsp_on=False)
+    fake_tr = FakeTransport(sim)
+    fake_tr.silence_error = "Windows has no audio output called 'RETRO NANO'."
+    drv = gaia1.GaiaV1Driver(RETRO, fake_tr, sleep=lambda s: None, timeout_ms=1)
+    with pytest.raises(DeviceError) as exc:
+        drv.read_slot()
+    assert "Windows has no audio output called 'RETRO NANO'." in str(exc.value)
+    assert gaia1.DSP_OFF_TEXT in str(exc.value)
+
+
+def test_lease_read_discards_on_device_timeout_and_pool_serializes_acquire():
+    import threading
+    import time
+    from squigmatch.hwpeq import bt_windows
+
+    class BrokenRead:
+        closed = False
+
+        def read(self, _timeout_ms):
+            raise DeviceTimeout("timed out")
+
+        def close(self):
+            self.closed = True
+
+    pool = bt_windows._Pool(idle_s=3600)
+    t = BrokenRead()
+    lease = pool.acquire("k", lambda: t)
+    with pytest.raises(DeviceTimeout):
+        lease.read(100)
+    assert t.closed and "k" not in pool._items
+
+    # Concurrent acquire() on the same key must create only one transport
+    made = []
+    barrier = threading.Barrier(2)
+
+    class SlowT:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    def slow_make():
+        time.sleep(0.05)
+        obj = SlowT()
+        made.append(obj)
+        return obj
+
+    leases = []
+
+    def worker():
+        barrier.wait()
+        leases.append(pool.acquire("same", slow_make))
+
+    threads = [threading.Thread(target=worker), threading.Thread(target=worker)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(made) == 1 and leases[0]._t is leases[1]._t
+    pool.close_all()
+
+
+def test_spp_read_loop_eof_sets_closed_and_shutdown_awaits_task():
+    import asyncio
+    from squigmatch.hwpeq import bt_windows
+
+    tr = bt_windows.SppGaiaTransport.__new__(bt_windows.SppGaiaTransport)
+    tr._q = bt_windows.Queue()
+    tr.closed = False
+    tr._closed_once = False
+    closed_objs = []
+
+    class FakeReader:
+        async def load_async(self, _n):
+            return 0  # EOF immediately
+
+        def close(self):
+            closed_objs.append("reader")
+
+    class FakeObj:
+        def __init__(self, label):
+            self.label = label
+
+        def close(self):
+            closed_objs.append(self.label)
+
+    tr._reader = FakeReader()
+    tr._writer = FakeObj("writer")
+    tr._sock = FakeObj("sock")
+
+    async def run():
+        tr._reader_task = asyncio.ensure_future(tr._read_loop())
+        await tr._reader_task
+        assert tr.closed is True
+        # Now test _shutdown with a pending task that waits on an Event
+        blocker = asyncio.Event()
+
+        async def pending():
+            await blocker.wait()
+
+        tr._reader = FakeReader()
+        tr._writer = FakeObj("writer")
+        tr._sock = FakeObj("sock")
+        tr._reader_task = asyncio.ensure_future(pending())
+        await asyncio.sleep(0)
+        await tr._shutdown()
+        assert tr._reader_task is None
+        assert set(closed_objs) == {"reader", "writer", "sock"}
+
+    asyncio.run(run())
+
+
+def test_bluetooth_discovery_connected_le_paired_and_retro_hint(monkeypatch):
+    from squigmatch.hwpeq import bt_windows
+
+    # Retro Nano paired only on Classic (not LE): unsupported with clear Windows Settings hint
+    no_le = bluetooth.identify_bluetooth("RETRO NANO", ADDR, connected=True, le_paired=False, bt_name="RETRO NANO")
+    assert not no_le.supported
+    assert "Pair the Retro Nano's Bluetooth LE side in Windows Settings > Bluetooth" in no_le.note
+    assert no_le.params["connected"] is True and no_le.params["le_paired"] is False
+    assert no_le.params["bt_name"] == "RETRO NANO"
+
+    # Retro Nano paired on LE too, but offline (connected=False)
+    offline = bluetooth.identify_bluetooth("RETRO NANO", ADDR, connected=False, le_paired=True, bt_name="RETRO NANO")
+    assert offline.supported and offline.family == "gaia1"
+    assert offline.params["connected"] is False and offline.params["le_paired"] is True
+    assert offline.params["bt_name"] == "RETRO NANO"
+
+    # list_bluetooth passes classic_connected / le_paired / le_connected through to info.params
+    bt_windows._cache = None
+    monkeypatch.setattr(
+        bt_windows,
+        "_paired_states",
+        lambda: [
+            {
+                "name": "RETRO NANO",
+                "address": ADDR,
+                "classic_paired": True,
+                "classic_connected": True,
+                "le_paired": True,
+                "le_connected": False,
+            },
+            {
+                "name": "FIIO BTR17",
+                "address": "40:ED:98:00:00:02",
+                "classic_paired": True,
+                "classic_connected": False,
+                "le_paired": True,
+                "le_connected": False,
+            },
+        ],
+    )
+    listed = bt_windows.list_bluetooth(force=True)
+    by_key = {info.key: (cand, info) for cand, info in listed}
+    rc, rinfo = by_key["bt:40ed98000001"]
+    assert rc.product == "RETRO NANO"
+    assert rinfo.params["connected"] is True and rinfo.params["le_paired"] is True
+    assert rinfo.params["bt_name"] == "RETRO NANO"
+    _bc, binfo = by_key["bt:40ed98000002"]
+    assert binfo.params["connected"] is False and binfo.params["le_paired"] is True
+    bt_windows._cache = None

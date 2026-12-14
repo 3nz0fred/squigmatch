@@ -2,8 +2,12 @@
 hidapi."""
 from __future__ import annotations
 
+import re
 import sys
+import threading
 from dataclasses import dataclass
+
+SD_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -16,23 +20,40 @@ class UsbCandidate:
     path: str       # hidapi path (desktop) or an Android device name
     interface: int
     usage_page: int
+    usage: int = 0
 
 
 def _candidate(d: dict) -> UsbCandidate:
     def text(v):
         return v.decode("utf-8", "replace") if isinstance(v, bytes) else (v or "")
-    return UsbCandidate(int(d.get("vendor_id", 0)), int(d.get("product_id", 0)), text(d.get("product_string")),
-                        text(d.get("manufacturer_string")), text(d.get("serial_number")),
-                        text(d.get("path")), int(d.get("interface_number", -1)), int(d.get("usage_page", 0)))
+    iface = d.get("interface_number", -1)
+    return UsbCandidate(
+        int(d.get("vendor_id", 0) or 0),
+        int(d.get("product_id", 0) or 0),
+        text(d.get("product_string")),
+        text(d.get("manufacturer_string")),
+        text(d.get("serial_number")),
+        text(d.get("path")),
+        int(-1 if iface is None else iface),
+        int(d.get("usage_page", 0) or 0),
+        int(d.get("usage", 0) or 0),
+    )
 
 
 def _rank(c: UsbCandidate) -> int:
     """Lower is better. A PEQ interface is a vendor-defined HID collection (usage page >= 0xFF00); the consumer
     and generic-desktop collections are what the OS already owns. Page 0xFF00 itself beats the other vendor pages:
-    the Retro Nano has 0xFF00 on interface 3 and 0xFFA0 on interface 2, and only 0xFF00 takes the EQ reports."""
+    the Retro Nano has 0xFF00 on interface 3 and 0xFFA0 on interface 2, and only 0xFF00 takes the EQ reports.
+    Within 0xFF00, vendor usage 1 (the standard command/output collection) beats other/unset usages."""
     if c.usage_page == 0xFF00:
-        return 0
+        if c.usage == 1:
+            return -2
+        return -1 if c.usage > 0 else 0
     return 1 if c.usage_page > 0xFF00 else 2
+
+
+def _rank_key(c: UsbCandidate) -> tuple[int, int]:
+    return (_rank(c), 0 if c.usage == 1 else (1 if c.usage > 0 else 2))
 
 
 def pick_interfaces(candidates, identify) -> list:
@@ -42,7 +63,7 @@ def pick_interfaces(candidates, identify) -> list:
     for c in candidates:
         info = identify(c)
         cur = best.get(info.key)
-        if cur is None or _rank(c) < _rank(cur[0]):
+        if cur is None or _rank_key(c) < _rank_key(cur[0]):
             best[info.key] = (c, info)
     return list(best.values())
 
@@ -61,13 +82,32 @@ def list_desktop() -> list:
     return pick_interfaces(found, identify)
 
 
+def _model_key(text: str) -> str:
+    """Normalize a model/product string for USB-vs-BT combo correlation."""
+    cleaned = re.sub(r"\(bluetooth\)|bluetooth|snowsky|jadeaudio|fiio", "", str(text or ""), flags=re.IGNORECASE)
+    return re.sub(r"[^A-Z0-9]+", "", cleaned.upper())
+
+
+def _device_model_keys(cand: UsbCandidate, info) -> set[str]:
+    return {_model_key(x) for x in (cand.product, getattr(info, "product", ""), getattr(info, "model", ""))} - {""}
+
+
 def list_all_desktop() -> list:
     """list_desktop() plus the paired Bluetooth devices SquigMatch can talk to (Windows, when bleak and winrt are
     there). Bluetooth entries have vid = pid = 0, key "bt:..." and a candidate whose path starts with "bt:"."""
     found = list_desktop()
+    usb_keys = set()
+    for uc, uinfo in found:
+        usb_keys.update(_device_model_keys(uc, uinfo))
     try:
         from . import bt_windows
-        found += bt_windows.list_bluetooth()
+        bt_found = bt_windows.list_bluetooth()
+        for bc, binfo in bt_found:
+            if _device_model_keys(bc, binfo) & usb_keys:
+                binfo.params["usb_present"] = True
+            else:
+                binfo.params.pop("usb_present", None)
+        found += bt_found
     except Exception:  # noqa: BLE001 - Bluetooth must never take the USB list down
         pass
     return found
@@ -84,7 +124,9 @@ def audio_output_names() -> list[str]:
     """Names of the audio output devices the OS reports; [] if sounddevice is missing or fails. Never raises."""
     try:
         import sounddevice
-        return [str(d.get("name", "")) for d in sounddevice.query_devices() if d.get("max_output_channels", 0) > 0]
+        with SD_LOCK:
+            devices = sounddevice.query_devices()
+        return [str(d.get("name", "")) for d in devices if d.get("max_output_channels", 0) > 0]
     except Exception:
         return []
 
@@ -93,9 +135,8 @@ USB_PATH_PROP = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2"   # an audio endpoint
 
 
 def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
-    """(VID, PID) of every USB device Windows has an audio output for, from the MMDevices registry. A DAC whose
-    name says nothing about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
-    import re
+    """(VID, PID) of every active USB audio output in Windows MMDevices registry. A DAC whose name says nothing
+    about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
     try:
         from .. import apo_outputs
         if reader is None:
@@ -104,7 +145,11 @@ def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
             reader = apo_outputs.WinRegistryReader()
         ids = set()
         for guid in reader.subkeys(apo_outputs.RENDER_KEY):
-            path = reader.values(rf"{apo_outputs.RENDER_KEY}\{guid}\Properties").get(USB_PATH_PROP)
+            base = rf"{apo_outputs.RENDER_KEY}\{guid}"
+            state = reader.values(base).get("DeviceState")
+            if isinstance(state, int) and (state & apo_outputs.STATE_MASK) != apo_outputs.STATE_ACTIVE:
+                continue
+            path = reader.values(rf"{base}\Properties").get(USB_PATH_PROP)
             m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(path or "").upper())
             if m:
                 ids.add((int(m.group(1), 16), int(m.group(2), 16)))
