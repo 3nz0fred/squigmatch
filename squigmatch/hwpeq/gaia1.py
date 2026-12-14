@@ -177,7 +177,8 @@ class GaiaV1Driver(Driver):
 
     def _raise_status(self, cmd: int, status: int) -> None:
         if status == ST_INCORRECT_STATE:
-            raise DeviceError(DSP_OFF_TEXT)
+            err = str(getattr(self.transport, "silence_error", "") or "").strip()
+            raise DeviceError(f"{DSP_OFF_TEXT} ({err})" if err else DSP_OFF_TEXT)
         what = STATUS_WORDS.get(status, f"status {status}")
         if status == ST_NOT_SUPPORTED:
             raise DeviceUnsupported(f"The {self.info.model} said command {cmd:04X} is not supported.")

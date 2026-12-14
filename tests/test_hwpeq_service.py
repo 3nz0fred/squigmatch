@@ -256,15 +256,18 @@ def test_pick_interfaces_prefers_vendor_page():
     assert [c.usage_page for c, i in picked if i.family == "fiio"] == [0xFF00]
 
 
-def test_hidapi_transport_never_asks_for_an_endless_read(monkeypatch):
-    """hidapi reads with timeout 0 block forever; a drain's read(0) must become a short real timeout."""
+def test_hidapi_transport_uses_nonblocking_zero_timeout_on_drain(monkeypatch):
+    """read(0) passes timeout 0 directly (with set_nonblocking(1) on open) so _drain() is instant."""
     import sys
     import types
     from squigmatch.hwpeq.transport import HidapiTransport
     seen = []
+    nonblock = []
 
     class FakeDev:
         def open_path(self, path): pass
+        def set_nonblocking(self, flag):
+            nonblock.append(flag)
         def read(self, n, timeout_ms=0):
             seen.append(timeout_ms)
             return []
@@ -273,7 +276,8 @@ def test_hidapi_transport_never_asks_for_an_endless_read(monkeypatch):
     monkeypatch.setitem(sys.modules, "hid", types.SimpleNamespace(device=FakeDev))
     tr = HidapiTransport(b"path")
     assert tr.read(0) is None and tr.read(1000) is None
-    assert seen == [1, 1000]
+    assert nonblock == [1]
+    assert seen == [0, 1000]
 
 
 # ------------------------------------------------------------------ slot memory
