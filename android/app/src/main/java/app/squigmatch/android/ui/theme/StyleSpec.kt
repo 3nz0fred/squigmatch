@@ -75,6 +75,9 @@ object StyleSpecs {
     const val GLASS = "glass"
     const val FILE = "styles.json"
 
+    /** User-facing label for a saved style id ("current" is shown as "Flat"). */
+    fun styleLabel(style: String): String = if (style == GLASS) "Glass" else "Flat"
+
     private val KNOB_KEYS = listOf(
         "track_alpha", "arc_width_px", "cap_top_alpha", "cap_bottom_alpha", "design_px", "arc_min_px", "arc_radius",
         "cap_radius", "arc_start_deg", "arc_sweep_deg", "track_light_factor", "cap_rim_px", "cap_rim_alpha_dark",

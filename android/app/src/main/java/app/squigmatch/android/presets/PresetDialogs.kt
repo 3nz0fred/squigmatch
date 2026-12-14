@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /** Rename a preset: a name field with Rename and Cancel. */
 @Composable
@@ -38,7 +39,7 @@ fun RenamePresetDialog(current: String, onDismiss: () -> Unit, onConfirm: (Strin
                 onValueChange = { text = it },
                 singleLine = true,
                 label = { Text("Name") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
             )
         },
         confirmButton = {
@@ -117,7 +118,7 @@ fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String)
                     onValueChange = { name = it },
                     singleLine = true,
                     label = { Text("Name") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
                 )
                 Text("Kind", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

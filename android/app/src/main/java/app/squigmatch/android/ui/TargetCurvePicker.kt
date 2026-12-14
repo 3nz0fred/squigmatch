@@ -42,6 +42,7 @@ import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /**
  * "Use a target curve instead of a target IEM": one button that names the current curve, and a sheet with the
@@ -87,7 +88,7 @@ fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onP
             value = query, onValueChange = { query = it }, singleLine = true,
             label = { Text("Search target curves") },
             placeholder = { Text("Harman, Super 22, Bad Guy…") },
-            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
         )
         when {
             loading || all == null -> Row(

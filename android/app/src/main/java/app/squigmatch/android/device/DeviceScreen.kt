@@ -95,9 +95,11 @@ import app.squigmatch.android.ui.effectiveSource
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.writeButtonLabel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -380,6 +382,7 @@ fun DeviceScreen(
                         OutlinedTextField(
                             value = text, onValueChange = { text = it.take(SLOT_NAME_MAX) }, singleLine = true,
                             placeholder = { Text(slot.name) },
+                            modifier = Modifier.inputTopEdge(hasLabel = false, cornerRadius = 4.dp),
                         )
                     }
                 },
@@ -608,7 +611,7 @@ private fun DeviceHeader(
             Button(
                 onClick = { source?.let(write) },
                 enabled = !working && target != null && source != null,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().buttonSheen(enabled = !working && target != null && source != null),
             ) {
                 Text(writeButtonLabel(source, targetName), maxLines = 2)
             }
@@ -667,7 +670,7 @@ private fun ChartCard(
             )
             if (unread && slot != null) {
                 // Like the desktop's empty overlay: one tap switches the device to this slot and reads it.
-                Button(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth().buttonSheen(enabled = !ui.working)) {
                     Text("Activate and read")
                 }
             }
@@ -873,7 +876,7 @@ private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare
                 modifier = Modifier.fillMaxWidth().height(320.dp).verticalScroll(rememberScrollState()),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCopy) { Text("Copy") }
+                Button(onClick = onCopy, modifier = Modifier.buttonSheen()) { Text("Copy") }
                 OutlinedButton(onClick = onShare) { Text("Share") }
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
@@ -903,7 +906,7 @@ private fun OutcomeSheet(o: DeviceOutcome, onDismiss: () -> Unit) {
                 o.diffs.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
             }
             o.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Button(onClick = onDismiss) { Text("Done") }
+            Button(onClick = onDismiss, modifier = Modifier.buttonSheen()) { Text("Done") }
         }
     }
 }

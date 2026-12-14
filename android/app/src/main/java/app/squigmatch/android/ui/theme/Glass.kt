@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -37,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.squigmatch.android.ui.schemeFor
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -186,8 +190,94 @@ fun barSolidTint(style: StyleState, liveBlur: Boolean, scheme: ColorScheme): Col
     if (!style.isGlass || liveBlur) null else windowTintFor(style, scheme.surfaceContainerLow, scheme)
 
 /**
- * A card. Current: exactly the M3 Card the app used (a [container]-coloured card of [shape]). Glass: a [GlassSurface]
- * holding the same column.
+ * Depth constants shared with the PC app's DEPTH table (squigmatch/ui/style.py): card shadow elevation in Flat,
+ * primary filled-button sheen, and darker top edge on text fields.
+ */
+object DepthDefaults {
+    val FLAT_CARD_ELEVATION: Dp = 2.dp
+    const val SHEEN_ALPHA_DARK: Float = 0.22f
+    const val SHEEN_ALPHA_LIGHT: Float = 0.18f
+    const val SHEEN_STOP: Float = 0.55f
+    const val INPUT_TOP_EDGE_ALPHA_DARK: Float = 0.45f
+    const val INPUT_TOP_EDGE_ALPHA_LIGHT: Float = 0.10f
+
+    /**
+     * Top sheen alpha at the top of a primary filled button: 0.22 in dark / 0.18 in light, lowered in 0.01 steps
+     * (never below 0) so [onAccentArgb] keeps >= 4.5:1 contrast over the lightest point of the sheen.
+     */
+    fun sheenAlpha(accentArgb: Int, onAccentArgb: Int, dark: Boolean): Float {
+        var a = if (dark) SHEEN_ALPHA_DARK.toDouble() else SHEEN_ALPHA_LIGHT.toDouble()
+        val white = 0xFFFFFFFF.toInt()
+        while (a > 0.0 && contrastRatio(composite(white, a, accentArgb), onAccentArgb) < GLASS_MIN_CONTRAST) {
+            a = max(0.0, round2(a - 0.01))
+        }
+        return a.toFloat()
+    }
+
+    /** Darker 1 dp top edge alpha for text fields: 0.45 in dark / 0.10 in light. */
+    fun inputTopEdgeAlpha(dark: Boolean): Float =
+        if (dark) INPUT_TOP_EDGE_ALPHA_DARK else INPUT_TOP_EDGE_ALPHA_LIGHT
+}
+
+/**
+ * Gentle top sheen on a primary filled button: white at [DepthDefaults.SHEEN_ALPHA_DARK] (dark) or
+ * [DepthDefaults.SHEEN_ALPHA_LIGHT] (light) at the top, fading to 0 at 55% height, clamped so text contrast stays
+ * >= 4.5:1. No-op when disabled.
+ */
+@Composable
+fun Modifier.buttonSheen(
+    enabled: Boolean = true,
+    shape: Shape = ButtonDefaults.shape,
+    dark: Boolean = LocalStyle.current.dark,
+): Modifier {
+    if (!enabled) return this
+    val scheme = MaterialTheme.colorScheme
+    val alpha = remember(scheme.primary, scheme.onPrimary, dark) {
+        DepthDefaults.sheenAlpha(scheme.primary.toArgb(), scheme.onPrimary.toArgb(), dark)
+    }
+    if (alpha <= 0f) return this
+    return drawWithContent {
+        drawContent()
+        drawOutline(
+            outline = shape.createOutline(size, layoutDirection, this),
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = alpha),
+                DepthDefaults.SHEEN_STOP to Color.Transparent,
+                startY = 0f,
+                endY = size.height,
+            ),
+        )
+    }
+}
+
+/**
+ * Subtle 1 dp darker top inner edge on an OutlinedTextField (black at 0.45 in dark / 0.10 in light), giving inputs a
+ * lightly sunk look. [hasLabel] offsets past M3's 8 dp floating-label top padding.
+ */
+@Composable
+fun Modifier.inputTopEdge(
+    hasLabel: Boolean = true,
+    cornerRadius: Dp = 16.dp,
+    dark: Boolean = LocalStyle.current.dark,
+): Modifier {
+    val alpha = DepthDefaults.inputTopEdgeAlpha(dark)
+    return drawBehind {
+        val topOffset = if (hasLabel) 8.dp.toPx() else 0f
+        val y = topOffset + 1.5.dp.toPx()
+        val inset = (cornerRadius.toPx() * 0.6f).coerceAtMost(size.width / 4f)
+        if (size.width > inset * 2 && size.height > y) {
+            drawLine(
+                color = Color.Black.copy(alpha = alpha),
+                start = Offset(inset, y),
+                end = Offset(size.width - inset, y),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+    }
+}
+
+/**
+ * A card. Flat: the M3 Card with a 2 dp shadow elevation. Glass: a [GlassSurface] holding the same column.
  */
 @Composable
 fun GlassCard(
@@ -197,7 +287,13 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalStyle.current.isGlass) GlassSurface(modifier, shape) { Column(content = content) }
-    else Card(modifier = modifier, shape = shape, colors = CardDefaults.cardColors(containerColor = container), content = content)
+    else Card(
+        modifier = modifier,
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = container),
+        elevation = CardDefaults.cardElevation(defaultElevation = DepthDefaults.FLAT_CARD_ELEVATION),
+        content = content,
+    )
 }
 
 /** A tappable panel. Current: exactly Surface(onClick = ...). Glass: a [GlassSurface] that is clickable. */
@@ -384,3 +480,104 @@ fun GlassSurface(
         propagateMinConstraints = true,
     ) { CompositionLocalProvider(LocalContentColor provides contentColor) { content() } }
 }
+
+/**
+ * Contrast failures (>= 4.5:1) for [scheme] in Flat or Glass, matching squigmatch/ui/themes.py's unreadable() rules.
+ * Empty means every checked text/surface pair reads cleanly.
+ */
+fun themeUnreadable(
+    scheme: ColorScheme,
+    isGlass: Boolean,
+    dark: Boolean,
+    glass: GlassValues?,
+    level: Int = 1,
+): List<String> {
+    val bad = mutableListOf<String>()
+    fun checkPair(label: String, fg: Color, bg: Color) {
+        if (contrastRatio(fg.toArgb(), bg.toArgb()) < GLASS_MIN_CONTRAST - 1e-9) bad.add(label)
+    }
+    checkPair("onSurface on surface", scheme.onSurface, scheme.surface)
+    checkPair("onSurface on surfaceContainerLow", scheme.onSurface, scheme.surfaceContainerLow)
+    checkPair("onSurface on surfaceContainerHigh", scheme.onSurface, scheme.surfaceContainerHigh)
+    checkPair("onSurface on surfaceContainerHighest", scheme.onSurface, scheme.surfaceContainerHighest)
+    checkPair("onSurfaceVariant on surface", scheme.onSurfaceVariant, scheme.surface)
+    checkPair("onSurfaceVariant on surfaceContainerLow", scheme.onSurfaceVariant, scheme.surfaceContainerLow)
+    checkPair("onSurfaceVariant on surfaceContainerHighest", scheme.onSurfaceVariant, scheme.surfaceContainerHighest)
+    checkPair("onPrimary on primary", scheme.onPrimary, scheme.primary)
+    checkPair("onPrimaryContainer on primaryContainer", scheme.onPrimaryContainer, scheme.primaryContainer)
+    checkPair("onSecondary on secondary", scheme.onSecondary, scheme.secondary)
+    checkPair("onSecondaryContainer on secondaryContainer", scheme.onSecondaryContainer, scheme.secondaryContainer)
+    checkPair("onTertiary on tertiary", scheme.onTertiary, scheme.tertiary)
+    checkPair("onTertiaryContainer on tertiaryContainer", scheme.onTertiaryContainer, scheme.tertiaryContainer)
+    checkPair("onError on error", scheme.onError, scheme.error)
+    checkPair("onErrorContainer on errorContainer", scheme.onErrorContainer, scheme.errorContainer)
+    checkPair("inverseOnSurface on inverseSurface", scheme.inverseOnSurface, scheme.inverseSurface)
+    checkPair("primary on surface", scheme.primary, scheme.surface)
+    checkPair("primary on surfaceContainerLow", scheme.primary, scheme.surfaceContainerLow)
+    checkPair("tertiary on surface", scheme.tertiary, scheme.surface)
+    checkPair("tertiary on surfaceContainerLow", scheme.tertiary, scheme.surfaceContainerLow)
+    checkPair("error on surface", scheme.error, scheme.surface)
+    checkPair("error on surfaceContainerLow", scheme.error, scheme.surfaceContainerLow)
+
+    if (!isGlass || glass == null) return bad
+
+    val bg = scheme.background.toArgb()
+    val panel = scheme.surfaceContainerLow.toArgb()
+    val fill = scheme.surfaceContainerHigh.toArgb()
+    val peak = glassBackdropPeak(scheme, glass, level)
+    val backs = glassBackdrops(scheme, glass, peak)
+    val panelAlpha = glassPanelAlpha(scheme, dark, glass, level)
+    val stripAlpha = glassStripAlpha(scheme, dark, glass, level)
+    val pillAlpha = glassStatusPillAlpha(scheme, dark, glass, level)
+    val panelTexts = glassPanelTexts(scheme, dark)
+    val panelSurfaces = backs.map { composite(panel, panelAlpha, it) }
+    val stripSurfaces = backs.map { composite(panel, stripAlpha, it) }
+    val pillSurfaces = backs.map { composite(bg, pillAlpha, it) }
+    val fillSurfaces = panelSurfaces.map { composite(fill, panelAlpha, it) }
+
+    val onSurface = scheme.onSurface.toArgb()
+    if (backs.any { contrastRatio(onSurface, it) < GLASS_MIN_CONTRAST - 1e-9 }) {
+        bad.add("onSurface over Glass wash")
+    }
+    for (t in panelTexts) {
+        if (panelSurfaces.any { contrastRatio(t, it) < GLASS_MIN_CONTRAST - 1e-9 }) {
+            bad.add("panel text over Glass panel")
+            break
+        }
+    }
+    for (t in panelTexts + scheme.primary.toArgb()) {
+        if (stripSurfaces.any { contrastRatio(t, it) < GLASS_MIN_CONTRAST - 1e-9 }) {
+            bad.add("strip text over Glass strip")
+            break
+        }
+    }
+    for (t in listOf(scheme.tertiary.toArgb(), scheme.error.toArgb())) {
+        val want = minOf(GLASS_MIN_CONTRAST, contrastRatio(t, bg))
+        if (pillSurfaces.any { contrastRatio(t, it) < want - 1e-9 }) {
+            bad.add("status text on Glass status pill")
+            break
+        }
+    }
+    for (t in panelTexts) {
+        if (fillSurfaces.any { contrastRatio(t, it) < GLASS_MIN_CONTRAST - 1e-9 }) {
+            bad.add("fill text on Glass fill")
+            break
+        }
+    }
+    return bad
+}
+
+/** True when [spec] passes all text readability rules in Flat or Glass for [dark]/[trueBlack]. */
+fun isThemeReadable(
+    spec: ThemeSpec?,
+    isGlass: Boolean,
+    dark: Boolean,
+    trueBlack: Boolean,
+    glass: GlassValues?,
+): Boolean = themeUnreadable(
+    scheme = schemeFor(spec, dark, trueBlack),
+    isGlass = isGlass,
+    dark = dark,
+    glass = glass,
+    level = spec?.colourfulness ?: 1,
+).isEmpty()

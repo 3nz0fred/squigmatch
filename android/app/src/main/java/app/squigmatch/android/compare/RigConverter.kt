@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.squigmatch.android.Engine
 import app.squigmatch.android.ui.readPickedFile
 import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,7 +140,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConverterLoader(onChanged = { scope.launch { reload(); onChanged() } }) { launch ->
-                    Button(onClick = launch) { Text("Load converter…") }
+                    Button(onClick = launch, modifier = Modifier.buttonSheen()) { Text("Load converter…") }
                 }
                 if (info?.installed == true) OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove converter") }
             }

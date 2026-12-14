@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /** The band colours (ARGB, band order) of the editor's chosen scheme; empty outside the editor. */
 val LocalBandColours = compositionLocalOf<List<Long>> { emptyList() }
@@ -187,7 +188,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
                             isError = !ok,
                             label = { Text("Colour ${k + 1}") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).inputTopEdge(cornerRadius = 4.dp),
                         )
                     }
                 }
@@ -215,7 +216,7 @@ private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm:
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(MAX_SCHEME_NAME) }, singleLine = true,
-                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") } },

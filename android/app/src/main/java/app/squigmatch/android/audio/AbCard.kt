@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
 import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassTint
 
 /**
@@ -80,7 +81,7 @@ fun AbCard(
                 if (ui.busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), strokeWidth = 2.dp)
                 Button(
                     onClick = { if (mine) AbPlayer.stop() else AbPlayer.play(context, owner, bands, preamp) },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).buttonSheen(enabled = mine || ui.choice != AbChoice.File || ui.fileName != null),
                     enabled = mine || ui.choice != AbChoice.File || ui.fileName != null,
                 ) {
                     Icon(if (mine) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))

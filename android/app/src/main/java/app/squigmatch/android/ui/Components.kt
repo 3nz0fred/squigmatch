@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ui.theme.GlassCard
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /** A large rounded card with a title; the content lays out in a column. */
 @Composable
@@ -96,7 +97,7 @@ fun <T> DropdownField(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().inputTopEdge(),
         )
         DropdownMenu(
             containerColor = glassTint(MenuDefaults.containerColor),
@@ -149,7 +150,7 @@ fun NumberField(
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = modifier.onFocusChanged {
+        modifier = modifier.inputTopEdge().onFocusChanged {
             if (focused && !it.isFocused) commit()
             focused = it.isFocused
         },

@@ -102,6 +102,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ExportedFile
+import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.GlassStrip
@@ -458,7 +460,7 @@ private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) ->
                 label = { Text("Frequency (Hz)") },
                 supportingText = { Text("${formatHz(FC_MIN)} to ${formatHz(FC_MAX)} Hz") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onInsert(text) }, enabled = valid) { Text("Add") } },
@@ -683,7 +685,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
                         Text("Clipping risk", style = MaterialTheme.typography.titleSmall)
                         Text("%.1f dB over".format(over), style = MaterialTheme.typography.bodySmall)
                     }
-                    Button(onClick = vm::avoidClipping) { Text("Avoid clipping") }
+                    Button(onClick = vm::avoidClipping, modifier = Modifier.buttonSheen()) { Text("Avoid clipping") }
                 }
             }
         }

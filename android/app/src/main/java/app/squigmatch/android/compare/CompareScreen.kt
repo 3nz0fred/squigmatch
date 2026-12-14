@@ -79,9 +79,11 @@ import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassClickSurface
 import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -310,7 +312,7 @@ fun CompareScreen(
             }
             if (!ui.isEmpty || ui.restoring) {
                 item(key = "add") {
-                    Button(onClick = { adding = true }, enabled = ui.busy == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Button(onClick = { adding = true }, enabled = ui.busy == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).buttonSheen(enabled = ui.busy == null)) {
                         Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                         Text("Add", Modifier.padding(start = 8.dp))
                     }
@@ -365,7 +367,7 @@ private fun EmptyState(onAdd: () -> Unit) {
                     "Normalise them, set one as the baseline to see differences, and send any curve to Match.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = onAdd) { Text("Add IEM or target") }
+            Button(onClick = onAdd, modifier = Modifier.buttonSheen()) { Text("Add IEM or target") }
         }
     }
 }
@@ -549,7 +551,7 @@ private fun SaveSetDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(60) }, singleLine = true, label = { Text("Name") },
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.large, modifier = Modifier.inputTopEdge(),
             )
         },
         confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) { Text("Save") } },

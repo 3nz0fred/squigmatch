@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.MainViewModel
 import kotlinx.coroutines.delay
 
@@ -115,7 +116,7 @@ fun BrowseScreen(
                                 IconButton(onClick = { filters = filters.copy(text = "") }) { Icon(Icons.Rounded.Clear, "Clear text") }
                             }
                         },
-                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DropdownField(
@@ -133,12 +134,12 @@ fun BrowseScreen(
                         OutlinedTextField(
                             value = filters.tips, onValueChange = { filters = filters.copy(tips = it) }, singleLine = true,
                             label = { Text("Tips contain") }, placeholder = { Text("spinfit, foam") },
-                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(),
                         )
                         OutlinedTextField(
                             value = filters.nozzle, onValueChange = { filters = filters.copy(nozzle = it) }, singleLine = true,
                             label = { Text("Nozzle / mode") }, placeholder = { Text("rumble, red") },
-                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f),
+                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(),
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

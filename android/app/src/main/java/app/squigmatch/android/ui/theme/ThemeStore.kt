@@ -98,6 +98,9 @@ const val CUSTOM_PREFIX = "custom:"
 
 /** Presets and the user's themes, as the Settings screen and the theme editor use them. */
 data class ThemeState(val presets: List<ThemeSpec> = emptyList(), val custom: List<ThemeSpec> = emptyList(), val message: String? = null) {
+    /** Themes in Appearance gallery order: built-in presets (in themes.json order) followed by custom themes. */
+    val gallery: List<ThemeSpec> get() = presets + custom
+
     fun find(id: String): ThemeSpec? =
         if (id.startsWith(CUSTOM_PREFIX)) custom.firstOrNull { it.name == id.removePrefix(CUSTOM_PREFIX) }
         else presets.firstOrNull { it.id == id }
