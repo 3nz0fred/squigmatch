@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
 import app.squigmatch.android.ui.theme.GlassCard
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassTint
 
 /**
@@ -79,9 +78,9 @@ fun AbCard(
                     Text("A/B with test sounds or your music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (ui.busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), strokeWidth = 2.dp)
-                Button(
+                SheenButton(
                     onClick = { if (mine) AbPlayer.stop() else AbPlayer.play(context, owner, bands, preamp) },
-                    modifier = Modifier.heightIn(min = 48.dp).buttonSheen(enabled = mine || ui.choice != AbChoice.File || ui.fileName != null),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     enabled = mine || ui.choice != AbChoice.File || ui.fileName != null,
                 ) {
                     Icon(if (mine) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))

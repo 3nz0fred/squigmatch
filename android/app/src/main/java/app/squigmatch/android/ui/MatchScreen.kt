@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,8 +64,9 @@ import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.DepthDefaults
 import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
@@ -371,6 +371,7 @@ private fun GuideCard(modifier: Modifier = Modifier) {
     Card(
         modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = DepthDefaults.FLAT_CARD_ELEVATION),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("How it works", style = MaterialTheme.typography.titleMedium)
@@ -400,7 +401,7 @@ private fun NextSteps(
         title = "Next steps", subtitle = "Use the EQ you just made", modifier = modifier,
         container = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Button(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).buttonSheen(enabled = enabled)) {
+        SheenButton(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(Icons.Rounded.Usb, null, Modifier.size(ButtonDefaults.IconSize))
             Text("Send to DAC", Modifier.padding(start = 8.dp))
         }

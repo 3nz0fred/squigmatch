@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,7 +94,7 @@ import app.squigmatch.android.ui.effectiveSource
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassTint
@@ -608,10 +607,10 @@ private fun DeviceHeader(
                     }
                 }
             }
-            Button(
+            SheenButton(
                 onClick = { source?.let(write) },
                 enabled = !working && target != null && source != null,
-                modifier = Modifier.fillMaxWidth().buttonSheen(enabled = !working && target != null && source != null),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(writeButtonLabel(source, targetName), maxLines = 2)
             }
@@ -670,7 +669,7 @@ private fun ChartCard(
             )
             if (unread && slot != null) {
                 // Like the desktop's empty overlay: one tap switches the device to this slot and reads it.
-                Button(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth().buttonSheen(enabled = !ui.working)) {
+                SheenButton(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth()) {
                     Text("Activate and read")
                 }
             }
@@ -876,7 +875,7 @@ private fun DumpSheet(text: String, subject: String, onCopy: () -> Unit, onShare
                 modifier = Modifier.fillMaxWidth().height(320.dp).verticalScroll(rememberScrollState()),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCopy, modifier = Modifier.buttonSheen()) { Text("Copy") }
+                SheenButton(onClick = onCopy) { Text("Copy") }
                 OutlinedButton(onClick = onShare) { Text("Share") }
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
@@ -906,7 +905,7 @@ private fun OutcomeSheet(o: DeviceOutcome, onDismiss: () -> Unit) {
                 o.diffs.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
             }
             o.warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Button(onClick = onDismiss, modifier = Modifier.buttonSheen()) { Text("Done") }
+            SheenButton(onClick = onDismiss) { Text("Done") }
         }
     }
 }

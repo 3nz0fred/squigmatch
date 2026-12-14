@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -43,7 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ExportedFile
 import app.squigmatch.android.ui.theme.glassTint
@@ -144,9 +143,9 @@ fun ExportActions(
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            SheenButton(
                 onClick = { withExport { pending = it; saver.launch(it.name) } },
-                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp).buttonSheen(enabled = ready && chosen != null),
+                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
             ) {
                 Icon(Icons.Rounded.Save, null, Modifier.size(ButtonDefaults.IconSize))
                 Text("Save", Modifier.padding(start = 6.dp), maxLines = 1)

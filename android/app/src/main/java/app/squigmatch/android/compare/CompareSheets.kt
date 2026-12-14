@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -68,7 +67,7 @@ import app.squigmatch.android.ui.BrowseScreen
 import app.squigmatch.android.ui.CurveList
 import app.squigmatch.android.ui.fileStem
 import app.squigmatch.android.ui.readPickedFile
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
@@ -240,7 +239,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
                     trailingIcon = {
                         if (ui.searchText.isNotEmpty()) IconButton(onClick = { vm.search("") }) { Icon(Icons.Rounded.Clear, "Clear search") }
                     },
-                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
+                    shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = ui.searchText.isNotEmpty()),
                 )
                 if (ui.searching || !ui.indexReady) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
@@ -337,13 +336,13 @@ internal fun ShareSheet(share: CmpShare?, onImport: (text: String, replace: Bool
             Text("Import", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, label = { Text("Code or squig.link address") },
-                maxLines = 3, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
+                maxLines = 3, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = text.isNotEmpty()),
                 trailingIcon = {
                     TextButton(onClick = { text = clipboardText(context) }) { Text("Paste") }
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onImport(text, true) }, enabled = text.isNotBlank(), modifier = Modifier.buttonSheen(enabled = text.isNotBlank())) { Text("Replace") }
+                SheenButton(onClick = { onImport(text, true) }, enabled = text.isNotBlank()) { Text("Replace") }
                 OutlinedButton(onClick = { onImport(text, false) }, enabled = text.isNotBlank()) { Text("Add to the list") }
             }
         }

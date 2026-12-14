@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -30,7 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassTint
 import java.util.Locale
 
@@ -94,7 +93,7 @@ fun FitPreviewSheet(
             )
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onWrite, enabled = eq.bands.isNotEmpty(), modifier = Modifier.buttonSheen(enabled = eq.bands.isNotEmpty())) { Text("Write to ${c.slotName}") }
+                SheenButton(onClick = onWrite, enabled = eq.bands.isNotEmpty()) { Text("Write to ${c.slotName}") }
                 FilledTonalButton(onClick = onOpenInEditor) { Text("Open in EQ editor") }
                 OutlinedButton(onClick = onCancel) { Text("Cancel") }
             }

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -96,10 +95,10 @@ import app.squigmatch.android.ui.theme.CUSTOM_PREFIX
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassValues
 import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.ThemeSpec
 import app.squigmatch.android.ui.theme.ThemeSpecs
-import app.squigmatch.android.ui.theme.buttonSheen
 import app.squigmatch.android.ui.theme.glassBackdropPeak
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
@@ -107,6 +106,7 @@ import app.squigmatch.android.ui.theme.glassPanelAlpha
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
+import app.squigmatch.android.ui.theme.visibleGallery
 import app.squigmatch.android.update.UpdateCheck
 import app.squigmatch.android.update.Updater
 import kotlin.math.max
@@ -294,9 +294,12 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
             else "Presets and your own themes. Saved themes appear here.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val style = LocalStyle.current
         val systemDark = isSystemInDarkTheme()
-        val galleryGlass = LocalStyle.current.let { if (it.isGlass) it.glass else null }
-        val gallery = themes.gallery
+        val galleryGlass = if (style.isGlass) style.glass else null
+        val gallery = remember(themes.gallery, style.isGlass, settings.theme, systemDark, galleryGlass) {
+            visibleGallery(themes.gallery, style.isGlass, settings.theme, systemDark, galleryGlass)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = (maxWidth / 140.dp).toInt().coerceIn(2, 4)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -729,9 +732,9 @@ private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) 
                         LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
-                Button(
+                SheenButton(
                     onClick = vm::installUpdate, enabled = !state.downloading,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).buttonSheen(enabled = !state.downloading),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(if (state.downloading) "Downloading…" else "Update now") }
             }
         }
@@ -751,7 +754,7 @@ private fun NameDialog(title: String, initial: String, confirm: String, onConfir
                 onValueChange = { name = it.take(40) },
                 singleLine = true,
                 label = { Text("Name") },
-                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = {

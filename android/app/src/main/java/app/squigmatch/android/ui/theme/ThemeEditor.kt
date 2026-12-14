@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -166,7 +165,7 @@ fun ThemeEditorDialog(
                     Preview(spec, dark = false, Modifier.weight(1f))
                     Preview(spec, dark = true, Modifier.weight(1f))
                 }
-                Button(
+                SheenButton(
                     onClick = {
                         val id = loadedId
                         val preset = state.find(id)
@@ -177,7 +176,7 @@ fun ThemeEditorDialog(
                             onUse(id)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).buttonSheen(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(if (state.find(loadedId)?.legacy == true) "Use the standard colours" else "Use this theme") }
             }
         }
@@ -196,7 +195,7 @@ fun ThemeEditorDialog(
                     Column {
                         OutlinedTextField(
                             value = name, onValueChange = { name = it.take(ThemeSpecs.MAX_NAME) }, singleLine = true,
-                            label = { Text("Name") }, modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                            label = { Text("Name") }, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
                         )
                         if (taken && !renaming) Text("This replaces your theme of that name.", style = MaterialTheme.typography.bodySmall)
                         if (taken && renaming) Text("That name is taken.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -279,7 +278,7 @@ private fun SeedEditor(title: String, hex: String, enabled: Boolean, onChange: (
                 },
                 singleLine = true, label = { Text("Hex code") },
                 isError = ThemeSpecs.cleanHex(if (text.startsWith("#")) text else "#$text") == null,
-                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = text.isNotEmpty(), cornerRadius = 4.dp),
             )
         }
     }
@@ -317,7 +316,7 @@ private fun Preview(spec: ThemeSpec, dark: Boolean, modifier: Modifier) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = {}, modifier = Modifier.buttonSheen(dark = dark), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text("Button") }
+                    SheenButton(onClick = {}, dark = dark, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text("Button") }
                     StyledSwitch(checked = true, onCheckedChange = null)
                 }
                 StyledSlider(value = 0.4f, onValueChange = {})

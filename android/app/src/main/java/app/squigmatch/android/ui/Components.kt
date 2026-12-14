@@ -97,7 +97,7 @@ fun <T> DropdownField(
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().inputTopEdge(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().inputTopEdge(hasFloatingLabel = value.isNotEmpty()),
         )
         DropdownMenu(
             containerColor = glassTint(MenuDefaults.containerColor),
@@ -150,7 +150,7 @@ fun NumberField(
             imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
-        modifier = modifier.inputTopEdge().onFocusChanged {
+        modifier = modifier.inputTopEdge(hasFloatingLabel = text.isNotEmpty()).onFocusChanged {
             if (focused && !it.isFocused) commit()
             focused = it.isFocused
         },

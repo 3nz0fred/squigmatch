@@ -136,7 +136,7 @@ fun SideCard(
                 }
             },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().inputTopEdge(),
+            modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = search.text.isNotEmpty()),
         )
         AnimatedVisibility(visible = search.searching) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         // Results appear under the field: scroll them into view, above the keyboard.

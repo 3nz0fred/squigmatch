@@ -188,7 +188,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
                             isError = !ok,
                             label = { Text("Colour ${k + 1}") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.weight(1f).inputTopEdge(cornerRadius = 4.dp),
+                            modifier = Modifier.weight(1f).inputTopEdge(hasFloatingLabel = stop.isNotEmpty(), cornerRadius = 4.dp),
                         )
                     }
                 }
@@ -216,7 +216,7 @@ private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm:
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(MAX_SCHEME_NAME) }, singleLine = true,
-                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") } },
