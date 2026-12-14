@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Changed
+- Appearance is now one live gallery: Flat or Glass, Dark, Black or Light, and themes from subtle to colourful, all applied instantly with no restart. Make your own picks a colour and how colourful it is. Every combination stays readable. A hint of depth on cards and buttons, and a polish pass on spacing, alignment and corners.
+- Renamed the `mono` and `default` themes to **Graphite** and **Slate** (ids and saved settings unchanged).
+
 ## [9.1.0-beta.9] - 2026-12-12
 
 ### Changed

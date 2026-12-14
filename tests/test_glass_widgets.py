@@ -201,7 +201,22 @@ class PaintersTests(_Styled):
                 if os.environ.get("GLASS_WRITE_REFS"):
                     img.save(str(ref))
                     continue
-                self.assertEqual(img, QImage(str(ref)).convertToFormat(QImage.Format.Format_ARGB32))
+                ref_img = QImage(str(ref)).convertToFormat(QImage.Format.Format_ARGB32)
+                if name == "loading":
+                    # LoadingWindow renders system 'Segoe UI' QLabel text whose rasterization varies slightly on Windows Server CI.
+                    self.assertEqual(img.size(), ref_img.size())
+                    w, h = img.width(), img.height()
+                    def _rgba(qimg):
+                        ptr = qimg.constBits()
+                        ptr.setsize(h * qimg.bytesPerLine())
+                        return np.frombuffer(ptr, dtype=np.uint8).reshape(h, qimg.bytesPerLine() // 4, 4)[:, :w, :].astype(np.int16)
+                    diff = np.abs(_rgba(img) - _rgba(ref_img))
+                    frac = float((diff.max(axis=2) <= 4).mean())
+                    mean_diff = float(diff.mean())
+                    self.assertGreaterEqual(frac, 0.985, f"loading ref match {frac * 100:.2f}% (max diff {int(diff.max())})")
+                    self.assertLess(mean_diff, 1.0, f"loading mean diff {mean_diff:.3f}")
+                else:
+                    self.assertEqual(img, ref_img)
 
 
 class _Red(QWidget):
