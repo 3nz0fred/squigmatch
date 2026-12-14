@@ -57,7 +57,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -102,7 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ExportedFile
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.LocalStyle
@@ -460,7 +459,7 @@ private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) ->
                 label = { Text("Frequency (Hz)") },
                 supportingText = { Text("${formatHz(FC_MIN)} to ${formatHz(FC_MAX)} Hz") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = text.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onInsert(text) }, enabled = valid) { Text("Add") } },
@@ -685,7 +684,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
                         Text("Clipping risk", style = MaterialTheme.typography.titleSmall)
                         Text("%.1f dB over".format(over), style = MaterialTheme.typography.bodySmall)
                     }
-                    Button(onClick = vm::avoidClipping, modifier = Modifier.buttonSheen()) { Text("Avoid clipping") }
+                    SheenButton(onClick = vm::avoidClipping) { Text("Avoid clipping") }
                 }
             }
         }

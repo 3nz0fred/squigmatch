@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import app.squigmatch.android.ui.theme.BarEdge
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -206,7 +205,7 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Normal Material 3 buttons (40dp); while fitting, a slim progress line sits between Fit and Stop.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = vm::fit, enabled = ready, modifier = (if (state.fitting) Modifier else Modifier.weight(1f)).buttonSheen(enabled = ready)) {
+                SheenButton(onClick = vm::fit, enabled = ready, modifier = if (state.fitting) Modifier else Modifier.weight(1f)) {
                     Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.IconSize))
                     Text(
                         if (state.fitting) "Fitting…" else fitButtonLabel(set.nBands, engine.placeboBands),

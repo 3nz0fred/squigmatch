@@ -39,7 +39,7 @@ fun RenamePresetDialog(current: String, onDismiss: () -> Unit, onConfirm: (Strin
                 onValueChange = { text = it },
                 singleLine = true,
                 label = { Text("Name") },
-                modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = text.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = {
@@ -118,7 +118,7 @@ fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String)
                     onValueChange = { name = it },
                     singleLine = true,
                     label = { Text("Name") },
-                    modifier = Modifier.fillMaxWidth().inputTopEdge(cornerRadius = 4.dp),
+                    modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
                 )
                 Text("Kind", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

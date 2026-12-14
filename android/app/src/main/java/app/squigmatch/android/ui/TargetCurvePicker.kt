@@ -88,7 +88,7 @@ fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onP
             value = query, onValueChange = { query = it }, singleLine = true,
             label = { Text("Search target curves") },
             placeholder = { Text("Harman, Super 22, Bad Guy…") },
-            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
+            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = query.isNotEmpty()),
         )
         when {
             loading || all == null -> Row(

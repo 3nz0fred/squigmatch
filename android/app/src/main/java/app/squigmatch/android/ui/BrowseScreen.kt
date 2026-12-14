@@ -116,7 +116,7 @@ fun BrowseScreen(
                                 IconButton(onClick = { filters = filters.copy(text = "") }) { Icon(Icons.Rounded.Clear, "Clear text") }
                             }
                         },
-                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(),
+                        shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = filters.text.isNotEmpty()),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DropdownField(
@@ -134,12 +134,12 @@ fun BrowseScreen(
                         OutlinedTextField(
                             value = filters.tips, onValueChange = { filters = filters.copy(tips = it) }, singleLine = true,
                             label = { Text("Tips contain") }, placeholder = { Text("spinfit, foam") },
-                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(),
+                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(hasFloatingLabel = filters.tips.isNotEmpty()),
                         )
                         OutlinedTextField(
                             value = filters.nozzle, onValueChange = { filters = filters.copy(nozzle = it) }, singleLine = true,
                             label = { Text("Nozzle / mode") }, placeholder = { Text("rumble, red") },
-                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(),
+                            shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).inputTopEdge(hasFloatingLabel = filters.nozzle.isNotEmpty()),
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

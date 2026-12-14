@@ -2,6 +2,7 @@ package app.squigmatch.android
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.res.Configuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.chart.ChartData
@@ -11,7 +12,9 @@ import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.ui.theme.StyleAssets
+import app.squigmatch.android.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.ThemeController
+import app.squigmatch.android.ui.theme.fallbackThemeIdIfUnreadable
 import app.squigmatch.android.ui.profileSettings
 import app.squigmatch.android.ui.sameCurve
 import app.squigmatch.android.update.Release
@@ -410,12 +413,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ app settings (saved on this device)
-    fun setTheme(theme: String) = repo.update { s -> s.copy(theme = theme) }
-    fun setStyle(name: String) = repo.update { s -> s.withStyle(name) }
+    private fun isSystemDarkNow(): Boolean {
+        val uiMode = getApplication<Application>().resources.configuration.uiMode
+        return (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun resolveFallback(s: AppSettings): AppSettings {
+        val isGlass = s.style == StyleSpecs.GLASS && glassValues != null
+        val nextId = fallbackThemeIdIfUnreadable(
+            themeId = s.themeId,
+            themes = themes.state.value,
+            isGlass = isGlass,
+            appTheme = s.theme,
+            systemDark = isSystemDarkNow(),
+            glass = if (isGlass) glassValues else null,
+        )
+        return if (nextId == s.themeId) s else s.copy(themeId = nextId)
+    }
+
+    fun setTheme(theme: String) = repo.update { s -> resolveFallback(s.copy(theme = theme)) }
+    fun setStyle(name: String) = repo.update { s -> resolveFallback(s.withStyle(name)) }
     fun setDynamicColour(on: Boolean) = repo.update { s -> s.copy(dynamicColour = on) }
 
-    /** Chooses a colour theme. Picking one other than Default turns wallpaper colours off, which would hide it. */
-    fun setThemeId(id: String) = repo.update { s -> s.copy(themeId = id, dynamicColour = s.dynamicColour && id == "default") }
+    /** Chooses a colour theme. Picking any colour theme (including Slate) turns wallpaper colours off. */
+    fun setThemeId(id: String) = repo.update { s -> s.copy(themeId = id, dynamicColour = false) }
     fun setUpdateChannel(channel: String) = repo.update { s -> s.copy(updateChannel = channel) }
     fun setCheckUpdatesOnStart(on: Boolean) = repo.update { s -> s.copy(checkUpdatesOnStart = on) }
 

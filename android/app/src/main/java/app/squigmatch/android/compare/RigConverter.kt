@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -28,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import app.squigmatch.android.Engine
 import app.squigmatch.android.ui.readPickedFile
 import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.buttonSheen
+import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,7 +139,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConverterLoader(onChanged = { scope.launch { reload(); onChanged() } }) { launch ->
-                    Button(onClick = launch, modifier = Modifier.buttonSheen()) { Text("Load converter…") }
+                    SheenButton(onClick = launch) { Text("Load converter…") }
                 }
                 if (info?.installed == true) OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove converter") }
             }

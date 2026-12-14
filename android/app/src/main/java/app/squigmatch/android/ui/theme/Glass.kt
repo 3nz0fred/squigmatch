@@ -7,9 +7,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -17,34 +24,39 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -144,7 +156,7 @@ fun tintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color {
 /**
  * The container colour of a separate window (dialog, sheet, menu): the Glass panel colour composited over the window
  * colour, so it is solid (a translucent tint would show the screen behind the window, which Haze cannot blur) and as
- * readable as the panels. Current: [normal].
+ * readable as the panels. Flat: [normal].
  */
 fun windowTintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color {
     if (!style.isGlass) return normal
@@ -153,7 +165,7 @@ fun windowTintFor(style: StyleState, normal: Color, scheme: ColorScheme): Color 
 
 /**
  * The container colour for dialogs, sheets and menus: the frosted tint without blur in Glass, [normal] (the component's
- * own default, as passed) in Current.
+ * own default, as passed) in Flat.
  */
 @Composable
 fun glassTint(normal: Color = MaterialTheme.colorScheme.surfaceContainerLow): Color {
@@ -173,7 +185,7 @@ fun glassBarColors(): TopAppBarColors =
     if (LocalStyle.current.isGlass) TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
     else TopAppBarDefaults.topAppBarColors()
 
-/** A top app bar's frosted panel. Current: just [content]. Glass: [content] on a square [GlassSurface]. */
+/** A top app bar's frosted panel. Flat: just [content]. Glass: [content] on a square [GlassSurface]. */
 @Composable
 fun GlassBar(content: @Composable () -> Unit) {
     if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, barEdge = BarEdge.Bottom, content = content) else content()
@@ -184,7 +196,7 @@ enum class BarEdge { Top, Bottom }
 
 /**
  * The solid colour a Glass bar uses when there is no live blur (Android 7-11, where Haze only draws a scrim and list text
- * would show through the title or the labels): the same colour dialogs use. Null when the blur is live, or in Current.
+ * would show through the title or the labels): the same colour dialogs use. Null when the blur is live, or in Flat.
  */
 fun barSolidTint(style: StyleState, liveBlur: Boolean, scheme: ColorScheme): Color? =
     if (!style.isGlass || liveBlur) null else windowTintFor(style, scheme.surfaceContainerLow, scheme)
@@ -220,48 +232,84 @@ object DepthDefaults {
 }
 
 /**
- * Gentle top sheen on a primary filled button: white at [DepthDefaults.SHEEN_ALPHA_DARK] (dark) or
+ * Primary filled pill button with a gentle top sheen: white at [DepthDefaults.SHEEN_ALPHA_DARK] (dark) or
  * [DepthDefaults.SHEEN_ALPHA_LIGHT] (light) at the top, fading to 0 at 55% height, clamped so text contrast stays
- * >= 4.5:1. No-op when disabled.
+ * >= 4.5:1. Painted strictly in the background layer behind [content] inside the clipped pill (while
+ * `minimumInteractiveComponentSize` sits outside the pill via [Surface], so 40 dp buttons never overflow and
+ * `onPrimary` content is never washed out). Disabled buttons omit the sheen.
  */
 @Composable
-fun Modifier.buttonSheen(
+fun SheenButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = ButtonDefaults.shape,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     dark: Boolean = LocalStyle.current.dark,
-): Modifier {
-    if (!enabled) return this
-    val scheme = MaterialTheme.colorScheme
-    val alpha = remember(scheme.primary, scheme.onPrimary, dark) {
-        DepthDefaults.sheenAlpha(scheme.primary.toArgb(), scheme.onPrimary.toArgb(), dark)
+    content: @Composable RowScope.() -> Unit,
+) {
+    val containerColor = if (enabled) colors.containerColor else colors.disabledContainerColor
+    val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
+    val alpha = remember(containerColor, contentColor, dark, enabled) {
+        if (enabled) DepthDefaults.sheenAlpha(containerColor.toArgb(), contentColor.toArgb(), dark) else 0f
     }
-    if (alpha <= 0f) return this
-    return drawWithContent {
-        drawContent()
-        drawOutline(
-            outline = shape.createOutline(size, layoutDirection, this),
-            brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = alpha),
-                DepthDefaults.SHEEN_STOP to Color.Transparent,
-                startY = 0f,
-                endY = size.height,
-            ),
-        )
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { role = Role.Button },
+        enabled = enabled,
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        val sheenModifier = if (alpha > 0f) {
+            Modifier.drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = alpha),
+                        DepthDefaults.SHEEN_STOP to Color.Transparent,
+                        startY = 0f,
+                        endY = size.height,
+                    ),
+                )
+            }
+        } else {
+            Modifier
+        }
+        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            Row(
+                modifier = sheenModifier
+                    .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+                    .padding(contentPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
     }
 }
 
 /**
  * Subtle 1 dp darker top inner edge on an OutlinedTextField (black at 0.45 in dark / 0.10 in light), giving inputs a
- * lightly sunk look. [hasLabel] offsets past M3's 8 dp floating-label top padding.
+ * lightly sunk look.
+ *
+ * For unlabelled fields ([hasLabel] = false), draws across the top edge. For labelled fields ([hasLabel] = true),
+ * only draws when the label is unfloated (neither [hasFloatingLabel] nor focused), so the line never crosses the
+ * floating-label cutout.
  */
 @Composable
 fun Modifier.inputTopEdge(
     hasLabel: Boolean = true,
+    hasFloatingLabel: Boolean = false,
     cornerRadius: Dp = 16.dp,
     dark: Boolean = LocalStyle.current.dark,
 ): Modifier {
+    if (hasLabel && hasFloatingLabel) return this
+    var focused by remember { mutableStateOf(false) }
     val alpha = DepthDefaults.inputTopEdgeAlpha(dark)
-    return drawBehind {
+    val base = if (hasLabel) onFocusChanged { focused = it.hasFocus } else this
+    return base.drawBehind {
+        if (hasLabel && focused) return@drawBehind
         val topOffset = if (hasLabel) 8.dp.toPx() else 0f
         val y = topOffset + 1.5.dp.toPx()
         val inset = (cornerRadius.toPx() * 0.6f).coerceAtMost(size.width / 4f)
@@ -296,7 +344,7 @@ fun GlassCard(
     )
 }
 
-/** A tappable panel. Current: exactly Surface(onClick = ...). Glass: a [GlassSurface] that is clickable. */
+/** A tappable panel. Flat: Surface(onClick = ...) with 2 dp card elevation. Glass: a [GlassSurface] that is clickable. */
 @Composable
 fun GlassClickSurface(
     onClick: () -> Unit,
@@ -311,7 +359,7 @@ fun GlassClickSurface(
             Box(Modifier.clickable(role = Role.Button, onClick = onClick), propagateMinConstraints = true) { content() }
         }
     }
-    else Surface(onClick = onClick, modifier = modifier, shape = shape, color = color, content = content)
+    else Surface(onClick = onClick, modifier = modifier, shape = shape, color = color, shadowElevation = DepthDefaults.FLAT_CARD_ELEVATION, content = content)
 }
 
 /** The alpha of a frosted strip (a row of text on the window): every colour a strip carries must read over every blob. */
@@ -322,9 +370,9 @@ fun glassStripAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, level: I
 )
 
 /**
- * A small frosted backing for text that sits straight on the window (the PC app's strips). Current: just [content]
+ * A small frosted backing for text that sits straight on the window (the PC app's strips). Flat: just [content]
  * (the call site keeps its own modifiers on the content). Glass: [content] on a 6 dp rounded fill of the panel colour,
- * drawn 6 dp x 2 dp outside the content's bounds so the layout is the same as Current's.
+ * drawn 6 dp x 2 dp outside the content's bounds so the layout is the same as Flat's.
  */
 @Composable
 fun GlassStrip(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -347,7 +395,7 @@ fun glassStatusPillAlpha(scheme: ColorScheme, dark: Boolean, v: GlassValues, lev
 )
 
 /**
- * A pill behind a status label (an error or warning) that sits on the window. Current: just [content]. Glass: [content]
+ * A pill behind a status label (an error or warning) that sits on the window. Flat: just [content]. Glass: [content]
  * on a 6 dp rounded fill of the window colour (not the panel colour), as the PC app's status pill.
  */
 @Composable
@@ -377,7 +425,7 @@ private fun Modifier.outsetFill(colour: Color): Modifier = drawBehind {
 private val LocalHaze = compositionLocalOf<HazeState?> { null }
 
 /**
- * The window background. Current: just [content]. Glass: the window colour with the soft colour blobs (as the PC
+ * The window background. Flat: just [content]. Glass: the window colour with the soft colour blobs (as the PC
  * app's backdrop), which Haze blurs behind every [GlassSurface].
  */
 @Composable
@@ -417,7 +465,7 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit
 fun shadowFor(liveBlur: Boolean, v: GlassValues): Dp = if (liveBlur) (v.shadowBlurPx / 3).dp else 0.dp
 
 /**
- * A panel. Current: exactly the Surface the app used before ([color], [border] and [contentColor] go straight to it).
+ * A panel. Flat: the Surface with 2 dp card elevation when [barEdge] is null ([color], [border] and [contentColor] go straight to it).
  * Glass: the backdrop blurred by blur_px, tinted with the panel colour (always surfaceContainerLow at the safe alpha, so
  * [color] is ignored), with a 1 dp edge that is brighter along the top (an extra [border], such as a selection ring, is drawn over it), and a soft shadow
  * (only where the blur is live). Both styles provide [contentColor] to the content, as Surface does.
@@ -435,8 +483,9 @@ fun GlassSurface(
     val style = LocalStyle.current
     val v = style.glass
     if (!style.isGlass || v == null) {
-        if (shape == null) Surface(modifier, color = color, contentColor = contentColor, border = border, content = content)
-        else Surface(modifier, shape = shape, color = color, contentColor = contentColor, border = border, content = content)
+        val elevation = if (barEdge == null) DepthDefaults.FLAT_CARD_ELEVATION else 0.dp
+        if (shape == null) Surface(modifier, color = color, contentColor = contentColor, shadowElevation = elevation, border = border, content = content)
+        else Surface(modifier, shape = shape, color = color, contentColor = contentColor, shadowElevation = elevation, border = border, content = content)
         return
     }
     val scheme = MaterialTheme.colorScheme
@@ -581,3 +630,37 @@ fun isThemeReadable(
     glass = glass,
     level = spec?.colourfulness ?: 1,
 ).isEmpty()
+
+/** Filters [gallery] to themes whose text/surface pairs pass readability in the active look. */
+fun visibleGallery(
+    gallery: List<ThemeSpec>,
+    isGlass: Boolean,
+    appTheme: String,
+    systemDark: Boolean,
+    glass: GlassValues?,
+    readable: (ThemeSpec, Boolean, Boolean, Boolean, GlassValues?) -> Boolean = ::isThemeReadable,
+): List<ThemeSpec> = gallery.filter { spec ->
+    val dark = ThemeSpecs.resolveDark(spec, appTheme, systemDark)
+    val trueBlack = ThemeSpecs.resolveBlack(spec, appTheme, dark)
+    readable(spec, isGlass && glass != null, dark, trueBlack, glass)
+}
+
+/**
+ * If [themeId] names a custom theme that fails readability in [appTheme] / [isGlass], falls back to `"default"`
+ * (Slate), matching squigmatch/ui/appearance.py.
+ */
+fun fallbackThemeIdIfUnreadable(
+    themeId: String,
+    themes: ThemeState,
+    isGlass: Boolean,
+    appTheme: String,
+    systemDark: Boolean,
+    glass: GlassValues?,
+    readable: (ThemeSpec, Boolean, Boolean, Boolean, GlassValues?) -> Boolean = ::isThemeReadable,
+): String {
+    if (!themeId.startsWith(CUSTOM_PREFIX)) return themeId
+    val spec = themes.find(themeId) ?: return themeId
+    val dark = ThemeSpecs.resolveDark(spec, appTheme, systemDark)
+    val trueBlack = ThemeSpecs.resolveBlack(spec, appTheme, dark)
+    return if (readable(spec, isGlass && glass != null, dark, trueBlack, glass)) themeId else "default"
+}

@@ -135,7 +135,7 @@ fun NumberField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit() }),
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.inputTopEdge().onFocusChanged { if (!it.isFocused) commit() },
+        modifier = modifier.inputTopEdge(hasFloatingLabel = text.isNotEmpty()).onFocusChanged { if (!it.isFocused) commit() },
     )
 }
 
@@ -649,7 +649,7 @@ fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String
             label = { Text("Shape") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().inputTopEdge().clickable { open = true },
+            modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = true).clickable { open = true },
         )
         DropdownMenu(
             containerColor = glassTint(MenuDefaults.containerColor),
