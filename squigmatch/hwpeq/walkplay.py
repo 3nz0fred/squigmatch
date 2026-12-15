@@ -214,6 +214,7 @@ EXACT = {
     (0x3302, 0x12DB): (11, "JCally Quark2", True),
     (0x3302, 0x4357): (15, "ddHiFi DSP Cable", True),
     (0x3302, 0x43D4): (15, "Tanchjim Stargate II", True),
+    (0x3302, 0xC226): (15, "Tanchjim Bunny G DSP", True),
     (0x35D8, 0x011C): (15, "Moondrop Marigold", True),
     (0x3302, 0x43CC): (16, "CrinEar Protocol Max", True),
     (0x3302, 0x4367): (16, "Tanchjim Space Pro", True),
