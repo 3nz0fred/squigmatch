@@ -6,13 +6,18 @@ that turns one frequency response into the other. Use it in Equalizer APO, Wavel
 
 **[Download the latest release](https://github.com/3nz0fred/squigmatch/releases/latest)**: Windows installer and
 portable app, command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
-Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is enabled).
+Project page: <https://3nz0fred.github.io/squigmatch/>.
 
 ![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
 
 <p>
+  <img src="docs/screenshots/compare.png" width="49%" alt="Compare tab: overlay IEMs, headphones, references and apply squig.link tilt preferences">
   <img src="docs/screenshots/eq-editor.png" width="49%" alt="The EQ editor: coloured band points on the graph, with a knob for every band">
-  <img src="docs/screenshots/device-eq.png" width="49%" alt="Device EQ: the slots stored inside a USB DAC, with the EQ of the selected slot">
+</p>
+
+<p>
+  <img src="docs/screenshots/device-eq.png" width="49%" alt="Device EQ: live USB/Bluetooth DAC slot EQ, promoted actions and Quick-Load panel">
+  <img src="docs/screenshots/glass-style.png" width="49%" alt="Appearance: live Glass style with frosted panels and theme presets">
 </p>
 
 <p>
@@ -27,7 +32,7 @@ Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is ena
 * [Ways to run it](#ways-to-run-it)
 * [Android app](#android-app)
 * [Command line](#command-line)
-* [Compare (Windows)](#compare-windows)
+* [Compare](#compare)
 * [Device EQ](#device-eq)
 * [How the fit works](#how-the-fit-works)
 * [How it compares](#how-it-compares)
@@ -47,18 +52,9 @@ Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is ena
 * **Max out** follows even extreme differences as closely as your device allows: 20 Hz – 16 kHz, the most gain
   and Q, no soft limits. (Above 16 kHz measurements are mostly the test rig, so no bands are spent chasing them.)
 * **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
-* **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. Drag the points on the graph, or use
-  knobs, faders or a table. Band colour schemes (Sunrise by default, or Randomise for a new one), undo and redo, Restore and Reset, and a clipping warning with
-  *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000
-  published EQs from AutoEQ and OPRA.
-* **Compare** (Windows): a squig.link-style graph of as many curves as you like, from any reviewer, plus target curves
-  and your own files. Level-match them, set one as the 0 dB baseline, smooth, switch between left, right and average,
-  and send any curve straight to Match. See [Compare](#compare-windows).
-* **Device EQ**: reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and KT Micro
-  families). It reads every slot when you connect, hides slots a unit doesn't have, and shows a fit preview before
-  every write. Each write is backed up first and read back afterwards. New dongles on these chips arrive through a
-  signed device list that updates without a new app version, and **Dump for support** gathers what is needed to add
-  one. See [Device EQ](#device-eq).
+* **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. **Add band** fills 12 fixed set points (20 Hz – 16 kHz) lowest-free-first alongside **Remove band**; drag points on the graph, or use knobs, faders or a table. Band colour schemes (Sunrise by default, or Randomise for a new one), undo and redo, Restore and Reset, and a clipping warning with *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000 published EQs from AutoEQ and OPRA.
+* **Compare** (Windows & Android): a squig.link-style graph of up to 10 curves from any reviewer, plus dashed **References** with tilt/bass/treble/ear-gain adjustments and your own files. Level-match them, set one as the 0 dB baseline, smooth, switch between left, right and average, and send any curve straight to Match. See [Compare](#compare).
+* **Device EQ (USB & Bluetooth)**: reads and writes the parametric EQ stored *inside* supported USB DACs/dongles (FiiO, WalkPlay and KT Micro families) and paired Bluetooth DACs (FiiO Retro Nano over BLE, FiiO BTR17 10-band fixed EQ over GAIA/SPP). It reads the active slot on connect, reads other slots lazily on demand, hides slots a unit doesn't have, and shows a fit preview before every write. **Load EQ to slot** lets you write from `Current`, `Saved Presets`, or `Recent` history. Each write is backed up first and read back afterwards. New dongles on supported chips arrive through a signed schema-2 device list (`devices/catalogue-v2.json`) that updates without a new app version, and **Dump for support** gathers what is needed to add one. See [Device EQ](#device-eq).
 * **Device profiles** keep a fit within what your DAC's PEQ can store (bands, gain, Q, steps).
 * **Equalizer APO**: *Push to Equalizer APO* saves `<source> to <target>.txt` and makes it the active profile in one
   click (asking Windows for admin rights if needed). You can use a **different profile per output device**: one for
@@ -66,11 +62,8 @@ Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is ena
 * **Exports**: Equalizer APO / ParametricEQ (Poweramp, Peace), AutoEQ, Wavelet GraphicEQ, and device tables.
 * **Listen before you commit**: loudness-matched A/B with test signals or your own music.
 * **My IEMs, Favourites and a library** to filter everything by brand, tips, nozzle and rig.
-* **Graphs you can read**: sound regions (Bass, Mids, Treble and Air), your own curve colours, light, dark and true
-  black themes, fullscreen and zoom.
-* **Two native apps on one engine**: a macOS-style PC app (PyQt6) and an Android app in Material 3 Expressive
-  (Jetpack Compose), both running the same tested Python matching engine. The Android app has the same fitting, target
-  curves, EQ editor, preset library and Device EQ (over USB).
+* **Appearance, Glass style & themes**: one live gallery with **Flat** and **Glass** (frosted panels) styles, Dark, Black and Light modes, built-in presets (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), or your own seed-colour themes — all applied instantly with no restart on both Windows and Android.
+* **Two native apps on one engine**: a Material-styled Windows app (PyQt6) and an Android app in Material 3 Expressive (Jetpack Compose), both running the same tested Python matching engine. The Android app has the same fitting, Compare, target curves, EQ editor, preset library and Device EQ (over USB and Bluetooth).
 * **Updates inside the app**: choose the Stable or Beta channel in Settings. Every release is signed, and the
   updater refuses a download that doesn't match.
 
@@ -145,13 +138,7 @@ when you plug a DAC in) lets you choose what to write: the editor EQ, the last I
 Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
 profiles and the one-click updater.
 
-**Colour themes** (Settings, on Android and the PC app): besides light, dark and true black, pick a preset (Colourful,
-Ocean, Forest, Sunset, Mono, High contrast) or build your own from a seed colour (optional secondary and tertiary
-colours, standard / medium / high contrast, light / dark / follow Settings, true black) and save, load, rename,
-duplicate and delete your themes. Surfaces, bars, buttons, chips and highlights are tinted from the seed; graph line
-colours stay as set in Graph colours. On Android 12 and newer, *Wallpaper colours* takes the colours from your wallpaper
-instead (choosing a colour theme turns it off). The PC app applies a theme after a restart. Presets live in one file,
-`squigmatch/data/themes.json`, read by both apps.
+**Appearance & colour themes** (Settings, on Windows and Android): choose **Flat** or **Glass** style, Light, Dark or True Black mode, a preset (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), or build your own from a seed colour (optional secondary and tertiary colours, contrast level) and save, load, rename, duplicate and delete your themes. Everything updates live with no restart. On Android 12 and newer, *Wallpaper colours* takes the colours from your wallpaper instead (choosing a colour theme turns it off). Presets live in one file, `squigmatch/data/themes.json`, shared by both apps.
 
 ### Building the APK
 
@@ -305,7 +292,7 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
 
-## Compare (Windows)
+## Compare
 
 The **Compare** tab sits between Headphones and EQ editor. Search on the left (IEMs or Headphones) and click a result
 to add its curve; **Add target…** adds a standard or reviewer target (drawn dashed) and **Add file…** a measurement of
@@ -344,26 +331,19 @@ one side's average.
 
 ## Device EQ
 
-The **Device EQ** tab reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and
-KT Micro families, for example FiiO KA15/KA17/BTR17/Retro Nano, Moondrop Dawn Pro 2, Tanchjim, TTGK TE-C, Kiwi Ears), so a fit
-plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then write the EQ editor's
-EQ or your last IEM or headphone fit. Every write is fitted to the device's limits, confirmed, backed up first and
-read back afterwards; **Restore last backup** undoes it. Unsupported devices are listed with the reason.
+The **Device EQ** tab reads and writes the parametric EQ stored *inside* supported USB DACs/dongles (FiiO, WalkPlay and
+KT Micro families — including verified FiiO KA15, FiiO BTR17, SnowSky Retro Nano, TRN Black Pearl v1/v2, Tanchjim Bunny G DSP, Moondrop CHU II DSP, and KT Micro dongles) and paired Bluetooth DACs (FiiO Retro Nano full 10-band PEQ over BLE, FiiO BTR17 10-band fixed EQ over GAIA/SPP), so a fit plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then use **Load EQ to slot** (`Current`, `Saved Presets`, or `Recent` history) or promoted actions (**Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, **Restore backup**). Every write is fitted to the device's limits, confirmed, backed up first and read back afterwards. Planned devices using unsupported protocols (such as Moondrop Dawn Pro 2) are recognised and listed with the reason.
 **Copy device report** collects what is needed for a bug report, and **Dump for support** (Windows and Android) reads,
 never writes, what is needed to add a device that isn't listed yet: USB ids, the HID report descriptor, read-only
-probes of the protocols the device exposes, and a suggested device-list entry. It needs the optional `hidapi`
+probes of the protocols the device exposes, and a suggested schema-2 device-list entry. It needs the optional `hidapi`
 package (`pip install hidapi`); the exe includes it.
 
-On connecting a DAC, SquigMatch reads every slot (and puts the playing slot back). The refresh button looks for
-devices and reads every slot again. Slots a unit doesn't really have are hidden. Models that always keep a fixed
-number of bands (the FiiO KA15 keeps 10) are written with flat bands filling the rest. See
+On connecting a DAC, SquigMatch reads the active slot right away and reads other slots lazily when you click them (or all slots on Refresh), restoring the playing slot afterwards. Slots a unit doesn't really have are hidden. Models that always keep a fixed number of bands (the FiiO KA15 keeps 10) are written with flat bands filling the rest. See
 [docs/device-peq.md](docs/device-peq.md).
 
 **The supported-device list updates without a new app version.** Device definitions for the protocols the app
-already has (new USB ids, names, WalkPlay schemes, FiiO and KT Micro limits) come from a signed list,
-`devices/catalogue.json` in this repository. SquigMatch downloads it at most once a day when "Check for updates on
-start" is on, or when you press **Check for new devices** in Settings, and checks its signature (the same key as app
-updates) every time it is loaded; a list that fails the check is ignored. It only downloads a public file; nothing
+already has (new USB ids, names, WalkPlay schemes, FiiO and KT Micro limits, quirks) come from a signed schema-2 list,
+`devices/catalogue-v2.json` in this repository (with `devices/catalogue.json` kept for older versions). SquigMatch downloads it at most once a day when "Check for updates on start" is on, or when you press **Check for new devices** in Settings, and checks its signature (the same key as app updates) every time it is loaded; a list that fails the check is ignored. It only downloads a public file; nothing
 about you or your devices is sent. New protocols still need an app update. See
 [docs/device-peq.md](docs/device-peq.md#adding-a-device-the-signed-device-list).
 
@@ -372,9 +352,9 @@ The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ)
 
 ## How it compares
 
-* **SquigMatch vs. Squiglink AutoEQ:** squig.link is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases at once, stacks measurements across reviewers into a median, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, and writes directly to Equalizer APO or supported USB DACs on Windows and Android.
-* **SquigMatch vs. AutoEq (`jaakkopasanen/AutoEq`):** AutoEq provides pre-computed headphone EQs and a Python/web pipeline focused on target curves. SquigMatch is a native desktop and Android app (plus CLI) built around matching any IEM or headphone directly to another model or target, with a Compare tab, interactive EQ editor, and hardware USB DAC PEQ writing—plus *Discover* search across 21,000 published AutoEQ and OPRA presets.
-* **Equalizer APO, Wavelet, Poweramp, and USB DAC workflow:** On Windows, *Push to Equalizer APO* saves and activates a profile per output device in one click. On Android or other players, export ParametricEQ (Poweramp, Peace), Wavelet GraphicEQ, or write the fit straight into FiiO, WalkPlay, and KT Micro USB DACs and dongles.
+* **SquigMatch vs. Squiglink AutoEQ:** squig.link is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases at once, stacks measurements across reviewers into a median, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, Compare on Windows and Android, and writes directly to Equalizer APO or supported USB & Bluetooth DACs on Windows and Android.
+* **SquigMatch vs. AutoEq (`jaakkopasanen/AutoEq`):** AutoEq provides pre-computed headphone EQs and a Python/web pipeline focused on target curves. SquigMatch is a native desktop and Android app (plus CLI) built around matching any IEM or headphone directly to another model or target, with a Compare tab on both platforms, interactive EQ editor, and hardware USB/Bluetooth DAC PEQ writing—plus *Discover* search across 21,000 published AutoEQ and OPRA presets.
+* **Equalizer APO, Wavelet, Poweramp, and USB/Bluetooth DAC workflow:** On Windows, *Push to Equalizer APO* saves and activates a profile per output device in one click. On Android or other players, export ParametricEQ (Poweramp, Peace), Wavelet GraphicEQ, or write the fit straight into supported FiiO, WalkPlay, and KT Micro USB DACs and paired FiiO Bluetooth DACs.
 
 ## Licence
 
