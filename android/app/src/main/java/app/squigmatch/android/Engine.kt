@@ -120,9 +120,16 @@ class Engine private constructor(private val bridge: PyObject) {
     /** Reads every slot (selecting each in turn, then the playing one again) and learns which slots don't exist. */
     fun hwReadAll(transport: Any, infoJson: String): HwReadDto =
         json.decodeFromString(call("hw_read_all", transport, infoJson))
+    /** Lazily reads one slot without permanently changing the playing slot. */
+    fun hwReadSlot(transport: Any, infoJson: String, slotId: Int): HwReadDto =
+        json.decodeFromString(call("hw_read_slot", transport, infoJson, slotId))
     fun hwFit(eqJson: String, infoJson: String): HwFitDto = json.decodeFromString(call("hw_fit", eqJson, infoJson))
-    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int): HwWriteDto =
-        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot))
+    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int, label: String = ""): HwWriteDto =
+        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot, label))
+    fun eqHistoryList(): List<EqHistoryEntryDto> = json.decodeFromString(call("eq_history_list"))
+    fun eqHistoryClear() {
+        call("eq_history_clear")
+    }
     fun hwSelect(transport: Any, infoJson: String, slot: Int): HwSlotDto =
         json.decodeFromString(call("hw_select", transport, infoJson, slot))
     fun hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =

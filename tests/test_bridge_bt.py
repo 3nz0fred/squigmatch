@@ -81,6 +81,26 @@ class BluetoothBridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.bridge._hw_info({"vid": 0, "pid": 0, "product": "JBL", "bt": "ble", "address": "00:11:22:33:44:55"})
 
+    def test_hw_identify_bt_and_hw_info_call_resolve_info_when_supported(self):
+        from dataclasses import replace
+        from squigmatch.hwpeq import service
+        alt_slots = (Slot(160, "USER1", True), Slot(161, "USER2", True))
+
+        def fake_resolve(driver, info, active=None):
+            return replace(info, slots=alt_slots)
+
+        with mock.patch.object(service, "resolve_info", side_effect=fake_resolve) as m:
+            d = json.loads(self.bridge.hw_identify_bt("FiiO Retro Nano", "40:ED:98:00:00:01"))
+            self.assertEqual([s["id"] for s in d["slots"]], [160, 161])
+            info = self.bridge._hw_info(json.dumps(d))
+            self.assertEqual([s.id for s in info.slots], [160, 161])
+            self.assertEqual(m.call_count, 2)
+
+            m.reset_mock()
+            bad = json.loads(self.bridge.hw_identify_bt("FiiO BTR11", "11:22:33:44:55:66"))
+            self.assertFalse(bad["supported"])
+            m.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

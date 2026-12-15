@@ -710,6 +710,34 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.cmp_to_match(a, "iem", "middle")
 
+    def test_eq_history_bridge_and_fit_auto_record(self):
+        b = self.bridge
+        self.assertEqual(json.loads(b.eq_history_clear()), [])
+        self.assertEqual(json.loads(b.eq_history_list()), [])
+        self.load_pair(1)
+        b.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 2.0}}))
+        res = json.loads(b.fit("iem"))
+        self.assertTrue(res["ok"], res["message"])
+        entries = json.loads(b.eq_history_list())
+        self.assertEqual(len(entries), 1)
+        e0 = entries[0]
+        self.assertEqual(set(e0), {"id", "label", "kind", "source", "created", "band_count", "preamp", "eq"})
+        self.assertEqual((e0["source"], e0["kind"]), ("match", "iem"))
+        self.assertEqual(e0["band_count"], len(res["state"]["curves"]["filters"]))
+        self.assertAlmostEqual(e0["preamp"], e0["eq"]["preamp"])
+        # eq_history_record accepts lossless device shapes (LPQ + positive pregain)
+        hw_eq = {"pregain": 2.5, "bands": [
+            {"type": "LPQ", "fc": 9000.0, "gain": 0.0, "q": 0.707, "enabled": True},
+            {"type": "PK", "fc": 200.0, "gain": 3.0, "q": 1.2, "enabled": True},
+        ]}
+        rec = json.loads(b.eq_history_record("Custom Device EQ", json.dumps(hw_eq), "editor"))
+        self.assertEqual((rec["label"], rec["source"], rec["band_count"], rec["preamp"]),
+                         ("Custom Device EQ", "editor", 2, 2.5))
+        self.assertEqual(rec["eq"]["bands"][0]["type"], "LPQ")
+        self.assertEqual([e["label"] for e in json.loads(b.eq_history_list())], ["Custom Device EQ", e0["label"]])
+        self.assertEqual(json.loads(b.eq_history_clear()), [])
+        self.assertEqual(json.loads(b.eq_history_list()), [])
+
 
 class FakeJavaTransport:
     """What Kotlin hands to Python: write(int, bytes), read(int) -> bytes or None, close(). Drives a hwpeq_sim device."""
@@ -977,6 +1005,158 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertIsNone(t.read(10))
         self.tr.inbox.append(bytes([7, 1, 2]))
         self.assertEqual(t.read(10), (7, b""))
+
+
+    def test_lossless_hw_eq_json_and_plan_fit_write(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        bands = tuple(
+            [HwBand("PK", 100.0 + 50 * i, 1.0 + (i % 3), 1.0, True) for i in range(11)]
+            + [HwBand("LPQ", 9000.0, 0.0, 0.707, True),
+               HwBand("HPQ", 30.0, 0.0, 0.707, True),
+               HwBand("BP", 1000.0, 0.0, 2.0, True),
+               HwBand("AP", 2000.0, 0.0, 1.0, False)]
+        )
+        eq = HwEq(bands, 3.5)
+        out = self.bridge._hw_eq_json(eq)
+        self.assertEqual(out["preamp"], 3.5)
+        self.assertEqual(len(out["bands"]), 15)
+        self.assertEqual([b["type"] for b in out["bands"][11:]], ["LPQ", "HPQ", "BP", "AP"])
+        self.assertFalse(out["bands"][-1]["enabled"])
+        self.assertTrue(any("low-pass" in w for w in out["warnings"]))
+        self.assertTrue(any("+3.5 dB" in w for w in out["warnings"]))
+        # JIEZI supports positive pregain (-12..12) and TYPES_7 (LPQ/HPQ/BP/AP)
+        jiezi = self.bridge.hw_identify(0x2972, 0x0151, "JadeAudio JIEZI", "FIIO", "")
+        eq_doc = {"preamp": 2.0, "bands": [
+            {"type": "LPQ", "fc": 9000.0, "gain": 0.0, "q": 0.7, "enabled": True},
+            {"type": "HPQ", "fc": 30.0, "gain": 0.0, "q": 0.7, "enabled": True},
+            {"type": "BP", "fc": 1000.0, "gain": 0.0, "q": 2.0, "enabled": True},
+            {"type": "AP", "fc": 2500.0, "gain": 0.0, "q": 1.0, "enabled": True},
+            {"type": "PK", "fc": 500.0, "gain": -3.0, "q": 1.0, "enabled": True},
+        ]}
+        plan = json.loads(self.bridge.hw_plan(json.dumps(eq_doc), jiezi))
+        self.assertEqual(plan["method"], "direct")
+        self.assertEqual([b["type"] for b in plan["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+        fitted = json.loads(self.bridge.hw_fit(json.dumps(eq_doc), jiezi))
+        self.assertEqual([b["type"] for b in fitted["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+        # KA15 also supports TYPES_7 and writes LPQ/HPQ/BP/AP end-to-end
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq_doc), 7, "Special Filters"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual([b["type"] for b in w["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+
+    def test_read_skips_read_eq_on_disabled_slot(self):
+        from squigmatch.hwpeq.fiio import FiioDriver
+        sim = self.Sim(active=10)
+        tr = FakeJavaTransport(sim)
+        with mock.patch.object(FiioDriver, "read_eq", side_effect=AssertionError("read_eq must not run when EQ off")):
+            r = json.loads(self.bridge.hw_read(tr, self.info))
+        self.assertEqual(r["slot"], 10)
+        self.assertEqual(r["eq"]["bands"], [])
+        self.assertEqual(r["pregain"], 0.0)
+        self.assertIn("dac", r)
+        self.assertIn("slots", r)
+
+    def test_single_call_ops_return_post_op_state_and_dac(self):
+        from squigmatch.hwpeq.fiio import FiioDriver
+        with mock.patch.object(FiioDriver, "dac_settings", return_value={"filter": 2}):
+            r = json.loads(self.bridge.hw_read(self.tr, self.info))
+            self.assertEqual(r["dac"], {"filter": 2})
+            self.assertTrue(r["slots"])
+
+            eq = json.dumps({"preamp": -1.0, "bands": [{"type": "PK", "fc": 250, "gain": 2.0, "q": 1.0}]})
+            w = json.loads(self.bridge.hw_write(self.tr, self.info, eq, 7))
+            for k in ("backup", "verified", "diffs", "warnings", "slot", "eq", "pregain", "freqs", "curve_db", "dac",
+                      "slots"):
+                self.assertIn(k, w)
+            self.assertEqual((w["slot"], w["dac"], w["eq"]["bands"][0]["fc"]), (7, {"filter": 2}, 250))
+
+            sel = json.loads(self.bridge.hw_select(self.tr, self.info, 8))
+            self.assertEqual((sel["slot"], sel["dac"]), (8, {"filter": 2}))
+
+            off = json.loads(self.bridge.hw_enable(self.tr, self.info, False))
+            self.assertEqual((off["enabled"], off["slot"], off["dac"]), (False, 10, {"filter": 2}))
+
+            back = json.loads(self.bridge.hw_restore(self.tr, self.info, 8))
+            for k in ("restored", "slot", "restored_slot", "verified", "diffs", "active", "eq", "pregain", "freqs",
+                      "curve_db", "dac", "slots"):
+                self.assertIn(k, back)
+            self.assertEqual((back["slot"], back["restored_slot"], back["active"], back["dac"]),
+                             (7, 7, 8, {"filter": 2}))
+
+    def test_hw_read_slot_lazy_single_slot_and_missing(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        self.sim.saved[8] = HwEq((HwBand("PK", 2200.0, 3.0, 1.0),), -2.0)
+        r = json.loads(self.bridge.hw_read_slot(self.tr, self.info, 8))
+        self.assertEqual(self.sim.active, 7)
+        self.assertEqual((r["slot"], r["slot_id"]), (7, 8))
+        self.assertEqual(r["slot_eq"]["bands"][0]["fc"], 2200.0)
+        self.assertEqual(r["slot_eq"]["preamp"], -2.0)
+        known = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual(known[8]["source"], "read")
+
+        # Missing slot on Melody (with distinct serial so shared slot_echo/missing state is isolated)
+        mel_sim = self.Sim(active=160, present={0, 1, 2, 3, 4, 5, 6, 160, 161})
+        mel_info = self.bridge.hw_identify(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "MEL-LAZY")
+        mel_tr = FakeJavaTransport(mel_sim)
+        self.bridge.hw_select(mel_tr, mel_info, 160)
+        mr = json.loads(self.bridge.hw_read_slot(mel_tr, mel_info, 163))
+        self.assertIsNone(mr["slot_eq"])
+        self.assertIn(163, mr["missing"])
+        self.assertEqual(mel_sim.active, 160)
+
+        with self.assertRaises(ValueError):
+            self.bridge.hw_read_slot(self.tr, self.info, 999)
+
+    def test_ka15_dual_bank_resolve_info_across_read_write_select_rename(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        self.bridge.eq_history_clear()
+        present = {0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}
+        sim = self.Sim(active=161, present=present, bands=[HwBand("PK", 700.0, 1.5, 1.0)])
+        sim.saved[160] = HwEq((HwBand("PK", 400.0, 1.0, 1.0),), 0.0)
+        alt_info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-ALT")
+        self.assertEqual([s["id"] for s in json.loads(alt_info)["slots"] if s["writable"]], [7, 8, 9])
+
+        # hw_read resolves bank to USERS_B and returns updated slots
+        r = json.loads(self.bridge.hw_read(FakeJavaTransport(sim), alt_info))
+        self.assertEqual(r["slot"], 161)
+        self.assertEqual([s["id"] for s in r["slots"] if s["writable"]], [160, 161, 162])
+
+        # Subsequent hw_identify / hw_rename / hw_select / hw_write see USERS_B even with stale alt_info
+        reidentified = json.loads(self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-ALT"))
+        self.assertEqual([s["id"] for s in reidentified["slots"] if s["writable"]], [160, 161, 162])
+        names = json.loads(self.bridge.hw_rename(alt_info, 160, "Warm"))
+        self.assertEqual(names, {"160": "Warm"})
+        sel = json.loads(self.bridge.hw_select(FakeJavaTransport(sim), alt_info, 160))
+        self.assertEqual(sel["slot"], 160)
+
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100.0, "gain": 2.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(FakeJavaTransport(sim), alt_info, eq, 160, "Monarch → Old Device (USER2)"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(w["slot"], 160)
+        self.assertEqual([s["id"] for s in w["slots"] if s["writable"]], [160, 161, 162])
+        hist = json.loads(self.bridge.eq_history_list())
+        self.assertEqual(hist[0]["label"], "Monarch → FiiO KA15 (Warm)")
+        self.assertEqual(hist[0]["source"], "device_write")
+
+        # Writing to slot 160 on a USERS_A unit fails and does NOT persist USERS_B bank
+        users_a_sim = self.Sim(active=7, present={0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
+        users_a_info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-USERS-A")
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(FakeJavaTransport(users_a_sim), users_a_info, eq, 160)
+        still_a = json.loads(self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-USERS-A"))
+        self.assertEqual([s["id"] for s in still_a["slots"] if s["writable"]], [7, 8, 9])
+
+    def test_write_history_ignores_failed_verify_and_reset_to_flat(self):
+        self.bridge.eq_history_clear()
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 0.0, "q": 1.0}]})
+        self.bridge.hw_write(self.tr, self.info, eq, 7, "Reset to flat")
+        self.assertEqual(json.loads(self.bridge.eq_history_list()), [])
+
+        self.sim.tamper = lambda e: type(e)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in e.bands),
+                                            e.pregain)
+        eq2 = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, eq2, 7, "Bad Write"))
+        self.assertFalse(w["verified"])
+        self.assertEqual(json.loads(self.bridge.eq_history_list()), [])
 
 
 if __name__ == "__main__":

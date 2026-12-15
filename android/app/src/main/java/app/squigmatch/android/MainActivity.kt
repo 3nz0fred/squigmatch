@@ -1,5 +1,6 @@
 package app.squigmatch.android
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -32,6 +33,11 @@ class MainActivity : ComponentActivity() {
                 SquigMatchApp(viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 }
 
