@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.0-beta.11] - 2026-12-15
+
 ### Added
 - Device EQ (Windows & Android): **Quick-Load ("Load EQ to slot")** panel with `Current`, `Saved Presets`, and `Recent` (recent matches and verified DAC writes) tabs, persisted EQ history (`eq_history.json`), and lazy per-slot reading without switching playing audio.
 
@@ -717,7 +719,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.10...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.11...HEAD
+[9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
 [9.1.0-beta.10]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.10
 [9.1.0-beta.9]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.9
 [9.1.0-beta.8]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.8
