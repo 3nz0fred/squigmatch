@@ -85,3 +85,20 @@ def test_audio_usb_ids_never_raises():
         def subkeys(self, path):
             raise OSError("no registry")
     assert discovery.audio_usb_ids(Broken()) == set()
+
+
+def test_pick_interfaces_prefers_bidirectional_peq_collection_over_feature_or_media():
+    # BTR17 exposes Feature-only 0xFF00 MQA (or Input-only 0x0C media keys) alongside bidirectional Report ID 7 PEQ
+    mqa = UsbCandidate(0x2972, 0x0088, "FIIO BTR17", "FiiO", "", "p_mqa", 3, 0xFF00, 1)
+    media = UsbCandidate(0x2972, 0x0088, "FIIO BTR17", "FiiO", "", "p_media", 4, 0x000C, 1)
+    peq = UsbCandidate(0x2972, 0x0088, "FIIO BTR17", "FiiO", "", "p_peq", 4, 0x0001, 0)
+    descs = {
+        "p_mqa": [{"id": 0, "kind": "feature", "usage_page": 0xFF00, "bytes": 64}],
+        "p_media": [{"id": 2, "kind": "input", "usage_page": 0x000C, "bytes": 1}],
+        "p_peq": [
+            {"id": 7, "kind": "input", "usage_page": 0x0001, "bytes": 32},
+            {"id": 7, "kind": "output", "usage_page": 0x0001, "bytes": 32},
+        ],
+    }
+    picked = discovery.pick_interfaces([mqa, media, peq], identify, descriptor_fn=descs.get)
+    assert len(picked) == 1 and picked[0][0].path == "p_peq"

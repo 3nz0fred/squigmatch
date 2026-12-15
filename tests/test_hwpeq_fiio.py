@@ -615,3 +615,30 @@ def test_from_spec_rejects_alt_users_colliding_with_factory_or_off():
     with pytest.raises(ValueError, match="alt_users"):
         fiio.from_spec(spec, {"users": [[7, "USER1"], [8, "USER2"]], "alt_users": [[10, "USER1"], [160, "USER2"]],
                               "off": 10})
+
+
+def test_btr17_read_eq_reads_slot_before_count_and_write_eq_paces():
+    from squigmatch.hwpeq.model import HwBand, HwEq
+    btr = identify(candidate(pid=0x0088, product="FIIO BTR17"))
+    assert btr.profile.verified and btr.params.get("write_pacing_s") == 0.03
+    sim = SimFiio(active=160)
+    sleeps = []
+    sent_order = []
+
+    class RecordingTransport(FakeTransport):
+        def write(self, rid, payload):
+            sent_order.append((payload[0], payload[4], len(sim.log)))
+            super().write(rid, payload)
+
+    tr = RecordingTransport(sim)
+    drv = FiioDriver(btr, tr, sleep=sleeps.append)
+    drv.read_eq()
+    # CMD_SLOT (0x16) and CMD_COUNT (0x18) must not be burst back-to-back before CMD_SLOT is read
+    slot_idx = next(i for i, (h, c, _) in enumerate(sent_order) if h == 0xBB and c == fiio.CMD_SLOT)
+    count_idx = next(i for i, (h, c, _) in enumerate(sent_order) if h == 0xBB and c == fiio.CMD_COUNT)
+    assert count_idx == slot_idx + 1 and sent_order[count_idx][2] > sent_order[slot_idx][2]
+
+    sleeps.clear()
+    drv.write_eq(HwEq((HwBand("PK", 1000.0, 1.5, 1.41),), -2.0), 160)
+    # 1 sleep after CMD_PREGAIN + 1 sleep per band packet
+    assert sleeps.count(0.03) >= 2
