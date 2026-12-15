@@ -39,6 +39,7 @@ class SimFiio:
         self._last_byte = active
         self.no_pregain = no_pregain   # like the Retro Nano: the pre-gain GET never gets an answer
         self.lose_replies = lose_replies   # this many GET replies go missing first (a lossy USB link)
+        self.switch_on = 0 if active == 240 else 1
         self._held = []
         self.log = []
 
@@ -92,10 +93,14 @@ class SimFiio:
                 self.ram = list(self.saved[data[0]].bands)
                 self.count = len(self.ram)
                 self.pregain = self.saved[data[0]].pregain
+        elif cmd == 0x1A:
+            self.switch_on = data[0]
 
     def _get(self, cmd, data):
         if cmd == 0x16:
             return [(7, reply(0x16, [self.active]))]
+        if cmd == 0x1A:
+            return [(7, reply(0x1A, [self.switch_on]))]
         if cmd == 0x18:
             return [(7, reply(0x18, [self.count]))]
         if cmd == 0x17:

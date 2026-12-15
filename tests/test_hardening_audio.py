@@ -118,5 +118,45 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(eng.render(BLOCK).shape, (BLOCK, 2))
 
 
+class StreamLockTests(unittest.TestCase):
+    def test_audio_engine_start_and_stop_hold_sd_lock(self):
+        from squigmatch.hwpeq import discovery
+
+        calls = []
+
+        class FakeStream:
+            def __init__(self, **_kw):
+                self.assert_locked("OutputStream")
+
+            @staticmethod
+            def assert_locked(name):
+                assert discovery.SD_LOCK.locked(), f"{name} called without SD_LOCK"
+                calls.append(name)
+
+            def start(self):
+                self.assert_locked("start")
+
+            def stop(self):
+                self.assert_locked("stop")
+
+            def close(self):
+                self.assert_locked("close")
+
+        eng = _engine()
+        fake_sd = mock.SimpleNamespace(OutputStream=FakeStream) if hasattr(mock, "SimpleNamespace") else None
+        if fake_sd is None:
+            import types
+            fake_sd = types.SimpleNamespace(OutputStream=FakeStream)
+        with mock.patch.object(audio, "sd", fake_sd), \
+                mock.patch.object(audio, "AUDIO_AVAILABLE", True), \
+                mock.patch.object(audio, "load_signal", lambda: None):
+            eng.available = True
+            eng.start()
+            self.assertTrue(eng.is_playing)
+            eng.stop()
+            self.assertFalse(eng.is_playing)
+        self.assertEqual(calls, ["OutputStream", "start", "stop", "close"])
+
+
 if __name__ == "__main__":
     unittest.main()

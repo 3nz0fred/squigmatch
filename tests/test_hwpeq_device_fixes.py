@@ -103,6 +103,7 @@ def test_ja11_user_slot_off_slot_and_the_12_db_pregain_register(via, request):
         request.getfixturevalue("repo")
     info = identify(c)
     assert info.params["report_id"] == 2 and info.disabled_slot == 4
+    assert info.params["post_save_wait_s"] == 2.2
     assert [(s.id, s.name) for s in info.slots] == [(3, "USER1")]
     assert info.pregain_range == (-24.0, 0.0) and devspec.preamp_offset(info) == 12.0
     sim = SimFiio(active=3)

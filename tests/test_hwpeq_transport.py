@@ -210,3 +210,39 @@ def test_list_all_desktop_tags_usb_present_on_combo_bt(monkeypatch):
     by_key2 = {info.key: info for _c, info in all_devs2}
     assert "usb_present" not in by_key2[bt_retro_info.key].params
     assert "usb_present" not in by_key2[bt_btr17_info.key].params
+    # Cached DeviceInfo objects passed from bt_windows must not be mutated in place
+    assert "usb_present" not in bt_retro_info.params
+    assert "usb_present" not in bt_btr17_info.params
+
+
+def test_packet_log_is_thread_safe_under_concurrent_writes_reads_and_reports():
+    import threading
+    from squigmatch.hwpeq.transport import FakeTransport
+
+    tr = FakeTransport()
+    errors = []
+
+    def writer(tid: int):
+        try:
+            for i in range(150):
+                tr._log_tx(tid, bytes([i & 0xFF]))
+                tr._log_rx(tid, bytes([(i + 1) & 0xFF]))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def reader():
+        try:
+            for _ in range(150):
+                rep = tr.report()
+                assert "Sent (oldest first):" in rep and "Received (oldest first):" in rep
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)] + [
+        threading.Thread(target=reader) for _ in range(2)
+    ]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert errors == []

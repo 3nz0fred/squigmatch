@@ -366,6 +366,13 @@ def from_spec(spec, entry: dict) -> Model:
     off = entry.get("off")
     if off is not None:
         off = catalogue.get_int(entry, "off", 0, 255)
+    if alt_users:
+        alt_ids = [i for i, _n in alt_users]
+        if len(set(alt_ids)) != len(alt_ids):
+            raise ValueError("alt_users slot ids must be different")
+        factory_ids = {i for i, _n in factory}
+        if any(i in factory_ids or (off is not None and i == off) for i in alt_ids):
+            raise ValueError("alt_users slot ids must not collide with factory or off slots")
     save = catalogue.get_choice(entry, "save", tuple(_SAVE_CMDS), "v1")
     switch = CMD_SWITCH if catalogue.get_bool(entry, "switch", False) else None
     note = spec.note or ("" if spec.verified else _UNCONFIRMED)
@@ -482,9 +489,7 @@ class FiioDriver(Driver):
         return data
 
     # -- reading
-    def read_slot(self) -> int | None:
-        """The active slot. On a slot_echo model only the answer straight after a select is true: otherwise this is
-        the slot SquigMatch last selected on the device, or None when it hasn't selected one yet."""
+    def _raw_slot(self) -> int | None:
         if self._slot_echo and not self._slot_fresh:
             return _last_selected.get(self.info.key)
         self._drain()
@@ -492,6 +497,20 @@ class FiioDriver(Driver):
         slot = self._need(slot, 1, "slot")[0]
         if self._slot_echo:
             _last_selected[self.info.key] = slot
+        return slot
+
+    def read_slot(self) -> int | None:
+        """The active slot. On a slot_echo model only the answer straight after a select is true: otherwise this is
+        the slot SquigMatch last selected on the device, or None when it hasn't selected one yet."""
+        slot = self._raw_slot()
+        switch = self.info.params.get("switch_cmd")
+        if switch is not None and self.info.disabled_slot is not None:
+            try:
+                (sw,) = self._ask((switch, b"", switch, "EQ switch"))
+                if self._need(sw, 1, "EQ switch")[0] == 0:
+                    return self.info.disabled_slot
+            except DeviceTimeout:
+                pass
         return slot
 
     def read_eq(self) -> HwEq:
@@ -572,12 +591,34 @@ class FiioDriver(Driver):
         self._sleep(WAIT_BANDS)
 
     def set_enabled(self, on: bool, resume_slot: int | None = None) -> None:
+        off = self.info.disabled_slot
         switch = self.info.params.get("switch_cmd")
         if switch is not None:
-            self._set(switch, bytes([1 if on else 0]))
+            if not on:
+                current = self._raw_slot()
+                if current is not None and current != off:
+                    self._resume_slot = current
+                self._set(switch, bytes([0]))
+                self._sleep(WAIT_BANDS)
+                return
+            raw_slot = self._raw_slot()
+            if resume_slot is not None:
+                target = resume_slot
+            elif self._resume_slot is not None:
+                target = self._resume_slot
+            else:
+                target = next((s.id for s in self.info.slots if s.writable), None)
+            if off is not None and raw_slot == off:
+                if target is None:
+                    raise DeviceUnsupported(f"{self.info.model} has no slot to switch the EQ back on with.")
+                self.select_slot(target)
+                return
+            if resume_slot is not None and raw_slot != resume_slot:
+                self.select_slot(resume_slot)
+                return
+            self._set(switch, bytes([1]))
             self._sleep(WAIT_BANDS)
             return
-        off = self.info.disabled_slot
         if off is None:
             raise DeviceUnsupported(f"{self.info.model}'s 'EQ off' slot isn't known, so EQ can't be switched off.")
         if not on:

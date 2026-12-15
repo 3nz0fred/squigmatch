@@ -12,8 +12,9 @@ Protocols ported from devicePEQ by Jerome O'Flaherty (0BSD) and fiio-k13-control
 from __future__ import annotations
 
 import dataclasses
-import importlib.util
 import functools
+import importlib.util
+import threading
 from datetime import datetime
 
 import numpy as np
@@ -235,6 +236,9 @@ QLabel#emptyTitle {{ {style.type_css('title')} }}
 QWidget#slotScrollBody {{ background: transparent; }}
 QFrame#errorBanner {{ background: {c.ERROR_CONTAINER}; border: 1px solid {c.ERROR}; border-radius: {style.RADIUS['menu']}px; }}
 QLabel#errorBannerText {{ color: {c.ON_ERROR_CONTAINER}; {style.type_css('label', 500)} }}
+QPushButton#errorBannerDismiss {{ background: {c.ERROR_CONTAINER}; color: {c.ON_ERROR_CONTAINER}; padding: 6px 8px; font-weight: 600; }}
+QPushButton#errorBannerDismiss:hover {{ background: {style.state(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 'hover')}; }}
+QPushButton#errorBannerDismiss:pressed {{ background: {style.state(c.ERROR_CONTAINER, c.ON_ERROR_CONTAINER, 'pressed')}; }}
 QFrame#quickRow {{ background: {c.FILL}; border-radius: {style.RADIUS['menu']}px; }}
 QLabel#quickTitle {{ {style.type_css('label', 600)} }}
 QLabel#quickMeta {{ color: {c.TEXT_3}; {style.type_css('caption')} }}
@@ -510,6 +514,7 @@ class DeviceTab(QWidget):
         self._populating = False
         self._scanned = False
         self._hidden = 0                 # devices left out of the list as not audio
+        self._pkt_lock = threading.Lock()
         self._packets: dict[str, str] = {}
         self._live = None   # (key, transport) of the operation in progress
         self._retry_fn = None
@@ -562,6 +567,7 @@ class DeviceTab(QWidget):
         self.banner_lbl = label("", "errorBannerText", wrap=True)
         self.banner_retry_btn = button("Retry", self._retry_banner, "tinted", "Try reading the device again")
         self.banner_dismiss_btn = button("Dismiss", self._hide_banner, "plain", "Hide this notice")
+        self.banner_dismiss_btn.setObjectName("errorBannerDismiss")
         row.addWidget(self.banner_lbl, 1)
         row.addWidget(self.banner_retry_btn)
         row.addWidget(self.banner_dismiss_btn)
@@ -771,6 +777,7 @@ class DeviceTab(QWidget):
             tl = label(title_text, "quickTitle")
             tl.setMinimumWidth(130)
             desc = label("", "quickMeta")
+            desc.setMinimumWidth(0)
             btn = button(btn_text, slot, btn_name)
             r.addWidget(tl)
             r.addWidget(desc, 1)
@@ -908,14 +915,26 @@ class DeviceTab(QWidget):
                 "restored": f"Remembered from your restore at {when}"}.get(source, f"Last read at {when}")
         return eq, text
 
+    def _selected_eq(self, info=None) -> HwEq | None:
+        info = self.info() if info is None else info
+        if info is None or self.selected_id is None:
+            return None
+        if self.selected_id == info.disabled_slot:
+            return None
+        known = self._slot_eq(info, self.selected_id)
+        if known is not None:
+            return known[0]
+        if self.selected_id == self.active_slot and self.current is not None and self.active_slot != info.disabled_slot:
+            return self.current
+        return None
+
     def _sync(self):
         """Enable only what makes sense now."""
         info = self.info()
         ok = info is not None and info.supported and not self.busy
         slot = self.selected_slot()
         writable = ok and slot is not None and slot.writable
-        selected_known = self._slot_eq(info, self.selected_id) if (info is not None and self.selected_id is not None) else None
-        has_eq = ok and (selected_known is not None or self.current is not None)
+        has_eq = ok and self._selected_eq(info) is not None
         bt_unread = bool(info is not None and info.supported and is_bluetooth(info) and self.current is None)
         self.connect_read_btn.setVisible(bt_unread)
         self.connect_read_btn.setEnabled(ok and bt_unread)
@@ -943,7 +962,8 @@ class DeviceTab(QWidget):
         self.more_btn.setEnabled(info is not None)
         self.write_btn.setEnabled(writable)
         name = self.slot_name(info, slot) if info is not None and slot is not None else "slot"
-        self.write_btn.setText(f"Write to {name}")
+        writable_slot = info is not None and info.supported and slot is not None and slot.writable
+        self.write_btn.setText(f"Write to {name}" if writable_slot else "Write to slot")
         if info is not None and info.supported and slot is not None and not slot.writable:
             self.write_btn.setToolTip(f"{name} is a built-in preset and can't be overwritten. Pick a USER slot.")
         else:
@@ -998,15 +1018,19 @@ class DeviceTab(QWidget):
                     tr = self._open(cand, stop=stop)
                 except TypeError:
                     tr = self._open(cand)
-                self._live = (info.key, tr)
+                with self._pkt_lock:
+                    self._live = (info.key, tr)
                 drv = driver_for(info, tr)
                 return ("ok", work(drv, report, stop) if pass_ctx else work(drv))
             except (DeviceError, OSError) as e:
                 return ("error", plain_error(e, bluetooth=bt))
             finally:
-                self._live = None
+                rep = packet_report(tr) if tr is not None else ""
+                with self._pkt_lock:
+                    self._live = None
+                    if tr is not None:
+                        self._packets[info.key] = rep
                 if tr is not None:
-                    self._packets[info.key] = packet_report(tr)
                     tr.close()
 
         def handle_error(msg: str) -> None:
@@ -1165,6 +1189,7 @@ class DeviceTab(QWidget):
 
     def _set_devices(self, entries, quiet: bool) -> bool:
         """Show a new device list. False (and nothing redrawn) when it's the same as before."""
+        entries = [(c, service.resolve_info(None, i) if i.supported else i) for c, i in entries]
         if self._signature(entries) == self._signature(self.entries):
             if not quiet:
                 self.status("No change: " + (f"{len(entries)} device(s) found." if entries else
@@ -1353,7 +1378,8 @@ class DeviceTab(QWidget):
         self._dac = dict(r.get("dac") or {})
         self._fill_dac(r["dac"])
         off = info is not None and info.disabled_slot is not None and self.active_slot == info.disabled_slot
-        self.status("The device's EQ is off." if off else f"Read {len(self.current.bands)} bands from {info.model}.")
+        model = info.model if info is not None else "device"
+        self.status("The device's EQ is off." if off else f"Read {len(self.current.bands)} bands from {model}.")
 
     def restyle(self) -> None:
         """The look changed: this tab's own style sheet, its icons, the greyed-out entries of the device list, the slot
@@ -1616,17 +1642,19 @@ class DeviceTab(QWidget):
         self.dac_row.addStretch(1)
 
     def _set_dac(self, name: str, value, record: bool = True, on_success=None) -> None:
+        info = self.info()
+        if info is None or not info.supported:
+            return
         what = DAC_LABELS.get(name, name)
         self.status(f"Setting {what}…")
         old = self._dac.get(name, {}).get("value") if isinstance(self._dac.get(name), dict) else self._dac.get(name)
 
         def work(drv):
-            drv.set_dac_setting(name, value)
-            r = {"slot": drv.read_slot(), "eq": drv.read_eq(), "dac": drv.dac_settings()}
-            info = self.info()
-            if info is not None and r["slot"] is not None and r["slot"] != info.disabled_slot and info.slot(r["slot"]) is not None:
-                service.remember_slots(info, {r["slot"]: r["eq"]}, "read")
-            return r
+            with service.device_lock(info.key):
+                drv.set_dac_setting(name, value)
+                r = service.read_active_slot(drv, info)
+                service.remember_slots(r.get("info", info), r["eqs"], "read")
+                return r
 
         def done(r):
             if on_success is not None:
@@ -1652,21 +1680,26 @@ class DeviceTab(QWidget):
     def activate(self, slot_id: int | None = None, record: bool = True, on_success=None) -> None:
         info = self.info()
         slot = info.slot(slot_id) if info is not None and slot_id is not None else self.selected_slot()
-        if slot is None or self.busy:
+        if info is None or slot is None or self.busy:
             return
         self.status(f"Activating {slot.name}…")
         prev = self.active_slot
+        slot_labels = {s.id: self.slot_name(info, s) for s in info.slots}
+        if info.disabled_slot is not None:
+            slot_labels[info.disabled_slot] = "EQ off"
 
         def work(drv):
-            drv.select_slot(slot.id)
-            got = drv.read_slot()
-            if got is not None and got != slot.id:
-                raise DeviceError(f"{drv.info.model} didn't switch to {slot.name}: it stayed on "
-                                  f"{self.slot_label(drv.info, got)}.")
-            r = {"slot": got, "eq": drv.read_eq(), "dac": drv.dac_settings()}
-            if got is not None and got != info.disabled_slot and info.slot(got) is not None:
-                service.remember_slots(info, {got: r["eq"]}, "read")
-            return r
+            with service.device_lock(info.key):
+                drv.select_slot(slot.id)
+                got = drv.read_slot()
+                if got is not None and got != slot.id:
+                    stayed = slot_labels.get(got) or (
+                        drv.info.slot(got).name if drv.info.slot(got) else f"slot {got}"
+                    )
+                    raise DeviceError(f"{drv.info.model} didn't switch to {slot.name}: it stayed on {stayed}.")
+                r = service.read_active_slot(drv, info)
+                service.remember_slots(r.get("info", info), r["eqs"], "read")
+                return r
 
         def done(r):
             if on_success is not None:
@@ -1762,6 +1795,9 @@ class DeviceTab(QWidget):
         self._sync_quick_buttons()
 
     def _populate_presets_list(self, reload_disk: bool = False) -> None:
+        prev_item = self.preset_list.currentItem()
+        prev_preset = prev_item.data(Qt.ItemDataRole.UserRole) if prev_item is not None else None
+        prev_id = getattr(prev_preset, "id", None)
         lib = self._preset_library()
         if reload_disk and not getattr(lib, "_blocked", None):
             lib.load()
@@ -1769,15 +1805,18 @@ class DeviceTab(QWidget):
         items = lib.list("all", query)
         items.sort(key=lambda p: (not p.favourite, p.name.casefold(), p.name))
         self.preset_list.clear()
-        for p in items:
+        selected_row = 0
+        for idx, p in enumerate(items):
             star = "★ " if p.favourite else ""
             nb = len(p.eq.get("bands", []))
             pre = float(p.eq.get("preamp", 0.0))
             it = QListWidgetItem(f"{star}{p.name}  ·  {nb} band{'s' if nb != 1 else ''} · {db_text(pre)}")
             it.setData(Qt.ItemDataRole.UserRole, p)
             self.preset_list.addItem(it)
+            if prev_id is not None and p.id == prev_id:
+                selected_row = idx
         if items:
-            self.preset_list.setCurrentRow(0)
+            self.preset_list.setCurrentRow(selected_row)
         else:
             msg = ("No saved presets match." if query.strip()
                    else "No saved presets yet — save one in the EQ editor or Preset library.")
@@ -1802,11 +1841,15 @@ class DeviceTab(QWidget):
             txt = QVBoxLayout()
             txt.setContentsMargins(0, 0, 0, 0)
             txt.setSpacing(1)
-            txt.addWidget(label(entry.label, "quickTitle"))
+            title_lbl = label(entry.label, "quickTitle")
+            title_lbl.setMinimumWidth(0)
+            txt.addWidget(title_lbl)
             when = stamp_text(entry.created)
             src = source_labels.get(entry.source, entry.source)
             meta_parts = [p for p in (src, when, f"{entry.band_count} band{'s' if entry.band_count != 1 else ''}") if p]
-            txt.addWidget(label(" · ".join(meta_parts), "quickMeta"))
+            meta_lbl = label(" · ".join(meta_parts), "quickMeta")
+            meta_lbl.setMinimumWidth(0)
+            txt.addWidget(meta_lbl)
             hl.addLayout(txt, 1)
             wbtn = button("Write to slot", lambda e=entry: self._write_recent_entry(e), "tinted",
                           "Fit this recent EQ and write it to the selected slot")
@@ -1828,8 +1871,10 @@ class DeviceTab(QWidget):
         info = self.info()
         slot = self.selected_slot()
         ok = info is not None and info.supported and not self.busy
+        writable_slot = info is not None and info.supported and slot is not None and slot.writable
         writable = ok and slot is not None and slot.writable
         name = self.slot_name(info, slot) if info is not None and slot is not None else "slot"
+        btn_text = f"Write to {name}" if writable_slot else "Write to slot"
         num = self.slot_number(info, slot) if info is not None and slot is not None else ""
         if info is None or not info.supported:
             self.quick_card.caption_lbl.setText("Connect a supported device to write")
@@ -1856,35 +1901,41 @@ class DeviceTab(QWidget):
 
         iem_ws = self.workspaces.get(squig.KIND_IEM)
         iem_f = iem_ws.active_filters() if iem_ws is not None else []
-        self.ql_iem_desc.setText(f"{iem_ws.profile_name()} · {len(iem_f)} bands" if iem_f else "No IEM fit yet")
+        ni = len(iem_f)
+        self.ql_iem_desc.setText(f"{iem_ws.profile_name()} · {ni} band{'s' if ni != 1 else ''}" if iem_f else "No IEM fit yet")
         self.ql_iem_btn.setEnabled(writable and bool(iem_f))
-        self.ql_iem_btn.setText(f"Write to {name}" if writable else "Write to slot")
+        self.ql_iem_btn.setText(btn_text)
 
         hp_ws = self.workspaces.get(squig.KIND_HEADPHONE)
         hp_f = hp_ws.active_filters() if hp_ws is not None else []
-        self.ql_hp_desc.setText(f"{hp_ws.profile_name()} · {len(hp_f)} bands" if hp_f else "No headphone fit yet")
+        nh = len(hp_f)
+        self.ql_hp_desc.setText(f"{hp_ws.profile_name()} · {nh} band{'s' if nh != 1 else ''}" if hp_f else "No headphone fit yet")
         self.ql_hp_btn.setEnabled(writable and bool(hp_f))
-        self.ql_hp_btn.setText(f"Write to {name}" if writable else "Write to slot")
+        self.ql_hp_btn.setText(btn_text)
 
         cb = self.clipboard
         self.ql_clip_desc.setText(meta_text(cb) if cb is not None else "Empty")
         self.ql_clip_btn.setEnabled(writable and cb is not None)
-        self.ql_clip_btn.setText(f"Write to {name}" if writable else "Write to slot")
+        self.ql_clip_btn.setText(btn_text)
 
         cur = self.preset_list.currentItem()
         has_preset = cur is not None and cur.data(Qt.ItemDataRole.UserRole) is not None
         self.preset_write_btn.setEnabled(writable and has_preset)
-        self.preset_write_btn.setText(f"Write to {name}" if writable else "Write to slot")
+        self.preset_write_btn.setText(btn_text)
 
         for btn in getattr(self, "_recent_write_btns", ()):
             btn.setEnabled(writable)
-            btn.setText(f"Write to {name}" if writable else "Write to slot")
+            btn.setText(btn_text)
 
     @staticmethod
     def _eq_for_fit(eq_dict: dict):
         bands = eq_dict.get("bands", [])
-        if all(b.get("type") in BAND_TYPES for b in bands):
-            return presets.eq_from_dict(eq_dict)
+        if all(b.get("type") in service.TYPE_WORDS for b in bands):
+            return HwEq(
+                tuple(HwBand(str(b["type"]), float(b["fc"]), float(b["gain"]), float(b["q"]),
+                             bool(b.get("enabled", True))) for b in bands),
+                float(eq_dict.get("preamp", eq_dict.get("pregain", 0.0))),
+            )
         return [PEQFilter(b["type"], float(b["fc"]), float(b["gain"]), float(b["q"]))
                 for b in bands if b.get("enabled", True)]
 
@@ -1905,10 +1956,7 @@ class DeviceTab(QWidget):
 
     # ------------------------------------------------------------------ EQ transfer
     def open_in_editor(self) -> None:
-        eq = self.current
-        known = self._slot_eq(self.info(), self.selected_id)
-        if known is not None:
-            eq = known[0]
+        eq = self._selected_eq()
         if eq is None:
             return
         dropped = [b for b in eq.bands if b.type not in ("PK", "LSC", "HSC")]
@@ -1919,10 +1967,7 @@ class DeviceTab(QWidget):
         self.status("Opened the device's EQ in the EQ editor." + extra)
 
     def copy_eq(self) -> None:
-        eq = self.current
-        known = self._slot_eq(self.info(), self.selected_id)
-        if known is not None:
-            eq = known[0]
+        eq = self._selected_eq()
         if eq is not None:
             self.clipboard = eq
             self.status(f"Copied {len(eq.bands)} bands. Select a slot and press Paste.")
@@ -1931,12 +1976,12 @@ class DeviceTab(QWidget):
     def paste_eq(self) -> None:
         if self.clipboard is None:
             return
-        filters = eq_filters(self.clipboard)
-        self._write(filters, "Copied EQ")
+        self._write(self.clipboard, "Copied EQ")
 
     def _paste_into(self, slot_id: int) -> None:
         self.selected_id = slot_id
         self._fill_slots()
+        self._sync()
         self.paste_eq()
 
     def write_editor(self) -> None:
@@ -1967,7 +2012,7 @@ class DeviceTab(QWidget):
         return bool(getattr(eq, "bands", eq))
 
     def _write(self, eq, what: str, slot=None) -> None:
-        """Plan the fit of `eq` (a ManualEq or a list of PEQFilters) off the GUI thread, preview it, then write."""
+        """Plan the fit of `eq` (a ManualEq, HwEq, or a list of PEQFilters) off the GUI thread, preview it, then write."""
         info, slot = self.info(), slot or self.selected_slot()
         if info is None or not info.supported or slot is None or self.busy:
             return
@@ -1981,10 +2026,11 @@ class DeviceTab(QWidget):
         self._sync()
         self.status("Fitting to the device…")
         bt = is_bluetooth(info)
+        current_eq = self.current
 
         def job(_report, should_stop):
             try:
-                return ("ok", service.plan_fit(eq, info, should_stop, current_eq=self.current))
+                return ("ok", service.plan_fit(eq, info, should_stop, current_eq=current_eq))
             except DeviceError as e:
                 return ("error", plain_error(e, bluetooth=bt))
 
@@ -2025,12 +2071,15 @@ class DeviceTab(QWidget):
 
     def _do_write(self, fitted: HwEq, slot, what: str = "") -> None:
         info = self.info()
+        if info is None or not info.supported:
+            return
         self.status(f"Writing to {info.model}…")
 
         def work(drv):
-            res = service.write_with_backup(drv, info, fitted, slot.id)
-            res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())
-            return res
+            with service.device_lock(info.key):
+                res = service.write_with_backup(drv, info, fitted, slot.id)
+                res.update(service.read_active_slot(drv, info))
+                return res
 
         prev = self.active_slot
 
@@ -2040,10 +2089,11 @@ class DeviceTab(QWidget):
             name = self.slot_name(info, slot)
             undo_label = f"put back what {name} held before the write"
             self._push_write_undo(r["backup"], slot.id, prev, undo_label)
-            if what != "Reset to flat":
-                hist_label = f"{what} → {info.model} ({name})" if what else f"{info.model} ({name})"
+            if r["verified"] and what != "Reset to flat":
+                base = what.split(" → ", 1)[0].strip() if what else ""
+                hist_label = f"{base} → {info.model} ({name})" if base else f"{info.model} ({name})"
                 try:
-                    eq_history.record_eq(hist_label, service.eq_to_dict(fitted), source="device_write")
+                    eq_history.record_eq(hist_label, fitted, source="device_write")
                 except OSError:
                     pass
                 self.refresh_quick_load()
@@ -2077,18 +2127,19 @@ class DeviceTab(QWidget):
         self.status("Restoring…")
 
         def work(drv):
-            if backup_path is not None:
-                res = service.restore_backup_file(drv, info, backup_path, then_slot=then_slot)
-            else:
-                res = service.restore_last_backup(drv, info)
-                if then_slot is not None and then_slot != res.get("slot"):
-                    if then_slot == info.disabled_slot:
-                        service.set_enabled(drv, info, False)
-                    elif info.slot(then_slot) is not None:
-                        drv.select_slot(then_slot)
-            res["restored_slot"] = res["slot"]
-            res.update(slot=drv.read_slot(), eq=drv.read_eq(), dac=drv.dac_settings())
-            return res
+            with service.device_lock(info.key):
+                if backup_path is not None:
+                    res = service.restore_backup_file(drv, info, backup_path, then_slot=then_slot)
+                else:
+                    res = service.restore_last_backup(drv, info)
+                    if then_slot is not None and then_slot != res.get("slot"):
+                        if then_slot == info.disabled_slot:
+                            service.set_enabled(drv, info, False)
+                        elif info.slot(then_slot) is not None:
+                            drv.select_slot(then_slot)
+                res["restored_slot"] = res["slot"]
+                res.update(service.read_active_slot(drv, info))
+                return res
 
         def done(r):
             if on_success is not None:
@@ -2180,11 +2231,13 @@ class DeviceTab(QWidget):
                      f"Supported: {'yes' if info.supported else 'no'}" + (f" ({info.note})" if info.note else ""),
                      f"HID interface: {cand.interface}, usage page 0x{cand.usage_page:04X}",
                      f"Key: {info.key}", f"Active slot: {self.active_slot}", ""]
-        live = self._live
+        with self._pkt_lock:
+            live = self._live
+            recorded = self._packets.get(info.key)
         if live is not None and live[0] == info.key:
             lines.append("(still running)\n" + packet_report(live[1]))
         else:
-            lines.append(self._packets.get(info.key) or "No packets recorded yet (press Read).")
+            lines.append(recorded or "No packets recorded yet (press Read).")
         return "\n".join(lines)
 
     def dump_for_support(self) -> None:

@@ -114,7 +114,10 @@ class SilentStream:
 
     def __init__(self, name: str):
         self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._closed = False
         self._thread = None
+        self._stream = None
         self.error = ""
         try:
             import numpy as np
@@ -127,18 +130,42 @@ class SilentStream:
                     name,
                 )
 
+            def open_stream(dev_idx: int):
+                sr = int(sd.query_devices(dev_idx)["default_samplerate"])
+                st = sd.OutputStream(device=dev_idx, channels=2, samplerate=sr, dtype="float32")
+                try:
+                    st.start()
+                except Exception:
+                    try:
+                        st.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    raise
+                return st, sr
+
             with SD_LOCK:
                 dev = find()
+                refreshed = False
                 if dev is None:
                     sd._terminate()
                     sd._initialize()    # endpoints appear after a reconnect: re-read the list (only when needed, it
+                    refreshed = True
                     dev = find()        # would cut off a stream the app is playing)
                 if dev is None:
                     self.error = f"Windows has no audio output called '{name}'."
                     return
-                rate = int(sd.query_devices(dev)["default_samplerate"])
-                self._stream = sd.OutputStream(device=dev, channels=2, samplerate=rate, dtype="float32")
-                self._stream.start()
+                try:
+                    self._stream, rate = open_stream(dev)
+                except Exception:
+                    if refreshed:
+                        raise
+                    sd._terminate()
+                    sd._initialize()
+                    dev = find()
+                    if dev is None:
+                        self.error = f"Windows has no audio output called '{name}'."
+                        return
+                    self._stream, rate = open_stream(dev)
             self._zeros = np.zeros((rate // 10, 2), np.float32)
         except Exception as e:  # noqa: BLE001 - the EQ may still work if something else is playing
             self.error = f"Couldn't start a silent audio stream ({e})."
@@ -158,15 +185,22 @@ class SilentStream:
                 break
 
     def close(self):
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(2.0)
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:  # noqa: BLE001
-                pass
-            self._thread = None
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._stop.set()
+            thread, self._thread = self._thread, None
+            stream, self._stream = self._stream, None
+            if thread is not None:
+                thread.join(2.0)
+            if stream is not None:
+                with SD_LOCK:
+                    try:
+                        stream.stop()
+                        stream.close()
+                    except Exception:  # noqa: BLE001
+                        pass
 
 
 # ---------------------------------------------------------------------------------------------- BLE
@@ -210,6 +244,7 @@ class BleGaiaTransport(PacketLog):
             def _on_disconnect(c):
                 if c is self._client:
                     self.closed = True
+                    self._q.put(None)
                     if self._silence is not None:
                         self._silence.close()
 
@@ -257,15 +292,22 @@ class BleGaiaTransport(PacketLog):
             raise DeviceError(f"Writing to the Retro Nano failed ({e}).") from e
 
     def read(self, timeout_ms: int):
+        if self.closed and self._q.empty():
+            raise DeviceError("Bluetooth device disconnected.")
         try:
             data = self._q.get_nowait() if timeout_ms <= 0 else self._q.get(timeout=timeout_ms / 1000.0)
         except Empty:
+            if self.closed:
+                raise DeviceError("Bluetooth device disconnected.")
             return None
+        if data is None:
+            raise DeviceError("Bluetooth device disconnected.")
         self._log_rx(0, data)
         return 0, data
 
     def close(self) -> None:
         self.closed = True
+        self._q.put(None)
         if self._closed_once:
             return
         self._closed_once = True
@@ -311,7 +353,7 @@ class SppGaiaTransport(PacketLog):
     """GAIA v3 over a classic RFCOMM serial port (BTR17). Connects in the constructor. write() takes one complete
     frame; a reader thread cuts the incoming stream into frames, and read() returns one per call."""
 
-    def __init__(self, address: str, name: str = "", tries: int = 3):
+    def __init__(self, address: str, name: str = "", tries: int = 3, stop: Callable[[], bool] | None = None):
         super().__init__()
         try:
             import winrt.windows.devices.bluetooth  # noqa: F401
@@ -327,7 +369,7 @@ class SppGaiaTransport(PacketLog):
         self.closed = False
         self._closed_once = False
         try:
-            self._connect(tries)
+            self._connect(tries, stop=stop)
         except BaseException:
             self.close()
             raise
@@ -396,10 +438,13 @@ class SppGaiaTransport(PacketLog):
             pass
         finally:
             self.closed = True
+            self._q.put(None)
 
-    def _connect(self, tries: int) -> None:
+    def _connect(self, tries: int, stop: Callable[[], bool] | None = None) -> None:
         last = None
         for attempt in range(tries):
+            if stop is not None and stop():
+                raise DeviceError("Bluetooth connection cancelled.")
             try:
                 self._loop.run(self._open(), CONNECT_TIMEOUT_S)
                 return
@@ -412,7 +457,13 @@ class SppGaiaTransport(PacketLog):
                         pass
                     self._sock = self._writer = self._reader = self._reader_task = None
                 if attempt + 1 < tries:
-                    time.sleep(2.0)
+                    if stop is not None and stop():
+                        raise DeviceError("Bluetooth connection cancelled.") from e
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline:
+                        if stop is not None and stop():
+                            raise DeviceError("Bluetooth connection cancelled.") from e
+                        time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({last}). Make sure it is on, paired "
                           "and connected in Windows, and that no other program (FiiO Control) is using it.")
 
@@ -431,15 +482,22 @@ class SppGaiaTransport(PacketLog):
             raise DeviceError(f"Writing to the BTR17 failed ({e}).") from e
 
     def read(self, timeout_ms: int):
+        if self.closed and self._q.empty():
+            raise DeviceError("Bluetooth device disconnected.")
         try:
             data = self._q.get_nowait() if timeout_ms <= 0 else self._q.get(timeout=timeout_ms / 1000.0)
         except Empty:
+            if self.closed:
+                raise DeviceError("Bluetooth device disconnected.")
             return None
+        if data is None:
+            raise DeviceError("Bluetooth device disconnected.")
         self._log_rx(0, data)
         return 0, data
 
     def close(self) -> None:
         self.closed = True
+        self._q.put(None)
         if self._closed_once:
             return
         self._closed_once = True
@@ -613,6 +671,7 @@ class _Pool:
         self._lock = threading.Lock()
         self._key_locks: dict[str, threading.Lock] = {}
         self._items: dict = {}     # key -> [transport, timer or None]
+        self._closed = False
 
     def _lock_for(self, key: str) -> threading.Lock:
         with self._lock:
@@ -626,6 +685,8 @@ class _Pool:
         with self._lock_for(key):
             stale = None
             with self._lock:
+                if self._closed:
+                    raise DeviceError("Shutting down.")
                 item = self._items.get(key)
                 if item is not None:
                     if item[1] is not None:
@@ -642,11 +703,23 @@ class _Pool:
                     pass
             transport = make()
             with self._lock:
-                self._items[key] = [transport, None]
+                if self._closed:
+                    close_new = True
+                else:
+                    close_new = False
+                    self._items[key] = [transport, None]
+            if close_new:
+                try:
+                    transport.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                raise DeviceError("Shutting down.")
             return _Lease(self, key, transport)
 
     def release(self, key: str, transport) -> None:
         with self._lock:
+            if self._closed:
+                return
             item = self._items.get(key)
             if item is None or item[0] is not transport:
                 return
@@ -658,38 +731,49 @@ class _Pool:
             timer.start()
 
     def discard(self, key: str, transport) -> None:
-        with self._lock:
-            item = self._items.get(key)
-            if item is not None and item[0] is transport:
-                del self._items[key]
-                if item[1] is not None:
-                    item[1].cancel()
-        # Closed here (callers are worker threads), so a reconnect can't start while the old link is still closing.
-        try:
-            transport.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-    def _expire(self, key: str, transport, timer) -> None:
-        with self._lock:
-            item = self._items.get(key)
-            # Only the timer that is still armed may close: acquire() cancels it and clears item[1], but a timer
-            # whose callback already started can't be cancelled and would close a transport just handed out.
-            if item is None or item[0] is not transport or item[1] is not timer:
-                return
-            del self._items[key]
-        transport.close()
-
-    def close_all(self) -> None:
-        with self._lock:
-            items, self._items = list(self._items.values()), {}
-        for transport, timer in items:
-            if timer is not None:
-                timer.cancel()
+        with self._lock_for(key):
+            with self._lock:
+                item = self._items.get(key)
+                if item is not None and item[0] is transport:
+                    del self._items[key]
+                    if item[1] is not None:
+                        item[1].cancel()
+            # Closed here under _lock_for(key) so a reconnect can't start while the old link is still closing.
             try:
                 transport.close()
             except Exception:  # noqa: BLE001
                 pass
+
+    def _expire(self, key: str, transport, timer) -> None:
+        with self._lock_for(key):
+            with self._lock:
+                item = self._items.get(key)
+                # Only the timer that is still armed may close: acquire() cancels it and clears item[1], but a timer
+                # whose callback already started can't be cancelled and would close a transport just handed out.
+                if item is None or item[0] is not transport or item[1] is not timer:
+                    return
+                del self._items[key]
+            try:
+                transport.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def close_all(self) -> None:
+        with self._lock:
+            self._closed = True
+            keys = list(self._items.keys())
+        for key in keys:
+            with self._lock_for(key):
+                with self._lock:
+                    item = self._items.pop(key, None)
+                if item is not None:
+                    transport, timer = item
+                    if timer is not None:
+                        timer.cancel()
+                    try:
+                        transport.close()
+                    except Exception:  # noqa: BLE001
+                        pass
 
 
 POOL = _Pool()
@@ -710,5 +794,5 @@ def open_transport(cand, stop: Callable[[], bool] | None = None):
             lambda: BleGaiaTransport(address, cand.product, needs_audio == "1", stop=stop),
         )
     if kind == "spp":
-        return POOL.acquire(cand.path, lambda: SppGaiaTransport(address, cand.product))
+        return POOL.acquire(cand.path, lambda: SppGaiaTransport(address, cand.product, stop=stop))
     raise DeviceError("There is no Bluetooth EQ channel for this device.")

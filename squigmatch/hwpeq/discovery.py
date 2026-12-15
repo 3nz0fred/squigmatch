@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 SD_LOCK = threading.Lock()
 
@@ -104,10 +104,10 @@ def list_all_desktop() -> list:
         bt_found = bt_windows.list_bluetooth()
         for bc, binfo in bt_found:
             if _device_model_keys(bc, binfo) & usb_keys:
-                binfo.params["usb_present"] = True
+                params = {**binfo.params, "usb_present": True}
             else:
-                binfo.params.pop("usb_present", None)
-        found += bt_found
+                params = {k: v for k, v in binfo.params.items() if k != "usb_present"}
+            found.append((bc, replace(binfo, params=params)))
     except Exception:  # noqa: BLE001 - Bluetooth must never take the USB list down
         pass
     return found
