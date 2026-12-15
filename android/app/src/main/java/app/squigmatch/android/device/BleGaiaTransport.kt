@@ -22,13 +22,15 @@ import java.util.concurrent.TimeoutException
  *
  * Connecting: the GATT link to the LE side of [address] (which must be bonded; a first write on an unpaired LE side
  * makes Android show its own pairing request and fails with an authentication status, see [gattStatusText]),
- * service discovery, a ~1 s settle (the firmware drops commands sent right after discovery), then notifications
- * on the response characteristic are switched on before anything is sent. Links often fail the first try, so the
- * connect is retried a few times.
+ * ATT MTU negotiation (512 bytes with a short timeout fallback), service discovery, a ~1 s settle (the firmware
+ * drops commands sent right after discovery), then notifications on the response characteristic are switched on
+ * before anything is sent. Transient link failures are retried, while authentication/encryption failures (status 5/15)
+ * fail fast without retrying so the user gets the pairing prompt/message right away.
  *
- * [write] sends the payload as one write-with-response to the command characteristic and waits for Android's
- * confirmation (writes are serialised: the stack allows one operation at a time). Every notification of the response
- * characteristic is one entry of the input queue; [read] returns it as `[0] + value`, or null when none arrives.
+ * [write] sends the payload to the command characteristic (preferring write-with-response when supported) and waits
+ * for Android's confirmation (writes are serialised: the stack allows one operation at a time). Every notification of
+ * the response characteristic is one entry of the input queue; [read] returns it as `[0] + value`, or null when none
+ * arrives (and wakes up immediately if the GATT link disconnects).
  *
  * The Bluetooth permission (BLUETOOTH_CONNECT on Android 12+) is checked by the caller; a missing grant surfaces as an
  * [IOException] with the reason. Not unit-testable (it needs a radio); the logic worth testing is in BluetoothLogic.kt.
@@ -46,34 +48,57 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     @Volatile private var connected: CompletableFuture<Int>? = null
     private val device: BluetoothDevice
 
+    override val isOpen: Boolean get() = open && gatt != null
+
+    private class GattStatusException(val status: Int, message: String) : IOException(message)
+
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (g !== gatt) return
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> connected?.complete(status)
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    connected?.complete(if (status == BluetoothGatt.GATT_SUCCESS) -1 else status)
-                    if (open) {
-                        open = false                      // dropped mid-operation: fail the waiting call now
-                        pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) -1 else status)
-                    }
+                    val disconnectStatus = if (status == BluetoothGatt.GATT_SUCCESS) -1 else status
+                    connected?.complete(disconnectStatus)
+                    open = false
+                    pending?.complete(disconnectStatus)
+                    inbox.offer(DISCONNECTED_SENTINEL)
                 }
             }
         }
 
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) { pending?.complete(status) }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            if (g !== gatt) return
+            pending?.complete(status)
+        }
 
-        override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) { pending?.complete(status) }
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
+            pending?.complete(status)
+        }
 
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { pending?.complete(status) }
+        override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
+            if (g !== gatt) return
+            pending?.complete(status)
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            if (g !== gatt) return
+            pending?.complete(status)
+        }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
+            if (g !== gatt) return
             if (ch.uuid == RESPONSE) inbox.offer(byteArrayOf(0) + value)
         }
 
         @Deprecated("Replaced by the overload with the value (API 33+); this one serves older Androids.")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ch.uuid == RESPONSE) inbox.offer(byteArrayOf(0) + (ch.value ?: return))
+            if (g !== gatt) return
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ch.uuid == RESPONSE) {
+                inbox.offer(byteArrayOf(0) + (ch.value ?: return))
+            }
         }
     }
 
@@ -104,6 +129,7 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
             } catch (e: IOException) {
                 last = e
                 shutdown()
+                if (e is GattStatusException && isGattAuthFailure(e.status)) throw e
                 if (attempt < CONNECT_TRIES - 1) Thread.sleep(RETRY_PAUSE_MS)
             }
         }
@@ -113,19 +139,27 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     private fun connectOnce() {
         val up = CompletableFuture<Int>()
         connected = up
-        gatt = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+        val g = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
             ?: throw IOException("Couldn't start a Bluetooth LE connection.")
+        gatt = g
         val status = wait(up, CONNECT_TIMEOUT_MS, "connecting")
-        if (status != BluetoothGatt.GATT_SUCCESS) throw IOException(gattStatusText(status) ?: "Couldn't connect over Bluetooth LE (status $status).")
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            throw GattStatusException(status, gattStatusText(status) ?: "Couldn't connect over Bluetooth LE (status $status).")
+        }
         open = true
 
-        val g = gatt ?: throw IOException("The Bluetooth link closed.")
+        negotiateMtu(g)
+        if (!open) throw IOException("The Bluetooth link closed.")
+
         val found = operation("finding the device's services") { g.discoverServices() }
-        if (found != BluetoothGatt.GATT_SUCCESS) throw IOException("Couldn't read the device's Bluetooth services (status $found).")
+        if (found != BluetoothGatt.GATT_SUCCESS) {
+            throw GattStatusException(found, gattStatusText(found) ?: "Couldn't read the device's Bluetooth services (status $found).")
+        }
         val service = g.getService(SERVICE) ?: throw IOException("This device has no GAIA service over Bluetooth LE.")
         val command = service.getCharacteristic(COMMAND) ?: throw IOException("The device's GAIA command characteristic is missing.")
         val response = service.getCharacteristic(RESPONSE) ?: throw IOException("The device's GAIA response characteristic is missing.")
         Thread.sleep(SETTLE_MS)
+        if (!open) throw IOException("The Bluetooth link closed.")
 
         // Notifications on before any command, or the first reply is lost.
         if (!g.setCharacteristicNotification(response, true)) throw IOException("Couldn't turn on the device's replies.")
@@ -133,8 +167,29 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         val enable = if (response.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
             BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
         val wrote = operation("turning on the device's replies") { writeDescriptor(g, cccd, enable) }
-        if (wrote != BluetoothGatt.GATT_SUCCESS) throw IOException(gattStatusText(wrote) ?: "Couldn't turn on the device's replies (status $wrote).")
+        if (wrote != BluetoothGatt.GATT_SUCCESS) {
+            throw GattStatusException(wrote, gattStatusText(wrote) ?: "Couldn't turn on the device's replies (status $wrote).")
+        }
         commandChar = command
+    }
+
+    /** Requests a larger ATT MTU so GAIA packets never truncate at 20 bytes, falling back quietly on timeout/refusal. */
+    private fun negotiateMtu(g: BluetoothGatt) {
+        val f = CompletableFuture<Int>()
+        pending = f
+        if (!g.requestMtu(REQUESTED_MTU)) {
+            if (pending === f) pending = null
+            return
+        }
+        try {
+            f.get(MTU_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: Exception) {
+            // Fall back to the default MTU rather than failing the connection on devices that ignore MTU requests.
+        } finally {
+            if (pending === f) pending = null
+        }
     }
 
     // ------------------------------------------------------------------ the transport contract
@@ -145,10 +200,22 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         val ch = commandChar
         if (!open || g == null || ch == null) throw IOException("The Bluetooth link is closed.")
         val status = operation("sending a command") { writeCharacteristic(g, ch, payload) }
-        if (status != BluetoothGatt.GATT_SUCCESS) throw IOException(gattStatusText(status) ?: "Sending to the device failed (status $status).")
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            if (isGattAuthFailure(status)) open = false
+            throw GattStatusException(status, gattStatusText(status) ?: "Sending to the device failed (status $status).")
+        }
     }
 
-    override fun read(timeoutMs: Int): ByteArray? = inbox.poll(timeoutMs)
+    override fun read(timeoutMs: Int): ByteArray? {
+        if (!open) {
+            while (true) {
+                val item = inbox.poll(0) ?: return null
+                if (item.isNotEmpty()) return item
+            }
+        }
+        val item = inbox.poll(timeoutMs) ?: return null
+        return item.takeIf { it.isNotEmpty() }
+    }
 
     override fun close() {
         shutdown()
@@ -183,17 +250,22 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         throw IOException("Failed $what.", e)
     }
 
-    private fun writeCharacteristic(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeCharacteristic(ch, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0   // BluetoothStatusCodes.SUCCESS
+    private fun writeCharacteristic(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray): Boolean {
+        val writeType = when (bleWriteModeForProperties(ch.properties)) {
+            BleWriteMode.DEFAULT -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            BleWriteMode.NO_RESPONSE -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            g.writeCharacteristic(ch, value, writeType) == 0   // BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {
-                ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                ch.writeType = writeType
                 ch.value = value
                 g.writeCharacteristic(ch)
             }
         }
+    }
 
     private fun writeDescriptor(g: BluetoothGatt, d: BluetoothGattDescriptor, value: ByteArray): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -209,9 +281,9 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     /** Disconnects and releases the GATT client (waiting briefly for the disconnect so the next connect starts clean). */
     private fun shutdown() {
         open = false
-        val g = gatt ?: return
-        gatt = null
         commandChar = null
+        inbox.offer(DISCONNECTED_SENTINEL)
+        val g = gatt ?: return
         pending?.complete(-1)
         try {
             val down = CompletableFuture<Int>()
@@ -220,6 +292,7 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
             try { down.get(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS) } catch (_: Exception) { }
         } catch (_: Exception) {
         } finally {
+            gatt = null
             runCatching { g.close() }
         }
     }
@@ -229,10 +302,13 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         val COMMAND: UUID = UUID.fromString("00001101-d102-11e1-9b23-00025b00a5a5")
         val RESPONSE: UUID = UUID.fromString("00001102-d102-11e1-9b23-00025b00a5a5")
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val DISCONNECTED_SENTINEL = ByteArray(0)
         private const val CONNECT_TRIES = 4
         private const val RETRY_PAUSE_MS = 1000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val OPERATION_TIMEOUT_MS = 8_000L
+        private const val MTU_TIMEOUT_MS = 2_000L
+        private const val REQUESTED_MTU = 512
         private const val SETTLE_MS = 1000L
         private const val CLOSE_WAIT_MS = 1500L
 

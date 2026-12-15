@@ -88,6 +88,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.DeviceInfoDto
 import app.squigmatch.android.DeviceSlotDto
 import app.squigmatch.android.EqDocument
+import app.squigmatch.android.EqHistoryEntryDto
+import app.squigmatch.android.PresetDto
 import app.squigmatch.android.ui.WriteSource
 import app.squigmatch.android.ui.availableSources
 import app.squigmatch.android.ui.effectiveSource
@@ -146,6 +148,9 @@ fun DeviceScreen(
         if (editorDropNote(doc.warnings) != null) pendingEditor = doc to model else onOpenInEditor(doc, model)
     }
 
+    LaunchedEffect(Unit) {
+        vm.refreshQuickLoad()
+    }
     LaunchedEffect(ui.message) {
         val m = ui.message ?: return@LaunchedEffect
         snackbar.showSnackbar(m)
@@ -238,6 +243,26 @@ fun DeviceScreen(
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             LoadingIndicator(Modifier.size(32.dp))
                             Text(progress, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            val banner = ui.errorBanner
+            if (banner != null) {
+                item(key = "errorBanner") {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(banner, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (ui.canRetryError) {
+                                    TextButton(onClick = vm::retryLastError, enabled = !ui.working) {
+                                        Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
+                                    }
+                                }
+                                TextButton(onClick = vm::dismissErrorBanner) {
+                                    Text("Dismiss", color = MaterialTheme.colorScheme.onErrorContainer)
+                                }
+                            }
                         }
                     }
                 }
@@ -492,8 +517,9 @@ private fun LazyListScope.supportedItems(
     rename: (Int) -> Unit,
 ) {
     val info = d.info
-    item(key = "header") { DeviceHeader(d, ui, vm, sources, source, onSource, write, onOpenInEditor, paste) }
-    item(key = "chart") { ChartCard(info, ui, vm, onOpenInEditor) }
+    item(key = "header") { DeviceHeader(d, ui, vm) }
+    item(key = "quickload") { QuickLoadCard(info, ui, vm, sources, source, onSource, write) }
+    item(key = "chart") { ChartCard(info, ui, vm, onOpenInEditor, paste) }
 
     val users = info.slots.filter { it.writable }
     val presets = info.slots.filter { !it.writable }
@@ -512,18 +538,15 @@ private fun DeviceHeader(
     d: AttachedDevice,
     ui: DeviceUi,
     vm: DeviceViewModel,
-    sources: List<WriteSource>,
-    source: WriteSource?,
-    onSource: (WriteSource) -> Unit,
-    write: (WriteSource) -> Unit,
-    onOpenInEditor: (EqDocument, String) -> Unit,
-    paste: (Int?) -> Unit,
 ) {
     val info = d.info
     val working = ui.working
-    val target = targetSlot(info, ui.shownSlot, ui.activeSlot)
-    val targetName = target?.let { slotLabelOf(info, ui.names, it) }
     var menu by remember { mutableStateOf(false) }
+    val statusPill = when {
+        !d.isBluetooth -> "● Connected"
+        ui.read != null -> "● Connected"
+        else -> "● Paired"
+    }
     GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -537,7 +560,7 @@ private fun DeviceHeader(
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
-                        if (d.isBluetooth) "● Paired" else "● Connected", style = MaterialTheme.typography.labelMedium,
+                        statusPill, style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
@@ -552,15 +575,22 @@ private fun DeviceHeader(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (d.isBluetooth && ui.read == null) {
-                FilledTonalButton(onClick = vm::read, enabled = !working) { Text("Read the EQ from the device") }
+            if (ui.read == null) {
+                FilledTonalButton(onClick = vm::read, enabled = !working) {
+                    Text(if (d.isBluetooth) "Connect & read EQ" else "Read EQ from device")
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (ui.read != null) {
                     val on = info.disabledSlot == null || ui.activeSlot != info.disabledSlot
+                    val canDisable = info.canDisable ?: (info.disabledSlot != null)
                     Text("EQ", style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.width(8.dp))
-                    StyledSwitch(checked = on, onCheckedChange = { vm.setEnabled(it) }, enabled = !working)
+                    StyledSwitch(
+                        checked = on,
+                        onCheckedChange = { vm.setEnabled(it) },
+                        enabled = !working && (canDisable || !on),
+                    )
                 }
                 Spacer(Modifier.weight(1f))
                 val undo = ui.undoTop
@@ -569,51 +599,178 @@ private fun DeviceHeader(
                         Text(undoLabel(undo.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                OutlinedButton(onClick = vm::askRestore, enabled = !working, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("Restore backup", maxLines = 1)
+                }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More diagnostics") }
                     DropdownMenu(
                         containerColor = glassTint(MenuDefaults.containerColor),
                         expanded = menu, onDismissRequest = { menu = false }) {
-                        val canWrite = !working && target != null
-                        val shown = ui.shownSlot ?: ui.activeSlot
-                        val eq = shown?.let { eqOf(ui, it)?.first }
                         @Composable fun item(text: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
                             text = { Text(text) }, enabled = enabled, onClick = { menu = false; action() },
                         )
-                        // These also pick the source in "What to write", so the big button shows what was last used.
-                        item("Write last IEM fit", canWrite && WriteSource.IemFit in sources) { onSource(WriteSource.IemFit); write(WriteSource.IemFit) }
-                        item("Write last headphone fit", canWrite && WriteSource.HeadphoneFit in sources) { onSource(WriteSource.HeadphoneFit); write(WriteSource.HeadphoneFit) }
-                        item("Copy EQ", eq != null) { vm.copyEq() }
-                        item("Paste EQ", canWrite) { onSource(WriteSource.Clipboard); paste(null) }
-                        item("Open in EQ editor", eq != null) { eq?.let { onOpenInEditor(it, info.model) } }
+                        item("Read active slot", !working) { vm.read() }
+                        item("Read all slots", !working) { vm.readAll() }
                         HorizontalDivider()
-                        item("Read all slots again", !working) { vm.readAll() }
-                        item("Restore backup", !working) { vm.askRestore() }
-                        item("Reset slot to flat", canWrite) { vm.askReset() }
                         item("Copy device report") { vm.copyReport() }
-                        item("Dump for support", !working) { vm.dumpForSupport() }
+                        item("Dump for support", !working && !d.isBluetooth) { vm.dumpForSupport() }
                     }
                 }
             }
-            Text("What to write", style = MaterialTheme.typography.labelLarge)
-            if (sources.isEmpty()) {
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickLoadCard(
+    info: DeviceInfoDto,
+    ui: DeviceUi,
+    vm: DeviceViewModel,
+    sources: List<WriteSource>,
+    source: WriteSource?,
+    onSource: (WriteSource) -> Unit,
+    write: (WriteSource) -> Unit,
+) {
+    val working = ui.working
+    val target = targetSlot(info, ui.shownSlot, ui.activeSlot)
+    val targetName = target?.let { slotLabelOf(info, ui.names, it) }
+    var tab by remember { mutableStateOf(0) } // 0 = Current, 1 = Saved Presets, 2 = Recent
+    var presetQuery by remember { mutableStateOf("") }
+    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Load EQ to slot", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(
-                    "Nothing yet: fit an EQ on Match, or open one in the Editor.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetName?.let { "Target: $it" } ?: "Pick a USER slot",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    sources.forEach { s ->
-                        FilterChip(selected = s == source, onClick = { onSource(s) }, label = { Text(s.label) })
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Current") })
+                FilterChip(
+                    selected = tab == 1,
+                    onClick = { tab = 1; vm.refreshQuickLoad() },
+                    label = { Text("Saved (${ui.savedPresets.size})") },
+                )
+                FilterChip(
+                    selected = tab == 2,
+                    onClick = { tab = 2; vm.refreshQuickLoad() },
+                    label = { Text("Recent (${ui.recentHistory.size})") },
+                )
+            }
+            when (tab) {
+                0 -> {
+                    if (sources.isEmpty()) {
+                        Text(
+                            "Nothing ready yet — run a match, edit an EQ, or pick Saved / Recent above.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            sources.forEach { s ->
+                                FilterChip(selected = s == source, onClick = { onSource(s) }, label = { Text(s.label) })
+                            }
+                        }
+                    }
+                    SheenButton(
+                        onClick = { source?.let(write) },
+                        enabled = !working && target != null && source != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(writeButtonLabel(source, targetName), maxLines = 2)
+                    }
+                }
+                1 -> {
+                    if (ui.savedPresets.size > 4) {
+                        OutlinedTextField(
+                            value = presetQuery,
+                            onValueChange = { presetQuery = it },
+                            singleLine = true,
+                            placeholder = { Text("Filter saved presets…") },
+                            modifier = Modifier.fillMaxWidth().inputTopEdge(hasLabel = false, cornerRadius = 4.dp),
+                        )
+                    }
+                    val filtered = if (presetQuery.isBlank()) ui.savedPresets else ui.savedPresets.filter {
+                        it.name.contains(presetQuery.trim(), ignoreCase = true) ||
+                            it.details.contains(presetQuery.trim(), ignoreCase = true)
+                    }
+                    if (filtered.isEmpty()) {
+                        Text(
+                            if (ui.savedPresets.isEmpty()) "No saved presets yet — save one in the EQ editor or Presets tab."
+                            else "No saved presets match \"$presetQuery\".",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        filtered.take(12).forEach { preset ->
+                            QuickLoadRow(
+                                title = preset.name,
+                                subtitle = bandsSummary(preset.eq.bands.size, preset.eq.preamp),
+                                actionLabel = targetName?.let { "Write" } ?: "Write",
+                                enabled = !working && target != null,
+                                onClick = { vm.writePreset(preset, target) },
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    if (ui.recentHistory.isEmpty()) {
+                        Text(
+                            "No recent matches or DAC writes yet.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        val now = nowIso()
+                        ui.recentHistory.take(12).forEach { entry ->
+                            val src = when (entry.source) {
+                                "match" -> "Match"
+                                "device_write" -> "DAC write"
+                                "editor" -> "Editor"
+                                else -> entry.source
+                            }
+                            val whenText = stampText(entry.created, now)
+                            val bandWord = "${entry.bandCount} band${if (entry.bandCount == 1) "" else "s"}"
+                            val meta = listOf(src, whenText, bandWord).filter { it.isNotBlank() }.joinToString(" · ")
+                            QuickLoadRow(
+                                title = entry.label,
+                                subtitle = meta,
+                                actionLabel = "Write",
+                                enabled = !working && target != null,
+                                onClick = { vm.writeHistory(entry, target) },
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = vm::clearHistory, enabled = !working) { Text("Clear history") }
+                        }
                     }
                 }
             }
-            SheenButton(
-                onClick = { source?.let(write) },
-                enabled = !working && target != null && source != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(writeButtonLabel(source, targetName), maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun QuickLoadRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                Text(actionLabel)
             }
         }
     }
@@ -626,20 +783,28 @@ private fun ChartCard(
     ui: DeviceUi,
     vm: DeviceViewModel,
     onOpenInEditor: (EqDocument, String) -> Unit,
+    paste: (Int?) -> Unit,
 ) {
     val shown = ui.shownSlot ?: ui.activeSlot
     val slot = info.slots.firstOrNull { it.id == shown }
+    val eqOff = ui.activeSlot != null && info.disabledSlot != null && ui.activeSlot == info.disabledSlot && shown == ui.activeSlot
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val title = when {
+                eqOff -> "EQ off"
                 slot == null -> info.model
                 slot.writable -> "Slot ${slotNumber(info.slots, slot.id)} · ${slotLabel(slot, ui.names)}"
                 else -> "${slotLabel(slot, ui.names)} · built-in preset"
             }
             Text(title, style = MaterialTheme.typography.titleMedium)
-            if (slot != null) {
+            if (eqOff) {
+                Text(
+                    "Active · EQ bypassed on ${info.model}",
+                    style = MaterialTheme.typography.bodySmall, color = muted,
+                )
+            } else if (slot != null) {
                 val isActive = slot.id == ui.activeSlot
                 Text(
                     slotCaption(isActive, ui.readAt, ui.read != null, ui.known[slot.id], nowIso()),
@@ -647,7 +812,7 @@ private fun ChartCard(
                 )
             }
             // The shown slot solid on top, the active one dashed when another is shown, compared slots thin beneath.
-            val legend = legendEntries(
+            val legend = if (eqOff) emptyList() else legendEntries(
                 shown, ui.activeSlot, ui.compare, { slotLabelOf(info, ui.names, it) }, { curveOf(ui, it).isNotEmpty() },
             )
             val colours = legend.filter { it.kind == LegendKind.COMPARED }.mapIndexed { i, e -> e.slot to CompareColours[i % CompareColours.size] }.toMap()
@@ -659,19 +824,28 @@ private fun ChartCard(
                     LegendKind.COMPARED -> CurveLine(db, colours.getValue(e.slot), width = 1.8.dp, label = e.label)
                 }
             }
-            val unread = shown != null && curveOf(ui, shown).isEmpty()
+            val unread = !eqOff && shown != null && curveOf(ui, shown).isEmpty()
             DeviceChart(
                 freqs = ui.freqs, lines = lines, height = 190.dp,
                 empty = when {
+                    eqOff -> "EQ is currently turned off on this device."
                     ui.busy != null && ui.read == null -> "Reading…"
                     ui.read == null && ui.known.isEmpty() -> "Press Read to see the EQ stored on the device."
                     else -> "This slot hasn't been read yet."
                 },
             )
-            if (unread && slot != null) {
-                // Like the desktop's empty overlay: one tap switches the device to this slot and reads it.
-                SheenButton(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth()) {
-                    Text("Activate and read")
+            if (eqOff) {
+                SheenButton(onClick = { vm.setEnabled(true) }, enabled = !ui.working, modifier = Modifier.fillMaxWidth()) {
+                    Text("Turn EQ on")
+                }
+            } else if (unread && slot != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(onClick = { vm.readSlot(slot.id) }, enabled = !ui.working, modifier = Modifier.weight(1f)) {
+                        Text("Read slot")
+                    }
+                    SheenButton(onClick = { vm.activate(slot.id) }, enabled = !ui.working, modifier = Modifier.weight(1f)) {
+                        Text("Activate")
+                    }
                 }
             }
             if (legend.size > 1) {
@@ -686,7 +860,7 @@ private fun ChartCard(
                     }
                 }
             }
-            val eq = shown?.let { eqOf(ui, it) }
+            val eq = if (eqOff) null else shown?.let { eqOf(ui, it) }
             val tiles = statTiles(
                 eq?.let { it.first.bands.size to it.second }, ui.activeSlot,
                 ui.activeSlot?.let { slotLabelOf(info, ui.names, it) },
@@ -695,6 +869,29 @@ private fun ChartCard(
                 StatTile("Pre-gain", tiles.pregain, Modifier.weight(1f))
                 StatTile("Bands", tiles.bands, Modifier.weight(1f))
                 StatTile("Active slot", tiles.active, Modifier.weight(1f))
+            }
+            val canWriteSlot = !ui.working && slot?.writable == true
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalButton(
+                    onClick = { eq?.let { onOpenInEditor(it.first, info.model) } },
+                    enabled = eq != null && !ui.working,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("Edit in EQ editor") }
+                OutlinedButton(
+                    onClick = vm::copyEq,
+                    enabled = eq != null && !ui.working,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("Copy EQ") }
+                OutlinedButton(
+                    onClick = { paste(slot?.id) },
+                    enabled = canWriteSlot,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("Paste EQ") }
+                OutlinedButton(
+                    onClick = vm::askReset,
+                    enabled = canWriteSlot,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("Reset to flat") }
             }
             if (eq != null) {
                 eq.first.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
