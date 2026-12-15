@@ -169,6 +169,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
     private val lock = Mutex()
     private var scanJob: Job? = null
+    private var pendingReread = false
     private var planJob: Job? = null
     private var retryAction: (() -> Unit)? = null
     /** Device name + identity already read automatically once, so a scan doesn't read it again. */
@@ -216,6 +217,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      * often as you like (for a poll): when nothing changed, the UI state is left exactly as it was.
      */
     fun refresh(reread: Boolean = false) {
+        pendingReread = pendingReread || reread
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
@@ -228,29 +230,38 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                     null
                 }
             } ?: return@launch
+            val wantReread = pendingReread
+            pendingReread = false
             var changed = false
             var detachedOrSwitched = false
             _ui.update { old ->
+                changed = false
+                detachedOrSwitched = false
                 if (old.scanned && sameDevices(old.devices.map { it.sig }, found.map { it.sig })) return@update old
                 changed = true
-                val shown = if (old.showAll) found else found.filter { it.audio }
-                val keep = old.selected?.takeIf { s -> shown.any { it.name == s } }
-                    ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
-                val identityChanged = keep != old.selected ||
-                    old.device?.raw != shown.firstOrNull { it.name == keep }?.raw
-                if (identityChanged) detachedOrSwitched = true
                 // Preserve resolved slot banks (e.g. KA15 USERS_B 160..162) when keeping the same device.
                 val merged = found.map { d ->
-                    val prev = old.devices.firstOrNull { it.name == d.name && it.raw == d.raw && d.raw.isNotEmpty() }
-                    if (prev != null && prev.info.slots != d.info.slots) {
+                    val prev = old.devices.firstOrNull {
+                        it.name == d.name && it.info.key.isNotEmpty() && it.info.key == d.info.key
+                    }
+                    if (prev != null && prev.info.slots != d.info.slots && d.info.slots.size <= prev.info.slots.size) {
                         d.copy(info = d.info.copy(slots = prev.info.slots, disabledSlot = prev.info.disabledSlot))
                     } else d
                 }
+                val shown = if (old.showAll) merged else merged.filter { it.audio }
+                val keep = old.selected?.takeIf { s -> shown.any { it.name == s } }
+                    ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
+                val nextDev = shown.firstOrNull { it.name == keep }
+                val identityChanged = keep != old.selected ||
+                    old.device?.info?.key != nextDev?.info?.key ||
+                    old.device?.permitted != nextDev?.permitted ||
+                    old.device?.info?.supported != nextDev?.info?.supported
+                detachedOrSwitched = identityChanged
                 val next = old.copy(devices = merged, selected = keep, scanned = true)
                 if (identityChanged) next.forgetDevice() else next
             }
-            if (detachedOrSwitched || reread) autoRead = null
-            if (changed || reread) onDeviceSelected(reread)
+            if (detachedOrSwitched || wantReread) autoRead = null
+            if (changed || wantReread) onDeviceSelected(wantReread)
         }
     }
 
@@ -391,18 +402,25 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(device: AttachedDevice) {
         if (_ui.value.selected == device.name) return
+        autoRead = null
         _ui.update { it.copy(selected = device.name).forgetDevice() }
         onDeviceSelected()
     }
 
     fun setShowAll(on: Boolean) {
         prefs.edit().putBoolean(SHOW_ALL, on).apply()
+        var selectionChanged = false
         _ui.update { old ->
+            selectionChanged = false
             val next = old.copy(showAll = on)
             val keep = old.selected?.takeIf { s -> next.visible.any { it.name == s } }
                 ?: next.visible.singleOrNull { it.permitted && it.info.supported }?.name
-            if (keep != old.selected) next.copy(selected = keep).forgetDevice() else next
+            if (keep != old.selected) {
+                selectionChanged = true
+                next.copy(selected = keep).forgetDevice()
+            } else next
         }
+        if (selectionChanged) autoRead = null
         onDeviceSelected()
     }
 
@@ -417,7 +435,9 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (presets, history) = withContext(Dispatchers.IO) {
                 val engine = runCatching { Engine.get(getApplication()) }.getOrNull() ?: return@withContext emptyList<PresetDto>() to emptyList<EqHistoryEntryDto>()
-                val p = runCatching { engine.presetsList("mine", "") }.getOrDefault(emptyList())
+                val p = runCatching { engine.presetsList("all", "") }
+                    .getOrDefault(emptyList())
+                    .sortedWith(compareBy<PresetDto> { !it.favourite }.thenBy { it.name.lowercase(Locale.ROOT) })
                 val h = runCatching { engine.eqHistoryList() }.getOrDefault(emptyList())
                 p to h
             }
@@ -475,6 +495,9 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     /** Lazily reads a single slot without permanently changing the playing slot. */
     fun readSlot(slotId: Int): Unit = operate("Reading slot…", retry = { readSlot(slotId) }) { d, t ->
         val r = Engine.get(getApplication()).hwReadSlot(t, d.raw, slotId)
+        if (slotId in r.missing) {
+            say("Slot $slotId isn't on this unit and has been hidden.")
+        }
         applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slotId, missing = r.missing)
     }
 
@@ -489,10 +512,10 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Makes [slot] the active one and updates state in one single bridge call. */
-    fun activate(slot: Int, record: Boolean = true) {
-        val prev = _ui.value.activeSlot
-        val info = _ui.value.device?.info ?: return
-        operate("Switching…", retry = { activate(slot, record) }) { d, t ->
+    fun activate(slot: Int, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        operate("Switching…", retry = { activate(slot, record, onSuccess) }, onSuccess = onSuccess) { d, t ->
+            val prev = _ui.value.activeSlot
+            val info = d.info
             val r = Engine.get(getApplication()).hwSelect(t, d.raw, slot)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slot)
             if (record && prev != null && prev != slot) {
@@ -501,10 +524,14 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setEnabled(on: Boolean, record: Boolean = true) {
-        val prev = _ui.value.activeSlot
-        val info = _ui.value.device?.info ?: return
-        operate(if (on) "Turning the EQ on…" else "Turning the EQ off…", retry = { setEnabled(on, record) }) { d, t ->
+    fun setEnabled(on: Boolean, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        operate(
+            if (on) "Turning the EQ on…" else "Turning the EQ off…",
+            retry = { setEnabled(on, record, onSuccess) },
+            onSuccess = onSuccess,
+        ) { d, t ->
+            val prev = _ui.value.activeSlot
+            val info = d.info
             val r = Engine.get(getApplication()).hwEnable(t, d.raw, on)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.slot)
             if (record) {
@@ -534,52 +561,60 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             DeviceAsk.Restore -> restore()
             is DeviceAsk.Reset -> {
                 val info = _ui.value.device?.info ?: return
-                doWrite("A flat EQ", flatEqDocument(), a.slot, slotName(info, a.slot))
+                doWrite("Reset to flat", flatEqDocument(), a.slot, slotName(info, a.slot))
             }
         }
     }
 
-    private fun restore(thenSlot: Int? = null, label: String = "Restoring the backup…", detail: String? = null) =
-        operate(label) { d, t ->
-            val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
-            val name = slotName(d.info, r.slot)
-            _ui.update {
-                it.copy(
-                    outcome = DeviceOutcome(
-                        title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
-                        verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
-                    ),
-                )
-            }
-            applyState(d, r.active ?: r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.active ?: r.slot)
+    private fun restore(
+        thenSlot: Int? = null,
+        label: String = "Restoring the backup…",
+        detail: String? = null,
+        onSuccess: (() -> Unit)? = null,
+    ) = operate(label, onSuccess = onSuccess) { d, t ->
+        val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
+        val name = slotName(d.info, r.slot)
+        _ui.update { u ->
+            if (u.selected != d.name || u.device?.info?.key != d.info.key) u
+            else u.copy(
+                outcome = DeviceOutcome(
+                    title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
+                    verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
+                ),
+            )
         }
+        applyState(d, r.active ?: r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.active ?: r.slot)
+    }
 
-    fun setDac(name: String, valueJson: String, record: Boolean = true) {
-        val old = _ui.value.dac[name]
+    fun setDac(name: String, valueJson: String, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
         val what = _ui.value.dacSpecs[name]?.label ?: name
-        operate("Changing $what…") { d, t ->
+        operate("Changing $what…", onSuccess = onSuccess) { d, t ->
+            val old = _ui.value.dac[name]
             val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
-            _ui.update { it.copy(dac = dac) }
+            _ui.update { u ->
+                if (u.selected != d.name || u.device?.info?.key != d.info.key) u else u.copy(dac = dac)
+            }
             if (record && old != null && old.toString() != valueJson) {
                 pushUndo(d, "set $what back", UndoAction.DacBack(name, old.toString()))
             }
         }
     }
 
-    /** Undoes the last device action on the selected device. Undoing is never itself recorded. */
+    /** Undoes the last device action on the selected device. Entry is popped only once the op succeeds. */
     fun undo() {
         val u = _ui.value
         val top = u.undoTop ?: return
         if (u.working) return
-        _ui.update { it.copy(undo = it.undo.without(top)) }
+        val pop: () -> Unit = { _ui.update { it.copy(undo = it.undo.without(top)) } }
         when (val a = top.action) {
             is UndoAction.GoBackTo -> {
                 val info = u.device?.info ?: return
-                if (a.slot == info.disabledSlot) setEnabled(false, record = false) else activate(a.slot, record = false)
+                if (a.slot == info.disabledSlot) setEnabled(false, record = false, onSuccess = pop)
+                else activate(a.slot, record = false, onSuccess = pop)
             }
-            is UndoAction.SetEnabled -> setEnabled(a.on, record = false)
-            is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false)
-            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.")
+            is UndoAction.SetEnabled -> setEnabled(a.on, record = false, onSuccess = pop)
+            is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false, onSuccess = pop)
+            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.", onSuccess = pop)
         }
     }
 
@@ -610,7 +645,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                     val probe = withContext(Dispatchers.IO) {
                         val t = UsbHidTransport(usb, usbDevice)
                         try {
-                            val descriptor = t.reportDescriptor()?.let { java.util.Base64.getEncoder().encodeToString(it) }.orEmpty()
+                            val descriptor = t.reportDescriptor()?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }.orEmpty()
                             Engine.get(getApplication()).hwProbe(t, info, descriptor)
                         } finally {
                             runCatching { t.close() }
@@ -687,7 +722,10 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 if (doc.bands.isEmpty() && doc.preamp == 0.0) throw Engine.EngineError("There is nothing to write: add a band first.")
                 PlanUi(label, engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw), target, name)
             }
-            _ui.update { it.copy(planning = null, plan = planUi ?: it.plan) }
+            _ui.update { cur ->
+                if (cur.selected != d.name || cur.device?.info?.key != d.info.key) cur.copy(planning = null)
+                else cur.copy(planning = null, plan = planUi ?: cur.plan)
+            }
         }
     }
 
@@ -701,16 +739,18 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun doWrite(label: String, doc: EqDocument, slot: Int, slotName: String) {
-        val prevActive = _ui.value.activeSlot
         operate("Writing to $slotName…") { d, t ->
+            val prevActive = _ui.value.activeSlot
             val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
             val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, slot, label)
-            _ui.update {
-                it.copy(
+            val displayLabel = if (label == "Reset to flat") "A flat EQ" else label
+            _ui.update { u ->
+                if (u.selected != d.name || u.device?.info?.key != d.info.key) u
+                else u.copy(
                     outcome = DeviceOutcome(
                         title = if (w.verified) "Written and verified" else "Written, but the read-back differs",
                         verified = w.verified, diffs = w.diffs, warnings = w.warnings,
-                        detail = "$label is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
+                        detail = "$displayLabel is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
                     ),
                 )
             }
@@ -757,8 +797,9 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             dac = dac, slots = resolvedSlots, disabledSlot = resolvedDisabled,
         )
         _ui.update { u ->
+            if (u.selected != d.name || u.device?.info?.key != d.info.key) return@update u
             val updatedDevices = u.devices.map { dev ->
-                if (dev.raw != d.raw || d.raw.isEmpty()) dev
+                if (dev.name != d.name || dev.info.key != d.info.key) dev
                 else {
                     val baseSlots = resolvedSlots.ifEmpty { runCatching { parseDeviceInfo(d.raw).slots }.getOrDefault(dev.info.slots) }
                     val filteredSlots = baseSlots.filter { it.id !in effectiveMissing }
@@ -767,20 +808,26 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val currentInfo = updatedDevices.firstOrNull { it.name == u.selected }?.info ?: d.info
-            val keepShown = u.shownSlot?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } }
+            val validShow = show?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } || s == currentInfo.disabledSlot }
+            val keepShown = u.shownSlot?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } || s == currentInfo.disabledSlot }
             u.copy(
                 devices = updatedDevices,
                 read = readDto, readAt = at, activeSlot = slot, dac = dac,
                 freqs = freqs.ifEmpty { u.freqs },
                 known = known?.slots?.associateBy { k -> k.slot } ?: u.known,
-                shownSlot = show ?: keepShown ?: slot ?: defaultTargetSlot(currentInfo, slot),
+                shownSlot = validShow ?: keepShown ?: slot ?: defaultTargetSlot(currentInfo, slot),
                 errorBanner = null, canRetryError = false,
             )
         }
     }
 
     /** Runs [block] on the selected, supported device using USB HID or a pooled Bluetooth transport. */
-    private fun operate(label: String, retry: (() -> Unit)? = null, block: (AttachedDevice, DeviceTransport) -> Unit) {
+    private fun operate(
+        label: String,
+        retry: (() -> Unit)? = null,
+        onSuccess: (() -> Unit)? = null,
+        block: (AttachedDevice, DeviceTransport) -> Unit,
+    ) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
@@ -791,6 +838,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                         withTransport(d) { t -> block(d, t) }
                     }
                     retryAction = null
+                    onSuccess?.invoke()
                 } catch (e: Exception) {
                     val msg = e.message ?: "Something went wrong."
                     retryAction = retry

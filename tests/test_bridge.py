@@ -1158,6 +1158,42 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertFalse(w["verified"])
         self.assertEqual(json.loads(self.bridge.eq_history_list()), [])
 
+    def test_ka15_unpersisted_alt_bank_direct_write_select_read_slot(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        present = {0, 1, 2, 3, 4, 5, 6, 160, 161, 162, 240}
+        # Fresh KA15 unit starting on factory slot 0 (no persisted alt bank yet!)
+        sim_w = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_w.saved[160] = HwEq((HwBand("PK", 400.0, 1.0, 1.0),), 0.0)
+        info_w = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-WRITE")
+        eq = json.dumps({"preamp": -1.0, "bands": [{"type": "PK", "fc": 250.0, "gain": 2.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(FakeJavaTransport(sim_w), info_w, eq, 160, "Direct"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(w["disabled_slot"], 240)
+        self.assertEqual([s["id"] for s in w["slots"] if s["writable"]], [160, 161, 162])
+
+        # Fresh KA15 unit starting on factory slot 0: hw_read_slot(161) and hw_select(162) work before hw_read
+        sim_r = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_r.saved[161] = HwEq((HwBand("PK", 800.0, 2.5, 1.0),), -1.0)
+        sim_r.saved[162] = HwEq((HwBand("PK", 1200.0, -1.5, 1.0),), 0.0)
+        info_r = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-READ")
+        rs = json.loads(self.bridge.hw_read_slot(FakeJavaTransport(sim_r), info_r, 161))
+        self.assertEqual(rs["slot_id"], 161)
+        self.assertIsNotNone(rs["slot_eq"])
+        self.assertEqual(rs["disabled_slot"], 240)
+
+        sim_s = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_s.saved[162] = HwEq((HwBand("PK", 1200.0, -1.5, 1.0),), 0.0)
+        info_s = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-SEL")
+        sel = json.loads(self.bridge.hw_select(FakeJavaTransport(sim_s), info_s, 162))
+        self.assertEqual(sel["slot"], 162)
+        self.assertEqual(sel["disabled_slot"], 240)
+
+        # hw_select refuses missing slot (e.g. 160 on a USERS_A unit) instead of returning stale slot
+        sim_a = self.Sim(active=7, present={0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
+        info_a = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-REFUSE-SEL")
+        with self.assertRaises(Exception):
+            self.bridge.hw_select(FakeJavaTransport(sim_a), info_a, 160)
+
 
 if __name__ == "__main__":
     unittest.main()

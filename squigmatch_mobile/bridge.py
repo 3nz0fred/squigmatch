@@ -1323,6 +1323,18 @@ def hw_read_all(transport, info_json) -> str:
     })
 
 
+def _alt_candidate_info(info):
+    from dataclasses import replace
+    alt = info.params.get("alt_user_slots") or ()
+    alt_off = info.params.get("alt_disabled_slot")
+    return replace(
+        info,
+        slots=tuple(s for s in info.slots if not s.writable) + tuple(alt),
+        disabled_slot=alt_off if alt_off is not None else info.disabled_slot,
+        params={**info.params, "alt_user_slots": ()},
+    )
+
+
 def hw_read_slot(transport, info_json, slot_id: int) -> str:
     """Lazily read a single slot via service.read_slot_eq and restore the playing slot.
     JSON is active-slot state plus "slot_id", "slot_eq" (or null if missing), "read", and "missing"."""
@@ -1332,8 +1344,23 @@ def hw_read_slot(transport, info_json, slot_id: int) -> str:
     alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
     if info.slot(slot_id) is None and slot_id not in alt_ids:
         raise ValueError(f"{info.model} has no slot {slot_id}.")
-    r = service.read_slot_eq(driver, info, slot_id)
-    resolved = r.get("info", info)
+    use_alt = info.slot(slot_id) is None and slot_id in alt_ids
+    work_info = _alt_candidate_info(info) if use_alt else info
+    if use_alt:
+        driver.info = work_info
+    try:
+        r = service.read_slot_eq(driver, work_info, slot_id)
+    except BaseException:
+        if use_alt:
+            driver.info = info
+        raise
+    if use_alt and slot_id in r["missing"]:
+        driver.info = info
+        resolved = info
+    elif use_alt:
+        resolved = service.resolve_info(driver, info, active=slot_id)
+    else:
+        resolved = r.get("info", info)
     missing = None
     if r["missing"]:
         missing = service.missing_slots(resolved) | set(r["missing"])
@@ -1455,16 +1482,18 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
         raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
     parsed_eq = _hw_eq_from_any(eq_json)
     if target is None:
-        alt_off = info.params.get("alt_disabled_slot")
-        cand_info = replace(info, slots=tuple(s for s in info.slots if not s.writable) + tuple(alt),
-                            disabled_slot=alt_off if alt_off is not None else info.disabled_slot,
-                            params={**info.params, "alt_user_slots": ()})
+        cand_info = _alt_candidate_info(info)
         cand_target = cand_info.slot(slot)
         if cand_target is None or not cand_target.writable:
             raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
         fitted, warnings = service.fit_for_device(parsed_eq, cand_info)
         with service.device_lock(info.key):
-            out = service.write_with_backup(driver, cand_info, fitted, slot)
+            driver.info = cand_info
+            try:
+                out = service.write_with_backup(driver, cand_info, fitted, slot)
+            except BaseException:
+                driver.info = info
+                raise
             info = service.resolve_info(driver, info, active=slot)
             target = info.slot(slot) or cand_target
             state = service.read_active_slot(driver, info)
@@ -1489,13 +1518,30 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
 def hw_select(transport, info_json, slot: int) -> str:
     """Make `slot` the active one and return post-op active-slot state (slot, eq, pregain, freqs, curve_db, dac, slots)."""
     from squigmatch.hwpeq import service
+    from squigmatch.hwpeq.model import DeviceUnsupported
     info, driver = _hw_driver(transport, info_json)
     slot = int(slot)
     alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
     if info.slot(slot) is None and slot not in alt_ids:
         raise ValueError(f"{info.model} has no slot {slot}.")
+    use_alt = info.slot(slot) is None and slot in alt_ids
+    cand_info = _alt_candidate_info(info) if use_alt else info
     with service.device_lock(info.key):
-        driver.select_slot(slot)
+        if use_alt:
+            driver.info = cand_info
+        try:
+            driver.select_slot(slot)
+            got = driver.read_slot()
+            if got is not None and got != slot:
+                if use_alt:
+                    driver.info = info
+                raise DeviceUnsupported(f"Slot {slot} isn't available on {info.model}.")
+        except BaseException:
+            if use_alt:
+                driver.info = info
+            raise
+        if use_alt:
+            info = service.resolve_info(driver, info, active=slot)
         r = service.read_active_slot(driver, info)
     resolved = r.get("info", info)
     service.remember_slots(resolved, r["eqs"], "read")

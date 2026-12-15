@@ -72,6 +72,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -138,7 +139,10 @@ fun DeviceScreen(
     var renaming by remember { mutableStateOf<Int?>(null) }
     var pendingEditor by remember { mutableStateOf<Pair<EqDocument, String>?>(null) }
     // "Show Bluetooth devices" asks for Android's Nearby devices permission (API 31+) only when it is first turned on.
-    val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.setBluetooth(it) }
+    val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) vm.say("SquigMatch needs the Nearby devices permission to list Bluetooth devices.")
+        vm.setBluetooth(granted)
+    }
     val clipboardHasText = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
         .primaryClipDescription?.hasMimeType("text/*") == true
     val sources = availableSources(editorHasBands, fitKinds, clipboardHasText)
@@ -1007,7 +1011,8 @@ private fun Chip(text: String, container: Color, content: Color) {
 
 @Composable
 private fun PresetsSection(presets: List<DeviceSlotDto>, info: DeviceInfoDto, ui: DeviceUi, vm: DeviceViewModel, paste: (Int?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    val presetSelected = presets.any { it.id == ui.activeSlot || it.id == ui.shownSlot }
+    var open by remember(presetSelected) { mutableStateOf(presetSelected) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassSurface(
             shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1029,21 +1034,23 @@ private fun DacCard(ui: DeviceUi, vm: DeviceViewModel) {
             Text("DAC settings", style = MaterialTheme.typography.titleMedium)
             Text("Stored in the device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             dacRows(ui.dac, ui.dacSpecs).forEach { row ->
-                var open by remember(row.name) { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Box {
-                        OutlinedButton(onClick = { open = true }, enabled = !ui.working && row.choices.size > 1) {
-                            Text(row.choices[row.selected].label)
-                        }
-                        DropdownMenu(
-                            containerColor = glassTint(MenuDefaults.containerColor),
-                            expanded = open, onDismissRequest = { open = false }) {
-                            row.choices.forEachIndexed { i, c ->
-                                DropdownMenuItem(
-                                    text = { Text(c.label) }, enabled = i != row.selected,
-                                    onClick = { open = false; vm.setDac(row.name, c.valueJson) },
-                                )
+                key(row.name) {
+                    var open by remember(row.name) { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Box {
+                            OutlinedButton(onClick = { open = true }, enabled = !ui.working && row.choices.size > 1) {
+                                Text(row.choices[row.selected].label)
+                            }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = open, onDismissRequest = { open = false }) {
+                                row.choices.forEachIndexed { i, c ->
+                                    DropdownMenuItem(
+                                        text = { Text(c.label) }, enabled = i != row.selected,
+                                        onClick = { open = false; vm.setDac(row.name, c.valueJson) },
+                                    )
+                                }
                             }
                         }
                     }

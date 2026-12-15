@@ -43,6 +43,7 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var commandChar: BluetoothGattCharacteristic? = null
     @Volatile private var open = false
+    private val gattLock = Any()
     /** The one operation the stack is working on; the callbacks complete it with Android's status. */
     @Volatile private var pending: CompletableFuture<Int>? = null
     @Volatile private var connected: CompletableFuture<Int>? = null
@@ -50,11 +51,13 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
 
     override val isOpen: Boolean get() = open && gatt != null
 
+    private fun isCurrentGatt(g: BluetoothGatt): Boolean = synchronized(gattLock) { g === gatt }
+
     private class GattStatusException(val status: Int, message: String) : IOException(message)
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> connected?.complete(status)
                 BluetoothProfile.STATE_DISCONNECTED -> {
@@ -68,34 +71,34 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         }
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             pending?.complete(status)
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             pending?.complete(status)
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             pending?.complete(status)
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             pending?.complete(status)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             if (ch.uuid == RESPONSE) inbox.offer(byteArrayOf(0) + value)
         }
 
         @Deprecated("Replaced by the overload with the value (API 33+); this one serves older Androids.")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
-            if (g !== gatt) return
+            if (!isCurrentGatt(g)) return
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ch.uuid == RESPONSE) {
                 inbox.offer(byteArrayOf(0) + (ch.value ?: return))
             }
@@ -137,11 +140,15 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     }
 
     private fun connectOnce() {
+        while (inbox.poll(0) != null) { /* clear any stale sentinels from a prior retry */ }
         val up = CompletableFuture<Int>()
         connected = up
-        val g = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
-            ?: throw IOException("Couldn't start a Bluetooth LE connection.")
-        gatt = g
+        val g = synchronized(gattLock) {
+            val started = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+                ?: throw IOException("Couldn't start a Bluetooth LE connection.")
+            gatt = started
+            started
+        }
         val status = wait(up, CONNECT_TIMEOUT_MS, "connecting")
         if (status != BluetoothGatt.GATT_SUCCESS) {
             throw GattStatusException(status, gattStatusText(status) ?: "Couldn't connect over Bluetooth LE (status $status).")
@@ -207,14 +214,29 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
     }
 
     override fun read(timeoutMs: Int): ByteArray? {
-        if (!open) {
+        if (timeoutMs <= 0) {
             while (true) {
                 val item = inbox.poll(0) ?: return null
                 if (item.isNotEmpty()) return item
             }
         }
-        val item = inbox.poll(timeoutMs) ?: return null
-        return item.takeIf { it.isNotEmpty() }
+        val deadline = System.nanoTime() + timeoutMs.toLong() * 1_000_000L
+        while (true) {
+            val remainingMs = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L).toInt()
+            val item = inbox.poll(if (open) remainingMs else 0)
+            if (item == null) {
+                if (!open) throw IOException("The Bluetooth link closed.")
+                return null
+            }
+            if (item.isNotEmpty()) return item
+            if (!open) {
+                while (true) {
+                    val trailing = inbox.poll(0) ?: throw IOException("The Bluetooth link closed.")
+                    if (trailing.isNotEmpty()) return trailing
+                }
+            }
+            if (remainingMs <= 0) return null
+        }
     }
 
     override fun close() {
@@ -292,7 +314,7 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
             try { down.get(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS) } catch (_: Exception) { }
         } catch (_: Exception) {
         } finally {
-            gatt = null
+            synchronized(gattLock) { gatt = null }
             runCatching { g.close() }
         }
     }
