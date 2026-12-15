@@ -4,38 +4,93 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones</title>
-  <meta name="description" content="Free, open-source parametric EQ fitting app for Windows, Android, and CLI. Make one IEM or headphone sound like another using squig.link databases, Equalizer APO, Wavelet, Poweramp, and USB DAC PEQ.">
+  <meta name="description" content="Free, open-source parametric EQ fitting app for Windows, Android, and CLI. Make one IEM or headphone sound like another using squig.link databases, Compare, Glass themes, Equalizer APO, Wavelet, Poweramp, and USB/Bluetooth DAC PEQ.">
   <link rel="canonical" href="https://3nz0fred.github.io/squigmatch/">
+  <link rel="icon" type="image/png" href="favicon.png">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SquigMatch">
   <meta property="og:title" content="SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones">
-  <meta property="og:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting for Windows, Android, and CLI using squig.link data, Equalizer APO, Wavelet, Poweramp, and USB DACs.">
+  <meta property="og:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting, Compare graph, Glass themes, and USB/Bluetooth DAC PEQ for Windows, Android, and CLI.">
   <meta property="og:url" content="https://3nz0fred.github.io/squigmatch/">
-  <meta property="og:image" content="https://3nz0fred.github.io/squigmatch/screenshots/desktop.png">
+  <meta property="og:image" content="https://3nz0fred.github.io/squigmatch/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SquigMatch v9.1.0 desktop app preview showing frequency response matching, EQ curve, and feature summary">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones">
-  <meta name="twitter:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting for Windows, Android, and CLI using squig.link data.">
-  <meta name="twitter:image" content="https://3nz0fred.github.io/squigmatch/screenshots/desktop.png">
+  <meta name="twitter:description" content="Make one IEM or headphone sound like another. Cross-platform parametric EQ fitting, Compare graph, Glass themes, and USB/Bluetooth DAC PEQ.">
+  <meta name="twitter:image" content="https://3nz0fred.github.io/squigmatch/og-card.png">
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "SquigMatch",
+    "softwareVersion": "9.1.0",
+    "dateModified": "2026-12-15",
     "description": "Free, open-source parametric EQ fitting app for Windows, Android, and CLI that matches one IEM or headphone frequency response to another using squig.link databases or local measurement files.",
     "url": "https://3nz0fred.github.io/squigmatch/",
     "downloadUrl": "https://github.com/3nz0fred/squigmatch/releases/latest",
     "operatingSystem": "Windows, Android, Cross-platform (Python 3.10+)",
     "applicationCategory": "MultimediaApplication",
     "license": "https://github.com/3nz0fred/squigmatch/blob/main/LICENSE",
+    "image": "https://3nz0fred.github.io/squigmatch/og-card.png",
     "screenshot": "https://3nz0fred.github.io/squigmatch/screenshots/desktop.png",
+    "featureList": [
+      "Search 23,000+ IEMs and 3,000+ headphones across squig.link databases",
+      "1-100 band L-BFGS-B parametric EQ optimizer with shelf and taste controls",
+      "Compare tab with References, Tilt adjustments, and 711/5128 rig converter",
+      "USB and Bluetooth DAC Device EQ with Quick-Load presets and automatic backups",
+      "Live Flat and Glass theme gallery on Windows and Android",
+      "Equalizer APO, Wavelet, Poweramp, and AutoEQ/OPRA export"
+    ],
     "offers": {
       "@type": "Offer",
       "price": "0",
       "priceCurrency": "USD"
     }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How does SquigMatch compare to Squiglink AutoEQ?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Squiglink is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases in one place, stacks measurements across reviewers, fits 1-100 parametric bands with taste preferences and device limits, includes Compare on Windows and Android, loudness-matched A/B listening, and writes directly to Equalizer APO or supported USB and Bluetooth DACs."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does SquigMatch compare to Jaakkopasanen's AutoEq?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "AutoEq provides a huge library of pre-computed headphone EQs and a Python/web pipeline focused on target compensation. SquigMatch runs a native desktop and Android GUI (plus CLI) built around matching any IEM or headphone directly to another model or target from squig.link, alongside a Compare tab, interactive EQ editor, and hardware USB/Bluetooth DAC PEQ writing, plus Discover search across 21,000 AutoEQ and OPRA presets."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which EQ apps and USB or Bluetooth DACs are supported?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "SquigMatch pushes profiles directly to Equalizer APO on Windows and exports ParametricEQ files for Peace and Poweramp, GraphicEQ files for Wavelet, AutoEQ profiles, and device tables. For hardware EQ over USB and Bluetooth, Device EQ supports FiiO, WalkPlay, and KT Micro chip families including verified FiiO KA15, FiiO BTR17, SnowSky Retro Nano, TRN Black Pearl v1/v2, Tanchjim Bunny G DSP, and Moondrop CHU II DSP."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is SquigMatch free and private?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads public squig.link indexes and measurements, the signed device catalogue, and app updates when requested."
+        }
+      }
+    ]
   }
   </script>
 
@@ -293,16 +348,20 @@
           <p>Fit to Harman, Diffuse/Free Field, ISO, KEMAR/5128 DF, Etymotic, IEF Neutral, JM-1, or reviewer targets collected from squig.link.</p>
         </article>
         <article class="card">
-          <h3>Compare graph</h3>
-          <p>Overlay curves from any reviewer, targets, and local files. Level-match by loudness, frequency, or phon, set a baseline, smooth, and send any curve to Match.</p>
+          <h3>Compare &amp; Tilt (Windows &amp; Android)</h3>
+          <p>Overlay up to 10 curves from any reviewer, dashed References with squig.link Tilt adjustments, and local files. Level-match, set a baseline, smooth, and send to Match.</p>
         </article>
         <article class="card">
           <h3>EQ editor &amp; 21,000 presets</h3>
-          <p>Drag filter points on the graph or adjust knobs and faders, with clipping protection, a personal preset library, and Discover search across AutoEQ and OPRA.</p>
+          <p>Drag filter points on the graph or adjust knobs and faders, with 12-point Add/Remove band, clipping protection, preset library, and AutoEQ/OPRA Discover search.</p>
         </article>
         <article class="card">
-          <h3>USB DAC Device EQ</h3>
-          <p>Read, preview, back up, and write PEQ slots stored inside FiiO, WalkPlay, and KT Micro USB DACs and dongles on both Windows and Android.</p>
+          <h3>USB &amp; Bluetooth Device EQ</h3>
+          <p>Read, Quick-Load, back up, and write hardware PEQ slots on FiiO, WalkPlay, and KT Micro USB DACs plus paired Retro Nano &amp; BTR17 Bluetooth on Windows and Android.</p>
+        </article>
+        <article class="card">
+          <h3>Glass &amp; Flat live themes</h3>
+          <p>Switch instantly between Flat and frosted Glass styles, Dark, Black, or Light modes, built-in presets, or custom seed-colour themes with no restart.</p>
         </article>
         <article class="card">
           <h3>Equalizer APO &amp; exports</h3>
@@ -319,12 +378,20 @@
       <h2>Screenshots</h2>
       <div class="gallery-desktop">
         <figure>
-          <img src="screenshots/eq-editor.png" alt="SquigMatch EQ editor with coloured band points on the graph and per-band controls" loading="lazy">
-          <figcaption>Manual EQ editor with interactive graph points and knobs</figcaption>
+          <img src="screenshots/compare.png" alt="SquigMatch Compare tab overlaying IEM curves with squig.link tilt controls" loading="lazy">
+          <figcaption>Compare tab with level matching, references, and Tilt panel</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/device-eq.png" alt="SquigMatch Device EQ tab showing PEQ slots stored inside a USB DAC" loading="lazy">
-          <figcaption>Device EQ reading and writing hardware PEQ slots on a USB DAC</figcaption>
+          <img src="screenshots/eq-editor.png" alt="SquigMatch EQ editor with coloured band points on the graph and per-band controls" loading="lazy">
+          <figcaption>Manual EQ editor with interactive graph points and Sunrise knobs</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/device-eq.png" alt="SquigMatch Device EQ tab showing live USB DAC slot EQ and Quick-Load panel" loading="lazy">
+          <figcaption>Device EQ with live USB/Bluetooth DAC slot reading and Quick-Load</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/glass-style.png" alt="SquigMatch Appearance Glass style with frosted panels in Ocean Dark" loading="lazy">
+          <figcaption>Live Glass style with frosted panels and custom colour themes</figcaption>
         </figure>
       </div>
       <div class="gallery-mobile">
@@ -355,8 +422,8 @@
           <p>AutoEq provides a huge library of pre-computed headphone EQs and a Python/web pipeline focused on target compensation. SquigMatch runs a native desktop and Android GUI (plus CLI) built around matching any IEM or headphone directly to another model or target from squig.link, alongside a Compare tab, interactive EQ editor, and hardware USB DAC PEQ writing. SquigMatch also lets you search 21,000 published AutoEQ and OPRA presets in Discover.</p>
         </article>
         <article class="faq-item">
-          <h3>Which EQ apps and USB DACs are supported?</h3>
-          <p>SquigMatch pushes profiles directly to Equalizer APO on Windows (including per-device configs) and exports ParametricEQ files for Peace and Poweramp, GraphicEQ files for Wavelet, AutoEQ profiles, and device tables. For hardware PEQ over USB, Device EQ supports FiiO, WalkPlay, and KT Micro chip families (such as FiiO KA15, KA17, BTR17, Retro Nano, Moondrop Dawn Pro 2, Tanchjim, and Kiwi Ears models).</p>
+          <h3>Which EQ apps and USB or Bluetooth DACs are supported?</h3>
+          <p>SquigMatch pushes profiles directly to Equalizer APO on Windows (including per-device configs) and exports ParametricEQ files for Peace and Poweramp, GraphicEQ files for Wavelet, AutoEQ profiles, and device tables. For hardware PEQ over USB and Bluetooth, Device EQ supports FiiO, WalkPlay, and KT Micro chip families — including verified FiiO KA15, FiiO BTR17 (USB &amp; BT), SnowSky Retro Nano (USB &amp; BLE), TRN Black Pearl v1/v2, Tanchjim Bunny G DSP, and Moondrop CHU II DSP.</p>
         </article>
         <article class="faq-item">
           <h3>Is SquigMatch free and private?</h3>
