@@ -56,16 +56,61 @@ def _rank_key(c: UsbCandidate) -> tuple[int, int]:
     return (_rank(c), 0 if c.usage == 1 else (1 if c.usage > 0 else 2))
 
 
-def pick_interfaces(candidates, identify) -> list:
-    """One (candidate, info) per physical device, preferring the vendor-page interface when there are several.
-    All interfaces of one device share a key."""
-    best: dict = {}
+def _read_descriptor_reports(path: str):
+    """Best-effort parsed HID report descriptor for `path`, or None if unavailable."""
+    try:
+        import hid
+        from . import probe
+        dev = hid.device()
+        try:
+            dev.open_path(path if isinstance(path, bytes) else str(path).encode())
+            raw = dev.get_report_descriptor()
+        finally:
+            try:
+                dev.close()
+            except OSError:
+                pass
+        return probe.parse_report_descriptor(bytes(raw)) if raw else None
+    except Exception:  # noqa: BLE001 - fall back to usage-page ranking when descriptor cannot be read
+        return None
+
+
+def _descriptor_rank(c: UsbCandidate, info, descriptor_reports) -> tuple[int, int]:
+    """Rank HID collections by I/O capability and report_id match so Feature-only (BTR17 MQA) or Input-only
+    (media keys) collections never beat the bidirectional PEQ collection."""
+    if not descriptor_reports:
+        return (1, 1)
+    kinds = {r.get("kind") for r in descriptor_reports}
+    io_tier = 0 if ("input" in kinds and "output" in kinds) else 2
+    want_rid = info.params.get("report_id")
+    rid_tier = (
+        0 if want_rid is not None and any(r.get("kind") == "output" and r.get("id") == want_rid
+                                          for r in descriptor_reports)
+        else 1
+    )
+    return (io_tier, rid_tier)
+
+
+def pick_interfaces(candidates, identify, descriptor_fn=None) -> list:
+    """One (candidate, info) per physical device, preferring the vendor-page interface (and bidirectional
+    report-descriptor collections when `descriptor_fn` is provided) when there are several. All interfaces of
+    one device share a key."""
+    groups: dict = {}
     for c in candidates:
         info = identify(c)
-        cur = best.get(info.key)
-        if cur is None or _rank_key(c) < _rank_key(cur[0]):
-            best[info.key] = (c, info)
-    return list(best.values())
+        groups.setdefault(info.key, []).append((c, info))
+    out = []
+    for group in groups.values():
+        if descriptor_fn is not None and len(group) > 1 and any(i.supported for _c, i in group):
+            best = min(
+                group,
+                key=lambda item: (*_descriptor_rank(item[0], item[1], descriptor_fn(item[0].path)),
+                                  *_rank_key(item[0])),
+            )
+        else:
+            best = min(group, key=lambda item: _rank_key(item[0]))
+        out.append(best)
+    return out
 
 
 def list_desktop() -> list:
@@ -79,7 +124,7 @@ def list_desktop() -> list:
         found = [_candidate(d) for d in hid.enumerate()]
     except OSError:
         return []
-    return pick_interfaces(found, identify)
+    return pick_interfaces(found, identify, descriptor_fn=_read_descriptor_reports)
 
 
 def _model_key(text: str) -> str:

@@ -199,6 +199,7 @@ class Model:
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
     alt_users: tuple[tuple[int, str], ...] = ()  # alternate firmware user slot bank (e.g. KA15 USERS_B 160..162)
     alt_off: int | None = None                   # alternate firmware EQ-off slot id (e.g. KA15 newer fw: 240)
+    write_pacing_s: float = 0.0                  # pause between HID writes (BTR17 drops 0 ms back-to-back writes)
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
@@ -228,7 +229,7 @@ MODELS = (
           note="Works over USB when the Retro Nano is in a USB mode: bands read and write and read back exactly. "
                "It has no pre-gain over USB. Its 'EQ off' slot (11) isn't confirmed."),
     Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
-          note=_UNCONFIRMED),
+          verified=True, write_pacing_s=0.03),
     Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
     Model("FiiO K19", tokens=("K19",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,
           note=_UNCONFIRMED),
@@ -274,6 +275,7 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                               **({"alt_user_slots": tuple(Slot(i, n, True) for i, n in m.alt_users)}
                                  if m.alt_users else {}),
                               **({"alt_disabled_slot": m.alt_off} if m.alt_off is not None else {}),
+                              **({"write_pacing_s": m.write_pacing_s} if m.write_pacing_s > 0 else {}),
                               **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
                                                        "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
@@ -350,7 +352,8 @@ def from_catalogue(entry: dict) -> Model:
                  verified=c["verified"], note=note, pregain_step=step, preamp=preamp, preamp_offset=float(offset),
                  pregain=catalogue.get_bool(entry, "pregain", True),
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=post_wait, alt_users=alt_users, alt_off=alt_off)
+                 post_save_wait_s=post_wait, alt_users=alt_users, alt_off=alt_off,
+                 write_pacing_s=builtin.write_pacing_s if builtin is not None else 0.0)
 
 
 def from_spec(spec, entry: dict) -> Model:
@@ -395,12 +398,15 @@ def from_spec(spec, entry: dict) -> Model:
     note = spec.note or ("" if spec.verified else _UNCONFIRMED)
     post_wait = (_post_save_wait(entry) if "post_save_wait_s" in entry
                  else (builtin.post_save_wait_s if builtin is not None else WAIT_SAVE))
+    write_pace = (0.0 if (getattr(spec, "quirks", None) or {}).get("write_pacing_ms") is not None
+                  else (builtin.write_pacing_s if builtin is not None else 0.0))
     return Model(spec.name, pids=(spec.pid,), tokens=spec.tokens,
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7), bands=spec.bands, gain=spec.gain,
                  types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
                  switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=post_wait, spec=spec, alt_users=alt_users, alt_off=alt_off)
+                 post_save_wait_s=post_wait, spec=spec, alt_users=alt_users, alt_off=alt_off,
+                 write_pacing_s=write_pace)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:
@@ -534,7 +540,12 @@ class FiioDriver(Driver):
 
     def read_eq(self) -> HwEq:
         self._drain()
-        _slot, count = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"), (CMD_COUNT, b"", CMD_COUNT, "band count"))
+        if float(self.info.params.get("write_pacing_s", 0.0)) > 0:
+            self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"))
+            (count,) = self._ask((CMD_COUNT, b"", CMD_COUNT, "band count"))
+        else:
+            _slot, count = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"),
+                                     (CMD_COUNT, b"", CMD_COUNT, "band count"))
         count = min(self._need(count, 1, "band count")[0], self.info.profile.max_bands)
         bands = []
         for idx in range(count):
@@ -575,9 +586,12 @@ class FiioDriver(Driver):
         packets = [band_packet(i, enc(b)) for i, b in enumerate(bands)]  # encode everything before sending anything
         step = float(self.info.params.get("pregain_step", 0.1))
         pregain = math.floor(eq.pregain / step + 1e-9) * step   # down: the device drops the rest, toward 0 dB
+        pace = max(devspec.pacing_s(self.info), float(self.info.params.get("write_pacing_s", 0.0)))
         self._drain()
         if devspec.has_preamp(self.info) and devspec.preamp_writable(self.info):
             self._set(CMD_PREGAIN, encode_gain(pregain + devspec.preamp_offset(self.info)))
+            if pace:
+                self._sleep(pace)
         self._set(CMD_COUNT, bytes([len(bands)]))
         self._sleep(WAIT_BANDS)
         # Some models (the KA15) keep a fixed number of bands and ignore the count. Bands past the ones written
@@ -586,7 +600,6 @@ class FiioDriver(Driver):
         if kept is not None and len(bands) < kept <= self.info.profile.max_bands:
             packets += [band_packet(i, enc(flat_band(i))) for i in range(len(bands), kept)]
         self._slot_fresh = False
-        pace = devspec.pacing_s(self.info)
         for pkt in packets:
             self.transport.write(self._rid, pkt)
             if pace:
