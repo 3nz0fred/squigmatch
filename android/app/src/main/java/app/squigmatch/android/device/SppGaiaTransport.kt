@@ -137,14 +137,29 @@ class SppGaiaTransport(context: Context, address: String) : DeviceTransport {
     }
 
     override fun read(timeoutMs: Int): ByteArray? {
-        if (!open) {
+        if (timeoutMs <= 0) {
             while (true) {
                 val item = inbox.poll(0) ?: return null
                 if (item.isNotEmpty()) return item
             }
         }
-        val item = inbox.poll(timeoutMs) ?: return null
-        return item.takeIf { it.isNotEmpty() }
+        val deadline = System.nanoTime() + timeoutMs.toLong() * 1_000_000L
+        while (true) {
+            val remainingMs = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L).toInt()
+            val item = inbox.poll(if (open) remainingMs else 0)
+            if (item == null) {
+                if (!open) throw IOException("The Bluetooth link closed.")
+                return null
+            }
+            if (item.isNotEmpty()) return item
+            if (!open) {
+                while (true) {
+                    val trailing = inbox.poll(0) ?: throw IOException("The Bluetooth link closed.")
+                    if (trailing.isNotEmpty()) return trailing
+                }
+            }
+            if (remainingMs <= 0) return null
+        }
     }
 
     override fun close() {

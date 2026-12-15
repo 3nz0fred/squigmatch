@@ -74,7 +74,12 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) : DeviceTransport 
         try {
             while (open) {
                 val buffer = ByteBuffer.allocate(readSize)
-                if (!queue(req, buffer, readSize)) break
+                val queued = try {
+                    queue(req, buffer, readSize)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!queued) break
                 val done = try {
                     connection.requestWait()   // null once the connection is closed or failed
                 } catch (_: Exception) {

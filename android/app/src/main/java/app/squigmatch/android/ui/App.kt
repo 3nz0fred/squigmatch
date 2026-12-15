@@ -86,7 +86,7 @@ private fun iconOf(tab: Route): ImageVector = when (tab) {
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SquigMatchApp(vm: MainViewModel) {
+fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val fitKinds by vm.fitKinds.collectAsStateWithLifecycle()
@@ -109,11 +109,17 @@ fun SquigMatchApp(vm: MainViewModel) {
     val compareVm: CompareViewModel = viewModel()
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
 
-    // Launched by plugging a supported USB device in: open Device once.
+    // Launched by plugging a supported USB device in: open Device once (and on warm-plug via onNewIntent).
     val launchIntent = (LocalContext.current as? Activity)?.intent
     LaunchedEffect(Unit) {
         if (!usbIntentHandled && launchIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) nav = nav.selectTab(Route.Device)
         usbIntentHandled = true
+    }
+    LaunchedEffect(usbAttachedEvent) {
+        if (usbAttachedEvent > 0) {
+            nav = nav.selectTab(Route.Device)
+            deviceVm.refresh()
+        }
     }
 
     LaunchedEffect(state.error) {

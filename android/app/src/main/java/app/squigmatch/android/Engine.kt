@@ -172,7 +172,7 @@ class Engine private constructor(private val bridge: PyObject) {
 
     /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
-        call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
+        call("update_expected_sha256", android.util.Base64.encodeToString(sums, android.util.Base64.NO_WRAP), signature, apkName)
 
     // ---- local files, stacks and the library browser (bridge.py: load_local .. browse_brands)
 

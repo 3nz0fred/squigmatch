@@ -12,6 +12,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Parcelable
 import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +49,9 @@ interface DeviceTransport {
 
     companion object {
         private val pool = TransportPool(DEFAULT_BT_POOL_IDLE_MS)
+        private val teardownExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "bt-pool-teardown").apply { isDaemon = true }
+        }
         private val _usbPermissionDenials = MutableStateFlow<String?>(null)
 
         /** Most recent USB permission denial message not yet consumed by the UI. */
@@ -90,11 +94,21 @@ interface DeviceTransport {
             }
         }
 
+        /** Non-blocking discard on a background teardown thread (safe from Main thread / BroadcastReceiver). */
+        fun discardBluetoothAsync(address: String) {
+            teardownExecutor.execute { runCatching { discardBluetooth(address) } }
+        }
+
         /** Closes all currently pooled Bluetooth transports without permanently disabling future connections. */
         fun evictAllBluetooth() = pool.evictAll()
 
-        /** Alias for [evictAllBluetooth] to call from lifecycle cleanup (`onCleared`). */
-        fun closeAllPooled() = pool.evictAll()
+        /** Non-blocking eviction on a background teardown thread (safe from Main thread / BroadcastReceiver / onCleared). */
+        fun evictAllBluetoothAsync() {
+            teardownExecutor.execute { runCatching { pool.evictAll() } }
+        }
+
+        /** Alias for [evictAllBluetoothAsync] to call safely from lifecycle cleanup (`onCleared`) without blocking Main. */
+        fun closeAllPooled() = evictAllBluetoothAsync()
 
         /** Requests USB permission using a unique [PendingIntent] per [device] (`requestCode = device.deviceId`). */
         fun requestUsbPermission(context: Context, manager: UsbManager, device: UsbDevice, action: String) =
@@ -172,7 +186,7 @@ interface DeviceTransport {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                     if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
-                        evictAllBluetooth()
+                        evictAllBluetoothAsync()
                     }
                     if (state == BluetoothAdapter.STATE_ON || state == BluetoothAdapter.STATE_OFF) {
                         callback.onDevicesChanged()
@@ -183,7 +197,7 @@ interface DeviceTransport {
                     val bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
                     if (bond == BluetoothDevice.BOND_NONE) {
                         intent.parcelableExtraCompat(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                            ?.safeAddress()?.let(::discardBluetooth)
+                            ?.safeAddress()?.let(::discardBluetoothAsync)
                     }
                     if (bond == BluetoothDevice.BOND_BONDED || bond == BluetoothDevice.BOND_NONE) {
                         callback.onDevicesChanged()
@@ -192,7 +206,7 @@ interface DeviceTransport {
 
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     intent.parcelableExtraCompat(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                        ?.safeAddress()?.let(::discardBluetooth)
+                        ?.safeAddress()?.let(::discardBluetoothAsync)
                     callback.onDevicesChanged()
                 }
 
