@@ -198,6 +198,7 @@ class Model:
     post_save_wait_s: float = WAIT_SAVE  # pause after save_cmd (JA11 drops off USB for ~2 s after save)
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
     alt_users: tuple[tuple[int, str], ...] = ()  # alternate firmware user slot bank (e.g. KA15 USERS_B 160..162)
+    alt_off: int | None = None                   # alternate firmware EQ-off slot id (e.g. KA15 newer fw: 240)
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
@@ -205,7 +206,7 @@ _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. E
 # Order matters for name matching: first hit wins, so specific words come before generic ones.
 MODELS = (
     Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True, pregain_step=1.0,
-          alt_users=USERS_B[:3]),
+          alt_users=USERS_B[:3], alt_off=240),
     Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, users=_users((4, 8, 9)),
           factory=FACTORY_KA17, verified=True,
           note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
@@ -272,6 +273,7 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                               "preamp_offset": m.preamp_offset, "post_save_wait_s": m.post_save_wait_s,
                               **({"alt_user_slots": tuple(Slot(i, n, True) for i, n in m.alt_users)}
                                  if m.alt_users else {}),
+                              **({"alt_disabled_slot": m.alt_off} if m.alt_off is not None else {}),
                               **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
                                                        "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
@@ -331,8 +333,14 @@ def from_catalogue(entry: dict) -> Model:
     offset = entry.get("preamp_offset", 0.0)
     if not catalogue._is_num(offset) or not -30.0 <= offset <= 30.0:
         raise ValueError("'preamp_offset' must be a number from -30 to 30")
+    builtin = next((m for m in MODELS if c["pid"] in m.pids), None)
     alt_users = (_slot_list(entry.get("alt_users"), "alt_users", _USER_SETS, (), 16, 1)
-                 if entry.get("alt_users") is not None else ())
+                 if entry.get("alt_users") is not None
+                 else (builtin.alt_users if builtin is not None else ()))
+    alt_off = (catalogue.get_int(entry, "alt_off", 0, 255) if entry.get("alt_off") is not None
+               else (builtin.alt_off if builtin is not None and entry.get("alt_users") is None else None))
+    post_wait = (_post_save_wait(entry) if "post_save_wait_s" in entry
+                 else (builtin.post_save_wait_s if builtin is not None else WAIT_SAVE))
     return Model(c["name"], pids=(c["pid"],), tokens=c["tokens"],
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7),
                  bands=catalogue.get_int(entry, "bands", 1, 31, 10),
@@ -342,7 +350,7 @@ def from_catalogue(entry: dict) -> Model:
                  verified=c["verified"], note=note, pregain_step=step, preamp=preamp, preamp_offset=float(offset),
                  pregain=catalogue.get_bool(entry, "pregain", True),
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=_post_save_wait(entry), alt_users=alt_users)
+                 post_save_wait_s=post_wait, alt_users=alt_users, alt_off=alt_off)
 
 
 def from_spec(spec, entry: dict) -> Model:
@@ -353,12 +361,19 @@ def from_spec(spec, entry: dict) -> Model:
     if spec.slots > len(users):
         raise ValueError(f"'slots' is {spec.slots} but 'users' lists {len(users)}")
     users = users[:spec.slots]
+    builtin = next((m for m in MODELS if spec.pid in m.pids), None)
     alt_users = ()
+    alt_off = None
     if entry.get("alt_users") is not None:
         alt_users = _slot_list(entry.get("alt_users"), "alt_users", _USER_SETS, (), 16, 1)
         if spec.slots > len(alt_users):
             raise ValueError(f"'slots' is {spec.slots} but 'alt_users' lists {len(alt_users)}")
         alt_users = alt_users[:spec.slots]
+    elif builtin is not None and builtin.alt_users and len(builtin.alt_users) >= spec.slots:
+        alt_users = builtin.alt_users[:spec.slots]
+        alt_off = builtin.alt_off
+    if entry.get("alt_off") is not None:
+        alt_off = catalogue.get_int(entry, "alt_off", 0, 255)
     factory = _slot_list(entry.get("factory"), "factory", _FACTORY_SETS, FACTORY, 16, 0)
     ids = [i for i, _n in users + factory]
     if len(set(ids)) != len(ids):
@@ -373,15 +388,19 @@ def from_spec(spec, entry: dict) -> Model:
         factory_ids = {i for i, _n in factory}
         if any(i in factory_ids or (off is not None and i == off) for i in alt_ids):
             raise ValueError("alt_users slot ids must not collide with factory or off slots")
+        if alt_off is not None and (alt_off in alt_ids or alt_off in factory_ids):
+            raise ValueError("'alt_off' must not collide with alt_users or factory slots")
     save = catalogue.get_choice(entry, "save", tuple(_SAVE_CMDS), "v1")
     switch = CMD_SWITCH if catalogue.get_bool(entry, "switch", False) else None
     note = spec.note or ("" if spec.verified else _UNCONFIRMED)
+    post_wait = (_post_save_wait(entry) if "post_save_wait_s" in entry
+                 else (builtin.post_save_wait_s if builtin is not None else WAIT_SAVE))
     return Model(spec.name, pids=(spec.pid,), tokens=spec.tokens,
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7), bands=spec.bands, gain=spec.gain,
                  types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
                  switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=_post_save_wait(entry), spec=spec, alt_users=alt_users)
+                 post_save_wait_s=post_wait, spec=spec, alt_users=alt_users, alt_off=alt_off)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:

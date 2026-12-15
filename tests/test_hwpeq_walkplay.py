@@ -162,7 +162,7 @@ def test_write_sequence_and_pads():
     assert hexb(w[10]) == "01 03 02 00 FE"
     assert w[11] == walkplay.TEMP_WRITE_PAYLOAD and w[12] == walkplay.FLASH_PAYLOAD
     assert w[13] == enable_payload(True)
-    assert sleeps.count(walkplay.WAIT_WRITE) == 10 and walkplay.WAIT_BANDS in sleeps
+    assert sleeps.count(walkplay.WAIT_WRITE) == 11 and walkplay.WAIT_BANDS in sleeps
     assert all(rid == 0x4B for rid, _ in tr.writes)
 
 
