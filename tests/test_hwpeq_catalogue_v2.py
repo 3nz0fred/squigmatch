@@ -79,7 +79,7 @@ def hexb(b):
 def test_repo_file_validates_and_lists_every_dac():
     version, entries, skipped = catalogue.parse(REPO_V2.read_bytes(), check_app=False, schema=2)
     assert skipped == [] and version >= 1
-    assert len(entries) == 21
+    assert len(entries) == 23
     assert {e.family for e in entries} == {"walkplay", "fiio", "ktmicro", "moondrop", "moondrop_freedsp1"}
     assert sorted(e.spec.name for e in entries if e.planned) == ["Moondrop DUSK-SP", "Moondrop Dawn Pro 2",
                                                                   "Moondrop FreeDSP Mini"]
@@ -203,7 +203,7 @@ def test_v2_is_preferred_over_v1(cat_dir):
     install(cat_dir, doc1([V1_NEW], version=7), False)
     install(cat_dir, REPO_V2.read_bytes(), True)
     st, det = catalogue.status(), catalogue.details()
-    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, json.loads(REPO_V2.read_bytes())["version"], 21, None, None)
+    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, json.loads(REPO_V2.read_bytes())["version"], 23, None, None)
     assert not identify(cand(0x3302, 0x7777)).supported          # the v1-only entry isn't read
 
 
@@ -273,7 +273,7 @@ def test_refresh_downloads_v2_and_keeps_v1_current(cat_dir, monkeypatch):
     served = Served(v2=REPO_V2.read_bytes(), v1=doc1([V1_NEW], version=3))
     monkeypatch.setattr(catalogue, "_fetch", served)
     st = catalogue.refresh(True)
-    assert (catalogue.details()["schema"], st["devices"], st["error"]) == (2, 21, None)
+    assert (catalogue.details()["schema"], st["devices"], st["error"]) == (2, 23, None)
     assert served.calls[0] == catalogue.CATALOGUE_V2_URL
     assert (cat_dir / catalogue.FILE_NAME_V2).exists() and (cat_dir / catalogue.SIG_NAME_V2).exists()
     assert (cat_dir / catalogue.FILE_NAME).exists()
@@ -390,7 +390,7 @@ def test_planned_devices_are_unknown_without_the_catalogue():
 
 
 def test_catalogue_status_counts_planned_entries(repo):
-    assert catalogue.status()["devices"] == 21
+    assert catalogue.status()["devices"] == 23
 
 
 # ================================================================== quirk plumbing (pure functions)
@@ -469,7 +469,7 @@ def test_k13_peak_q_fill_bands_and_pacing(repo):
     assert all(p[i][7:9] == b"\x00\x00" for i in range(2, 10))                  # flat 0 dB fill
     count = [w for w in tr.writes if w[1][4] == fiio.CMD_COUNT and w[1][0] == 0xAA]
     assert count[0][1][6] == 10
-    assert sleeps.count(0.3) == 10                                              # 300 ms after each of the ten writes
+    assert sleeps.count(0.3) == 11                                              # 300 ms after each of the ten writes + save
     # pacing sits between the band writes, before the save
     order = [("w" if w[1][4] == fiio.CMD_BAND and w[1][0] == 0xAA else "o") for w in tr.writes]
     assert "".join(order).count("w") == 10
