@@ -127,6 +127,90 @@ Attribution to show in the app (both indexes are used under their licences): "On
 and OPRA (CC BY-SA 4.0)", with the links `https://github.com/jaakkopasanen/AutoEq` and
 `https://github.com/opra-project/OPRA`.
 
+## Compare (many curves on one graph)
+One comparison for the whole app (not per kind); the maths is `squigmatch/compare.py` (spec:
+`docs/plans/squig-compare.md`). Errors are raised with a message for people, like everywhere else. `cap` is the
+Android soft limit: pass `10` and the engine refuses a new curve beyond it (`ValueError`); leave it out (`None`) and
+there is no limit. An already-listed curve is never refused, and every call that returns the list takes `cap` only to
+echo it back as `cap` in the result.
+
+A curve (`curves[i]` of `cmp_get`) is `{"id", "kind": "measurement"|"target"|"local", "label", "colour": "#RRGGBB",
+"offset_db", "hidden", "pinned", "rig", "base_url", "model", "variant", "file", "name", "reviewer", "url",
+"loaded": bool, "channels": n files, "channels_available": true when a left and a right file exist}`. Colours are
+taken from a 10-colour palette (`palette` in `cmp_get`, first unused). `cmp_get` also returns `"norm":
+{"mode": "band"|"hz"|"phon", "hz": 500, "phon": 60}` (`band` = the 300-3000 Hz mean is 0 dB, the default; `hz` = 0 dB
+around that frequency; `phon` = squig.link's loudness match, levels land near the phon value), `"baseline_id"`,
+`"smoothing_oct"` (`0` or `1/24`, `1/12`, `1/6`, `1/3`; display only), `"channel"` (`"avg"` = linear-amplitude mean of
+left, right and seatings, `"L"`, `"R"`), `"count"`, `"cap"`, `"channels_available"` (any curve has both channels: enable
+the channel switch), `"smoothings"`, `"norm_hz_range"`, `"norm_phon_range"`, `"offset_range"`.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `cmp_get(cap=None)` | JSON state (above) | |
+| `cmp_add(kind, entry_key, variant=0, cap=None)` | JSON state | *blocking* (downloads; the 30-day cache applies). `entry_key` is JSON `{"id": n}` (a `search` / `browse` id) or `{"base_url", "model", "rig"}`. `variant` is an index into the entry's variants. Raises `ValueError` at the cap or for an unknown entry. |
+| `cmp_add_target(target_id, kind="iem", cap=None)` | JSON state | *blocking*. `target_id` is an id from `target_curves(kind)`, or the JSON reference a profile stores (`{"name", "reviewer", "rig", "base_url", "url"}`). Drawn dashed. |
+| `cmp_add_local(name, text, cap=None)` | JSON state | The text of a REW / squig `.txt` / `.csv` (as `load_local`). Raises `ValueError` if it isn't a frequency response. Local curves cannot be shared or restored from a saved set. |
+| `cmp_set(patch_json, cap=None)` | JSON state | Any subset of `{"norm": {"mode", "hz" 20-20000, "phon" 10-100}, "baseline_id": id or null, "smoothing_oct", "channel", "curves": {id: {"colour", "offset_db" (±60), "hidden", "pinned", "label"}}}`. Nothing changes if any part is invalid (`ValueError`). Variant changes are `cmp_remove` + `cmp_add`. |
+| `cmp_remove(curve_id, cap=None)` | JSON state | Removing the baseline curve clears the baseline. |
+| `cmp_clear(keep_pinned=True, cap=None)` | JSON state | |
+| `cmp_render(points=256, cap=None)` | JSON render result (below) | Fast (no network). With `cap`, only the first `cap` curves are drawn and `truncated` counts the rest. |
+| `cmp_share()` | JSON `{"code": "sm2:...", "squig_link": url or null}` | `code` always round-trips the whole comparison (curves with site, variant, colour, offset, pin, plus the settings) and needs no server. `squig_link` (`<site>/?share=Name_1,Name_2`, what a squig.link graph opens) is only given when every measurement is from one site; a file name that really contains `_` is ambiguous on squig sites. |
+| `cmp_import_share(text, mode="replace", cap=None)` | JSON `{"notes": [...], "state": cmp_get()}` | *blocking* (downloads every curve, six at a time). `text` is a `sm2:` code (`sm1:` codes still open) or a squig link with `?share=` (names are looked up in the loaded index, so load the index first; a link's targets are not resolved). `mode` `"replace"` or `"add"` (adds the curves only). Curves that fail to download stay listed (`loaded: false`, in `missing` when rendering) with a note. `ValueError` for text that is neither, or damaged. |
+| `cmp_csv()` | JSON `{"name", "text"}` | Header `frequency_hz,<label>...`, 479 rows at 1/48 octave from 20 Hz, visible curves only, as drawn (normalised, smoothed, offset, baseline applied). |
+| `cmp_sets_list()` | JSON list `[{"id", "name", "created", "updated", "curves"}]` | Newest first. Stored in `compare-sets.json`; a damaged file is moved to `.bak`. |
+| `cmp_sets_save(name)` | JSON row | The same name (any case) replaces that set. |
+| `cmp_sets_load(set_id, cap=None)` | JSON `{"notes", "state"}` | *blocking*. Replaces the comparison. |
+| `cmp_sets_delete(set_id)` | JSON list (as `cmp_sets_list`) | |
+| `cmp_to_match(curve_id, kind, side)` | JSON state of `kind` | Loads the curve on that side of Match like a normal load (a target curve only as `"target"`; a measurement found in the index keeps its variant list). The comparison is unchanged. |
+
+### References, tilt and the rig converter
+
+**References** are target curves (or a measurement added "as reference") kept in their own list, `references` in `cmp_get`
+(same row shape as `curves`; `ref_cap` is 4, `ref_palette` the four muted colours). They are drawn dashed, are normalised
+like every curve, are never the baseline unless `baseline_id` names one, are not touched by `cmp_clear`, do not count toward
+the `cap` of curves, and are saved in sets and share codes (`sm2:`; `sm1:` codes still open, without references or tilt).
+`cmp_remove(id)` also removes a reference. **Tilt** is squig.link's "Preference Adjustments" (graphtool.js `updateDF`
+L1506-1527): `tilt` in `cmp_get` is `{"tilt_db_oct", "bass_db", "treble_db", "ear_db"}` (all 0 by default; `tilt_ranges`
+gives each `[min, max]`: tilt ±4 dB/oct, bass and treble ±15 dB, ear ±10 dB). It is applied to references and to compared
+target curves only (the series carry `"tilt": "tilt −0.8, bass +6"` and their `label` gains " (tilt −0.8)").
+
+| Function | Returns | Notes |
+|---|---|---|
+| `cmp_ref_add_target(target_id, kind="iem", cap=None)` | JSON state | *blocking*. `target_id` as in `cmp_add_target`. `ValueError` for a rig-conversion or Δ curve ("…not a target…Load converter") and past 4 references ("Up to 4 references"). |
+| `cmp_ref_add(kind, entry_key, variant=0, cap=None)` | JSON state | *blocking*. A measurement explicitly added as a reference (keys as `cmp_add`). |
+| `cmp_ref_remove(ref_id, cap=None)` | JSON state | |
+| `cmp_ref_set(patch_json, cap=None)` | JSON state | `{"references": {id: {"colour", "offset_db", "hidden", "label"}}, "tilt": {"tilt_db_oct", "bass_db", "treble_db", "ear_db"}, "baseline_id": ...}`, any subset; `"tilt": {"reset": true}` zeroes the tilt. (`cmp_set` accepts the same keys.) Nothing changes on a `ValueError`. |
+
+**Rig converter** (711 ↔ 5128; `squigmatch/rigs.py`). A *target curve* never raises a warning or blocks anything over its
+rig: it is converted when a converter is installed and both rigs are 711 / 5128, otherwise it is drawn as it is and
+`render["notes"]` / `series[i]["note"]` hold one line ("JM-1 DF is a 5128 target; shown as-is on 711 measurements."). Only
+IEM measurement against IEM measurement keeps `rig_warning` (which says "no compensation curve is installed": offer
+*Load converter…*). A converted series has `"converted": "5128→711"` (show a badge "converted 5128→711"); Match's state has
+`curves.converted` (`"converted 5128→711"` or `""`). `cmp_get().converter` is the next call's result.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `rig_converter()` | JSON `{"installed", "source", "points", "acknowledged", "ack_text"}` | `ack_text` is the plain-words note to show first. |
+| `rig_converter_import(text, acknowledged=False)` | JSON as `rig_converter()` | `text` is a JSON file `{"source": "...", "freqs": [Hz, ...], "db": [5128 minus 711, ...]}` (8-5000 points, increasing, covering at least 100 Hz-10 kHz, within ±30 dB). `ValueError` with a message for a broken file, and with "...confirm before..." when `acknowledged` is not `true`: the app shows `ack_text` with "I understand, use it" / "Cancel" and calls again with `true`. Validate first by calling with `false`. |
+| `rig_converter_remove()` | JSON as `rig_converter()` | Deletes the converter and the remembered acknowledgement. |
+
+`cmp_render` result:
+```
+{"freqs": [20.0, ..., 20000.0],                  // `points` log-spaced values
+ "series": [{"id": "a1b2c3d4", "label": "Kiwi Ears Performer 8s — Rev", "colour": "#E4572E", "dashed": false,
+             "kind": "measurement", "db": [0.12, ...], "hidden": false, "pinned": false, "rig": "711",
+             "offset_db": 0.0, "channels_available": true,
+             "imbalance": {"flag": true, "worst_db": 3.0, "lo_hz": 301.0, "hi_hz": 2990.0, "score": 9.6} | null,
+             "reference": false, "tilt": "", "converted": "", "note": ""}],   // references have "reference": true
+ "y_range": [-15.0, 15.0], "y_center": 0.0,       // y_center is the phon value in phon mode (and 0 with a baseline)
+ "baseline_id": null,
+ "rig_warning": "",                                // text when the curves are from different rigs
+ "rig_target": "711", "notes": [], "missing": [], "truncated": 0}
+```
+`imbalance.flag` is CrinGraph's "!" (show it next to the label); `worst_db` is the mean left-right difference over the
+worst region (`lo_hz`..`hi_hz`). Curves from different rigs are converted to the first (or the baseline's) rig only when a
+711/5128 compensation curve is installed; otherwise they are drawn as measured and `rig_warning` says so.
+
 ## Device EQ (hardware PEQ over USB)
 The EQ stored inside USB DACs and dongles (`squigmatch/hwpeq/`, spec `docs/device-peq.md`). Kotlin owns the USB
 connection: `device/UsbHidTransport.kt` (`UsbHidTransport(UsbManager, UsbDevice)`, needs USB permission) offers
@@ -141,6 +225,7 @@ after, and run one call at a time (all of these block on the device; errors are 
 | Function | Returns | Notes |
 |---|---|---|
 | `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
+| `hw_identify_bt(name, address)` | JSON device or `null` | One bonded Bluetooth device (`BluetoothDevice.name`, `.address`): `null` when it isn't a FiiO device, else the `hw_identify` JSON (vid and pid 0, family `gaia1` / `gaia3` / `unsupported`, `key` `bt:<address lowercase, no colons>`) plus `"bt"` (`"ble"` = Retro Nano, GAIA v1 over BLE GATT; `"spp"` = BTR17, GAIA v3 over classic RFCOMM; empty when there is no channel, e.g. BTR11 with `supported: false` and a `note`), `"address"` and `"needs_audio"` (the DSP only answers while audio plays: Kotlin streams silence for the whole operation). Pass the JSON back to every other `hw_*` call: infos with `bt`/`address` are re-identified through `squigmatch.hwpeq.bluetooth.identify_bluetooth(product, address)` instead of the USB registry. Needs no transport. |
 | `hw_catalogue_status()` | JSON `{"version", "source", "devices", "checked", "error", "skipped"}` | The signed device list that adds or overrides device definitions without an app release. `source` is `built-in` (version 0) or `downloaded`; `devices` is the number of valid entries; `checked` is the ISO-8601 time of the last completed download check or null; `error` is plain words or null; `skipped` lists why individual entries were ignored. Never raises. No transport. |
 | `hw_catalogue_refresh(force)` | same JSON as `hw_catalogue_status` | Downloads and verifies (Ed25519, same key as app updates) a newer list; without `force` at most once per 24 h. Blocks on the network (up to ~30 s), so call it off the main thread, e.g. at start when update checks are on and from a "Check for new devices" button with `force` true. Never raises: a failure is in `error`. The next `hw_identify` uses the new list; compare `version` before and after to know whether to re-identify. |
 | `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain", "freqs", "curve_db"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB; `curve_db` is the device curve (dB, no pre-gain) at `freqs` (~256 log-spaced points). Also remembers the EQ as what that slot holds (`source` "read"; see `hw_known`). |
@@ -157,6 +242,22 @@ after, and run one call at a time (all of these block on the device; errors are 
 | `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
 | `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |
 | `hw_probe(transport, info_json, descriptor_b64)` | JSON `{"text": str, "suggestion": object\|null}` | "Dump for support" for ANY plugged-in USB device, supported or not. `info_json` is what the other `hw_*` calls take (only `vid` and `pid` are required, so a device `hw_identify` called unsupported works); `descriptor_b64` is the HID report descriptor of the interface the `transport` is open on, base64, or `""` when unknown (the probes are then chosen by USB vendor id). Sends only whitelisted READ packets (WalkPlay band and pre-gain reads, FiiO GET band count / slot / pre-gain / band, KT Micro register reads), never a write, save or reset. Takes up to ~15 s: call it off the main thread. `text` is the human-readable dump to copy, share or save (USB ids and strings, parsed descriptor, every packet sent and received, the registry's verdict, the suggested entry); `suggestion` is a `devices/catalogue.json` entry draft (`family`, `vid`, `pid`, `name`, ..., `verified: false`, `note`) or `null` when nothing answered. Never raises for a silent device. |
+
+### Bluetooth transports
+Same three methods as `UsbHidTransport` (the `device/DeviceTransport.kt` interface; the report id is always 0), so every
+`hw_*` call that takes a `transport` works unchanged. Needs `BLUETOOTH_CONNECT` (runtime permission on Android 12+;
+only bonded devices are used, nothing is scanned). Open one per operation, close it after.
+
+- `BleGaiaTransport(Context, address)` (Retro Nano, GAIA v1): connects GATT over LE (retried), discovers service
+  `00001100-d102-11e1-9b23-00025b00a5a5`, settles ~1 s, enables notifications on `...1102...` before anything is sent.
+  `write` = one write-with-response of exactly the payload to `...1101...` (serialised); each notification is one
+  entry, `read` returns `[0] + value`. The LE side must be paired: an authentication failure says so in plain words.
+- `SppGaiaTransport(Context, address)` (BTR17, GAIA v3): RFCOMM socket to the SPP UUID (secure, then insecure, discovery
+  cancelled first). `write` sends the payload as it is (the driver builds the whole `FF 03 flags len ...` frame);
+  a reader thread cuts the stream into frames (`GaiaFrameSplitter`) and `read` returns `[0] + frame`.
+- `SilencePlayer(Context, address)`: 48 kHz stereo PCM16 zeros on an `AudioTrack` (media, music) pinned to the A2DP
+  output when known, no audio focus requested (the user's music is neither paused nor ducked). Started before the
+  connect, ~1.2 s lead-in, released after the operation. Used when `needs_audio` is true.
 
 ## Updates
 

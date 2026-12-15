@@ -13,21 +13,21 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
+from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
+    QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import __version__, apo_outputs, audio, dsp, elevate, eq_history, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
-from . import style
+from . import plot_style, glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, Switch, label, repolish
+from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, repolish, toolbar_frame
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
@@ -74,18 +74,15 @@ def _hz(f) -> str:
 
 def style_small_plot(p):
     """The look of the small charts (error by number of bands)."""
-    from PyQt6.QtGui import QFont
-    p.setBackground(style.CARD)
+    glass_paint.set_plot_background(p)
     p.setMenuEnabled(False)
     p.setMouseEnabled(x=False, y=False)
     p.hideButtons()
     p.showGrid(x=False, y=True, alpha=0.09)
-    font = QFont(style.FONT)
-    font.setPixelSize(10)
+    font = style.font("caption")
+    plot_style.style_axes(p)
     for name in ("left", "bottom"):
         ax = p.getAxis(name)
-        ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-        ax.setTextPen(pg.mkPen(style.TEXT_3))
         ax.setTickFont(font)
         ax.setStyle(tickLength=0, tickTextOffset=6)
     p.getAxis("left").setWidth(30)
@@ -106,7 +103,7 @@ def shield_icon(size=18) -> QIcon:
     path.cubicTo(QPointF(s * 0.30, s * 0.80), QPointF(s * 0.14, s * 0.62), QPointF(s * 0.14, s * 0.22))
     path.closeSubpath()
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#FFFFFF"))
+    p.setBrush(QColor(style.ON_ACCENT))      # ink on the primary button
     p.drawPath(path)
     half = QPainterPath()
     half.moveTo(QPointF(s * 0.5, s * 0.2))
@@ -220,7 +217,9 @@ def _push_dialog(parent, default_name: str, outputs, assignments):
         combo.addItem(text, key)
         i = combo.count() - 1
         if not connected:
-            combo.setItemData(i, QColor("#8a8a8a"), Qt.ItemDataRole.ForegroundRole)
+            dim = QColor(style.TEXT)
+            dim.setAlphaF(0.38)      # Material's disabled-text opacity
+            combo.setItemData(i, dim, Qt.ItemDataRole.ForegroundRole)
         if tip:
             combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
     lay.addWidget(combo)
@@ -354,6 +353,8 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
 
 
 class Workspace(QWidget):
+    fit_finished = pyqtSignal()
+
     def __init__(self, kind: str, audio_engine, device_list, lib: library.Library, is_current, parent=None):
         super().__init__(parent)
         self.kind = kind
@@ -393,6 +394,7 @@ class Workspace(QWidget):
         self._on_bands_changed(self.bands_spin.value())
         self.refresh_library_views()
         self._refresh()
+        style.on_look(self, self.restyle)
 
     # ------------------------------------------------------------------ lifecycle (called by MainWindow)
     def ensure_index(self):
@@ -499,10 +501,11 @@ class Workspace(QWidget):
         root.setContentsMargins(16, 4, 16, 10)
         root.setSpacing(12)
         root.addLayout(self._build_selection())
-        root.addLayout(self._build_toolbar())
+        root.addWidget(self._toolbar_frame())
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        split.setHandleWidth(style.GAP)   # the QSS handle width is ignored by Qt; without this the cards touch
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
@@ -544,30 +547,38 @@ class Workspace(QWidget):
         self.progress.setFixedWidth(220)
         status.addWidget(self.status_lbl, stretch=1)
         status.addWidget(self.progress)
-        root.addLayout(status)
+        root.addWidget(glass_strip(status))
+
+    def _side_title(self, side: str) -> str:
+        return (f"<span style='color:{style.SIDE_COLOUR[side]}'>●</span>&nbsp; {side.title()} "
+                f"<span style='color:{style.TEXT_3}; font-weight:400'>{self.noun}</span>")
+
+    @staticmethod
+    def _completer_qss() -> str:
+        return (f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
+                f"border-radius: {style.RADIUS['menu']}px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
+                f"border-radius: {style.RADIUS['chip']}px; }} QListView::item:selected {{ background: {style.SECONDARY_CONTAINER}; color: {style.ON_SECONDARY_CONTAINER}; }}")
 
     def _build_selection(self):
         row = QHBoxLayout()
         row.setSpacing(10)
         self.search, self.completer, self.variant_combo, self.rig_lbl = {}, {}, {}, {}
         self.fav_btn, self.mine_btn, self.quick, self.side_cards = {}, {}, {}, {}
+        self._side_titles, self._completer_popups = {}, []
         for side in SIDES:
-            colour = style.SIDE_COLOUR[side]
             card = Card()
-            card.title_lbl.setText(f"<span style='color:{colour}'>●</span>&nbsp; {side.title()} "
-                                   f"<span style='color:{style.TEXT_3}; font-weight:400'>{self.noun}</span>")
+            self._side_titles[side] = card.title_lbl
+            card.title_lbl.setText(self._side_title(side))
             card.body.addLayout(card.header)
             rig = label("", "pill")
             rig.setVisible(False)
             card.header.insertWidget(1, rig)
 
-            fav = QToolButton()
-            fav.setObjectName("star")
+            fav = self._tonal_tool()
             fav.setText("☆")
             fav.setToolTip(f"Add or remove this {self.noun} (and variant) in your Favourites")
             fav.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.FAVOURITES))
-            mine = QToolButton()
-            mine.setObjectName("mine")
+            mine = self._tonal_tool()
             mine.setText("+ Mine")
             mine.setToolTip(f"Add or remove this {self.noun} in My {self.noun_plural} (the ones you own)")
             mine.clicked.connect(lambda _=False, s=side: self._toggle_list(s, library.OWNED))
@@ -586,9 +597,8 @@ class Workspace(QWidget):
             comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
             comp.setFilterMode(Qt.MatchFlag.MatchContains)
             comp.setMaxVisibleItems(15)
-            comp.popup().setStyleSheet(f"QListView {{ background: {style.FILL}; border: 1px solid {style.SEPARATOR}; "
-                                       f"border-radius: 8px; padding: 4px; }} QListView::item {{ padding: 5px 8px; "
-                                       f"border-radius: 5px; }} QListView::item:selected {{ background: {style.ACCENT}; }}")
+            comp.popup().setStyleSheet(self._completer_qss())
+            self._completer_popups.append(comp.popup())
             edit.setCompleter(comp)
             comp.activated.connect(lambda text, s=side: self._choose(s, text))
             edit.returnPressed.connect(lambda s=side: self._choose(s, self.search[s].text()))
@@ -596,6 +606,7 @@ class Workspace(QWidget):
             combo.setMinimumWidth(150)
             combo.setToolTip("Tips, nozzles, filters or modes this reviewer measured")
             combo.setEnabled(False)
+            combo.hide()                                    # shown while it has items (_fill_variants)
             combo.currentIndexChanged.connect(lambda idx, s=side: self._on_variant_changed(s, idx))
             line = QHBoxLayout()
             line.setSpacing(8)
@@ -604,6 +615,8 @@ class Workspace(QWidget):
             card.add(line)
             if side == "target":
                 card.add(self._build_curve_picker())
+            else:
+                card.add(self._curve_row_gap())        # the row the target card holds here, so the rows below line up
 
             acts = QHBoxLayout()
             acts.setSpacing(6)
@@ -625,6 +638,33 @@ class Workspace(QWidget):
                 swap = _button("⇄", self._swap, "round", "Swap source and target")
                 row.addWidget(swap, alignment=Qt.AlignmentFlag.AlignVCenter)
         return row
+
+    @staticmethod
+    def _curve_row_gap():
+        """An empty row as tall as the Target curve row: it keeps the Source and Target cards' rows level. It is built from
+        the same widgets and never shown, so it follows whatever height the style gives them."""
+        gap = QWidget()
+        line = QHBoxLayout(gap)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(label("Target curve", "secondary"))
+        line.addWidget(QComboBox(), stretch=1)
+        policy = gap.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        gap.setSizePolicy(policy)
+        gap.hide()
+        return gap
+
+    def _tonal_tool(self) -> QToolButton:
+        """A ☆ / Mine button: a tonal pill as tall as the row's combo (the style marks it `on` when the item is in the list)."""
+        b = QToolButton()
+        b.setObjectName("tonalTool")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        h = control_height()
+        b.setMinimumHeight(h)
+        b.setMaximumHeight(h)
+        style.pill(b, h)
+        return b
 
     def _build_curve_picker(self):
         """The target card's second dropdown: tune to a standard target or a reviewer's own curve."""
@@ -657,6 +697,10 @@ class Workspace(QWidget):
         self._fill_curve_combo()
         return line
 
+    def _toolbar_frame(self) -> QFrame:
+        """The toolbar row as one bar: a card-coloured frame (the frosted strip in Glass) with every control at one height."""
+        return toolbar_frame(self._build_toolbar(), plain_first=True)
+
     def _build_toolbar(self):
         bar = QHBoxLayout()
         bar.setSpacing(8)
@@ -667,6 +711,14 @@ class Workspace(QWidget):
                               "Download squig.link's list of measurements again"))
         self.rig_warn = label("", "warning", wrap=True)
         bar.addWidget(self.rig_warn, stretch=1)
+        # Rig converter (ui/rig_converter.py): the badge shows when a conversion is applied, the button when one would help.
+        self.rig_badge_lbl = label("", "caption")
+        self.rig_badge_lbl.setVisible(False)
+        bar.addWidget(self.rig_badge_lbl)
+        self.converter_btn = _button("Load converter\u2026", self._load_converter, "plain",
+                                     "Load a 711\u21945128 conversion (a rough average, not a measurement)")
+        self.converter_btn.setVisible(False)
+        bar.addWidget(self.converter_btn)
         bar.addWidget(label("Level match", "secondary"))
         self.norm_combo = QComboBox()
         self.norm_combo.addItems(["Average 300 Hz – 3 kHz", "At a frequency"])
@@ -882,16 +934,40 @@ class Workspace(QWidget):
         self.hist_plot = pg.PlotWidget()
         style_small_plot(self.hist_plot)
         self.hist_plot.setFixedHeight(120)
-        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-size:11px'>Error by number of bands — "
-                                "where more bands stop helping</span>")
+        self._set_hist_title()
         self.hist_curve = self.hist_plot.plot([], [], pen=pg.mkPen(style.ACCENT, width=2), symbol="o", symbolSize=5,
                                               symbolBrush=style.ACCENT, symbolPen=None)
         self.hist_placebo = pg.InfiniteLine(pos=optimizer.PLACEBO_BANDS, angle=90,
-                                            pen=pg.mkPen(style.hexa(style.PURPLE, 0.7), width=1, style=Qt.PenStyle.DashLine),
-                                            label="placebo →", labelOpts={"color": style.PURPLE, "position": 0.85})
+                                            pen=pg.mkPen(style.hexa(style.TERTIARY, 0.7), width=1, style=Qt.PenStyle.DashLine),
+                                            label="placebo →", labelOpts={"color": style.TERTIARY, "position": 0.85})
         self.hist_plot.addItem(self.hist_placebo)
+        self.hist_placebo.label.textItem.setFont(style.font("caption"))
         card.add(self.hist_plot)
         return card
+
+    def _set_hist_title(self):
+        self.hist_plot.setTitle(f"<span style='color:{style.TEXT_3}; font-family:\"{style.FONT}\", \"Segoe UI\"; font-size:{style.TYPE['caption'][0]}px'>Error by number of bands — "
+                                "where more bands stop helping</span>")
+
+    def restyle(self) -> None:
+        """The look changed: titles, the search lists, the small chart and the colours chosen for the numbers on show."""
+        for side, lbl in self._side_titles.items():
+            lbl.setText(self._side_title(side))
+        for popup in self._completer_popups:
+            popup.setStyleSheet(self._completer_qss())
+        plot_style.style_axes(self.hist_plot)
+        self._set_hist_title()
+        self.hist_curve.setPen(pg.mkPen(style.ACCENT, width=2))
+        self.hist_curve.setSymbolBrush(style.ACCENT)
+        self.hist_placebo.setPen(pg.mkPen(style.hexa(style.TERTIARY, 0.7), width=1, style=Qt.PenStyle.DashLine))
+        self.hist_placebo.label.setColor(style.TERTIARY)
+        self._on_bands_changed(self.bands_spin.value())
+        self.push_btn.setIcon(shield_icon())       # a fresh icon: Qt keeps the pictures it derived from the old palette
+        c = self._last
+        if c:
+            self._update_metrics(c)
+            self._update_range_table(c)
+            self._update_filter_table()
 
     def _build_tabs(self):
         card = Card()
@@ -980,6 +1056,7 @@ class Workspace(QWidget):
                                 "active profile. Windows asks for admin permission if the folder is protected.")
         self.push_btn.setIcon(shield_icon())
         self.push_btn.setMinimumHeight(40)
+        style.pill(self.push_btn, 40)
         card.add(self.push_btn)
         g = QGridLayout()
         g.setSpacing(8)
@@ -1192,6 +1269,7 @@ class Workspace(QWidget):
                 combo.addItem(v["name"], v)
             combo.setCurrentIndex(index)
         combo.setEnabled(entry is not None and len(entry["variants"]) > 1)
+        combo.setVisible(combo.count() > 0)
         combo.blockSignals(False)
 
     def _on_variant_changed(self, side, idx):
@@ -1441,10 +1519,17 @@ class Workspace(QWidget):
         """(compensation curve to add to the target, warning text, fit allowed?)"""
         s, t = self.summaries["source"], self.summaries["target"]
         zero = np.zeros_like(FREQ_GRID)
+        self.rig_badge = ""
         if s is None or t is None:
             return zero, "", True
         if "mixed" in (s.rig, t.rig):
             return zero, "A stack mixes rigs — remove the odd one out.", False
+        if self.target_curve() is not None:
+            # A TARGET CURVE never blocks a fit over its rig (rigs.target_curve_state): converted when a converter
+            # is installed (711 / 5128), otherwise used as it is with a one-line note.
+            comp, note, self.rig_badge = rigs.target_curve_state(s.rig, t.rig, self.kind == squig.KIND_IEM,
+                                                                 self.comp_chk.isChecked())
+            return comp, note, True
         if rigs.rigs_compatible(s.rig, t.rig):
             if self.kind == squig.KIND_HEADPHONE and s.rig == squig.HEADPHONE_RIG:
                 rs = {m.reviewer for m in self.stacks["source"]}
@@ -1454,6 +1539,7 @@ class Workspace(QWidget):
                                   "the same reviewer for both, or from stacking several reviewers."), True
             return zero, "", True
         if self.kind == squig.KIND_IEM and self.comp_chk.isChecked() and rigs.compensation_available():
+            self.rig_badge = rigs.badge(t.rig, s.rig) if rigs.convertible(t.rig, s.rig) else ""
             return rigs.compensation_db(t.rig, s.rig), f"Source {s.rig} vs target {t.rig}: rig compensation applied (approximate).", True
         if self.kind == squig.KIND_IEM:
             why = "no compensation curve installed" if not rigs.compensation_available() else "compensation is off"
@@ -1461,6 +1547,10 @@ class Workspace(QWidget):
             why = "there is no correction between headphone rigs"
         return zero, (f"Source is {s.rig}, target is {t.rig} — these rigs differ by several dB in the treble and {why}. "
                       "Pick measurements from the same rig."), False
+
+    def _load_converter(self):
+        if rig_converter.load_converter(self):
+            self._refresh()
 
     def _layering(self):
         return self.layer_chk.isChecked()
@@ -1472,7 +1562,7 @@ class Workspace(QWidget):
         """Everything the plot, tables and exports need, computed in one place."""
         s, t = self.summaries["source"], self.summaries["target"]
         comp, warn, ok = self._rig_state()
-        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None}
+        out = {"warn": warn, "fit_ok": ok and s is not None and t is not None, "converted": self.rig_badge}
         contour = prefs.preference_contour_db(self.prefs)
         valid = np.ones_like(FREQ_GRID, dtype=bool)
         if s is not None:
@@ -1515,7 +1605,14 @@ class Workspace(QWidget):
         self._last = c
         self.rig_warn.setText(c["warn"])
         self.rig_warn.setObjectName("danger" if not c["fit_ok"] and c["warn"] else "warning")
+        self.rig_warn.setProperty("glassPill", bool(c["warn"]))      # Glass: a pill only while there is a message
         repolish(self.rig_warn)
+        # rig converter badge / button (see rig_converter.py): offered when IEM measurements on 711 and 5128 are blocked
+        self.rig_badge_lbl.setText(f"\u2022 {c['converted']}" if c.get("converted") else "")
+        self.rig_badge_lbl.setVisible(bool(c.get("converted")))
+        self.converter_btn.setVisible(bool(self.kind == squig.KIND_IEM and not c["fit_ok"] and c["warn"]
+                                           and not rigs.compensation_available()
+                                           and {self.summaries["source"].rig, self.summaries["target"].rig} == {"711", "5128"}))
         self.graph.set_data(c, self.summaries, self.min_spin.value(), self.max_spin.value())
 
         pre = dsp.preamp_for(c["filters"])  # one peak search per refresh, shared below
@@ -1543,7 +1640,7 @@ class Workspace(QWidget):
         self.stats["err"].label.setText(f"ERROR {_hz(self.min_spin.value())} HZ – {_hz(self.max_spin.value())} HZ".upper())
 
         def quality(v):
-            return style.GREEN if v < 1.0 else style.YELLOW if v < 2.0 else style.ORANGE
+            return style.ACCENT_TEXT if v < 1.0 else style.TERTIARY_TEXT if v < 2.0 else style.ERROR_TEXT
 
         have_eq = bool(c["filters"])
         self.stats["err"].set(f"{pre:.2f} → {post:.2f} dB" if have_eq else f"{pre:.2f} dB",
@@ -1583,7 +1680,7 @@ class Workspace(QWidget):
                     item.setForeground(QColor(style.TEXT_3))
                 if col == 5 and have:
                     e = float(np.sqrt(np.mean(c["err"][m] ** 2)))
-                    item.setForeground(QColor(style.GREEN if e < 1 else style.YELLOW if e < 2 else style.ORANGE)
+                    item.setForeground(QColor(style.ACCENT_TEXT if e < 1 else style.TERTIARY_TEXT if e < 2 else style.ERROR_TEXT)
                                        if c["filters"] else QColor(style.TEXT_2))
                 self.range_table.setItem(row, col, item)
 
@@ -1691,7 +1788,7 @@ class Workspace(QWidget):
         self.placebo_lbl.setText(line.format(n=n, noun=self.noun))
         self.placebo_lbl.setVisible(placebo)
         self.start_btn.setText("Fit EQ  ·  placebo strength" if placebo else "Fit EQ")
-        self.bands_spin.setStyleSheet(f"color: {style.PURPLE}; font-weight: 600;" if placebo else "")
+        self.bands_spin.setStyleSheet(f"color: {style.TERTIARY_TEXT}; font-weight: 600;" if placebo else "")
         self.bands_seg.set_current(BAND_PRESETS.index(n) if n in BAND_PRESETS else None)
 
     # ------------------------------------------------------------------ fitting
@@ -1765,6 +1862,25 @@ class Workspace(QWidget):
             msg += f" ({res.dropped_bands} inaudible band(s) under 0.1 dB dropped)"
         self.status_lbl.setText(msg)
         self._refresh()
+        filters = self.active_filters()
+        if filters:
+            try:
+                eq_history.record_eq(
+                    self.profile_name(),
+                    {
+                        "preamp": round(dsp.preamp_for(filters), 2),
+                        "bands": [
+                            {"type": f.type, "fc": float(f.fc), "gain": float(f.gain),
+                             "q": float(f.q), "enabled": True}
+                            for f in filters
+                        ],
+                    },
+                    source="match",
+                    kind=self.kind,
+                )
+            except OSError:
+                pass
+            self.fit_finished.emit()
 
     def _on_fit_failed(self, msg):
         self.start_btn.setEnabled(True)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit, QListWidget,
@@ -22,7 +22,7 @@ from ..presets import Preset
 from . import style
 from .eq_editor import EqGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, button, label, repolish
+from .widgets import Card, Segmented, StatTile, button, label, refresh_links, repolish
 
 ROLE_FIELDS = Qt.ItemDataRole.UserRole + 1   # (title, detail, badge, starred): read by the row delegate
 ROLE_TOKEN = Qt.ItemDataRole.UserRole + 2    # ("local", preset id) or ("online", result key)
@@ -78,13 +78,10 @@ class _RowDelegate(QStyledItemDelegate):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._title_font = QFont(style.FONT)
-        self._title_font.setPixelSize(13)
+        self._title_font = style.font("body")
         self._title_font.setWeight(QFont.Weight.DemiBold)
-        self._detail_font = QFont(style.FONT)
-        self._detail_font.setPixelSize(11)
-        self._badge_font = QFont(style.FONT)
-        self._badge_font.setPixelSize(10)
+        self._detail_font = style.font("caption")
+        self._badge_font = style.font("caption")
         self._badge_font.setWeight(QFont.Weight.DemiBold)
 
     def sizeHint(self, option, index):  # noqa: N802 - Qt API
@@ -97,24 +94,24 @@ class _RowDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if selected:
-            p.setPen(QPen(QColor(style.GREEN), 1.5))
+            p.setPen(QPen(QColor(style.ACCENT), 1.5))
             p.setBrush(QColor(style.FILL))
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(r, 10, 10)
+        p.drawRoundedRect(r, style.RADIUS["menu"], style.RADIUS["menu"])
 
         p.setFont(self._badge_font)
         badge_w = QFontMetrics(self._badge_font).horizontalAdvance(badge) + 16
         badge_rect = QRectF(r.right() - 12 - badge_w, r.center().y() - 10, badge_w, 20)
-        colour = QColor(style.TEXT_2 if badge == "Mine" else style.GREEN)
+        colour = QColor(style.TEXT_2 if badge == "Mine" else style.ACCENT_TEXT)
         p.setPen(QPen(colour, 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(badge_rect, 10, 10)
+        p.drawRoundedRect(badge_rect, badge_rect.height() / 2, badge_rect.height() / 2)
         p.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge)
         if starred:
             p.setFont(self._title_font)
-            p.setPen(QColor(style.YELLOW))
+            p.setPen(QColor(style.TERTIARY_TEXT))
             p.drawText(QRectF(badge_rect.left() - 22, r.top(), 18, r.height()), Qt.AlignmentFlag.AlignCenter, "★")
 
         text_w = r.width() - badge_w - 52
@@ -134,6 +131,8 @@ class PresetWindow(QDialog):
     """The Preset library. `editor` is the EqEditor: its presets.Library is the library, and Open in editor loads
     into it. `show_editor` raises the main window's EQ editor tab."""
 
+    presets_changed = pyqtSignal()
+
     def __init__(self, editor, show_editor, parent=None, send_to_dac=None):
         super().__init__(parent)
         self.editor = editor
@@ -151,6 +150,7 @@ class PresetWindow(QDialog):
         self._online_query = ""                   # the last query searched online ("" = none yet)
         self._fetched: dict[str, Preset] = {}     # online presets already downloaded, by result key
         self._shown: Preset | None = None         # the preset in the right pane
+        style.on_look(self, self.restyle)
         self._build()
         self._on_tab(MY)
 
@@ -161,11 +161,13 @@ class PresetWindow(QDialog):
         outer.setSpacing(10)
         outer.addLayout(self._build_header())
         self.tabs = QTabBar()
+        self.tabs.setDrawBase(False)    # Fusion draws a white base line under the tabs in dark themes
         for text in TAB_LABELS:
             self.tabs.addTab(text)
         outer.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        split.setHandleWidth(style.GAP)   # the QSS handle width is ignored by Qt
         split.addWidget(self._build_left())
         split.addWidget(self._build_right())
         split.setStretchFactor(0, 2)
@@ -175,6 +177,7 @@ class PresetWindow(QDialog):
         outer.addWidget(self.status_lbl)
         credits = label(ONLINE_CREDITS, "caption")
         credits.setOpenExternalLinks(True)
+        self.credits_lbl = credits
         outer.addWidget(credits)
         # connected last: adding tabs and filling the widgets above must not reach the handlers below
         self.tabs.currentChanged.connect(self._on_tab)
@@ -185,13 +188,16 @@ class PresetWindow(QDialog):
         col = QVBoxLayout()
         col.setSpacing(2)
         title = QLabel("Preset library")
-        title.setFont(self._display_font(20))
+        title.setObjectName("cardTitle")   # the title token (style.py QLabel#cardTitle)
         self.count_head = label("", "caption")
         col.addWidget(title)
         col.addWidget(self.count_head)
         row.addLayout(col, 1)
         self.import_btn = button("Import…", self.import_file, None, "Import an EQ text file or a SquigMatch library")
         self.export_btn_head = QToolButton()
+        self.export_btn_head.setObjectName("tonalTool")
+        self.export_btn_head.setMinimumHeight(29)
+        style.pill(self.export_btn_head, 29)
         self.export_btn_head.setText("Export  ▾")
         self.export_btn_head.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn_head.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -304,6 +310,9 @@ class PresetWindow(QDialog):
         self.fav_btn = button("☆ Favourite", self.toggle_favourite)
         self.copy_btn = button("Copy as APO", self.copy_apo)
         self.export_btn = QToolButton()
+        self.export_btn.setObjectName("tonalTool")
+        self.export_btn.setMinimumHeight(29)
+        style.pill(self.export_btn, 29)
         self.export_btn.setText("Export…  ▾")
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -336,13 +345,6 @@ class PresetWindow(QDialog):
         v.addWidget(self.detail, 1)
         return box
 
-    @staticmethod
-    def _display_font(pixels: int) -> QFont:
-        font = QFont(style.FONT_DISPLAY)
-        font.setPixelSize(pixels)
-        font.setWeight(QFont.Weight.DemiBold)
-        return font
-
     # ------------------------------------------------------------------ showing and the list
     def present(self) -> None:
         """Show the window (or raise it) with the library as it is now."""
@@ -356,6 +358,7 @@ class PresetWindow(QDialog):
         n = len(self.editor.presets.list("all"))
         self.count_head.setText(f"{n} in My Library · find more under Discover online")
         self._fill_list(keep)
+        self.presets_changed.emit()
 
     def _on_tab(self, index: int) -> None:
         online = index == ONLINE
@@ -438,7 +441,10 @@ class PresetWindow(QDialog):
         if value in self._fetched:
             self._show(self._fetched[value])
             return
-        result = self._online_by_key[value]
+        result = self._online_by_key.get(value)
+        if result is None:   # a result from the previous search, selected while the list is being refilled
+            self._show(None)
+            return
         self._show(None, f"Downloading {result['label']}…")
         self._run("detail", lambda _report, _stop: online_presets.fetch(result),
                   lambda preset: self._fetch_done(value, preset))
@@ -457,6 +463,13 @@ class PresetWindow(QDialog):
             self._fill_detail(preset)
         self._sync_buttons()
 
+    def restyle(self) -> None:
+        """The look changed: the numbers coloured by meaning (Fits) take the new theme's colours; the list and the
+        graph restyle on their own."""
+        refresh_links(self.credits_lbl)
+        if self._shown is not None:
+            self._fill_detail(self._shown)
+
     def _fill_detail(self, preset: Preset) -> None:
         eq = preset.manual_eq()
         self.name_lbl.setText(preset.name)
@@ -472,7 +485,7 @@ class PresetWindow(QDialog):
         self.tile_preamp.set(f"{stats['preamp']:.1f} dB")
         self.tile_filters.set(str(stats["filters"]))
         fits = stats["fits"]
-        self.tile_fits.set("Yes" if fits else "No", style.GREEN if fits else style.RED,
+        self.tile_fits.set("Yes" if fits else "No", style.ACCENT_TEXT if fits else style.ERROR_TEXT,
                            FIT_TIP if fits else f"This preset has {len(eq.bands)} bands. {FIT_TIP}")
         self.tile_source.set(stats["source_label"])
         self.online_note.setVisible(self._local_id() is None)

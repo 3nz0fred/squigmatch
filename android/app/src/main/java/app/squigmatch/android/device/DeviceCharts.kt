@@ -75,7 +75,8 @@ private fun DrawScope.drawRegions(
 
 private fun yLimit(lines: List<CurveLine>): Double {
     val peak = lines.maxOfOrNull { l -> l.db.maxOfOrNull { abs(it) } ?: 0.0 } ?: 0.0
-    return max(6.0, ceil(peak / 3.0) * 3.0)
+    val raw = max(6.0, ceil(peak / 3.0) * 3.0)
+    return if (raw > 12.0) ceil(peak / 6.0) * 6.0 else raw
 }
 
 /**

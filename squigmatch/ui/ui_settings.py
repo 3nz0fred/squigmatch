@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from .. import squig
-from . import style
+from . import style, themes
 
 GRAPH_KEYS = ("target", "source", "post", "eq", "error")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -57,7 +57,7 @@ def save_ui(data: dict) -> bool:
 def default_graph_colours() -> dict:
     """The colours from style.py, as lower-case '#rrggbb' (the form the settings file uses)."""
     return {k: c.lower() for k, c in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST),
-                                      ("eq", style.EQ), ("error", style.ERROR))}
+                                      ("eq", style.EQ), ("error", style.CURVE_ERROR))}
 
 
 def clean_graph_colours(raw) -> dict:
@@ -114,6 +114,150 @@ def set_setting(key: str, value) -> bool:
 def load_theme() -> str:
     theme = get_setting("theme", style.DEFAULT_THEME)
     return theme if theme in style.THEMES else style.DEFAULT_THEME
+
+
+def load_style() -> str:
+    """The material: "flat" (default; also for anything unknown, and for the "current" saved before it was renamed) or "glass"."""
+    return "glass" if get_setting("style", "flat") == "glass" else "flat"
+
+
+def save_style(name: str) -> bool:
+    """Save the material ("flat" or "glass"; "current" is the old name of "flat")."""
+    return name in ("flat", "current", "glass") and set_setting("style", "glass" if name == "glass" else "flat")
+
+
+# ---- colour themes: the choice is "theme_id" ("" = the standard colours, a preset's id, or "custom:<name>");
+# custom themes are saved in ui.json under "custom_themes" as {name: spec} (see themes.clean_spec)
+CUSTOM_PREFIX = "custom:"
+MAX_CUSTOM_THEMES = 50
+
+
+def load_custom_themes(problems: list | None = None) -> dict:
+    """The saved custom themes {name: spec}. Entries that cannot be read are skipped (their names are appended to
+    `problems`, if given), so a damaged file gives the themes that are fine, or none."""
+    raw = get_setting("custom_themes", {})
+    if not isinstance(raw, dict):
+        if problems is not None:
+            problems.append("custom themes")
+        return {}
+    out = {}
+    for name, item in raw.items():
+        spec = themes.clean_spec(dict(item, name=name) if isinstance(item, dict) else None)
+        if spec is None:
+            if problems is not None:
+                problems.append(str(name))
+            continue
+        out[spec["name"]] = {k: v for k, v in spec.items() if k not in ("name", "id")}
+        if len(out) >= MAX_CUSTOM_THEMES:
+            break
+    return out
+
+
+def save_custom_themes(custom: dict) -> bool:
+    return set_setting("custom_themes", custom)
+
+
+PREVIEW_ID = "preview:make-your-own"
+_preview: dict | None = None
+
+
+def set_preview_theme(spec: dict | None) -> None:
+    """Make Make your own's unsaved theme findable as PREVIEW_ID (so style.apply_look can show it live); None clears it."""
+    global _preview
+    _preview = dict(spec) if spec else None
+
+
+def find_theme(theme_id: str) -> dict | None:
+    """The spec (with 'name') of a preset id or "custom:<name>", or None."""
+    if theme_id == PREVIEW_ID:
+        return dict(_preview, name="Preview") if _preview else None
+    if theme_id.startswith(CUSTOM_PREFIX):
+        name = theme_id[len(CUSTOM_PREFIX):]
+        spec = load_custom_themes().get(name)
+        return dict(spec, name=name) if spec else None
+    return next((p for p in themes.load_presets() if p["id"] == theme_id), None)
+
+
+def store_custom_theme(name: str, spec: dict) -> str:
+    """Save `spec` as the custom theme `name` (replacing one of that name); every field is kept, "colourfulness" (the
+    level Make your own chose) included. Returns "" or a plain reason it was refused."""
+    custom = load_custom_themes()
+    if name not in custom and len(custom) >= MAX_CUSTOM_THEMES:
+        return "That is the most themes SquigMatch keeps. Delete one first."
+    custom[name] = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy")}
+    return "" if save_custom_themes(custom) else "The theme could not be saved (the disk refused the write)."
+
+
+def rename_custom_theme(old: str, new: str) -> str:
+    """Rename a custom theme (and the saved choice when it was the chosen one). Returns "" or a plain reason."""
+    custom = load_custom_themes()
+    if old not in custom:
+        return "That theme no longer exists."
+    if new != old and new in custom:
+        return f'A theme called "{new}" already exists. Pick another name.'
+    custom[new] = custom.pop(old)
+    if not save_custom_themes(custom):
+        return "The theme could not be saved (the disk refused the write)."
+    if get_setting("theme_id") == CUSTOM_PREFIX + old:
+        save_theme_id(CUSTOM_PREFIX + new)
+    return ""
+
+
+def delete_custom_theme(name: str) -> bool:
+    """Delete a custom theme; when it was the chosen one the choice goes back to the standard colours."""
+    custom = load_custom_themes()
+    custom.pop(name, None)
+    if not save_custom_themes(custom):
+        return False
+    if get_setting("theme_id") == CUSTOM_PREFIX + name:
+        save_theme_id("")
+    return True
+
+
+def unique_custom_name(base: str) -> str:
+    """`base`, or `base 2`, `base 3`... the first not used by a custom theme."""
+    names = load_custom_themes()
+    name, n = base[:40], 2
+    while name in names:
+        name = f"{base[:36]} {n}"
+        n += 1
+    return name
+
+
+def load_theme_id() -> str:
+    value = get_setting("theme_id", "")
+    return value if isinstance(value, str) and value and find_theme(value) else ""
+
+
+def save_theme_id(theme_id: str) -> bool:
+    return set_setting("theme_id", theme_id)
+
+
+def resolve_theme(family: str, colour_theme: str) -> str:
+    """The id style.set_theme takes for a mode (`family`: "dark", "black" or "light") and a colour theme id ("" is the
+    standard colours): registers a generated theme with `style` first. An id that is not found is the standard colours."""
+    spec = find_theme(colour_theme) if colour_theme else None
+    if spec is None or spec.get("legacy"):
+        return family
+    drawn = themes.resolve_family(spec, family)
+    theme_id = f"{colour_theme}@{drawn}"
+    style.register_theme(theme_id, drawn, themes.to_windows_palette(spec, drawn, style.PALETTES[drawn]),
+                         themes.colourfulness(spec))
+    return theme_id
+
+
+def active_theme() -> str:
+    """The theme to start with: registers the chosen colour theme (if any) with `style` and returns the name for
+    style.apply(). Without a colour theme (or with Default) this is the Dark / True black / Light choice. An
+    unreadable saved theme falls back to "default" so startup never lands on illegible text."""
+    family = load_theme()
+    theme_id = load_theme_id()
+    if theme_id:
+        spec = find_theme(theme_id)
+        if spec is not None and not spec.get("legacy") and not themes.readable(spec, load_style(), family):
+            save_theme_id("default")
+            theme_id = "default"
+    return resolve_theme(family, theme_id)
 
 
 def clean_defaults(raw) -> dict:

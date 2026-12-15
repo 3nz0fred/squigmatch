@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import library, squig
+from . import style
 
 SCOPE_ALL = "all"
 COLUMNS = ("★", "Mine", "Brand", "Model", "Variant", "Reviewer", "Rig")
@@ -70,7 +71,7 @@ class _Rows(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self._cell(index.row(), index.column())
         if role == Qt.ItemDataRole.ForegroundRole and index.column() in (0, 1):
-            return QColor("#fbbf24") if index.column() == 0 else QColor("#10b981")
+            return QColor(style.TERTIARY_TEXT) if index.column() == 0 else QColor(style.ACCENT_TEXT)
         if role == Qt.ItemDataRole.TextAlignmentRole and index.column() in (0, 1):
             return Qt.AlignmentFlag.AlignCenter
         return None
@@ -323,3 +324,7 @@ class LibraryWindow(QDialog):
             self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
                                        f"{'to' if now_in else 'from'} {title}.")
         self.ws.refresh_library_views()
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        style.dark_title_bar(self)

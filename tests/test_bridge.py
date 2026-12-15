@@ -49,6 +49,8 @@ class BridgeTests(unittest.TestCase):
         b = self.bridge
         b.load_index("iem")
         k = b._kind("iem")
+        b.cmp_clear(False)
+        k.curve_index = []
         for side in ("source", "target"):  # a clean slate for each test
             k.session.sides[side] = type(k.session.sides[side])()
         k.session.filters, k.session.result = [], None
@@ -206,6 +208,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(st["sides"]["source"]["variant"], 1)
         with self.assertRaisesRegex(ValueError, "no saved item"):
             self.bridge.load_saved("iem", "source", 9)
+        # Compare takes a saved item too, by the same negative id as load(): -(saved id + 1)
+        self.bridge.cmp_clear(False)
+        cs = json.loads(self.bridge.cmp_add("iem", json.dumps({"id": -2}), 1))
+        self.assertEqual(cs["count"], 1)
+        self.assertIn("Monarch", cs["curves"][0]["label"])
+        self.bridge.cmp_clear(False)
         st = json.loads(self.bridge.toggle_list("iem", "target", "favourites"))
         self.assertFalse(st["sides"]["target"]["favourite"])
         with self.assertRaises(ValueError):
@@ -410,6 +418,325 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((st["kind"], st["noun"], st["index_count"]), ("headphone", "headphone", 0))
         with self.assertRaises(ValueError):
             self.bridge.state("speaker")
+
+    # ---------------------------------------------------------------------------------------- Compare
+    def cmp_add(self, text, variant=0, cap=None):
+        return json.loads(self.bridge.cmp_add("iem", json.dumps({"id": self.hit(text)["id"]}), variant, cap))
+
+    def with_channels(self):
+        """download_measurement that also keeps a left and a right file (right 3 dB lower in the mids)."""
+        import numpy as np
+        from squigmatch.dsp import FREQ_GRID
+        T = self.T
+
+        def download(e, variant=None, use_cache=True):
+            m = T.fake_download(e, variant, use_cache)
+            right = m.spl - np.where((FREQ_GRID >= 300) & (FREQ_GRID <= 3000), 3.0, 0.0)
+            m.channels_db, m.channel_names = [m.spl.copy(), right], ["L", "R"]
+            return m
+        return mock.patch.object(self.bridge._ctx["squig"], "download_measurement", download)
+
+    def test_compare_add_render_set_remove(self):
+        b = self.bridge
+        self.assertEqual(json.loads(b.cmp_get())["count"], 0)
+        st = self.cmp_add("performer")
+        st = self.cmp_add("monarch", variant=1)
+        self.assertEqual(st["count"], 2)
+        rows = st["curves"]
+        self.assertEqual(rows[1]["variant"], "mode: rumble")
+        self.assertEqual(rows[0]["colour"], st["palette"][0])
+        self.assertNotEqual(rows[0]["colour"], rows[1]["colour"])
+        self.assertTrue(all(r["loaded"] for r in rows))
+        self.assertEqual(self.cmp_add("performer")["count"], 2)              # the same curve is not added twice
+        r = json.loads(b.cmp_render(64))
+        self.assertEqual((len(r["freqs"]), [len(s["db"]) for s in r["series"]]), (64, [64, 64]))
+        self.assertEqual({s["id"] for s in r["series"]}, {x["id"] for x in rows})
+        self.assertIsNone(r["series"][0]["imbalance"])
+        self.assertEqual((r["rig_warning"], r["missing"], r["truncated"]), ("", [], 0))
+        first, second = rows[0]["id"], rows[1]["id"]
+        st = json.loads(b.cmp_set(json.dumps({"baseline_id": first, "smoothing_oct": 1 / 6, "channel": "L",
+                                              "norm": {"mode": "hz", "hz": 1000},
+                                              "curves": {second: {"offset_db": 2, "hidden": True, "colour": "#102030"}}})))
+        self.assertEqual((st["baseline_id"], st["norm"]["mode"], st["channel"]), (first, "hz", "L"))
+        self.assertEqual(st["curves"][1]["colour"], "#102030")
+        r = json.loads(b.cmp_render(32))
+        self.assertTrue(all(abs(v) < 1e-9 for v in r["series"][0]["db"]))     # the baseline is the 0 dB line
+        self.assertTrue(r["series"][1]["hidden"])
+        with self.assertRaises(ValueError):
+            b.cmp_set(json.dumps({"channel": "mono"}))
+        with self.assertRaises(ValueError):
+            b.cmp_set(json.dumps({"baseline_id": "nope"}))
+        self.assertEqual(json.loads(b.cmp_remove(first))["baseline_id"], None)
+        self.assertEqual(json.loads(b.cmp_clear(False))["count"], 0)
+
+    def test_compare_cap_is_enforced_only_when_given(self):
+        b = self.bridge
+        self.cmp_add("performer", cap=2)
+        self.cmp_add("monarch", cap=2)
+        with self.assertRaisesRegex(ValueError, "up to 2 curves"):
+            self.cmp_add("hexa", cap=2)
+        self.assertEqual(self.cmp_add("hexa")["count"], 3)                    # no cap given: no limit
+        self.assertEqual(self.cmp_add("performer", cap=2)["count"], 3)         # already there: nothing to refuse
+        r = json.loads(b.cmp_render(16, 2))
+        self.assertEqual((len(r["series"]), r["truncated"]), (2, 1))
+        self.assertEqual(len(json.loads(b.cmp_render(16))["series"]), 3)
+        self.assertEqual(json.loads(b.cmp_get(10))["cap"], 10)
+
+    def test_compare_pinned_curves_survive_a_clear(self):
+        b = self.bridge
+        a = self.cmp_add("performer")["curves"][0]["id"]
+        self.cmp_add("monarch")
+        b.cmp_set(json.dumps({"curves": {a: {"pinned": True}}}))
+        st = json.loads(b.cmp_clear(True))
+        self.assertEqual([c["id"] for c in st["curves"]], [a])
+
+    def test_compare_channels_and_imbalance(self):
+        b = self.bridge
+        with self.with_channels():
+            st = self.cmp_add("performer")
+        self.assertTrue(st["channels_available"])
+        self.assertEqual(st["curves"][0]["channels"], 2)
+        s0 = json.loads(b.cmp_render(64))["series"][0]
+        self.assertTrue(s0["channels_available"])
+        self.assertTrue(s0["imbalance"]["flag"])                                # 3 dB over 300-3000 Hz
+        b.cmp_set(json.dumps({"channel": "L"}))
+        left = json.loads(b.cmp_render(64))["series"][0]["db"]
+        b.cmp_set(json.dumps({"channel": "R"}))
+        right = json.loads(b.cmp_render(64))["series"][0]["db"]
+        self.assertGreater(max(abs(x - y) for x, y in zip(left, right)), 0.5)
+
+    def test_compare_share_code_and_squig_link_round_trip(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        self.cmp_add("monarch", variant=1)
+        before = json.loads(b.cmp_get())
+        b.cmp_set(json.dumps({"curves": {before["curves"][0]["id"]: {"offset_db": 1.5, "pinned": True}},
+                              "norm": {"mode": "phon", "phon": 65}}))
+        before = json.loads(b.cmp_get())
+        share = json.loads(b.cmp_share())
+        self.assertTrue(share["code"].startswith("sm2:"))
+        self.assertEqual(share["squig_link"], "https://rev.test/?share=Kiwi_Ears_Performer_8s_Default,"
+                                              "ThieAudio_Monarch_MkIV_mode:_rumble")
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_import_share(share["code"]))
+        self.assertEqual(out["notes"], [])
+        after = out["state"]
+        strip = lambda st: [{k: v for k, v in c.items() if k != "label"} for c in st["curves"]]
+        self.assertEqual(strip(after), strip(before))
+        self.assertEqual((after["norm"], after["baseline_id"]), (before["norm"], before["baseline_id"]))
+        # a squig link finds the same curves through the loaded index (new ids, defaults for everything else)
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_import_share(share["squig_link"]))
+        self.assertEqual([c["model"] for c in out["state"]["curves"]], ["Kiwi Ears Performer 8s", "ThieAudio Monarch MkIV"])
+        self.assertEqual(out["state"]["curves"][1]["variant"], "mode: rumble")
+        # "add" keeps what is there; unknown names are reported, not fatal
+        out = json.loads(b.cmp_import_share(share["squig_link"] + ",Nothing_Like_This", mode="add"))
+        self.assertEqual(out["state"]["count"], 2)
+        self.assertEqual(len(out["notes"]), 1)
+        self.assertIn("Nothing Like This", out["notes"][0])
+        for bad in ("hello", "sm1:@@@", "https://rev.test/?share=Nothing"):
+            with self.assertRaises(ValueError):
+                b.cmp_import_share(bad)
+
+    def test_compare_no_squig_link_across_sites(self):
+        self.cmp_add("performer")
+        self.cmp_add("hexa")                                                   # another reviewer's site
+        share = json.loads(self.bridge.cmp_share())
+        self.assertIsNone(share["squig_link"])
+        self.assertTrue(share["code"].startswith("sm2:"))
+
+    def test_compare_cross_rig_warning(self):
+        self.cmp_add("performer")
+        self.cmp_add("z1r")
+        r = json.loads(self.bridge.cmp_render(32))
+        self.assertIn("5128", r["rig_warning"])
+        self.assertIn("711", r["rig_warning"])
+
+    def _ref_target(self, name="JM-1 DF", rig="5128"):
+        import numpy as np
+        from squigmatch import measurements, target_curves as tc
+        from squigmatch.dsp import FREQ_GRID
+        from tests.util import iem_like_curve
+        curve = {"name": name, "reviewer": "Rev", "rig": rig, "category": "standard",
+                 "base_url": "https://rev.test/data/", "url": "https://rev.test/data/x.txt"}
+        m = measurements.Measurement(spl=iem_like_curve(9), valid=np.ones(FREQ_GRID.size, bool), label=f"{name} - Rev",
+                                     model=name, reviewer="Rev", rig=rig, base_url=curve["base_url"], file="x.txt")
+        self.bridge._kind("iem").curve_index = [curve]
+        return mock.patch.object(tc, "download_curve", lambda c, use_cache=True: m)
+
+    def test_compare_references_tilt_and_clear(self):
+        b = self.bridge
+        for r in json.loads(b.cmp_get())["references"]:
+            b.cmp_ref_remove(r["id"])
+        self.cmp_add("performer")
+        with self._ref_target():
+            st = json.loads(b.cmp_ref_add_target(0, "iem"))
+        self.assertEqual((st["count"], len(st["references"]), st["ref_cap"]), (1, 1, 4))
+        ref = st["references"][0]
+        self.assertEqual(ref["kind"], "target")
+        self.assertTrue(ref["loaded"])
+        st = json.loads(b.cmp_ref_set(json.dumps({"tilt": {"tilt_db_oct": -0.8}, "references": {ref["id"]: {"hidden": False}}})))
+        self.assertEqual(st["tilt"]["tilt_db_oct"], -0.8)
+        self.assertEqual(st["tilt_ranges"]["tilt_db_oct"], [-4.0, 4.0])
+        r = json.loads(b.cmp_render(64))
+        series = {x["id"]: x for x in r["series"]}
+        self.assertTrue(series[ref["id"]]["reference"] and series[ref["id"]]["dashed"])
+        self.assertIn("tilt \u22120.8", series[ref["id"]]["label"])
+        self.assertEqual(r["rig_warning"], "")                                   # a 5128 target on a 711 IEM: just a note
+        self.assertEqual(len(r["notes"]), 1)
+        b.cmp_clear(False)
+        self.assertEqual(len(json.loads(b.cmp_get())["references"]), 1)          # Clear leaves references alone
+        with self.assertRaises(ValueError):
+            b.cmp_ref_set(json.dumps({"tilt": {"bass_db": 99}}))
+        code = json.loads(b.cmp_share())["code"]
+        self.assertTrue(code.startswith("sm2:"))
+        b.cmp_ref_set(json.dumps({"tilt": {"reset": True}}))
+        b.cmp_ref_remove(ref["id"])
+        self.assertEqual(json.loads(b.cmp_get())["references"], [])
+        with self.assertRaises(ValueError):
+            b.cmp_ref_remove("nope")
+
+    def test_compare_reference_refuses_a_conversion_curve(self):
+        with self._ref_target("711 to 5128", "711"):
+            with self.assertRaisesRegex(ValueError, "Load converter"):
+                self.bridge.cmp_ref_add_target(0, "iem")
+
+    def test_rig_converter_through_the_bridge(self):
+        b = self.bridge
+        b.rig_converter_remove()
+        self.assertFalse(json.loads(b.rig_converter())["installed"])
+        good = json.dumps({"source": "t", "freqs": [20, 50, 100, 200, 500, 1000, 5000, 10000, 20000], "db": [0, 0, 0, 0, 0, 1, 4, 5, 3]})
+        with self.assertRaisesRegex(ValueError, "confirm"):
+            b.rig_converter_import(good, False)
+        with self.assertRaises(ValueError):
+            b.rig_converter_import("[1]", True)
+        info = json.loads(b.rig_converter_import(good, True))
+        self.assertEqual((info["installed"], info["acknowledged"]), (True, True))
+        self.cmp_add("performer")
+        self.cmp_add("z1r")
+        r = json.loads(b.cmp_render(32))
+        self.assertIn("converted", r["rig_warning"])
+        self.assertTrue(any(x["converted"] for x in r["series"]))
+        self.assertFalse(json.loads(b.rig_converter_remove())["installed"])
+
+    def test_compare_csv(self):
+        self.cmp_add("performer")
+        self.cmp_add("monarch")
+        out = json.loads(self.bridge.cmp_csv())
+        lines = out["text"].splitlines()
+        self.assertTrue(out["name"].endswith(".csv"))
+        self.assertEqual(lines[0].split(",")[0], "frequency_hz")
+        self.assertEqual(len(lines), 480)
+
+    def test_compare_saved_sets(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        self.cmp_add("monarch")
+        b.cmp_set(json.dumps({"smoothing_oct": 1 / 12}))
+        row = json.loads(b.cmp_sets_save("Two IEMs"))
+        self.assertEqual((row["name"], row["curves"]), ("Two IEMs", 2))
+        self.assertEqual([r["name"] for r in json.loads(b.cmp_sets_list())], ["Two IEMs"])
+        b.cmp_clear(False)
+        out = json.loads(b.cmp_sets_load(row["id"]))
+        self.assertEqual((out["state"]["count"], out["state"]["smoothing_oct"], out["notes"]), (2, 1 / 12, []))
+        self.assertTrue(all(c["loaded"] for c in out["state"]["curves"]))
+        with self.assertRaises(ValueError):
+            b.cmp_sets_load("missing")
+        self.assertEqual(json.loads(b.cmp_sets_delete(row["id"])), [])
+
+    def test_compare_failed_download_is_kept_as_missing(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        code = json.loads(b.cmp_share())["code"]
+        b.cmp_clear(False)
+
+        def broken(e, variant=None, use_cache=True):
+            raise FileNotFoundError("gone")
+        with mock.patch.object(b._ctx["squig"], "download_measurement", broken):
+            out = json.loads(b.cmp_import_share(code))
+        self.assertEqual(len(out["notes"]), 1)
+        self.assertIn("gone", out["notes"][0])
+        self.assertFalse(out["state"]["curves"][0]["loaded"])
+        r = json.loads(b.cmp_render(16))
+        self.assertEqual((r["series"], len(r["missing"])), ([], 1))
+
+    def test_compare_local_file_and_target_curve(self):
+        import numpy as np
+        from squigmatch import measurements, target_curves as tc
+        from squigmatch.dsp import FREQ_GRID
+        from tests.util import fr_text, iem_like_curve
+        b, k = self.bridge, self.bridge._kind("iem")
+        st = json.loads(b.cmp_add_local("my file.txt", fr_text(FREQ_GRID, iem_like_curve(5))))
+        self.assertEqual((st["curves"][0]["kind"], st["curves"][0]["name"], st["curves"][0]["rig"]), ("local", "my file", "unknown"))
+        with self.assertRaises(ValueError):
+            b.cmp_add_local("bad.txt", "not a frequency response")
+        curve = {"name": "Harman IE 2019v2", "reviewer": "Rev", "rig": "711", "category": "standard",
+                 "base_url": "https://rev.test/data/", "url": "https://rev.test/data/Harman.txt"}
+        target = measurements.Measurement(spl=iem_like_curve(9), valid=np.ones(FREQ_GRID.size, bool), label="Harman target — Rev",
+                                          model=curve["name"], reviewer="Rev", rig="711", base_url=curve["base_url"], file="Harman.txt")
+        k.curve_index = [curve]
+        with mock.patch.object(tc, "download_curve", lambda c, use_cache=True: target):
+            st = json.loads(b.cmp_add_target(0, "iem"))
+            with self.assertRaises(ValueError):
+                b.cmp_add_target(5, "iem")
+            self.assertEqual(json.loads(b.cmp_add_target(json.dumps({"name": "Harman IE 2019v2", "reviewer": "Rev", "rig": "711",
+                                                                    "base_url": "https://rev.test/data/", "url": ""})))["count"], 2)
+        tgt = next(c for c in st["curves"] if c["kind"] == "target")
+        r = json.loads(b.cmp_render(32))
+        self.assertEqual([s["dashed"] for s in r["series"]], [False, True])
+        self.assertNotEqual(tgt["colour"], st["curves"][0]["colour"])
+        with self.assertRaisesRegex(ValueError, "only be the target"):
+            b.cmp_to_match(tgt["id"], "iem", "source")
+        out = json.loads(b.cmp_to_match(tgt["id"], "iem", "target"))
+        self.assertTrue(out["sides"]["target"]["loaded"])
+        self.assertIn("Harman", out["sides"]["target"]["describe"])
+        self.assertIsNotNone(out["settings"]["target_curve"])
+
+    def test_compare_to_match_fills_the_side_like_a_normal_load(self):
+        b = self.bridge
+        a = self.cmp_add("performer")["curves"][0]["id"]
+        m = self.cmp_add("monarch", variant=1)["curves"][1]["id"]
+        st = json.loads(b.cmp_to_match(a, "iem", "source"))
+        self.assertTrue(st["sides"]["source"]["loaded"])
+        self.assertEqual(st["sides"]["source"]["describe"], "Kiwi Ears Performer 8s by Rev (711)")
+        self.assertEqual(st["sides"]["source"]["variants"], ["Default"])
+        st = json.loads(b.cmp_to_match(m, "iem", "target"))
+        self.assertEqual(st["sides"]["target"]["variants"], ["mode: standard", "mode: rumble"])
+        self.assertEqual(st["sides"]["target"]["variant"], 1)
+        self.assertIn("rumble", st["sides"]["target"]["describe"])
+        self.assertEqual(json.loads(b.cmp_get())["count"], 2)                   # the comparison is untouched
+        with self.assertRaises(ValueError):
+            b.cmp_to_match("nope", "iem", "source")
+        with self.assertRaises(ValueError):
+            b.cmp_to_match(a, "iem", "middle")
+
+    def test_eq_history_bridge_and_fit_auto_record(self):
+        b = self.bridge
+        self.assertEqual(json.loads(b.eq_history_clear()), [])
+        self.assertEqual(json.loads(b.eq_history_list()), [])
+        self.load_pair(1)
+        b.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 2.0}}))
+        res = json.loads(b.fit("iem"))
+        self.assertTrue(res["ok"], res["message"])
+        entries = json.loads(b.eq_history_list())
+        self.assertEqual(len(entries), 1)
+        e0 = entries[0]
+        self.assertEqual(set(e0), {"id", "label", "kind", "source", "created", "band_count", "preamp", "eq"})
+        self.assertEqual((e0["source"], e0["kind"]), ("match", "iem"))
+        self.assertEqual(e0["band_count"], len(res["state"]["curves"]["filters"]))
+        self.assertAlmostEqual(e0["preamp"], e0["eq"]["preamp"])
+        # eq_history_record accepts lossless device shapes (LPQ + positive pregain)
+        hw_eq = {"pregain": 2.5, "bands": [
+            {"type": "LPQ", "fc": 9000.0, "gain": 0.0, "q": 0.707, "enabled": True},
+            {"type": "PK", "fc": 200.0, "gain": 3.0, "q": 1.2, "enabled": True},
+        ]}
+        rec = json.loads(b.eq_history_record("Custom Device EQ", json.dumps(hw_eq), "editor"))
+        self.assertEqual((rec["label"], rec["source"], rec["band_count"], rec["preamp"]),
+                         ("Custom Device EQ", "editor", 2, 2.5))
+        self.assertEqual(rec["eq"]["bands"][0]["type"], "LPQ")
+        self.assertEqual([e["label"] for e in json.loads(b.eq_history_list())], ["Custom Device EQ", e0["label"]])
+        self.assertEqual(json.loads(b.eq_history_clear()), [])
+        self.assertEqual(json.loads(b.eq_history_list()), [])
 
 
 class FakeJavaTransport:
@@ -667,9 +994,10 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertEqual(json.loads(self.bridge.hw_names(self.info)), {})
 
     def test_dac_labels_match_the_desktops(self):
+        from squigmatch.hwpeq import walkplay
         d = json.loads(self.bridge.hw_dac_labels())
         self.assertEqual(d["filter"]["label"], "DAC filter")
-        self.assertEqual([o["label"] for o in d["filter"]["options"]], [f"Filter {i}" for i in range(1, 6)])
+        self.assertEqual([o["label"] for o in d["filter"]["options"]], list(walkplay.DAC_FILTERS.values()))
         self.assertEqual(d["gain_mode"]["options"], [{"value": 0, "label": "Mode 0"}, {"value": 1, "label": "Mode 1"}])
 
     def test_transport_adapter_maps_none_and_ids(self):
@@ -677,6 +1005,194 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertIsNone(t.read(10))
         self.tr.inbox.append(bytes([7, 1, 2]))
         self.assertEqual(t.read(10), (7, b""))
+
+
+    def test_lossless_hw_eq_json_and_plan_fit_write(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        bands = tuple(
+            [HwBand("PK", 100.0 + 50 * i, 1.0 + (i % 3), 1.0, True) for i in range(11)]
+            + [HwBand("LPQ", 9000.0, 0.0, 0.707, True),
+               HwBand("HPQ", 30.0, 0.0, 0.707, True),
+               HwBand("BP", 1000.0, 0.0, 2.0, True),
+               HwBand("AP", 2000.0, 0.0, 1.0, False)]
+        )
+        eq = HwEq(bands, 3.5)
+        out = self.bridge._hw_eq_json(eq)
+        self.assertEqual(out["preamp"], 3.5)
+        self.assertEqual(len(out["bands"]), 15)
+        self.assertEqual([b["type"] for b in out["bands"][11:]], ["LPQ", "HPQ", "BP", "AP"])
+        self.assertFalse(out["bands"][-1]["enabled"])
+        self.assertTrue(any("low-pass" in w for w in out["warnings"]))
+        self.assertTrue(any("+3.5 dB" in w for w in out["warnings"]))
+        # JIEZI supports positive pregain (-12..12) and TYPES_7 (LPQ/HPQ/BP/AP)
+        jiezi = self.bridge.hw_identify(0x2972, 0x0151, "JadeAudio JIEZI", "FIIO", "")
+        eq_doc = {"preamp": 2.0, "bands": [
+            {"type": "LPQ", "fc": 9000.0, "gain": 0.0, "q": 0.7, "enabled": True},
+            {"type": "HPQ", "fc": 30.0, "gain": 0.0, "q": 0.7, "enabled": True},
+            {"type": "BP", "fc": 1000.0, "gain": 0.0, "q": 2.0, "enabled": True},
+            {"type": "AP", "fc": 2500.0, "gain": 0.0, "q": 1.0, "enabled": True},
+            {"type": "PK", "fc": 500.0, "gain": -3.0, "q": 1.0, "enabled": True},
+        ]}
+        plan = json.loads(self.bridge.hw_plan(json.dumps(eq_doc), jiezi))
+        self.assertEqual(plan["method"], "direct")
+        self.assertEqual([b["type"] for b in plan["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+        fitted = json.loads(self.bridge.hw_fit(json.dumps(eq_doc), jiezi))
+        self.assertEqual([b["type"] for b in fitted["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+        # KA15 also supports TYPES_7 and writes LPQ/HPQ/BP/AP end-to-end
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, json.dumps(eq_doc), 7, "Special Filters"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual([b["type"] for b in w["eq"]["bands"]], ["LPQ", "HPQ", "BP", "AP", "PK"])
+
+    def test_read_skips_read_eq_on_disabled_slot(self):
+        from squigmatch.hwpeq.fiio import FiioDriver
+        sim = self.Sim(active=10)
+        tr = FakeJavaTransport(sim)
+        with mock.patch.object(FiioDriver, "read_eq", side_effect=AssertionError("read_eq must not run when EQ off")):
+            r = json.loads(self.bridge.hw_read(tr, self.info))
+        self.assertEqual(r["slot"], 10)
+        self.assertEqual(r["eq"]["bands"], [])
+        self.assertEqual(r["pregain"], 0.0)
+        self.assertIn("dac", r)
+        self.assertIn("slots", r)
+
+    def test_single_call_ops_return_post_op_state_and_dac(self):
+        from squigmatch.hwpeq.fiio import FiioDriver
+        with mock.patch.object(FiioDriver, "dac_settings", return_value={"filter": 2}):
+            r = json.loads(self.bridge.hw_read(self.tr, self.info))
+            self.assertEqual(r["dac"], {"filter": 2})
+            self.assertTrue(r["slots"])
+
+            eq = json.dumps({"preamp": -1.0, "bands": [{"type": "PK", "fc": 250, "gain": 2.0, "q": 1.0}]})
+            w = json.loads(self.bridge.hw_write(self.tr, self.info, eq, 7))
+            for k in ("backup", "verified", "diffs", "warnings", "slot", "eq", "pregain", "freqs", "curve_db", "dac",
+                      "slots"):
+                self.assertIn(k, w)
+            self.assertEqual((w["slot"], w["dac"], w["eq"]["bands"][0]["fc"]), (7, {"filter": 2}, 250))
+
+            sel = json.loads(self.bridge.hw_select(self.tr, self.info, 8))
+            self.assertEqual((sel["slot"], sel["dac"]), (8, {"filter": 2}))
+
+            off = json.loads(self.bridge.hw_enable(self.tr, self.info, False))
+            self.assertEqual((off["enabled"], off["slot"], off["dac"]), (False, 10, {"filter": 2}))
+
+            back = json.loads(self.bridge.hw_restore(self.tr, self.info, 8))
+            for k in ("restored", "slot", "restored_slot", "verified", "diffs", "active", "eq", "pregain", "freqs",
+                      "curve_db", "dac", "slots"):
+                self.assertIn(k, back)
+            self.assertEqual((back["slot"], back["restored_slot"], back["active"], back["dac"]),
+                             (7, 7, 8, {"filter": 2}))
+
+    def test_hw_read_slot_lazy_single_slot_and_missing(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        self.sim.saved[8] = HwEq((HwBand("PK", 2200.0, 3.0, 1.0),), -2.0)
+        r = json.loads(self.bridge.hw_read_slot(self.tr, self.info, 8))
+        self.assertEqual(self.sim.active, 7)
+        self.assertEqual((r["slot"], r["slot_id"]), (7, 8))
+        self.assertEqual(r["slot_eq"]["bands"][0]["fc"], 2200.0)
+        self.assertEqual(r["slot_eq"]["preamp"], -2.0)
+        known = {s["slot"]: s for s in json.loads(self.bridge.hw_known(self.info))["slots"]}
+        self.assertEqual(known[8]["source"], "read")
+
+        # Missing slot on Melody (with distinct serial so shared slot_echo/missing state is isolated)
+        mel_sim = self.Sim(active=160, present={0, 1, 2, 3, 4, 5, 6, 160, 161})
+        mel_info = self.bridge.hw_identify(0x2972, 0x0126, "SNOWSKY Melody", "FIIO", "MEL-LAZY")
+        mel_tr = FakeJavaTransport(mel_sim)
+        self.bridge.hw_select(mel_tr, mel_info, 160)
+        mr = json.loads(self.bridge.hw_read_slot(mel_tr, mel_info, 163))
+        self.assertIsNone(mr["slot_eq"])
+        self.assertIn(163, mr["missing"])
+        self.assertEqual(mel_sim.active, 160)
+
+        with self.assertRaises(ValueError):
+            self.bridge.hw_read_slot(self.tr, self.info, 999)
+
+    def test_ka15_dual_bank_resolve_info_across_read_write_select_rename(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        self.bridge.eq_history_clear()
+        present = {0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}
+        sim = self.Sim(active=161, present=present, bands=[HwBand("PK", 700.0, 1.5, 1.0)])
+        sim.saved[160] = HwEq((HwBand("PK", 400.0, 1.0, 1.0),), 0.0)
+        alt_info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-ALT")
+        self.assertEqual([s["id"] for s in json.loads(alt_info)["slots"] if s["writable"]], [7, 8, 9])
+
+        # hw_read resolves bank to USERS_B and returns updated slots
+        r = json.loads(self.bridge.hw_read(FakeJavaTransport(sim), alt_info))
+        self.assertEqual(r["slot"], 161)
+        self.assertEqual([s["id"] for s in r["slots"] if s["writable"]], [160, 161, 162])
+
+        # Subsequent hw_identify / hw_rename / hw_select / hw_write see USERS_B even with stale alt_info
+        reidentified = json.loads(self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-ALT"))
+        self.assertEqual([s["id"] for s in reidentified["slots"] if s["writable"]], [160, 161, 162])
+        names = json.loads(self.bridge.hw_rename(alt_info, 160, "Warm"))
+        self.assertEqual(names, {"160": "Warm"})
+        sel = json.loads(self.bridge.hw_select(FakeJavaTransport(sim), alt_info, 160))
+        self.assertEqual(sel["slot"], 160)
+
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100.0, "gain": 2.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(FakeJavaTransport(sim), alt_info, eq, 160, "Monarch → Old Device (USER2)"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(w["slot"], 160)
+        self.assertEqual([s["id"] for s in w["slots"] if s["writable"]], [160, 161, 162])
+        hist = json.loads(self.bridge.eq_history_list())
+        self.assertEqual(hist[0]["label"], "Monarch → FiiO KA15 (Warm)")
+        self.assertEqual(hist[0]["source"], "device_write")
+
+        # Writing to slot 160 on a USERS_A unit fails and does NOT persist USERS_B bank
+        users_a_sim = self.Sim(active=7, present={0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
+        users_a_info = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-USERS-A")
+        with self.assertRaises(Exception):
+            self.bridge.hw_write(FakeJavaTransport(users_a_sim), users_a_info, eq, 160)
+        still_a = json.loads(self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-USERS-A"))
+        self.assertEqual([s["id"] for s in still_a["slots"] if s["writable"]], [7, 8, 9])
+
+    def test_write_history_ignores_failed_verify_and_reset_to_flat(self):
+        self.bridge.eq_history_clear()
+        eq = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 0.0, "q": 1.0}]})
+        self.bridge.hw_write(self.tr, self.info, eq, 7, "Reset to flat")
+        self.assertEqual(json.loads(self.bridge.eq_history_list()), [])
+
+        self.sim.tamper = lambda e: type(e)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in e.bands),
+                                            e.pregain)
+        eq2 = json.dumps({"preamp": 0.0, "bands": [{"type": "PK", "fc": 100, "gain": 3.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(self.tr, self.info, eq2, 7, "Bad Write"))
+        self.assertFalse(w["verified"])
+        self.assertEqual(json.loads(self.bridge.eq_history_list()), [])
+
+    def test_ka15_unpersisted_alt_bank_direct_write_select_read_slot(self):
+        from squigmatch.hwpeq.model import HwBand, HwEq
+        present = {0, 1, 2, 3, 4, 5, 6, 160, 161, 162, 240}
+        # Fresh KA15 unit starting on factory slot 0 (no persisted alt bank yet!)
+        sim_w = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_w.saved[160] = HwEq((HwBand("PK", 400.0, 1.0, 1.0),), 0.0)
+        info_w = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-WRITE")
+        eq = json.dumps({"preamp": -1.0, "bands": [{"type": "PK", "fc": 250.0, "gain": 2.0, "q": 1.0}]})
+        w = json.loads(self.bridge.hw_write(FakeJavaTransport(sim_w), info_w, eq, 160, "Direct"))
+        self.assertTrue(w["verified"], w["diffs"])
+        self.assertEqual(w["disabled_slot"], 240)
+        self.assertEqual([s["id"] for s in w["slots"] if s["writable"]], [160, 161, 162])
+
+        # Fresh KA15 unit starting on factory slot 0: hw_read_slot(161) and hw_select(162) work before hw_read
+        sim_r = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_r.saved[161] = HwEq((HwBand("PK", 800.0, 2.5, 1.0),), -1.0)
+        sim_r.saved[162] = HwEq((HwBand("PK", 1200.0, -1.5, 1.0),), 0.0)
+        info_r = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-READ")
+        rs = json.loads(self.bridge.hw_read_slot(FakeJavaTransport(sim_r), info_r, 161))
+        self.assertEqual(rs["slot_id"], 161)
+        self.assertIsNotNone(rs["slot_eq"])
+        self.assertEqual(rs["disabled_slot"], 240)
+
+        sim_s = self.Sim(active=0, present=present, bands=[HwBand("PK", 500.0, 1.0, 1.0)])
+        sim_s.saved[162] = HwEq((HwBand("PK", 1200.0, -1.5, 1.0),), 0.0)
+        info_s = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-DIRECT-SEL")
+        sel = json.loads(self.bridge.hw_select(FakeJavaTransport(sim_s), info_s, 162))
+        self.assertEqual(sel["slot"], 162)
+        self.assertEqual(sel["disabled_slot"], 240)
+
+        # hw_select refuses missing slot (e.g. 160 on a USERS_A unit) instead of returning stale slot
+        sim_a = self.Sim(active=7, present={0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
+        info_a = self.bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "KA15-REFUSE-SEL")
+        with self.assertRaises(Exception):
+            self.bridge.hw_select(FakeJavaTransport(sim_a), info_a, 160)
 
 
 if __name__ == "__main__":

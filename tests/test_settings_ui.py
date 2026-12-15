@@ -55,15 +55,19 @@ class SettingsUiTests(unittest.TestCase):
                 assert p["BG"] in css and p["CARD"] in css, name
                 out.append(name)
             assert out == ["dark", "black", "light"], out
-            assert style.palette("black")["BG"] == "#000000" and style.palette("black")["CARD"] == "#0A0A0A"
-            assert style.palette("black")["CARD_BORDER"] == "#1F1F1F" and style.palette("black")["FILL"] == "#1A1A1A"
+            from squigmatch.ui import themes
+            for fam in style.THEMES:                     # the built-ins are Android's default roles
+                r, q = themes.default_roles(fam), style.palette(fam)
+                assert (q["BG"], q["CARD"], q["ACCENT"], q["TEXT"]) == (r["surface"], r["surfaceContainerLow"], r["primary"], r["onSurface"]), fam
+            assert style.palette("black")["BG"] == "#000000"
             light = style.palette("light")
-            assert (light["BG"], light["CARD"], light["ACCENT"], light["TEXT"]) == ("#F2F2F7", "#FFFFFF", "#007AFF", "#1C1C1E")
-            assert (light["TEXT_2"], light["TEXT_3"], light["RED"], light["PURPLE"]) == ("#6C6C70", "#8E8E93", "#FF3B30", "#AF52DE")
-            assert style.palette("dark")["BG"] == "#0E0E11"          # the original dark palette is kept
             style.set_theme("light")
-            assert style.THEME == "light" and style.BG == "#F2F2F7" and style.TARGET == light["ORANGE"]
-            assert style.SIDE_COLOUR["target"] == light["ORANGE"]
+            roles, chart = themes.default_roles("light"), themes.default_chart(True)
+            assert style.THEME == "light" and style.BG == roles["surface"] and style.ACCENT == roles["primary"]
+            assert style.TERTIARY == roles["tertiary"] and style.ERROR == roles["error"]
+            assert style.TARGET == chart["target"] and style.BG != style.PALETTES["dark"]["BG"]
+            assert not any(hasattr(style, k) for k in "GREEN ORANGE YELLOW RED PINK PURPLE TEAL INDIGO".split())
+            assert style.SIDE_COLOUR["target"] == light["TARGET"]
             style.set_theme("black")
             assert style.BG == "#000000" and style.INK == "#FFFFFF"
             style.set_theme("dark")
@@ -73,8 +77,8 @@ class SettingsUiTests(unittest.TestCase):
     def test_apply_sets_the_stylesheet_for_the_theme(self):
         self._check("""
             style.apply(app, "light")
-            assert style.THEME == "light" and style.BG == "#F2F2F7"
-            assert "#F2F2F7" in app.styleSheet() and "#0E0E11" not in app.styleSheet()
+            assert style.THEME == "light" and style.BG == style.palette("light")["BG"]
+            assert style.palette("light")["BG"] in app.styleSheet() and style.palette("dark")["BG"] not in app.styleSheet()
             print("OK")
         """)
 
@@ -86,6 +90,40 @@ class SettingsUiTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_style_and_theme_choice_apply_live_without_a_restart_prompt(self):
+        self._check("""
+            from PyQt6.QtWidgets import QMessageBox
+            seen = []
+            QMessageBox.exec = lambda self: seen.append(self.text()) or 0
+            win = MainWindow()
+            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
+            g = dlg.gallery
+            assert [b.text() for b in g.material_seg.buttons] == ["Flat", "Glass"]
+            assert g.material_seg.current() == 0 and us.load_style() == "flat" and not style.is_glass()
+            g.material_seg.clicked.emit(1)
+            assert us.load_style() == "glass" and style.is_glass() and style.STYLE_ID == "glass"
+            g.material_seg.clicked.emit(0)
+            assert us.load_style() == "flat" and not style.is_glass() and style.STYLE_ID == "flat"
+            g.mode_seg.clicked.emit(2)
+            assert us.load_theme() == "light" and style.THEME == "light" and style.BG == style.palette("light")["BG"]
+            assert not seen, seen
+            dlg.close(); win.close()
+            print("OK")
+        """)
+
+    def test_glass_segment_disabled_without_styles_json(self):
+        self._check("""
+            from squigmatch.ui import glass_spec
+            glass_spec.glass_values = lambda: None
+            win = MainWindow()
+            dlg = SettingsWindow(win.devices, win.workspaces["iem"], parent=win)
+            glass_btn = dlg.gallery.material_seg.buttons[1]
+            assert not glass_btn.isEnabled()
+            assert glass_btn.toolTip() == "styles.json is missing or damaged"
+            dlg.close(); win.close()
+            print("OK")
+        """)
+
     def test_settings_window_opens(self):
         self._check("""
             win = MainWindow()
@@ -93,7 +131,7 @@ class SettingsUiTests(unittest.TestCase):
             dlg.show()
             app.processEvents()
             assert dlg.isVisible() and dlg.windowTitle() == "SquigMatch Settings"
-            assert dlg.theme_seg.current() == style.THEMES.index("dark")
+            assert dlg.gallery.mode_seg.current() == style.THEMES.index("dark")
             assert dlg.channel_seg.current() == 0 and dlg.start_chk.isChecked()
             assert dlg.profile_list.count() == 0
             dlg._downloading = True                                # a download keeps the window open

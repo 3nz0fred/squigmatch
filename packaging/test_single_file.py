@@ -28,6 +28,10 @@ def main() -> int:
         shutil.copytree(ROOT / "tests", tmp / "tests", ignore=shutil.ignore_patterns("__pycache__"))
         # the Android app's interface is a separate package; here it runs on the engine embedded in the script
         shutil.copytree(ROOT / "squigmatch_mobile", tmp / "squigmatch_mobile", ignore=shutil.ignore_patterns("__pycache__"))
+        # repository files some tests read as fixtures (the device lists and the signing tool), not package code
+        shutil.copytree(ROOT / "devices", tmp / "devices")
+        (tmp / "packaging").mkdir()
+        shutil.copy2(ROOT / "packaging" / "sign_catalogue.py", tmp / "packaging" / "sign_catalogue.py")
         # Python imports `sitecustomize` at start-up; importing the script installs its embedded-module importer,
         # in this process and in every subprocess the tests start.
         (tmp / "sitecustomize.py").write_text("import smsingle  # serves the embedded squigmatch package\n", encoding="utf-8")

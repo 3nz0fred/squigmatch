@@ -5,6 +5,7 @@ import android.hardware.usb.UsbManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -14,10 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -36,12 +39,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.squigmatch.android.ui.theme.GlassBackdrop
+import app.squigmatch.android.ui.theme.BarEdge
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.containerFor
+import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
+import app.squigmatch.android.compare.CompareScreen
+import app.squigmatch.android.compare.CompareViewModel
 import app.squigmatch.android.device.DeviceScreen
 import app.squigmatch.android.device.DeviceViewModel
 import app.squigmatch.android.eq.EqEditorScreen
@@ -60,19 +73,20 @@ private val NavSaver = Saver<NavStack, ArrayList<String>>(
 
 private fun iconOf(tab: Route): ImageVector = when (tab) {
     Route.Match -> Icons.Rounded.AutoFixHigh
+    Route.Compare -> Icons.Rounded.ShowChart
     Route.Editor -> Icons.Rounded.Tune
     Route.Presets -> Icons.Rounded.LibraryMusic
     else -> Icons.Rounded.Usb
 }
 
 /**
- * The app: four tabs in a bottom bar (Match, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
+ * The app: five tabs in a bottom bar (Match, Compare, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
  * state while another is shown. Hand-offs between tabs ("Edit in editor", "Open in editor", "Send to DAC") push on
  * a small back stack, so Back returns to where they started.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SquigMatchApp(vm: MainViewModel) {
+fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val fitKinds by vm.fitKinds.collectAsStateWithLifecycle()
@@ -91,13 +105,21 @@ fun SquigMatchApp(vm: MainViewModel) {
     val presetsVm: PresetsViewModel = viewModel()
     // Attached USB devices and what was read from them live for the whole run too.
     val deviceVm: DeviceViewModel = viewModel()
+    // The comparison (curves, chart data, saved sets) lives for the whole run too.
+    val compareVm: CompareViewModel = viewModel()
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
 
-    // Launched by plugging a supported USB device in: open Device once.
+    // Launched by plugging a supported USB device in: open Device once (and on warm-plug via onNewIntent).
     val launchIntent = (LocalContext.current as? Activity)?.intent
     LaunchedEffect(Unit) {
         if (!usbIntentHandled && launchIntent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) nav = nav.selectTab(Route.Device)
         usbIntentHandled = true
+    }
+    LaunchedEffect(usbAttachedEvent) {
+        if (usbAttachedEvent > 0) {
+            nav = nav.selectTab(Route.Device)
+            deviceVm.refresh()
+        }
     }
 
     LaunchedEffect(state.error) {
@@ -148,7 +170,10 @@ fun SquigMatchApp(vm: MainViewModel) {
     val imeVisible = WindowInsets.isImeVisible
     val barVisible = nav.current != Route.Settings && !imeVisible
 
+    val style = LocalStyle.current
+    GlassBackdrop {
     Scaffold(
+        containerColor = containerFor(style, MaterialTheme.colorScheme.background),
         snackbarHost = {
             // Settings shows this same snackbar in its own scaffold.
             if (nav.current != Route.Settings) {
@@ -157,7 +182,7 @@ fun SquigMatchApp(vm: MainViewModel) {
         },
         bottomBar = {
             if (barVisible) {
-                NavigationBar {
+                val items: @Composable RowScope.() -> Unit = {
                     Route.entries.filter { it.isTab }.forEach { tab ->
                         NavigationBarItem(
                             selected = nav.selectedTab == tab,
@@ -166,6 +191,12 @@ fun SquigMatchApp(vm: MainViewModel) {
                             label = { Text(tab.label) },
                         )
                     }
+                }
+                if (style.isGlass) {
+                    // the bar's own Surface stays (it keeps the insets) but is clear; the frosted panel is behind it
+                    GlassSurface(shape = RectangleShape, barEdge = BarEdge.Top) { NavigationBar(containerColor = Color.Transparent, content = items) }
+                } else {
+                    NavigationBar(content = items)
                 }
             }
         },
@@ -186,6 +217,26 @@ fun SquigMatchApp(vm: MainViewModel) {
                         onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
                         onSendToDevice = { toDevice(fitSourceOf(state.kind), true) },
                         say = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                        // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
+                        onCompare = { side ->
+                            val request = vm.compareRequest(side)
+                            if (request == null) {
+                                scope.launch { snackbar.showSnackbar("Pick this from search or Browse to compare it.") }
+                            } else {
+                                compareVm.add(request, state.engine?.side(side)?.short.orEmpty())
+                                nav = nav.go(Route.Compare)
+                            }
+                        },
+                    )
+                    Route.Compare -> CompareScreen(
+                        vm = compareVm,
+                        onSettings = { nav = nav.go(Route.Settings) },
+                        // Use as source / target: load it into Match and go there (Back returns to Compare).
+                        onUse = { curveId, side ->
+                            vm.useCompareCurve(curveId, side)
+                            nav = nav.go(Route.Match)
+                        },
+                        onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                     )
                     Route.Editor -> EqEditorScreen(
                         vm = eqVm, kind = state.kind, chart = state.chart,
@@ -225,5 +276,6 @@ fun SquigMatchApp(vm: MainViewModel) {
                 }
             }
         }
+    }
     }
 }

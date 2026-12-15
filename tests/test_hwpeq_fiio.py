@@ -148,7 +148,7 @@ def test_driver_for():
 
 
 # ------------------------------------------------------------------ driver
-EQ = HwEq((HwBand("PK", 100.0, 3.0, 1.0), HwBand("LSC", 105.0, -2.5, 0.7), HwBand("HSC", 8000.0, 1.5, 0.71)), -3.4)
+EQ = HwEq((HwBand("PK", 100.0, 3.0, 1.0), HwBand("LSC", 105.0, -2.5, 0.7), HwBand("HSC", 8000.0, 1.5, 0.71)), -4.0)
 
 
 def test_write_then_read_round_trip():
@@ -445,3 +445,200 @@ def test_two_lost_replies_in_a_row_fail_cleanly():
     drv = FiioDriver(fiio.match(candidate()), FakeTransport(sim), sleep=lambda s: None)
     with pytest.raises(DeviceTimeout):
         drv.read_slot()
+
+
+# ------------------------------------------------------------------ phase 2 protocol hardening
+def test_parse_reply_slices_strictly_by_length_byte():
+    r = _hx("BB 0B 00 00 16 01 04 00 EE 3E 00 00 00")
+    cmd, data = parse_reply(r)
+    assert cmd == 0x16 and data == b"\x04"
+    with pytest.raises(DeviceProtocolError):
+        parse_reply(_hx("BB 0B 00 00 15 08 00 01"))
+
+
+def test_unchecked_zero_crc_match_cannot_latch_crc_checking():
+    # Regression from logs/hw_tests/20261214_214946_test.json (Retro Nano USB): band 7 (idx 6) had
+    # crc8_maxim == 0x00, matching the 0x00 trailer byte before 0xEE; that must NOT latch _checked=True
+    # and cause band 8 (idx 7, crc8_maxim == 0x09 != 0x00) to be dropped.
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    retro = fiio.match(UsbCandidate(0x0A12, 0x4007, "RETRO NANO", "FiiO", "S", "p", 3, 0xFF00))
+    band6 = _hx("BB 0B 00 00 15 08 06 00 2F 07 D0 00 47 00 00 EE") + bytes(48)
+    band7 = _hx("BB 0B 00 00 15 08 07 00 2B 0F A0 00 47 00 00 EE") + bytes(48)
+    assert fiio.reply_check(band6) is True and fiio.reply_check(band7) is False
+
+    replies = {
+        0x16: _hx("BB 0B 00 00 16 01 04 00 EE") + bytes(55),
+        0x18: _hx("BB 0B 00 00 18 01 0A 00 EE") + bytes(55),
+        (0x15, 6): band6,
+        (0x15, 7): band7,
+    }
+    # Fill bands 0..5 and 8..9 with 00 EE unchecked frames too
+    for idx in (0, 1, 2, 3, 4, 5, 8, 9):
+        replies[(0x15, idx)] = bytes([0xBB, 0x0B, 0x00, 0x00, 0x15, 0x08, idx, 0, 0, 0x03, 0xE8, 0, 0x47, 0, 0, 0xEE])
+
+    def responder(rid, payload):
+        cmd = payload[4]
+        key = (cmd, payload[6]) if cmd == 0x15 else cmd
+        return [(7, replies[key])] if key in replies else []
+
+    drv = FiioDriver(retro, FakeTransport(responder), sleep=lambda s: None)
+    eq = drv.read_eq()
+    assert len(eq.bands) == 10
+    assert eq.bands[6].fc == 2000.0 and eq.bands[7].fc == 4000.0
+    assert drv._checked is False
+
+
+def test_unchecked_nonzero_trailer_after_unchecked_reply_does_not_latch():
+    # First reply is unchecked (ok is False), second happens to match crc8_maxim accidentally,
+    # third is unchecked again: _checked must stay False.
+    r0 = _hx("BB 0B 00 01 16 01 04 99 EE")  # wrong CRC
+    r1_body = _hx("BB 0B 00 02 16 01 05")
+    r1 = r1_body + bytes([fiio.crc8_maxim(r1_body), 0xEE])
+    r2 = _hx("BB 0B 00 03 16 01 06 99 EE")  # wrong CRC
+    q = [r0, r1, r2]
+    drv = FiioDriver(fiio.match(candidate()), FakeTransport(lambda rid, p: [(7, q.pop(0))] if q else []),
+                     sleep=lambda s: None)
+    assert drv.read_slot() == 4
+    assert drv.read_slot() == 5
+    assert drv.read_slot() == 6
+    assert drv._checked is False
+
+
+def test_await_enforces_wall_clock_deadline_on_chatty_non_bb_reports():
+    import time
+
+    class ChattyTransport:
+        def write(self, rid, payload):
+            pass
+
+        def read(self, timeout_ms):
+            time.sleep(0.015)
+            return (7, b"\x05\x00\x00\x00\x00\x00\x00")
+
+    drv = FiioDriver(fiio.match(candidate()), ChattyTransport(), sleep=lambda s: None, timeout_ms=50)
+    t0 = time.monotonic()
+    with pytest.raises(DeviceTimeout, match="unrelated data"):
+        drv._await(fiio.CMD_SLOT, "active slot", timeout_s=0.05)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.3
+
+
+def test_find_model_matches_0a12_models_by_pid():
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    retro = identify(UsbCandidate(0x0A12, 0x4007, "", "", "", "p", 0, 0xFF00))
+    oak = identify(UsbCandidate(0x0A12, 0x4016, "", "", "", "p", 0, 0xFF00))
+    other = identify(UsbCandidate(0x0A12, 0x0001, "CSR8510", "", "", "p", 0, 0xFF00))
+    assert (retro.family, retro.model) == ("fiio", "FiiO Retro Nano")
+    assert (oak.family, oak.model) == ("fiio", "FiiO Oak Nano")
+    assert other.family == "unsupported"
+
+
+def test_from_catalogue_supports_all_fiio_schema_fields():
+    m = fiio.from_catalogue({
+        "vid": 0x2972, "pid": 0x9999, "name": "Test FiiO",
+        "switch": True, "preamp": [-24, 0], "preamp_offset": 12.0,
+        "pregain": False, "post_save_wait_s": 2.2,
+    })
+    assert m.switch_cmd == fiio.CMD_SWITCH
+    assert m.preamp == (-24.0, 0.0)
+    assert m.preamp_offset == 12.0
+    assert m.pregain is False
+    assert m.post_save_wait_s == 2.2
+    for bad in ({"vid": 1, "pid": 1, "name": "x", "post_save_wait_s": -1},
+                {"vid": 1, "pid": 1, "name": "x", "preamp_offset": 99},
+                {"vid": 1, "pid": 1, "name": "x", "pregain": "yes"}):
+        with pytest.raises(ValueError):
+            fiio.from_catalogue(bad)
+
+
+def test_ja11_uses_post_save_wait_s_and_k13_switch_cmd_clean():
+    ja_info = identify(candidate(pid=0x0102, product="JadeAudio JA11"))
+    assert ja_info.params["post_save_wait_s"] == 2.2
+    sim = SimFiio(active=3)
+    sleeps = []
+    drv = FiioDriver(ja_info, FakeTransport(sim), sleep=sleeps.append)
+    drv.write_eq(HwEq((HwBand("PK", 1000.0, 2.0, 1.0),), -3.0), 3)
+    assert 2.2 in sleeps
+
+    k13_info = identify(candidate(pid=0x9999, product="FiiO K13 R2R"))
+    k13_sim = SimFiio(active=160)
+    k13_sleeps = []
+    k13_tr = FakeTransport(k13_sim)
+    k13 = FiioDriver(k13_info, k13_tr, sleep=k13_sleeps.append)
+    k13.set_enabled(False)
+    k13.set_enabled(True)
+    k13.select_slot(240)
+    k13.select_slot(160)
+    switches = [(p[4], p[6]) for _, p in k13_tr.writes if p[4] == fiio.CMD_SWITCH]
+    assert switches == [(0x1A, 0), (0x1A, 1), (0x1A, 0), (0x1A, 1)]
+    assert k13_sleeps.count(fiio.WAIT_BANDS) >= 4
+
+
+def test_k13_enable_disable_roundtrip_updates_read_slot_and_resumes():
+    from squigmatch.hwpeq import service
+
+    k13_info = identify(candidate(pid=0x9999, product="FiiO K13 R2R"))
+    k13_sim = SimFiio(active=161)
+    k13 = FiioDriver(k13_info, FakeTransport(k13_sim), sleep=lambda _s: None)
+    assert k13.read_slot() == 161
+    k13.set_enabled(False)
+    assert k13.read_slot() == k13_info.disabled_slot == 240
+    assert k13._resume_slot == 161
+    k13.set_enabled(True)
+    assert k13.read_slot() == 161
+
+    # Resuming when CMD_SLOT itself was set to off (240) switches back to resume_slot or first writable slot
+    k13.select_slot(240)
+    assert k13.read_slot() == 240
+    k13.set_enabled(True, resume_slot=162)
+    assert k13.read_slot() == 162
+
+    # Ephemeral driver roundtrip through service.set_enabled
+    service.set_enabled(k13, k13_info, False)
+    k13_b = FiioDriver(k13_info, FakeTransport(k13_sim), sleep=lambda _s: None)
+    assert k13_b.read_slot() == 240
+    service.set_enabled(k13_b, k13_info, True)
+    assert k13_b.read_slot() == 162
+
+
+def test_from_spec_rejects_alt_users_colliding_with_factory_or_off():
+    from squigmatch.hwpeq import devspec
+
+    spec = devspec.parse_spec({
+        "family": "fiio", "vid": 0x2972, "pid": 0x0104, "name": "Test Dual Bank",
+        "bands": 10, "filters": ["PK", "LSC", "HSC"], "gain": [-12, 12], "q": [0.1, 10],
+        "freq": [20, 20000], "preamp": [-12, 0], "slots": 2, "tested": ["developer"],
+    })
+    with pytest.raises(ValueError, match="alt_users"):
+        fiio.from_spec(spec, {"users": [[7, "USER1"], [8, "USER2"]], "alt_users": [[0, "USER1"], [160, "USER2"]],
+                              "off": 10})
+    with pytest.raises(ValueError, match="alt_users"):
+        fiio.from_spec(spec, {"users": [[7, "USER1"], [8, "USER2"]], "alt_users": [[10, "USER1"], [160, "USER2"]],
+                              "off": 10})
+
+
+def test_btr17_read_eq_reads_slot_before_count_and_write_eq_paces():
+    from squigmatch.hwpeq.model import HwBand, HwEq
+    btr = identify(candidate(pid=0x0088, product="FIIO BTR17"))
+    assert btr.profile.verified and btr.params.get("write_pacing_s") == 0.03
+    sim = SimFiio(active=160)
+    sleeps = []
+    sent_order = []
+
+    class RecordingTransport(FakeTransport):
+        def write(self, rid, payload):
+            sent_order.append((payload[0], payload[4], len(sim.log)))
+            super().write(rid, payload)
+
+    tr = RecordingTransport(sim)
+    drv = FiioDriver(btr, tr, sleep=sleeps.append)
+    drv.read_eq()
+    # CMD_SLOT (0x16) and CMD_COUNT (0x18) must not be burst back-to-back before CMD_SLOT is read
+    slot_idx = next(i for i, (h, c, _) in enumerate(sent_order) if h == 0xBB and c == fiio.CMD_SLOT)
+    count_idx = next(i for i, (h, c, _) in enumerate(sent_order) if h == 0xBB and c == fiio.CMD_COUNT)
+    assert count_idx == slot_idx + 1 and sent_order[count_idx][2] > sent_order[slot_idx][2]
+
+    sleeps.clear()
+    drv.write_eq(HwEq((HwBand("PK", 1000.0, 1.5, 1.41),), -2.0), 160)
+    # 1 sleep after CMD_PREGAIN + 1 sleep per band packet
+    assert sleeps.count(0.03) >= 2

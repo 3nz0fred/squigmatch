@@ -1,13 +1,17 @@
 package app.squigmatch.android.device
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.hardware.usb.UsbConstants
-import android.os.Build
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbRequest
+import android.os.Build
+import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.concurrent.thread
 
@@ -23,11 +27,15 @@ import kotlin.concurrent.thread
  * one reply at a time, so replies to back-to-back requests were overwritten while nothing was listening, and a
  * transfer cancelled by a short timeout can swallow the reply in flight.
  */
-class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
+class UsbHidTransport(manager: UsbManager, device: UsbDevice) : DeviceTransport {
     private val connection: UsbDeviceConnection
     private val iface: UsbInterface
     private val epIn: UsbEndpoint?
     private val epOut: UsbEndpoint?
+    private val descriptorBytes: ByteArray?
+    private val reports: List<HidReportInfo>
+    private val numberedInputReports: Boolean
+    private val readSize: Int
     private val inbox = ReportQueue()
     private val inRequest: UsbRequest?
     private val reader: Thread?
@@ -35,11 +43,15 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
     @Volatile
     private var open = true
 
+    override val isOpen: Boolean get() = open
+
     init {
         val all = interfaces(device)
         val chosen = HidFraming.choose(all.map { it.second })
             ?: throw IllegalStateException("This device has no HID interface to talk to.")
-        iface = all.first { it.second.id == chosen.id }.first
+        iface = all.first {
+            it.second.id == chosen.id && it.second.alternateSetting == chosen.alternateSetting
+        }.first
         epIn = endpoints(iface).firstOrNull { isInterrupt(it) && it.direction == UsbConstants.USB_DIR_IN }
         epOut = endpoints(iface).firstOrNull { isInterrupt(it) && it.direction == UsbConstants.USB_DIR_OUT }
         connection = manager.openDevice(device)
@@ -48,18 +60,26 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
             connection.close()
             throw IllegalStateException("Couldn't claim the device's HID interface. Is another app using it?")
         }
+        descriptorBytes = fetchReportDescriptor()
+        reports = descriptorBytes?.let(HidFraming::parseReportDescriptor) ?: emptyList()
+        numberedInputReports = HidFraming.hasNumberedInputReports(reports)
         val ep = epIn
+        readSize = if (ep != null) HidFraming.inputBufferSize(reports, ep.maxPacketSize, MIN_READ) else MIN_READ
         inRequest = ep?.let { e -> UsbRequest().takeIf { it.initialize(connection, e) } }
-        reader = inRequest?.let { req -> thread(name = "usb-hid-in", isDaemon = true) { readLoop(req, ep!!) } }
+        reader = inRequest?.let { req -> thread(name = "usb-hid-in", isDaemon = true) { readLoop(req) } }
     }
 
     /** Keeps [req] queued and moves each completed report into [inbox] until [close]. */
-    private fun readLoop(req: UsbRequest, ep: UsbEndpoint) {
-        val size = maxOf(ep.maxPacketSize, MIN_READ)
+    private fun readLoop(req: UsbRequest) {
         try {
             while (open) {
-                val buffer = ByteBuffer.allocate(size)
-                if (!queue(req, buffer, size)) break
+                val buffer = ByteBuffer.allocate(readSize)
+                val queued = try {
+                    queue(req, buffer, readSize)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!queued) break
                 val done = try {
                     connection.requestWait()   // null once the connection is closed or failed
                 } catch (_: Exception) {
@@ -68,8 +88,8 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
                 if (!open) break
                 if (done !== req) continue
                 // API 26+ reports the length in position(); older ones don't, and HID reports have a fixed size.
-                val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) buffer.position() else size
-                HidFraming.received(buffer.array(), n)?.let(inbox::offer)
+                val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) buffer.position() else readSize
+                HidFraming.received(buffer.array(), n, numberedInputReports)?.let(inbox::offer)
             }
         } finally {
             open = false
@@ -84,46 +104,56 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
             req.queue(buffer, size)
         }
 
-    /** Sends the report `[reportId] + payload`, padded to the OUT endpoint's packet size. */
-    fun write(reportId: Int, payload: ByteArray) {
+    /**
+     * Sends the report `[reportId] + payload` (or `payload` directly for unnumbered Report ID 0), zero-padded to
+     * the descriptor's output report length when known (falling back to the OUT endpoint's packet size).
+     */
+    override fun write(reportId: Int, payload: ByteArray) {
+        if (!open) throw IOException("The USB device is closed.")
         val out = epOut
         val sent = if (out != null) {
-            val data = HidFraming.frame(reportId, payload, out.maxPacketSize)
+            val wireSize = HidFraming.outputWireSize(reports, reportId, out.maxPacketSize)
+            val data = HidFraming.frame(reportId, payload, wireSize)
             connection.bulkTransfer(out, data, data.size, WRITE_TIMEOUT_MS)
         } else {
-            // No OUT endpoint: the control pipe's SET_REPORT carries the payload; the id is in wValue.
+            // No OUT endpoint: SET_REPORT carries the report id in wValue, and includes/omits the id byte in data
+            // matching whether reportId != 0 (HID 1.11 section 7.2.2).
+            val wireSize = HidFraming.outputWireSize(reports, reportId, 0)
+            val data = HidFraming.frame(reportId, payload, wireSize)
             connection.controlTransfer(
                 HidFraming.SET_REPORT_REQUEST_TYPE, HidFraming.SET_REPORT_REQUEST,
-                HidFraming.setReportValue(reportId), iface.id, payload, payload.size, WRITE_TIMEOUT_MS,
+                HidFraming.setReportValue(reportId), iface.id, data, data.size, WRITE_TIMEOUT_MS,
             )
         }
-        if (sent < 0) throw java.io.IOException("Writing to the device failed.")
+        if (sent < 0) throw IOException("Writing to the device failed.")
     }
 
     /** The next input report as `[reportId] + payload`, or null when none arrives within [timeoutMs]. */
-    fun read(timeoutMs: Int): ByteArray? {
+    override fun read(timeoutMs: Int): ByteArray? {
         if (reader != null) return inbox.poll(timeoutMs)
         // No reader (the request couldn't be set up): fall back to reading on demand.
         val ep = epIn ?: return null
-        val buffer = ByteArray(maxOf(ep.maxPacketSize, MIN_READ))
+        val buffer = ByteArray(readSize)
         // bulkTransfer treats 0 as "wait forever": a poll (drain) uses the shortest real timeout instead.
         val n = connection.bulkTransfer(ep, buffer, buffer.size, maxOf(timeoutMs, 1))
-        return HidFraming.received(buffer, n)
+        return HidFraming.received(buffer, n, numberedInputReports)
     }
 
     /**
      * The HID report descriptor of the interface this transport opened (a control transfer on endpoint 0, so it
      * needs no other traffic and doesn't touch the reader thread), or null when the device refuses.
      */
-    fun reportDescriptor(): ByteArray? {
-        val buffer = ByteArray(DESCRIPTOR_MAX)
+    fun reportDescriptor(): ByteArray? = descriptorBytes?.copyOf() ?: fetchReportDescriptor()
+
+    private fun fetchReportDescriptor(): ByteArray? {
+        val buffer = ByteArray(HidFraming.DESCRIPTOR_MAX)
         val n = connection.controlTransfer(
             DESCRIPTOR_REQUEST_TYPE, DESCRIPTOR_REQUEST, DESCRIPTOR_VALUE, iface.id, buffer, buffer.size, WRITE_TIMEOUT_MS,
         )
         return if (n > 0) buffer.copyOf(n) else null
     }
 
-    fun close() {
+    override fun close() {
         open = false
         try {
             inRequest?.cancel()   // requestWait() returns the cancelled request and the reader stops
@@ -147,7 +177,6 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
         private const val DESCRIPTOR_REQUEST_TYPE = 0x81
         private const val DESCRIPTOR_REQUEST = 0x06
         private const val DESCRIPTOR_VALUE = 0x2200
-        private const val DESCRIPTOR_MAX = 4096
 
         private fun isInterrupt(e: UsbEndpoint) = e.type == UsbConstants.USB_ENDPOINT_XFER_INT
 
@@ -159,10 +188,28 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
                     usbClass = i.interfaceClass,
                     hasInterruptIn = eps.any { isInterrupt(it) && it.direction == UsbConstants.USB_DIR_IN },
                     hasInterruptOut = eps.any { isInterrupt(it) && it.direction == UsbConstants.USB_DIR_OUT },
+                    alternateSetting = i.alternateSetting,
                 )
             }
 
         private fun endpoints(i: UsbInterface): List<UsbEndpoint> = (0 until i.endpointCount).map { i.getEndpoint(it) }
+
+        /**
+         * Builds a unique [PendingIntent] per [device] (`requestCode = device.deviceId`) so rapid USB permission
+         * prompts for multiple devices do not overwrite each other.
+         */
+        fun permissionPendingIntent(context: Context, device: UsbDevice, action: String): PendingIntent {
+            val app = context.applicationContext
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val intent = Intent(action).setPackage(app.packageName)
+            return PendingIntent.getBroadcast(app, device.deviceId, intent, flags)
+        }
+
+        /** Requests USB host permission for [device] with a per-device [PendingIntent]. */
+        fun requestPermission(context: Context, manager: UsbManager, device: UsbDevice, action: String) {
+            manager.requestPermission(device, permissionPendingIntent(context, device, action))
+        }
 
         /** True when the device has a HID interface (the ones worth asking the engine about). */
         fun hasHid(device: UsbDevice): Boolean = HidFraming.choose(interfaces(device).map { it.second }) != null
@@ -176,6 +223,7 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) {
             for (i in 0 until device.interfaceCount) {
                 val itf = device.getInterface(i)
                 append("Interface ${itf.id}: class ${itf.interfaceClass}, subclass ${itf.interfaceSubclass}")
+                if (itf.alternateSetting != 0) append(", alt ${itf.alternateSetting}")
                 for (e in endpoints(itf)) {
                     val kind = if (isInterrupt(e)) "interrupt" else "type ${e.type}"
                     val dir = if (e.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"

@@ -3,6 +3,12 @@ package app.squigmatch.android.device
 import app.squigmatch.android.DeviceInfoDto
 import app.squigmatch.android.DeviceSlotDto
 import app.squigmatch.android.Engine
+import app.squigmatch.android.EqHistoryEntryDto
+import app.squigmatch.android.HwEnableDto
+import app.squigmatch.android.HwReadDto
+import app.squigmatch.android.HwRestoreDto
+import app.squigmatch.android.HwSlotDto
+import app.squigmatch.android.HwWriteDto
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -135,5 +141,40 @@ class DeviceParityTest {
     fun legendSkipsSlotsWithoutACurve() {
         val l = legend(shown = 1, active = 2, compare = setOf(3), curves = setOf(1))
         assertEquals(listOf(1), l.map { it.slot })
+    }
+
+    @Test
+    fun unifiedPostOpDtosAndHistoryDeserializeFromBridge() {
+        val readJson = """{"slot":162,"eq":{"preamp":-3.0,"bands":[{"type":"LPQ","fc":8000.0,"gain":0.0,"q":0.7,"enabled":true}]},"pregain":-3.0,"freqs":[20.0],"curve_db":[-0.1],"dac":{"filter":1},"slots":[{"id":160,"name":"USER1","writable":true}],"disabled_slot":240}"""
+        val read = Engine.json.decodeFromString<HwReadDto>(readJson)
+        assertEquals(162, read.slot)
+        assertEquals(240, read.disabledSlot)
+        assertEquals(listOf(160), read.slots.map { it.id })
+        assertEquals("LPQ", read.eq.bands.single().type)
+        assertEquals("1", read.dac["filter"].toString())
+
+        val write = Engine.json.decodeFromString<HwWriteDto>("""{"backup":"/tmp/b.json","verified":true,"diffs":[],"warnings":[],"slot":160,"pregain":1.5,"slots":[{"id":160,"name":"USER1","writable":true}],"disabled_slot":240}""")
+        assertTrue(write.verified)
+        assertEquals(160, write.slot)
+        assertEquals(1.5, write.pregain)
+        assertEquals(240, write.disabledSlot)
+
+        val restore = Engine.json.decodeFromString<HwRestoreDto>("""{"restored":"/tmp/b.json","slot":160,"verified":true,"active":162,"disabled_slot":240}""")
+        assertEquals(162, restore.active)
+        assertEquals(240, restore.disabledSlot)
+
+        val sel = Engine.json.decodeFromString<HwSlotDto>("""{"slot":161,"disabled_slot":240}""")
+        assertEquals(161, sel.slot)
+
+        val en = Engine.json.decodeFromString<HwEnableDto>("""{"enabled":false,"slot":240,"disabled_slot":240}""")
+        assertFalse(en.enabled)
+        assertEquals(240, en.disabledSlot)
+
+        val hist = Engine.json.decodeFromString<List<EqHistoryEntryDto>>(
+            """[{"id":"h1","label":"IE600 → KA15","source":"device_write","created":"2026-12-15T10:00:00","band_count":2,"preamp":-2.0,"eq":{"preamp":-2.0,"bands":[]}}]""",
+        )
+        assertEquals("h1", hist.single().id)
+        assertEquals("device_write", hist.single().source)
+        assertEquals(2, hist.single().bandCount)
     }
 }

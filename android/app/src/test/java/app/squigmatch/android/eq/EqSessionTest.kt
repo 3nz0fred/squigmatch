@@ -13,61 +13,64 @@ class EqSessionTest {
     private val b1k = EqBand("PK", 1000.0, 4.0, 2.0)
     private val b100 = EqBand("LSC", 100.0, -3.0, 0.7)
 
-    // ---- add / remove memory
+    // ---- add / remove
 
     @Test
-    fun brandNewBandGoesInMiddleOfWidestGap() {
+    fun addBandFillsTheSetPointsFirstToLast() {
         val s = session()
-        assertEquals(AddResult.Added, s.addBand())
-        assertEquals(1000.0, s.state.bands[0].fc, 1e-6)
-        // 1 kHz alone: the widest gap is 1 kHz..20 kHz (1.30 decades) vs 20..1000 (1.70 decades)
-        assertEquals(AddResult.Added, s.addBand())
-        assertEquals(Math.sqrt(20.0 * 1000.0), s.state.bands[1].fc, 1e-6)
-        assertEquals(0.0, s.state.bands[1].gain, 0.0)
-        assertEquals(1.0, s.state.bands[1].q, 0.0)
-        assertEquals("PK", s.state.bands[1].type)
+        for (sp in SET_POINTS) assertEquals(AddResult.Added, s.addBand())
+        assertEquals(SET_POINTS, s.state.bands.map { it.fc })
+        assertEquals(AddResult.Full, s.addBand())
+        s.undo()
+        s.removeLast()
+        assertEquals(SET_POINTS.take(10), s.state.bands.map { it.fc })
+        assertEquals(0.0, EqSession().also { it.addBand() }.state.bands[0].gain, 0.0)
+        assertEquals(Math.sqrt(2.0), EqSession().also { it.addBand() }.state.bands[0].q, 1e-9)
+        assertEquals("PK", EqSession().also { it.addBand() }.state.bands[0].type)
     }
 
     @Test
-    fun removedBandComesBackWithItsValues() {
+    fun addedBandIsSortedInAndSelected() {
+        val s = session(EqBand("PK", 100.0, 1.0, 1.0), EqBand("PK", 3000.0, 2.0, 1.0), EqBand("PK", 500.0, 3.0, 1.0))
+        s.addBand()                                   // 20 Hz: before the first higher band
+        assertEquals(listOf(20.0, 100.0, 3000.0, 500.0), s.state.bands.map { it.fc })
+        assertEquals(0, s.state.selected)
+        s.addBand()                                   // 32 Hz
+        assertEquals(listOf(20.0, 32.0, 100.0, 3000.0, 500.0), s.state.bands.map { it.fc })
+        assertEquals(1, s.state.selected)
+    }
+
+    @Test
+    fun nextSetPointRules() {
+        assertEquals(20.0, nextSetPoint(emptyList()))
+        assertEquals(63.0, nextSetPoint(listOf(20.0, 32.0)))
+        assertEquals(125.0, nextSetPoint(listOf(66.0, 20.0, 32.0)))   // 66 Hz occupies 63
+        assertEquals(20.0, nextSetPoint(listOf(32.0, 63.0)))          // a hole is refilled
+        assertNull(nextSetPoint(SET_POINTS))
+        assertNull(nextSetPoint(SET_POINTS.map { it * 1.05 }))
+    }
+
+    @Test
+    fun removeLastTakesTheHighestNumberedBandAndIsOneUndoStep() {
         val s = session(b100, b1k)
+        assertTrue(s.removeLast())
+        assertEquals(listOf(b100), s.state.bands)
+        s.undo()
+        assertEquals(listOf(b100, b1k), s.state.bands)
+        assertTrue(s.removeLast()); assertTrue(s.removeLast())
+        assertFalse(s.removeLast())
+        assertTrue(s.state.bands.isEmpty())
+    }
+
+    @Test
+    fun addAfterAnExplicitRemoveRefillsTheHole() {
+        val s = session()
+        repeat(4) { s.addBand() }                     // 20 32 63 125
         s.remove(1)
-        assertEquals(1, s.state.bands.size)
-        assertEquals(AddResult.BroughtBack, s.addBand())
-        assertEquals(b1k, s.state.bands.last())
-        assertEquals(0, s.removedCount)
-    }
-
-    @Test
-    fun mostRecentlyRemovedFirst() {
-        val s = session(b100, b1k, EqBand("PK", 8000.0, 2.0, 1.0))
-        s.remove(0)   // 100
-        s.remove(1)   // 8000 (list is now 1k, 8000)
+        assertEquals(listOf(20.0, 63.0, 125.0), s.state.bands.map { it.fc })
         s.addBand()
-        assertEquals(8000.0, s.state.bands.last().fc, 0.0)
-        s.addBand()
-        assertEquals(100.0, s.state.bands.last().fc, 0.0)
-    }
-
-    @Test
-    fun removedBandTooCloseToAnExistingOneIsSkipped() {
-        val s = session(b100, b1k)
-        s.remove(0)                               // remembers 100 Hz
-        s.edit(0) { it.copy(fc = 105.0) }          // 105 Hz is within 1/6 octave of 100 Hz
-        assertEquals(AddResult.Added, s.addBand())
-        assertEquals(1, s.removedCount)            // still remembered
-        assertTrue(s.state.bands.none { it.fc == 100.0 })
-    }
-
-    @Test
-    fun skipsToOlderRemovedBand() {
-        val s = session(b100, b1k, EqBand("PK", 8000.0, 2.0, 1.0))
-        s.remove(2)    // 8000, remembered first
-        s.remove(0)    // 100, remembered second (newest)
-        s.edit(0) { it.copy(fc = 102.0) }   // 1k band moved next to 100 Hz
-        s.addBand()
-        assertEquals(8000.0, s.state.bands.last().fc, 0.0)
-        assertEquals(1, s.removedCount)
+        assertEquals(listOf(20.0, 32.0, 63.0, 125.0), s.state.bands.map { it.fc })
+        assertEquals(1, s.state.selected)
     }
 
     @Test
@@ -94,14 +97,6 @@ class EqSessionTest {
         assertEquals(MAX_BANDS, s.state.bands.size)
     }
 
-    @Test
-    fun rememberedBandKeepsBypass() {
-        val s = session(b1k.copy(enabled = false), b100)
-        s.remove(0)
-        s.addBand()
-        assertFalse(s.state.bands.last().enabled)
-    }
-
     // ---- restore
 
     @Test
@@ -117,7 +112,7 @@ class EqSessionTest {
         assertFalse(s.canRestore)
         s.undo()
         assertEquals(2, s.state.bands.size)
-        assertEquals(9.0, s.state.bands[0].gain, 0.0)
+        assertEquals(9.0, s.state.bands[1].gain, 0.0)   // the added 20 Hz band sorts in first
     }
 
     @Test
@@ -187,6 +182,5 @@ class EqSessionTest {
         s.beginEdit()
         s.endEdit()
         assertFalse(s.canUndo)
-        assertNull(s.nextRemoved())
     }
 }

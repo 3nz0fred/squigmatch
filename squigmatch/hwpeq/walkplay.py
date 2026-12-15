@@ -26,7 +26,7 @@ import numpy as np
 
 from .. import dsp
 from ..devices import DeviceProfile
-from . import catalogue
+from . import catalogue, devspec
 from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
@@ -51,11 +51,14 @@ FS = 96000.0
 CUSTOM_SLOT = 101
 FREQ_RANGE = (10, 24000)  # anything outside this in a band reply is junk
 
-WAIT_WRITE = 0.02    # between band writes
+WAIT_WRITE = 0.04    # between band writes (20 ms occasionally drops a band on TTGK TE-C / Black Pearl v1)
 WAIT_READ = 0.05     # between band reads
 WAIT_BANDS = 0.1     # after the last band, before pregain/TEMP_WRITE
 WAIT_APPLY = 0.05    # TEMP_WRITE -> FLASH
 WAIT_DAC = 0.7       # the codec drops HID writes for ~600-700 ms after a DAC setting write
+WAIT_SETTLE = 0.5    # after FLASH + enable: the chip is still saving and can ignore the first read-back request
+READ_RETRIES = 1     # an unanswered read is sent once more before giving up (a TTGK TE-C reported a write that
+                     # worked as "didn't answer (band 1)"; re-reading a second later showed the new EQ)
 READ_TIMEOUT_MS = 1000
 MAX_PUMPS = 64
 
@@ -67,14 +70,19 @@ def _clamp_int(v: float, lo: int, hi: int) -> int:
     return max(lo, min(hi, int(round(v))))
 
 
-def biquad_ints(type_: str, fc: float, gain: float, q: float) -> bytes:
-    """The 20 biquad bytes: b0, b1, b2, -a1, -a2 divided by a0, x 2^30, int32 LE (RBJ cookbook at 96 kHz)."""
-    fc = min(max(fc, 1.0), FS / 2 - 1.0)
+def _clamp_fc(fc: float, fs: float) -> float:
+    return min(max(fc, 1.0), fs / 2 - 1.0)
+
+
+def biquad_ints(type_: str, fc: float, gain: float, q: float, fs: float = FS) -> bytes:
+    """The 20 biquad bytes: b0, b1, b2, -a1, -a2 divided by a0, x 2^30, int32 LE (RBJ cookbook at `fs`, 96 kHz
+    unless the device's `fs_hz` quirk says otherwise: the Protocol Micro and Echo-A run at 93 750 Hz)."""
+    fc = _clamp_fc(fc, fs)
     q = max(q, 0.01)
     if type_ in DSP_CODES:
-        b0, b1, b2, a0, a1, a2 = (float(np.asarray(x)) for x in dsp.biquad_coeffs(fc, gain, q, DSP_CODES[type_], FS))
+        b0, b1, b2, a0, a1, a2 = (float(np.asarray(x)) for x in dsp.biquad_coeffs(fc, gain, q, DSP_CODES[type_], fs))
     else:
-        w0 = 2.0 * math.pi * fc / FS
+        w0 = 2.0 * math.pi * fc / fs
         cw, alpha = math.cos(w0), math.sin(w0) / (2.0 * q)
         a0, a1, a2 = 1.0 + alpha, -2.0 * cw, 1.0 - alpha
         if type_ == "LPQ":
@@ -86,11 +94,12 @@ def biquad_ints(type_: str, fc: float, gain: float, q: float) -> bytes:
                     for v in vals)
 
 
-def band_payload(idx: int, band: HwBand, slot: int = CUSTOM_SLOT) -> bytes:
+def band_payload(idx: int, band: HwBand, slot: int = CUSTOM_SLOT, fs: float = FS) -> bytes:
     """The 37-byte band write. A disabled band is sent as 0 dB: the old gain would stay active otherwise."""
     gain = band.gain if band.enabled else 0.0
-    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, band.fc, gain, band.q)
-            + _clamp_int(band.fc, 0, 65535).to_bytes(2, "little")
+    fc = _clamp_fc(band.fc, fs)
+    return (bytes([WRITE, CMD_BAND, 0x18, 0x00, idx, 0x00, 0x00]) + biquad_ints(band.type, fc, gain, band.q, fs)
+            + _clamp_int(fc, 0, 65535).to_bytes(2, "little")
             + _clamp_int(band.q * 256, 0, 65535).to_bytes(2, "little")
             + _clamp_int(gain * 256, -32768, 32767).to_bytes(2, "little", signed=True)
             + bytes([TYPE_CODES[band.type], 0x00, slot & 0xFF, 0x00]))
@@ -101,7 +110,8 @@ def band_read_payload(idx: int) -> bytes:
 
 
 def pregain_payload(db: float) -> bytes:
-    return bytes([WRITE, CMD_PREGAIN, 0x02, 0x00, _clamp_int(db, -128, 127) & 0xFF])
+    # Whole dB, rounded DOWN (more attenuation): rounding up could bring back the clipping the pre-gain removes.
+    return bytes([WRITE, CMD_PREGAIN, 0x02, 0x00, _clamp_int(math.floor(db + 1e-9), -128, 127) & 0xFF])
 
 
 def pregain_read_payload() -> bytes:
@@ -204,11 +214,14 @@ EXACT = {
     (0x3302, 0x12DB): (11, "JCally Quark2", True),
     (0x3302, 0x4357): (15, "ddHiFi DSP Cable", True),
     (0x3302, 0x43D4): (15, "Tanchjim Stargate II", True),
+    (0x3302, 0xC226): (15, "Tanchjim Bunny G DSP", True),
     (0x35D8, 0x011C): (15, "Moondrop Marigold", True),
     (0x3302, 0x43CC): (16, "CrinEar Protocol Max", True),
     (0x3302, 0x4367): (16, "Tanchjim Space Pro", True),
     (0x3302, 0x43E6): (16, "EPZ TP35 Pro", True),
-    (0x3302, 0x43E8): (16, "TTGK TE-C", True),   # devicePEQ scheme 16; probed and written on hardware 2026-12-05
+    (0x3302, 0x43E8): (16, "TRN Black Pearl v1 (TTGK TE-C)", True),   # scheme 16; probed and written on hardware 2026-12-05.
+    # The chip reports "TTGK TE-C"; TRN sells it as the Black Pearl. The v2 Black Pearl (different electronics,
+    # same id) is the catalogue entry matched by its "BLACK PEARL" product string.
     (0x3302, 0x4333): (16, "CS43198-SGM8262-TFT-BLE", True),
     (0x3302, 0x39C3): (18, "NiceHCK Octave", False),
     (None, 0x0883): (20, "WalkPlay (scheme 20)", False),
@@ -217,7 +230,7 @@ EXACT = {
 }
 # (low pid, high pid, scheme)
 RANGES = (
-    (0x2000, 0x20FF, 17),
+    (0x2000, 0x20FF, 17),   # except 0x20E3: the Kiwi Ears AD1 is a KT Micro chip (EXCLUDED)
     (0x2300, 0x23FF, 19),
     (0x60C0, 0x60CF, 13),
     (0x1320, 0x132F, 13),
@@ -226,8 +239,20 @@ RANGES = (
 )
 
 
+# Ids inside a range above that belong to another family (ktmicro.py claims them).
+EXCLUDED = {(0x3302, 0x20E3)}
+
+# Built-in per-device limits that differ from the scheme's: (vid, pid) -> {"gain", "pregain", "types"}.
+OVERRIDES = {
+    # CrinEar Protocol Max: gain +-12 dB, whole-dB pre-gain down to -30, and low/high-pass filters.
+    (0x3302, 0x43CC): {"gain": (-12.0, 12.0), "pregain": (-30.0, 0.0), "types": ("PK", "LSC", "HSC", "LPQ", "HPQ")},
+}
+
+
 def _lookup(vid: int, pid: int):
     """(scheme, name, verified) or None."""
+    if (vid, pid) in EXCLUDED:
+        return None
     hit = EXACT.get((vid, pid)) or EXACT.get((None, pid))
     if hit:
         return SCHEMES[hit[0]], hit[1], hit[2]
@@ -244,6 +269,30 @@ class CatalogueDevice:
     name: str
     verified: bool = False
     note: str = ""
+    spec: object = None   # schema 2: the devspec.Spec
+
+
+def from_spec(spec, entry: dict) -> CatalogueDevice:
+    """A schema-2 entry as a device: one of the built-in schemes (the encoding) with the entry's own limits."""
+    no = catalogue.get_int(entry, "scheme", 0, 255)
+    if no not in SCHEMES:
+        raise ValueError(f"unknown scheme {no}")
+    devspec.require_types(spec, TYPE_CODES)
+    if spec.preamp != (0.0, 0.0) and spec.preamp_step != 1.0:
+        raise ValueError("walkplay writes the pre-gain in whole dB: 'preamp_step' must be 1.0")
+    if spec.quirks.get("hs_via_ls_preamp"):
+        # A high shelf of g dB is stored as a low shelf of -g dB (devspec.to_device_eq): that needs a low shelf, an
+        # unscaled shelf gain, and a shelf gain range that holds -g whenever it holds g.
+        if "HSC" not in spec.filters or "LSC" not in spec.filters:
+            raise ValueError("'hs_via_ls_preamp' needs both LSC and HSC in 'filters'")
+        if spec.quirks.get("shelf_gain_scale", 1.0) != 1.0:
+            raise ValueError("'hs_via_ls_preamp' can't be combined with 'shelf_gain_scale'")
+        glo, ghi = spec.shelf_gain or spec.gain
+        if abs(glo + ghi) > 1e-9:
+            raise ValueError("'hs_via_ls_preamp' needs a symmetric shelf gain range (like [-10, 10])")
+    # schema 2 allows tokens here: they tell apart WalkPlay products sharing one id (3302:43E8 is both the
+    # Black Pearl v1, which reports "TTGK TE-C", and the Black Pearl v2). The id still has to match; tokens narrow it.
+    return CatalogueDevice(SCHEMES[no], spec.name, spec.verified, spec.note, spec)
 
 
 def from_catalogue(entry: dict) -> CatalogueDevice:
@@ -261,8 +310,9 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     """Registry hook: a WalkPlay-chip device from the catalogue or the scheme table, or None when it isn't one."""
     extra = ""
     cat = catalogue.match(FAMILY, c)
+    spec = None
     if cat is not None:
-        sch, name, verified, extra = cat.scheme, cat.name, cat.verified, cat.note
+        sch, name, verified, extra, spec = cat.scheme, cat.name, cat.verified, cat.note, cat.spec
     else:
         if c.vid not in WALKPLAY_VIDS:
             return None
@@ -277,13 +327,18 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     if extra:
         note = (note + " " if note else "") + extra
     lo, hi = sch.pregain
-    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=-10.0, gain_max=10.0, q_min=0.1, q_max=10.0,
-                            fc_min=20.0, fc_max=20000.0, shelves="LSC" in sch.types, fc_step=1.0, gain_step=0.1,
+    over = OVERRIDES.get((c.vid, c.pid), {}) if cat is None else {}
+    lo, hi = over.get("pregain", (lo, hi))
+    types = over.get("types", sch.types)
+    glo, ghi = over.get("gain", (-10.0, 10.0))
+    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=glo, gain_max=ghi, q_min=0.1, q_max=10.0,
+                            fc_min=20.0, fc_max=20000.0, shelves="LSC" in types, fc_step=1.0, gain_step=0.1,
                             q_step=0.01, verified=verified, note=note)
-    return DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
-                      family=FAMILY, model=name, profile=profile, types=sch.types,
+    info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
+                      family=FAMILY, model=name, profile=profile, types=types,
                       slots=(Slot(CUSTOM_SLOT, "Custom", True),), disabled_slot=None, pregain_range=(lo, hi),
                       note=note, params={"scheme": sch.no, "probe_max": sch.probe_max, "pregain_step": 1.0})
+    return devspec.apply(info, spec) if spec is not None else info
 
 
 # ---------------------------------------------------------------------------------------------- driver
@@ -294,6 +349,7 @@ class WalkPlayDriver(Driver):
         self._timeout_ms = timeout_ms
         self._got: dict = {}
         self._count: int | None = None   # real band count once known
+        self._fs = float(devspec.quirks_of(info).get("fs_hz", FS))
 
     # -- plumbing
     def _send(self, payload: bytes) -> None:
@@ -307,12 +363,19 @@ class WalkPlayDriver(Driver):
                 break
         self._got.clear()
 
-    def _await(self, key, what: str) -> bytes:
+    def _await(self, key, what: str, resend=None) -> bytes:
+        """The reply stored under `key`. If nothing answers and `resend` is given, the request is sent again
+        (READ_RETRIES times) before giving up; a device that is gone still times out."""
+        tries = READ_RETRIES if resend is not None else 0
         for _ in range(MAX_PUMPS):
             if key in self._got:
                 return self._got.pop(key)
             r = self.transport.read(self._timeout_ms)
             if r is None:
+                if tries > 0:
+                    tries -= 1
+                    resend()
+                    continue
                 raise DeviceTimeout(f"{self.info.model} didn't answer ({what}). Is it still plugged in, and not in "
                                     "use by another program?")
             d = r[1]
@@ -322,8 +385,9 @@ class WalkPlayDriver(Driver):
         raise DeviceTimeout(f"{self.info.model} kept sending unrelated data while waiting for {what}.")
 
     def _request_band(self, idx: int) -> RawBand:
-        self._send(band_read_payload(idx))
-        raw = parse_band(self._await((CMD_BAND, idx), f"band {idx + 1}"))
+        pkt = band_read_payload(idx)
+        self._send(pkt)
+        raw = parse_band(self._await((CMD_BAND, idx), f"band {idx + 1}", resend=lambda: self._send(pkt)))
         self._sleep(WAIT_READ)
         return raw
 
@@ -336,18 +400,27 @@ class WalkPlayDriver(Driver):
         self._count = self.probe_bands(probe_max) if probe_max else self.info.profile.max_bands
         return self._count
 
+    @staticmethod
+    def _strip_copy0(raws: list[RawBand]) -> None:
+        # Firmware that repeats band 0 for out-of-range indices leaves trailing copies of raws[0] at the end;
+        # only strip a trailing suffix when bands aren't all identical, so legitimately identical band 0 and band 1
+        # (followed by distinct bands or pads) never truncate reads early.
+        if len({r.key for r in raws}) > 1:
+            while len(raws) > 2 and raws[-1].key == raws[0].key:
+                raws.pop()
+
     def probe_bands(self, limit: int) -> int:
-        """Read bands 0.. until one is junk (frequency outside 10..24000, Q 0, type outside 1..5, or an exact copy
+        """Read bands 0.. until one is junk (frequency outside 10..24000, Q 0, type outside 1..5, or trailing copies
         of band 0); the number of good ones before that is the real count."""
         self._drain()
-        first = None
-        n = 0
+        raws: list[RawBand] = []
         for idx in range(limit):
             raw = self._request_band(idx)
-            if not raw.valid or (first is not None and raw.key == first.key):
+            if not raw.valid:
                 break
-            first = first or raw
-            n += 1
+            raws.append(raw)
+        self._strip_copy0(raws)
+        n = len(raws)
         if n == 0:
             raise DeviceProtocolError(f"{self.info.model} sent no usable band, so its band count is unknown.")
         return n
@@ -362,51 +435,63 @@ class WalkPlayDriver(Driver):
         raws: list[RawBand] = []
         for idx in range(count):
             raw = self._request_band(idx)
-            if not raw.valid or (raws and raw.key == raws[0].key):
+            if not raw.valid:
                 break
             raws.append(raw)
+        self._strip_copy0(raws)
         bands = [HwBand(CODE_TYPES[r.type_code], float(r.fc), r.gain, r.q) for r in raws]
         while bands and _is_pad(len(bands) - 1, bands[-1]):
             bands.pop()
-        self._send(pregain_read_payload())
-        d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain"), 5, "pre-gain")
+        bands = [devspec.decode_band(self.info, b) for b in bands]
+        pkt = pregain_read_payload()
+        self._send(pkt)
+        d = _reply_ok(self._await(CMD_PREGAIN, "pre-gain", resend=lambda: self._send(pkt)), 5, "pre-gain")
         return HwEq(tuple(bands), parse_pregain(d))
 
     # -- writing
     def _check(self, eq: HwEq, slot: int) -> None:
-        info, p = self.info, self.info.profile
+        info = self.info
         if slot != CUSTOM_SLOT:
             raise DeviceUnsupported(f"{info.model} has one slot ({CUSTOM_SLOT}, Custom); slot {slot} can't be written.")
-        if len(eq.bands) > p.max_bands:
-            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {p.max_bands}.")
-        for i, b in enumerate(eq.bands, 1):
-            if b.type not in info.types:
-                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store "
-                                        f"(it takes {', '.join(info.types)}).")
-            for what, v, lo, hi in (("gain", b.gain, p.gain_min, p.gain_max), ("Q", b.q, p.q_min, p.q_max),
-                                    ("frequency", b.fc, p.fc_min, p.fc_max)):
-                if not lo - 1e-9 <= v <= hi + 1e-9:
-                    raise DeviceUnsupported(f"Band {i}'s {what} {v:g} is outside {info.model}'s {lo:g}..{hi:g}.")
-        lo, hi = info.pregain_range
-        if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
-            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
+        devspec.check_limits(info, eq)
+
+    def _read_pregain(self) -> float:
+        self._drain()
+        pkt = pregain_read_payload()
+        self._send(pkt)
+        return parse_pregain(_reply_ok(self._await(CMD_PREGAIN, "pre-gain", resend=lambda: self._send(pkt)), 5,
+                                        "pre-gain"))
+
+    def _pace(self) -> None:
+        self._sleep(max(WAIT_WRITE, devspec.pacing_s(self.info)))
 
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
+        eq = devspec.to_device_eq(self.info, eq)   # no high shelf on some DSPs: a low shelf plus pre-gain
+        if devspec.quirks_of(self.info).get("preamp_read_only"):
+            now = self._read_pregain()
+            if abs(now - eq.pregain) > 0.5 + 1e-9:
+                raise DeviceUnsupported(f"{self.info.model}'s pre-gain can't be changed (it is {now:g} dB), so a "
+                                        f"profile with a pre-gain of {eq.pregain:g} dB can't be sent. Set the "
+                                        f"pre-gain to {now:g} dB, or use cuts instead of boosts.")
         count = max(self.band_count(), len(eq.bands))
-        bands = list(eq.bands) + [pad_band(i) for i in range(len(eq.bands), count)]
-        packets = [band_payload(i, b) for i, b in enumerate(bands)]  # encode everything before sending anything
+        wire = [devspec.encode_band(self.info, b) for b in eq.bands]
+        bands = wire + [pad_band(i) for i in range(len(eq.bands), count)]
+        packets = [band_payload(i, b, fs=self._fs) for i, b in enumerate(bands)]  # encode everything before sending
         self._drain()
         for pkt in packets:
             self._send(pkt)
-            self._sleep(WAIT_WRITE)
+            self._pace()
         self._sleep(WAIT_BANDS)
-        self._send(pregain_payload(eq.pregain))
+        if devspec.preamp_writable(self.info):
+            self._send(pregain_payload(eq.pregain))
+            self._pace()
         self._send(TEMP_WRITE_PAYLOAD)
         self._sleep(WAIT_APPLY)
         self._send(FLASH_PAYLOAD)
         self._sleep(WAIT_BANDS)
         self.select_slot(slot)
+        self._sleep(WAIT_SETTLE)
 
     def select_slot(self, slot: int) -> None:
         if slot != CUSTOM_SLOT:
@@ -423,9 +508,10 @@ class WalkPlayDriver(Driver):
         out = {}
         self._drain()
         for name, cmd in (("filter", CMD_FILTER), ("gain_mode", CMD_GAIN_MODE)):
-            self._send(bytes([READ, cmd, 0x00]))
+            pkt = bytes([READ, cmd, 0x00])
+            self._send(pkt)
             try:
-                d = _reply_ok(self._await(cmd, f"DAC {name}"), 4, name)
+                d = _reply_ok(self._await(cmd, f"DAC {name}", resend=lambda p=pkt: self._send(p)), 4, name)
             except DeviceTimeout:
                 continue  # firmware without this setting
             out[name] = d[3]

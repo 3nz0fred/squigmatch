@@ -17,7 +17,7 @@ import kotlin.math.pow
 // the lightness is replaced by a ramp in OKLab (low bands darker, high bands lighter) that keeps contrast on the
 // dark and the light theme. The scheme file has the same shape as the PC's band-colours.json.
 
-const val DEFAULT_SCHEME = "Spectrum"
+const val DEFAULT_SCHEME = "Sunrise"
 const val CUSTOM_SCHEME = "Custom"
 const val MIN_STOPS = 2
 const val MAX_STOPS = 5
@@ -25,6 +25,7 @@ const val MAX_SCHEME_NAME = 40
 
 /** Low to high. The stops' own lightness hardly matters: the ramp replaces it. */
 val BUILTIN_SCHEMES: Map<String, List<String>> = linkedMapOf(
+    "Sunrise" to listOf("#5B3FD6", "#C026D3", "#FF4D8D", "#FF7A45", "#FFC93C"),
     "Spectrum" to listOf(
         "#FF6B6B", "#FF9F43", "#FECA57", "#A3E635", "#34D399", "#22D3EE", "#60A5FA", "#818CF8", "#C084FC", "#F472B6",
     ),
@@ -41,6 +42,9 @@ private val L_RAMP_DARK = 0.58 to 0.90
 private val L_RAMP_LIGHT = 0.40 to 0.76
 private const val INK_DARK = 0xFF16161AL
 private const val INK_LIGHT = 0xFFFFFFFFL
+
+private const val BROWN_MIN_L = 0.45
+private const val BROWN_MIN_S = 0.40
 
 private val HEX_RE = Regex("^#[0-9A-Fa-f]{6}$")
 
@@ -100,6 +104,23 @@ private fun oklabToRgb(lab: Lab): Triple<Double, Double, Double> {
     return Triple(f(r), f(g), f(b))
 }
 
+/** The muddy brown/olive range: HSL hue 20-60 degrees with lightness < 45% or saturation < 40%. */
+fun isBrownish(hex: String): Boolean {
+    val (r, g, b) = hexToRgb(hex)
+    val hi = max(r, max(g, b))
+    val lo = min(r, min(g, b))
+    val light = (hi + lo) / 2
+    val d = hi - lo
+    if (d == 0.0) return false
+    val sat = if (light > 0 && light < 1) d / (1 - abs(2 * light - 1)) else 0.0
+    val hue = when (hi) {
+        r -> 60 * (((g - b) / d).mod(6.0))
+        g -> 60 * ((b - r) / d + 2)
+        else -> 60 * ((r - g) / d + 4)
+    }
+    return hue in 20.0..60.0 && (light < BROWN_MIN_L || sat < BROWN_MIN_S)
+}
+
 /** OKLab lightness of '#RRGGBB', 0 (black) to 1 (white). */
 fun lightnessOf(hex: String): Double = rgbToOklab(hexToRgb(hex)).first
 
@@ -120,6 +141,17 @@ private fun withLightness(lab: Lab, l: Double): Lab {
         if (inGamut(Lab(l, a * mid, b * mid))) lo = mid else hi = mid
     }
     return Lab(l, a * lo, b * lo)
+}
+
+/** The colour of [lab] at lightness [l0]; warm colours that would come out brown or olive are made lighter. */
+private fun hexAt(lab: Lab, l0: Double): String {
+    var l = l0
+    var h = rgbToHex(oklabToRgb(withLightness(lab, l)))
+    while (isBrownish(h) && l < 0.98) {
+        l += 0.01
+        h = rgbToHex(oklabToRgb(withLightness(lab, l)))
+    }
+    return h
 }
 
 /** The gradient through the stops (in OKLab) at t in 0..1. */
@@ -160,17 +192,19 @@ private fun buildGradient(stops: List<String>, n: Int, light: Boolean): List<Str
     val (lLo, lHi) = if (light) L_RAMP_LIGHT else L_RAMP_DARK
     val out = ArrayList<String>(n)
     val seen = HashSet<String>()
+    var prevL: Double? = null
     for (i in 0 until n) {
         val t = if (n == 1) 0.5 else i.toDouble() / (n - 1)
-        val l = lLo + (lHi - lLo) * t
-        val lab = withLightness(sample(labs, t), l)
-        var h = rgbToHex(oklabToRgb(lab))
+        var l = lLo + (lHi - lLo) * t
+        prevL?.let { l = min(0.97, max(l, it + 0.002)) } // a lifted (non-brown) colour keeps the ramp rising
+        val lab = sample(labs, t)
+        var h = hexAt(lab, l)
         // never two the same: step the lightness up a hair (keeps the ramp's direction), then try down
         var step = 0
         while (h in seen && step < 60) {
             step++
             val dl = 0.0015 * ((step + 1) / 2) * (if (step % 2 == 1) 1 else -1)
-            h = rgbToHex(oklabToRgb(withLightness(lab, min(0.99, max(0.02, l + dl)))))
+            h = hexAt(lab, min(0.99, max(0.02, l + dl)))
         }
         if (h in seen) { // last resort: walk one channel by one step
             val r = h.substring(1, 3).toInt(16)
@@ -181,6 +215,7 @@ private fun buildGradient(stops: List<String>, n: Int, light: Boolean): List<Str
         }
         seen += h
         out += h
+        prevL = lightnessOf(h)
     }
     return out
 }
@@ -294,3 +329,42 @@ fun parseBandColourState(text: String?): BandColourState {
 
 /** The number of colours the picker previews. */
 const val PREVIEW_BANDS = 12
+
+// ------------------------------------------------------------------ randomise
+
+/**
+ * A pleasant random gradient: 2-4 stops spaced in hue, HSL saturation 60-90%, lightness 50-70%, never brown
+ * ([isBrownish]). Pass a seeded Random for a repeatable result.
+ */
+fun randomStops(rng: kotlin.random.Random = kotlin.random.Random.Default): List<String> {
+    val n = rng.nextInt(2, 5)
+    repeat(200) {
+        var hue = rng.nextDouble(0.0, 360.0)
+        val sign = if (rng.nextBoolean()) 1 else -1
+        val out = List(n) {
+            val s = rng.nextDouble(0.60, 0.90)
+            val l = rng.nextDouble(0.50, 0.70)
+            val hex = hslToHex(((hue % 360) + 360) % 360, s, l)
+            hue += sign * rng.nextDouble(40.0, 120.0)
+            hex
+        }
+        if (out.none(::isBrownish)) return out
+    }
+    return BUILTIN_SCHEMES.getValue(DEFAULT_SCHEME)
+}
+
+/** HSL (hue in degrees) to '#RRGGBB'. */
+fun hslToHex(hueDeg: Double, s: Double, l: Double): String {
+    val c = (1 - abs(2 * l - 1)) * s
+    val x = c * (1 - abs((hueDeg / 60) % 2 - 1))
+    val m = l - c / 2
+    val (r, g, b) = when ((hueDeg / 60).toInt()) {
+        0 -> Triple(c, x, 0.0)
+        1 -> Triple(x, c, 0.0)
+        2 -> Triple(0.0, c, x)
+        3 -> Triple(0.0, x, c)
+        4 -> Triple(x, 0.0, c)
+        else -> Triple(c, 0.0, x)
+    }
+    return rgbToHex(Triple(r + m, g + m, b + m))
+}

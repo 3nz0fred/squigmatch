@@ -2,6 +2,7 @@ package app.squigmatch.android.eq
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -15,6 +16,8 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +28,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -75,6 +78,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
+import app.squigmatch.android.ui.theme.BallValues
+import app.squigmatch.android.ui.theme.GlassControlConstants
+import app.squigmatch.android.ui.theme.GlassKnobGeometry
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.drawKnobGlassBody
+import app.squigmatch.android.ui.theme.drawKnobGlassValue
+import app.squigmatch.android.ui.theme.glassBallTextColour
+import app.squigmatch.android.ui.theme.glassBadgeHighlight
+import app.squigmatch.android.ui.theme.glassBallFillAlpha
+import app.squigmatch.android.ui.theme.glassBallRimAlpha
+import app.squigmatch.android.ui.theme.glassBallRimWidth
+import app.squigmatch.android.ui.theme.glassEdge
+import app.squigmatch.android.ui.theme.glassKnobCapBrush
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
+import app.squigmatch.android.ui.theme.isGlass
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -115,7 +135,7 @@ fun NumberField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit() }),
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.onFocusChanged { if (!it.isFocused) commit() },
+        modifier = modifier.inputTopEdge(hasFloatingLabel = text.isNotEmpty()).onFocusChanged { if (!it.isFocused) commit() },
     )
 }
 
@@ -147,6 +167,12 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
     val argb = bandColourAt(index)
     val colour = Color(argb)
     val base = Modifier.size(diameter)
+    val style = LocalStyle.current
+    val glass = style.glass
+    if (style.isGlass && glass != null) {
+        GlassBandBadge(index, enabled, diameter, colour, !style.dark, glass.ball)
+        return
+    }
     Box(
         if (enabled) base.background(colour, CircleShape) else base.border(1.5.dp, colour, CircleShape),
         contentAlignment = Alignment.Center,
@@ -156,6 +182,32 @@ fun BandBadge(index: Int, enabled: Boolean, diameter: Dp = 28.dp) {
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) Color(inkForArgb(argb)) else colour,
         )
+    }
+}
+
+/** The Glass badge: a tinted glass bead (the band colour at the ball fill alpha, a rim, a small highlight) and the bold number. */
+@Composable
+private fun GlassBandBadge(index: Int, enabled: Boolean, diameter: Dp, colour: Color, light: Boolean, v: BallValues) {
+    val text = glassBallTextColour(light, enabled, colour, MaterialTheme.colorScheme.onSurface)
+    Box(
+        Modifier.size(diameter).drawWithCache {
+            val inset = GlassControlConstants.BADGE_INSET_PX * density
+            val r = (size.minDimension - 2 * inset) / 2f
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val rim = glassEdge(light, glassBallRimAlpha(light, v))
+            val fill = colour.copy(alpha = glassBallFillAlpha(enabled, v))
+            val rimColour = if (enabled) rim else colour.copy(alpha = glassBallRimAlpha(light, v))
+            val (hx, hy, hr) = glassBadgeHighlight(size.minDimension, inset, v)
+            val shine = Color.White.copy(alpha = v.highlightAlpha.toFloat())
+            onDrawBehind {
+                drawCircle(fill, r, centre)
+                drawCircle(rimColour, r, centre, style = Stroke(glassBallRimWidth(false, v, density)))
+                if (enabled) drawCircle(shine, hr, Offset(hx, hy))
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("${index + 1}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = text)
     }
 }
 
@@ -171,7 +223,8 @@ private fun mix(a: Color, b: Color, t: Float): Color = androidx.compose.ui.graph
  * in it, a body lit from the top left with a bevel and a glossy highlight, then the value arc in [colour]
  * with a glow and a pointer with a lit dot. [fraction] is its position (0 at the left-bottom stop, 1 at the
  * right). [bipolar] draws the arc from the centre (0 dB) rather than from the start. Dragging up or down
- * calls [onDelta] with the vertical movement in pixels; double-tap calls [onReset].
+ * calls [onDelta] with the sideways movement in pixels (right is more) once a deliberate sideways drag is
+ * recognised (vertical swipes scroll the list instead); double-tap calls [onReset].
  *
  * Two layers: the static body is drawn once per size and theme (drawWithCache, it reads no state), so a drag
  * only redraws the thin top layer with the arc and the pointer.
@@ -192,6 +245,9 @@ fun Knob(
     val light = scheme.background.luminance() > 0.5f
     val base = scheme.surfaceContainerHighest
     val ink = scheme.onSurface
+    val style = LocalStyle.current
+    val glassKnob = if (style.isGlass) style.glass?.knob else null
+    val glassLight = !style.dark
     val begin by rememberUpdatedState(onBegin)
     val delta by rememberUpdatedState(onDelta)
     val end by rememberUpdatedState(onEnd)
@@ -205,19 +261,52 @@ fun Knob(
                 detectTapGestures(onDoubleTap = { reset() })
             }
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { dragging = true; begin() },
-                    onDragEnd = { dragging = false; end() },
-                    onDragCancel = { dragging = false; end() },
-                ) { change, drag ->
-                    change.consume()
-                    delta(drag.y)
+                // Deliberate gesture only: undecided until past the slop, a knob only when mostly sideways
+                // (see knobIntent); anything else is left alone so the list scrolls.
+                val slop = KNOB_SLOP.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dx = 0f
+                    var dy = 0f
+                    var intent = KnobIntent.Undecided
+                    var last = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if (intent == KnobIntent.Scroll || change.isConsumed && intent == KnobIntent.Undecided) {
+                            intent = KnobIntent.Scroll
+                            break
+                        }
+                        val step = change.position - last
+                        last = change.position
+                        dx += step.x
+                        dy += step.y
+                        if (intent == KnobIntent.Undecided) {
+                            intent = knobIntent(dx, dy, slop)
+                            if (intent == KnobIntent.Scroll) break
+                            if (intent == KnobIntent.Adjust) {
+                                dragging = true
+                                begin()
+                                delta(dx)          // the movement that decided it counts
+                            }
+                        } else {
+                            delta(step.x)
+                        }
+                        if (intent == KnobIntent.Adjust) change.consume()
+                    }
+                    if (intent == KnobIntent.Adjust) { dragging = false; end() }
                 }
             },
     ) {
         // static layer: shadow, well, groove, body, bevel, face, gloss
         Box(
             Modifier.fillMaxSize().drawWithCache {
+                if (glassKnob != null) {
+                    val gg = GlassKnobGeometry(size.minDimension, density, glassKnob)
+                    val cap = glassKnobCapBrush(gg, glassKnob)
+                    return@drawWithCache onDrawBehind { drawKnobGlassBody(gg, cap, glassLight, glassKnob) }
+                }
                 val g = KnobGeometry(size.minDimension)
                 onDrawBehind { drawKnobBody(g, light, base, ink) }
             },
@@ -225,6 +314,12 @@ fun Knob(
         // dynamic layer: the value arc (with its glow) and the pointer
         Box(
             Modifier.fillMaxSize().drawWithCache {
+                if (glassKnob != null) {
+                    val gg = GlassKnobGeometry(size.minDimension, density, glassKnob)
+                    return@drawWithCache onDrawBehind {
+                        drawKnobGlassValue(gg, position.value.coerceIn(0f, 1f), bipolar, colour, if (glassLight) ink else Color.White, dragging, glassKnob)
+                    }
+                }
                 val g = KnobGeometry(size.minDimension)
                 onDrawBehind {
                     val f = position.value.coerceIn(0f, 1f)
@@ -360,7 +455,9 @@ private fun logFrac(v: Double, lo: Double, hi: Double): Float =
 
 // ---- knob cards
 
-private val CARD_MIN_WIDTH = 150.dp
+/** How far a touch on a knob must move before it is decided: knob drag or list scroll. */
+val KNOB_SLOP = 14.dp
+private val CARD_MIN_WIDTH = 330.dp
 private val CARD_GAP = 10.dp
 private const val CARD_MAX_COLUMNS = 6
 
@@ -371,7 +468,7 @@ private const val CARD_MAX_COLUMNS = 6
 @Composable
 fun KnobBandGrid(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = ((maxWidth + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP)).toInt().coerceIn(2, CARD_MAX_COLUMNS)
+        val columns = ((maxWidth + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP)).toInt().coerceIn(1, CARD_MAX_COLUMNS)
         val rows = (eq.bands.size + columns - 1) / columns
         Column(verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
             for (row in 0 until rows) {
@@ -393,25 +490,29 @@ fun KnobBandGrid(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifi
     }
 }
 
+/** The knob size in the dense view; also the smallest touch target of any control in it. */
+private val KNOB_SIZE = 48.dp
+
 /**
- * One band as a raised card: badge, reset and bypass, shape and delete, a large gain knob with its value,
- * and small frequency and Q knobs. The selected card gets a coloured outline and glow. It recomposes only when
- * its own band (or its selected flag) changes.
+ * One band as a compact raised row: badge and shape on the left, then the gain, frequency and Q knobs (48 dp,
+ * values under them) and a menu with Bypass, Reset and Delete. The selected row gets a coloured outline and
+ * glow. It recomposes only when its own band (or its selected flag) changes.
  */
 @Composable
 fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
     val colour = Color(bandColourAt(index))
     val scheme = MaterialTheme.colorScheme
     val light = scheme.background.luminance() > 0.5f
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(16.dp)
     val top = mix(scheme.surfaceContainerHigh, Color.White, if (light) 0.5f else 0.07f)
     val bottom = mix(scheme.surfaceContainerHigh, Color.Black, if (light) 0.04f else 0.18f)
     val shadowColour = if (selected) colour else Color.Black
     val flat = band.gain == 0.0 && band.q == 1.0
+    var menu by remember { mutableStateOf(false) }
     Box(
         modifier
             .shadow(
-                elevation = if (selected) 12.dp else if (light) 4.dp else 6.dp,
+                elevation = if (selected) 8.dp else if (light) 2.dp else 4.dp,
                 shape = shape,
                 ambientColor = shadowColour,
                 spotColor = shadowColour,
@@ -429,68 +530,84 @@ fun KnobBandCard(index: Int, band: EqBand, selected: Boolean, vm: EqEditorViewMo
             )
             .clickable { vm.select(index) },
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BandBadge(index, band.enabled, diameter = 26.dp)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { vm.resetBand(index) }, enabled = !flat, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.RestartAlt, "Reset band ${index + 1} to 0 dB and Q 1.0", Modifier.size(20.dp))
-                }
-                IconButton(onClick = { vm.toggleBypass(index) }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Rounded.PowerSettingsNew,
-                        if (band.enabled) "Bypass band ${index + 1}" else "Turn band ${index + 1} on",
-                        Modifier.size(20.dp),
-                        tint = if (band.enabled) colour else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                }
+        Row(
+            Modifier.padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BandBadge(index, band.enabled, diameter = 24.dp)
+                ShapeChip(band.type, Modifier.fillMaxWidth()) { type -> vm.edit(index) { it.copy(type = type) } }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShapeChip(band.type, Modifier.weight(1f)) { type -> vm.edit(index) { it.copy(type = type) } }
-                IconButton(onClick = { vm.remove(index) }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Delete, "Delete band ${index + 1}", Modifier.size(20.dp))
-                }
-            }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Gain", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            KnobColumn("Gain") {
                 Knob(
                     fraction = ((band.gain + GAIN_LIMIT) / (2 * GAIN_LIMIT)).toFloat(),
-                    colour = colour, bipolar = true, diameter = 96.dp,
+                    colour = colour, bipolar = true, diameter = KNOB_SIZE,
                     onBegin = { vm.select(index); vm.beginEdit() },
-                    onDelta = { dy -> vm.edit(index) { it.copy(gain = (it.gain - dy * 0.15).coerceIn(-GAIN_LIMIT, GAIN_LIMIT)) } },
+                    onDelta = { d -> vm.edit(index) { it.copy(gain = (it.gain + d * 0.1).coerceIn(-GAIN_LIMIT, GAIN_LIMIT)) } },
                     onEnd = vm::endEdit,
                     onReset = { vm.edit(index) { it.copy(gain = 0.0) } },
                 )
-                Text(
-                    formatDb(band.gain) + " dB",
-                    style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace,
-                )
+                Text(formatDb(band.gain), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Freq (Hz)", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                    Knob(
-                        fraction = logFrac(band.fc, FC_MIN, FC_MAX), colour = colour, bipolar = false, diameter = 52.dp,
-                        onBegin = { vm.select(index); vm.beginEdit() },
-                        onDelta = { dy -> vm.edit(index) { it.copy(fc = (it.fc * 2.0.pow(-dy / 60.0)).coerceIn(FC_MIN, FC_MAX)) } },
-                        onEnd = vm::endEdit,
-                        onReset = { vm.edit(index) { it.copy(fc = 1000.0) } },
+            KnobColumn("Hz") {
+                Knob(
+                    fraction = logFrac(band.fc, FC_MIN, FC_MAX), colour = colour, bipolar = false, diameter = KNOB_SIZE,
+                    onBegin = { vm.select(index); vm.beginEdit() },
+                    onDelta = { d -> vm.edit(index) { it.copy(fc = (it.fc * 2.0.pow(d / 60.0)).coerceIn(FC_MIN, FC_MAX)) } },
+                    onEnd = vm::endEdit,
+                    onReset = { vm.edit(index) { it.copy(fc = 1000.0) } },
+                )
+                Text(formatHz(band.fc), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+            }
+            KnobColumn("Q") {
+                Knob(
+                    fraction = logFrac(band.q, Q_MIN, Q_MAX), colour = colour, bipolar = false, diameter = KNOB_SIZE,
+                    onBegin = { vm.select(index); vm.beginEdit() },
+                    onDelta = { d -> vm.edit(index) { it.copy(q = (it.q * 2.0.pow(d / 50.0)).coerceIn(Q_MIN, Q_MAX)) } },
+                    onEnd = vm::endEdit,
+                    onReset = { vm.edit(index) { it.copy(q = 1.0) } },
+                )
+                Text(formatQ(band.q), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(
+                        Icons.Rounded.MoreVert, "More for band ${index + 1}", Modifier.size(22.dp),
+                        tint = if (band.enabled) scheme.onSurface else colour,
                     )
-                    Text(formatHz(band.fc), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Q", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-                    Knob(
-                        fraction = logFrac(band.q, Q_MIN, Q_MAX), colour = colour, bipolar = false, diameter = 52.dp,
-                        onBegin = { vm.select(index); vm.beginEdit() },
-                        onDelta = { dy -> vm.edit(index) { it.copy(q = (it.q * 2.0.pow(-dy / 50.0)).coerceIn(Q_MIN, Q_MAX)) } },
-                        onEnd = vm::endEdit,
-                        onReset = { vm.edit(index) { it.copy(q = 1.0) } },
+                DropdownMenu(
+                    containerColor = glassTint(MenuDefaults.containerColor),
+                    expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (band.enabled) "Bypass band" else "Turn band on") },
+                        leadingIcon = { Icon(Icons.Rounded.PowerSettingsNew, null, tint = colour) },
+                        onClick = { menu = false; vm.toggleBypass(index) },
                     )
-                    Text(formatQ(band.q), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+                    DropdownMenuItem(
+                        text = { Text("Reset to 0 dB, Q 1.0") },
+                        enabled = !flat,
+                        leadingIcon = { Icon(Icons.Rounded.RestartAlt, null) },
+                        onClick = { menu = false; vm.resetBand(index) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete band") },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                        onClick = { menu = false; vm.remove(index) },
+                    )
                 }
             }
         }
+    }
+}
+
+/** A small caption over a knob and its value. */
+@Composable
+private fun KnobColumn(caption: String, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
     }
 }
 
@@ -504,12 +621,14 @@ private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (St
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
         ) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(shapeName(type), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.weight(1f))
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(shapeName(type), style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.weight(1f))
                 Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            containerColor = glassTint(MenuDefaults.containerColor),
+            expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(text = { Text(shapeName(t)) }, onClick = { onSelect(t); open = false })
             }
@@ -530,9 +649,11 @@ fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String
             label = { Text("Shape") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().clickable { open = true },
+            modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = true).clickable { open = true },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            containerColor = glassTint(MenuDefaults.containerColor),
+            expanded = open, onDismissRequest = { open = false }) {
             BAND_TYPES.forEach { t ->
                 DropdownMenuItem(
                     text = { Text(shapeName(t)) },

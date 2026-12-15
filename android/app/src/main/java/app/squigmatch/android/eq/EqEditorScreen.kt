@@ -1,6 +1,7 @@
 package app.squigmatch.android.eq
 
 import android.content.ClipData
+import app.squigmatch.android.ui.StyledSlider
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -28,6 +32,10 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.rounded.LibraryMusic
 import app.squigmatch.android.presets.SavePresetDialog
 import app.squigmatch.android.ui.ExportSheet
@@ -49,15 +57,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,7 +79,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -97,6 +101,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.ExportedFile
+import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.inputTopEdge
+import app.squigmatch.android.ui.theme.isGlass
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.GlassStrip
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,6 +134,7 @@ fun EqEditorScreen(
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var view by rememberSaveable { mutableStateOf(EqView.Knobs) }
     var showPair by rememberSaveable { mutableStateOf(true) }
+    var graphCollapsed by rememberSaveable { mutableStateOf(false) }
     var toolsOpen by remember { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
@@ -159,89 +174,97 @@ fun EqEditorScreen(
 
     CompositionLocalProvider(LocalBandColours provides bandColours) {
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("Editor") },
-                subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
-                actions = {
-                    IconButton(onClick = { savingPreset = true }, enabled = hasBands) {
-                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset")
-                    }
-                    IconButton(onClick = { exporting = true }, enabled = hasBands) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Export or share")
-                    }
-                    IconButton(onClick = onSendToDevice, enabled = hasBands) {
-                        Icon(Icons.Rounded.Usb, contentDescription = "Send to DAC")
-                    }
-                    IconButton(onClick = vm::undo, enabled = ui.canUndo) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
-                    }
-                    IconButton(onClick = vm::redo, enabled = ui.canRedo) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
-                    }
-                    Box {
-                        IconButton(onClick = { toolsOpen = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                    colors = glassBarColors(),
+                    title = { Text("Editor") },
+                    subtitle = { Text("${eq.bands.size} bands · $enabled enabled") },
+                    actions = {
+                        IconButton(onClick = { savingPreset = true }, enabled = hasBands) {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset")
                         }
-                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                            // The fit of either side can be loaded; the one on screen comes first.
-                            listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                        IconButton(onClick = { exporting = true }, enabled = hasBands) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Export or share")
+                        }
+                        IconButton(onClick = onSendToDevice, enabled = hasBands) {
+                            Icon(Icons.Rounded.Usb, contentDescription = "Send to DAC")
+                        }
+                        IconButton(onClick = vm::undo, enabled = ui.canUndo) {
+                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
+                        }
+                        IconButton(onClick = vm::redo, enabled = ui.canRedo) {
+                            Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+                        }
+                        Box {
+                            IconButton(onClick = { toolsOpen = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Tools")
+                            }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                                // The fit of either side can be loaded; the one on screen comes first.
+                                listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
+                                    DropdownMenuItem(
+                                        text = { Text("Load ${fitNoun(fitKind)} fit") },
+                                        leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
+                                        onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("Load ${fitNoun(fitKind)} fit") },
+                                    text = { Text("Flatten") },
+                                    leadingIcon = { Icon(Icons.Rounded.Remove, null) },
+                                    onClick = { toolsOpen = false; vm.flatten() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Zero all gains") },
+                                    leadingIcon = { Icon(Icons.Rounded.Remove, null) },
+                                    onClick = { toolsOpen = false; confirmZero = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear all bands") },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                                    enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
+                                    onClick = { toolsOpen = false; confirmClear = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sort by frequency") },
+                                    leadingIcon = { Icon(Icons.Rounded.Sort, null) },
+                                    onClick = { toolsOpen = false; vm.sort() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Paste from clipboard") },
+                                    leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
+                                    onClick = {
+                                        toolsOpen = false
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open a preset…") },
+                                    leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
+                                    onClick = { toolsOpen = false; onPresets() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import file…") },
                                     leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
-                                    onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
+                                    onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Flatten") },
-                                leadingIcon = { Icon(Icons.Rounded.Remove, null) },
-                                onClick = { toolsOpen = false; vm.flatten() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Zero all gains") },
-                                leadingIcon = { Icon(Icons.Rounded.Remove, null) },
-                                onClick = { toolsOpen = false; confirmZero = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Clear all bands") },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                                enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
-                                onClick = { toolsOpen = false; confirmClear = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sort by frequency") },
-                                leadingIcon = { Icon(Icons.Rounded.Sort, null) },
-                                onClick = { toolsOpen = false; vm.sort() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Paste from clipboard") },
-                                leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
-                                onClick = {
-                                    toolsOpen = false
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open a preset…") },
-                                leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
-                                onClick = { toolsOpen = false; onPresets() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Import file…") },
-                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) },
-                                onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
-                            )
                         }
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    },
+                    scrollBehavior = scroll,
+                )
+            }
         },
     ) { padding ->
         if (confirmZero) {
             AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { confirmZero = false },
                 title = { Text("Zero all gains") },
                 text = { Text("Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.") },
@@ -251,6 +274,7 @@ fun EqEditorScreen(
         }
         if (confirmClear) {
             AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { confirmClear = false },
                 title = { Text("Clear all bands") },
                 text = { Text("Remove all ${eq.bands.size} bands and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.") },
@@ -276,33 +300,25 @@ fun EqEditorScreen(
                 onDismiss = { exporting = false },
             )
         }
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        // The graph stays pinned above the scrolling list, so every change shows on it as it is made.
+        PinnedGraph(
+            eq = eq, chart = chart, showPair = showPair, onShowPair = { showPair = it },
+            collapsed = graphCollapsed, onCollapsed = { graphCollapsed = it }, actions = graphActions,
+        )
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                start = 16.dp, end = 16.dp, top = 8.dp,
                 bottom = padding.calculateBottomPadding() + 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "graph") {
-                EqCard(title = "EQ curve", subtitle = "20 Hz to 20 kHz · drag a point to adjust") {
-                    if (chart?.src != null) {
-                        FilterChip(
-                            selected = showPair,
-                            onClick = { showPair = !showPair },
-                            label = { Text("Show pair") },
-                        )
-                    }
-                    EqGraph(
-                        eq = eq,
-                        overlay = chart,
-                        showPair = showPair && chart != null,
-                        actions = graphActions,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (eq.bands.isEmpty()) {
+            if (eq.bands.isEmpty()) {
+                item(key = "empty") {
+                    EqCard(title = "No bands yet") {
                         Text(
-                            "No bands yet. Double-tap the graph to add one, or start from a fit or a preset.",
+                            "Double-tap the graph to add a band, or start from a fit or a preset.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -344,11 +360,82 @@ fun EqEditorScreen(
                         onCustom = vm::setCustomColours,
                         onSave = vm::saveColours,
                         onDelete = vm::deleteScheme,
+                        onRandomise = vm::randomiseColours,
                     )
                 }
             }
         }
+        }
     }
+    }
+}
+
+/** The pinned graph's heights: the share of the screen it takes, and the slim strip it collapses to. */
+private const val GRAPH_SCREEN_SHARE = 0.30f
+private val GRAPH_SLIM = 96.dp
+
+/**
+ * The EQ graph above the list: about 30% of the screen, live, with a small handle under it that collapses it
+ * to a slim read-only strip (and brings it back). Show pair sits on the handle row.
+ */
+@Composable
+private fun PinnedGraph(
+    eq: EqState, chart: ChartData?, showPair: Boolean, onShowPair: (Boolean) -> Unit,
+    collapsed: Boolean, onCollapsed: (Boolean) -> Unit, actions: EqGraphActions,
+) {
+    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val full = (screenHeight * GRAPH_SCREEN_SHARE).coerceIn(170.dp, 320.dp)
+    // Glass: no opaque band; the chart keeps its own rounded plot area and the handle row sits on a strip.
+    val body: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            EqGraph(
+                eq = eq,
+                overlay = chart,
+                showPair = showPair && chart != null,
+                actions = actions,
+                modifier = Modifier.fillMaxWidth(),
+                readOnly = collapsed,
+                height = if (collapsed) GRAPH_SLIM else full,
+            )
+            GlassStrip {
+            Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (chart?.src != null && !collapsed) {
+                    FilterChip(selected = showPair, onClick = { onShowPair(!showPair) }, label = { Text("Show pair") })
+                }
+                Box(
+                    Modifier.weight(1f).fillMaxSize().clickable { onCollapsed(!collapsed) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                        contentDescription = if (collapsed) "Show the full graph" else "Make the graph smaller",
+                    )
+                }
+            }
+            }
+        }
+    }
+    if (LocalStyle.current.isGlass) body()
+    else Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) { body() }
+}
+
+/** The one-time hint for the knobs: what starts a change and what scrolls. Remembered once dismissed. */
+@Composable
+private fun KnobHint() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("eq_hints", Context.MODE_PRIVATE) }
+    var show by remember { mutableStateOf(!prefs.getBoolean("knob_gesture", false)) }
+    if (!show) return
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Turn a knob by dragging it left or right. Swipe up or down, even on a knob, to scroll. " +
+                    "Double-tap a knob to reset it.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { prefs.edit().putBoolean("knob_gesture", true).apply(); show = false }) { Text("Got it") }
+        }
     }
 }
 
@@ -360,6 +447,7 @@ private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) ->
     var text by rememberSaveable { mutableStateOf("") }
     val valid = parseFrequency(text) != null
     AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Add a band at a frequency") },
         text = {
@@ -371,7 +459,7 @@ private fun InsertAtFrequencyDialog(onDismiss: () -> Unit, onInsert: (String) ->
                 label = { Text("Frequency (Hz)") },
                 supportingText = { Text("${formatHz(FC_MIN)} to ${formatHz(FC_MAX)} Hz") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = text.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onInsert(text) }, enabled = valid) { Text("Add") } },
@@ -390,10 +478,10 @@ private fun EqCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        container = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -469,6 +557,7 @@ private fun BandControls(
     var insertAt by remember { mutableStateOf(false) }
     if (confirmReset) {
         AlertDialog(
+            containerColor = glassTint(AlertDialogDefaults.containerColor),
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the EQ") },
             text = {
@@ -498,17 +587,21 @@ private fun BandControls(
                 ) { Text(option.label) }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${eq.bands.size} bands · ${eq.enabledCount} enabled",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+        Text(
+            "${eq.bands.size} bands · ${eq.enabledCount} enabled",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { insertAt = true }, enabled = !eq.isFull) { Text("At frequency…") }
             FilledTonalButton(onClick = vm::addBand, enabled = !eq.isFull) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                 Text("Add band", Modifier.padding(start = 6.dp))
+            }
+            OutlinedButton(onClick = vm::removeLastBand, enabled = eq.bands.isNotEmpty()) {
+                Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp))
+                Text("Remove band", Modifier.padding(start = 6.dp))
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -543,6 +636,7 @@ private fun BandControls(
             EqView.Knobs -> if (eq.bands.isEmpty()) {
                 Text("No bands yet.", style = MaterialTheme.typography.bodyMedium)
             } else {
+                KnobHint()
                 KnobBandGrid(eq, vm)
             }
             EqView.Faders -> FaderRow(eq, vm)
@@ -563,7 +657,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
     val over = max(0.0, curvePeak + eq.preamp)
     EqCard(title = "Preamp") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Slider(
+            StyledSlider(
                 value = eq.preamp.coerceIn(PREAMP_MIN, 0.0).toFloat(),
                 onValueChange = { v -> vm.beginEdit(); vm.setPreamp(v.toDouble()) },
                 onValueChangeFinished = { vm.endEdit() },
@@ -590,7 +684,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
                         Text("Clipping risk", style = MaterialTheme.typography.titleSmall)
                         Text("%.1f dB over".format(over), style = MaterialTheme.typography.bodySmall)
                     }
-                    Button(onClick = vm::avoidClipping) { Text("Avoid clipping") }
+                    SheenButton(onClick = vm::avoidClipping) { Text("Avoid clipping") }
                 }
             }
         }

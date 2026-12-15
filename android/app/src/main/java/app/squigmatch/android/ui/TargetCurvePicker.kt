@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +41,9 @@ import app.squigmatch.android.CurveEntry
 import app.squigmatch.android.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
+import app.squigmatch.android.ui.theme.glassSafeTextColor
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /**
  * "Use a target curve instead of a target IEM": one button that names the current curve, and a sheet with the
@@ -66,26 +71,28 @@ fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, mo
     }
     if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet) {
-            CurveList(state, vm, onPick = { vm.pickCurve(it); open = false })
+        ModalBottomSheet(
+            containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+            contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+            onDismissRequest = { open = false }, sheetState = sheet) {
+            CurveList(state.targetCurves, state.curvesLoading, onRetry = { vm.loadTargetCurves(force = true) }, onPick = { vm.pickCurve(it); open = false })
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) -> Unit) {
+fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onPick: (CurveEntry) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val all = state.targetCurves
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true,
             label = { Text("Search target curves") },
             placeholder = { Text("Harman, Super 22, Bad Guy…") },
-            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = query.isNotEmpty()),
         )
         when {
-            state.curvesLoading || all == null -> Row(
+            loading || all == null -> Row(
                 Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -97,7 +104,7 @@ private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) ->
                     "No target curves are available (offline?). Try again when you are online.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { vm.loadTargetCurves(force = true) }) { Text("Try again") }
+                TextButton(onClick = onRetry) { Text("Try again") }
             }
             else -> {
                 val shown = filterCurves(all, query)
@@ -112,7 +119,7 @@ private fun CurveList(state: UiState, vm: MainViewModel, onPick: (CurveEntry) ->
                             heading = h
                             item(key = "h-$h") {
                                 Text(
-                                    h, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                    h, style = MaterialTheme.typography.labelLarge, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
                                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                                 )
                             }

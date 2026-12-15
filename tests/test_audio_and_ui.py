@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -64,10 +65,14 @@ class AudioEngineTests(unittest.TestCase):
 
 
 def _run_qt_script(body: str, **env):
-    code = "import sys; sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body)
+    # A hang prints every thread's stack (stderr) and ends the script before the 180 s timeout, so a stuck test
+    # says where it is stuck instead of just timing out.
+    code = ("import sys, faulthandler; faulthandler.dump_traceback_later(150, exit=True)\n"
+            "sys.path.insert(0, r'%s')\n" % ROOT + textwrap.dedent(body))
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
                           encoding="utf-8", errors="replace",
-                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", **env})
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8",
+                               "SQUIGMATCH_EXIT_DEBUG": "1", **env})
 
 
 class QtSafetyTests(unittest.TestCase):
@@ -301,7 +306,7 @@ fav = [i for i in ws.library.get("iem", library.FAVOURITES) if i.is_curve][0]
 ws.load_item("source", fav)
 print("CURVE_SOURCE", ws.status_lbl.text()[:44])
 ws._on_curve_text("harman 5128"); wait(lambda: ws.target_curve()["rig"] == "5128")
-print("CURVE_RIG", ws.rig_warn.text()[:40])
+print("CURVE_RIG", ws.rig_warn.text()[:40], ws._last["fit_ok"])
 old = {k: v for k, v in snap.items() if k != "target_curve"}
 ws.apply_snapshot(old)
 print("OLD_SNAP", ws.target_curve()["name"])
@@ -332,8 +337,10 @@ class SelfTestTests(unittest.TestCase):
         """, SQUIGMATCH_HOME=str(home))
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         got = json.loads(report.read_text(encoding="utf-8"))
-        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones", "EQ editor", "Device EQ"]))
+        self.assertEqual((got["ok"], got["iems"], got["tabs"]), (True, 60, ["IEMs", "Headphones", "Compare", "EQ editor", "Device EQ"]))
         self.assertEqual(got["audio"], audio.AUDIO_AVAILABLE)
+        self.assertGreater(got["colour_presets"], 5)
+        self.assertIs(got["glass_values"], True)
         self.assertFalse((home / "error.log").exists())
 
 
@@ -344,7 +351,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("DONE", out, r.stderr[-3000:])
         self.assertNotIn("DIALOG", out)
-        self.assertIn("TABS ['IEMs', 'Headphones', 'EQ editor', 'Device EQ']", out)
+        self.assertIn("TABS ['IEMs', 'Headphones', 'Compare', 'EQ editor', 'Device EQ']", out)
         self.assertIn("PROFILE Performer 8s to Monarch MkIV", out)
         self.assertIn("PLACEBO True | Fit EQ  ·  placebo strength", out)
         self.assertIn("FIT 40 40", out)
@@ -381,7 +388,7 @@ class GuiIntegrationTests(unittest.TestCase):
         self.assertIn("BACK True '' 711 rig True", out)
         self.assertIn("RESTORED Super 22 Super 22  ·  Super* Review | 711", out)
         self.assertIn("CURVE_SOURCE A target curve can only be the target — load", out)
-        self.assertIn("CURVE_RIG Source is 711, target is 5128 — these ri", out)
+        self.assertIn("CURVE_RIG This is a 5128 target; shown as-is on 71 True", out)   # a target curve never blocks over its rig
         self.assertIn("OLD_SNAP Harman IE 2019", out)
         self.assertIn("HP_CURVES ['', '— Standard targets (2) —', 'Harman 2015  ·  Super* Review | hp', "
                       "'Sennheiser HD 600  ·  Super* Review | hp']", out)
@@ -389,3 +396,53 @@ class GuiIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitOrderTests(unittest.TestCase):
+    def test_tasks_are_stopped_before_the_thread_pools_are_joined(self):
+        # threading runs its exit hooks newest first: end_all_tasks must come after concurrent.futures' hook in the
+        # list, or the pools are joined while tasks still submit to them and Python hangs at exit.
+        r = _run_qt_script("""
+            import threading
+            from PyQt6.QtCore import QCoreApplication
+            app = QCoreApplication([])
+            from squigmatch.ui import tasks
+            t = tasks.Task(1, lambda: None)
+            import concurrent.futures.thread as cft
+            names = [getattr(getattr(f, "func", f), "__name__", "") for f in threading._threading_atexits]
+            assert "_python_exit" in names and "_exit_hook" in names, names
+            assert names.index("_exit_hook") > names.index("_python_exit"), names
+            print("OK")
+        """)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("OK", r.stdout)
+
+    def _stuck_tasks_script(self, tail: str):
+        return _run_qt_script(textwrap.dedent("""
+            import time
+            from concurrent.futures import ThreadPoolExecutor
+            from PyQt6.QtCore import QCoreApplication
+            app = QCoreApplication([])
+            from squigmatch.ui import tasks
+            def asleep(progress, stopped):           # stuck in a call that never looks at the stop flag
+                time.sleep(60)
+            def pools(progress, stopped):            # keeps submitting to thread pools, like the index downloads
+                while True:
+                    with ThreadPoolExecutor(4) as ex:
+                        list(ex.map(lambda x: time.sleep(0.01), range(8)))
+            running = [tasks.Task(i, fn) for i, fn in enumerate((asleep, pools, pools))]
+            for t in running:
+                t.start()
+            time.sleep(0.5)
+            print("end of script", flush=True)
+        """) + tail)
+
+    def test_exit_with_stuck_tasks_is_quick_and_keeps_the_exit_code(self):
+        t0 = time.monotonic()
+        r = self._stuck_tasks_script("")
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertIn("end of script", r.stdout)
+        self.assertLess(time.monotonic() - t0, 30)
+        r = self._stuck_tasks_script("\nraise SystemError('boom')\n")
+        self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+        self.assertIn("boom", r.stderr)

@@ -1,25 +1,14 @@
 package app.squigmatch.android.eq
 
-import kotlin.math.abs
-import kotlin.math.ln
-
 // Pure Kotlin (no Android imports): the editor's history and memory, so it can be unit tested.
-// Mirrors squigmatch/ui/eq_editor.py: undo / redo, the "removed bands" stack behind Add band,
+// Mirrors squigmatch/ui/eq_editor.py: undo / redo, Add band (set points) and Remove band,
 // Restore (back to the EQ as last loaded) and Reset (every band flat).
 
 /** Undo / redo depth. */
 const val UNDO_STEPS = 100
 
-/** A removed band is not brought back when an existing band sits within this many octaves of it. */
-const val COLLIDE_OCTAVES = 1.0 / 6.0
-
-/** How many removed bands are remembered. */
-const val REMOVED_MEMORY = 24
-
 /** What [EqSession.addBand] did. */
-enum class AddResult { Added, BroughtBack, Full }
-
-private fun octavesBetween(a: Double, b: Double): Double = abs(ln(a / b) / ln(2.0))
+enum class AddResult { Added, Full }
 
 /** Every band to 0 dB and Q 1.0, preamp 0 dB; frequencies, shapes and bypass stay. */
 fun EqState.resetFlat(): EqState = copy(
@@ -39,7 +28,7 @@ fun EqState.resetBand(i: Int): EqState = edit(i) { it.copy(gain = 0.0, q = 1.0) 
 /**
  * The editor's EQ with its history. Every change is one undo step, except while a drag is running:
  * [beginEdit] takes one snapshot, the changes in between are not recorded, and [endEdit] drops that
- * snapshot again when nothing changed. Removed bands are remembered for [addBand].
+ * snapshot again when nothing changed.
  */
 class EqSession(initial: EqState = EqState()) {
     var state: EqState = initial
@@ -51,7 +40,6 @@ class EqSession(initial: EqState = EqState()) {
 
     private val past = ArrayDeque<EqState>()
     private val future = ArrayDeque<EqState>()
-    private val removed = ArrayDeque<EqBand>()
     var editing: Boolean = false
         private set
 
@@ -59,7 +47,6 @@ class EqSession(initial: EqState = EqState()) {
     val canRedo: Boolean get() = future.isNotEmpty()
     /** Restore does something only when the EQ differs from the loaded one. */
     val canRestore: Boolean get() = !state.sameContent(loaded)
-    val removedCount: Int get() = removed.size
 
     // ---- history
 
@@ -118,28 +105,21 @@ class EqSession(initial: EqState = EqState()) {
     fun avoidClipping() = commit(state.avoidClipping())
 
     /**
-     * Adds the band removed last (skipped when its frequency is within 1/6 octave of an existing band, in
-     * which case an older one is tried), else a flat peak in the middle of the widest gap. One undo step.
+     * Adds a flat peak (0 dB, Q 1.41) at the lowest set point that has no band within 1/6 octave, in frequency
+     * order, and selects it; when every set point is taken, in the middle of the widest gap. One undo step.
      */
     fun addBand(): AddResult {
         if (state.isFull) return AddResult.Full
-        val fcs = state.bands.map { it.fc }
-        for (k in removed.indices.reversed()) {
-            val r = removed[k]
-            if (fcs.all { octavesBetween(r.fc, it) >= COLLIDE_OCTAVES }) {
-                removed.removeAt(k)
-                commit(state.add(r.fc, r.gain, r.type, r.q).edit(state.bands.size) { it.copy(enabled = r.enabled) })
-                return AddResult.BroughtBack
-            }
-        }
-        commit(state.add(state.suggestFrequency()))
+        val fc = nextSetPoint(state.bands.map { it.fc }) ?: state.suggestFrequency()
+        commit(state.insertSorted(fc, q = Q_ONE_OCTAVE))
         return AddResult.Added
     }
 
-    /** The band that [addBand] would bring back, or null when it would add a new one. */
-    fun nextRemoved(): EqBand? {
-        val fcs = state.bands.map { it.fc }
-        return removed.lastOrNull { r -> fcs.all { octavesBetween(r.fc, it) >= COLLIDE_OCTAVES } }
+    /** Removes the highest-numbered band (the last one). False when there are no bands. One undo step. */
+    fun removeLast(): Boolean {
+        if (state.bands.isEmpty()) return false
+        commit(state.remove(state.bands.lastIndex))
+        return true
     }
 
     fun addAt(freq: Double, gain: Double): Boolean {
@@ -149,9 +129,7 @@ class EqSession(initial: EqState = EqState()) {
     }
 
     fun remove(i: Int) {
-        val band = state.band(i) ?: return
-        removed.addLast(band)
-        while (removed.size > REMOVED_MEMORY) removed.removeFirst()
+        if (state.band(i) == null) return
         commit(state.remove(i))
     }
 
@@ -173,13 +151,10 @@ class EqSession(initial: EqState = EqState()) {
     fun fullReset() = commit(state.fullReset())
 
     /**
-     * No bands, preamp 0 dB (one undo step). The cleared bands are remembered so that [addBand] brings them
-     * back one at a time, lowest frequency first. Returns how many bands were cleared.
+     * No bands, preamp 0 dB (one undo step). Returns how many bands were cleared.
      */
     fun clearAll(): Int {
         val n = state.bands.size
-        state.bands.sortedByDescending { it.fc }.forEach { removed.addLast(it) }
-        while (removed.size > REMOVED_MEMORY) removed.removeFirst()
         commit(state.cleared())
         return n
     }

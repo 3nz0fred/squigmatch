@@ -163,6 +163,8 @@ data class Curves(
     val notes: List<String> = emptyList(),
     val warn: String = "",
     @SerialName("fit_ok") val fitOk: Boolean = true,
+    /** "converted 5128→711" when the rig converter was applied to the target ("" otherwise). */
+    val converted: String = "",
 )
 
 @Serializable
@@ -292,13 +294,30 @@ data class DeviceInfoDto(
     val note: String = "",
     val types: List<String> = emptyList(),
     @SerialName("disabled_slot") val disabledSlot: Int? = null,
+    @SerialName("can_disable") val canDisable: Boolean? = null,
     @SerialName("max_bands") val maxBands: Int = 0,
     val slots: List<DeviceSlotDto> = emptyList(),
     @SerialName("pregain_min") val pregainMin: Double = 0.0,
     @SerialName("pregain_max") val pregainMax: Double = 0.0,
+    /** Bluetooth devices only (`hw_identify_bt`): "ble" or "spp" (the transport), the address, and whether silence must play while talking. */
+    val bt: String = "",
+    val address: String = "",
+    @SerialName("needs_audio") val needsAudio: Boolean = false,
 )
 
-/** `hw_read`: the active slot (null if the device can't say), its EQ in the editor's shape, the device's pre-gain. */
+/** One entry from `eq_history_list`: a recent match or verified DAC write for Quick-Load. */
+@Serializable
+data class EqHistoryEntryDto(
+    val id: String = "",
+    val label: String = "",
+    val source: String = "",
+    val created: String = "",
+    @SerialName("band_count") val bandCount: Int = 0,
+    val preamp: Double = 0.0,
+    val eq: EqDocument = EqDocument(),
+)
+
+/** `hw_read` / `hw_read_all` / `hw_read_slot`: the active slot (null if the device can't say), its EQ, pre-gain, DAC settings, and resolved slots. */
 @Serializable
 data class HwReadDto(
     val slot: Int? = null,
@@ -306,7 +325,10 @@ data class HwReadDto(
     val pregain: Double = 0.0,
     val freqs: List<Double> = emptyList(),
     @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
-    /** `hw_read_all` only: how many slots were read, and the slots this unit doesn't have (hidden). */
+    val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
+    /** `hw_read_all` / `hw_read_slot`: how many slots were read, and the slots this unit doesn't have (hidden). */
     val read: Int = 0,
     val missing: List<Int> = emptyList(),
 )
@@ -321,6 +343,14 @@ data class HwWriteDto(
     val verified: Boolean = false,
     val diffs: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
+    val slot: Int? = null,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+    val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
 )
 
 @Serializable
@@ -331,10 +361,36 @@ data class HwRestoreDto(
     val diffs: List<String> = emptyList(),
     /** The active slot read back after the restore (and the optional re-activation); null if the device can't say. */
     val active: Int? = null,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+    val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
 )
 
 @Serializable
-data class HwSlotDto(val slot: Int? = null)
+data class HwSlotDto(
+    val slot: Int? = null,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+    val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
+)
 
 @Serializable
-data class HwEnableDto(val enabled: Boolean = false, val slot: Int? = null)
+data class HwEnableDto(
+    val enabled: Boolean = false,
+    val slot: Int? = null,
+    val eq: EqDocument = EqDocument(),
+    val pregain: Double = 0.0,
+    val freqs: List<Double> = emptyList(),
+    @SerialName("curve_db") val curveDb: List<Double> = emptyList(),
+    val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val slots: List<DeviceSlotDto> = emptyList(),
+    @SerialName("disabled_slot") val disabledSlot: Int? = null,
+)

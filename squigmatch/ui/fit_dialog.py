@@ -11,13 +11,12 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from .. import dsp
-from . import style
+from . import plot_style, glass_paint, style
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import button, label
 
@@ -49,8 +48,7 @@ class FitDialog(QDialog):
 
         exact = bool(getattr(plan, "exact", False))
         self.heading = label("Ready to write" if exact else f"Fitted to the {info.model}'s limits")
-        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; font-size: 20px; "
-                                   "font-weight: 700;")
+        self.heading.setStyleSheet(f"font-family: '{style.FONT_DISPLAY}', '{style.FONT}'; {style.type_css('heading', 700)}")   # no colour in it: nothing to restyle
         v.addWidget(self.heading)
         self.summary = label(summary_text(plan), "secondary")
         v.addWidget(self.summary)
@@ -108,19 +106,17 @@ class FitDialog(QDialog):
     def _build_plot(self):
         plan = self.plan
         w = pg.PlotWidget()
-        w.setBackground(style.CARD)
+        glass_paint.set_plot_background(w)
         w.setFixedHeight(230)
         plot = w.getPlotItem()
         plot.setMenuEnabled(False)
         plot.setMouseEnabled(x=False, y=False)
         plot.hideButtons()
         plot.showGrid(x=True, y=True, alpha=0.09)
-        font = QFont(style.FONT)
-        font.setPixelSize(11)
+        font = style.font("caption")
+        plot_style.style_axes(plot)
         for name in ("left", "bottom"):
             ax = plot.getAxis(name)
-            ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-            ax.setTextPen(pg.mkPen(style.TEXT_3))
             ax.setTickFont(font)
             ax.setStyle(tickLength=0, tickTextOffset=8)
         plot.getAxis("left").setWidth(40)
@@ -138,10 +134,11 @@ class FitDialog(QDialog):
         plot.setYRange(-lim, lim, padding=0.0)
         step = lim / 2
         plot.getAxis("left").setTicks([[(t, f"{t:+.0f}" if t else "0") for t in (-lim, -step, 0.0, step, lim)]])
-        plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)))
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=plot_style.zero_pen())
+        plot.addItem(self._zero_line)
+        self._dividers, self._region_labels = [], []
         # frequency regions: every other one faintly lit, names along the top (same look as the main graph)
-        label_font = QFont(style.FONT)
-        label_font.setPixelSize(9)   # along the bottom edge: the legend owns the top right
+        label_font = style.font("caption")   # along the bottom edge: the legend owns the top right
         for i, (name, f1, f2) in enumerate(RANGES):
             if i % 2:
                 shade = pg.LinearRegionItem(values=(math.log10(f1), math.log10(f2)), movable=False,
@@ -149,18 +146,20 @@ class FitDialog(QDialog):
                 shade.setZValue(-10)
                 plot.addItem(shade, ignoreBounds=True)
             if f1 > 20:
-                plot.addItem(pg.InfiniteLine(pos=math.log10(f1), angle=90,
-                                             pen=pg.mkPen(style.hexa(style.INK, 0.08), width=1,
-                                                          style=Qt.PenStyle.DotLine)), ignoreBounds=True)
+                line = pg.InfiniteLine(pos=math.log10(f1), angle=90, pen=plot_style.divider_pen())
+                self._dividers.append(line)
+                plot.addItem(line, ignoreBounds=True)
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 1.0))
+            self._region_labels.append(t)
             t.setFont(label_font)
             t.setPos(math.log10(math.sqrt(f1 * f2)), -lim * 0.97)
             plot.addItem(t, ignoreBounds=True)
         ca, cb = pg.PlotCurveItem(x, a), pg.PlotCurveItem(x, b)
-        plot.addItem(pg.FillBetweenItem(ca, cb, brush=pg.mkBrush(style.hexa(style.ORANGE, 0.28))))
-        dashed = pg.mkPen(style.TEXT_2, width=2, style=Qt.PenStyle.DashLine)
-        ca.setPen(dashed)
-        cb.setPen(pg.mkPen(style.GREEN, width=3))
+        self._fill = pg.FillBetweenItem(ca, cb, brush=pg.mkBrush(style.hexa(style.TERTIARY, 0.28)))
+        plot.addItem(self._fill)
+        self._ca, self._cb = ca, cb
+        ca.setPen(pg.mkPen(style.TEXT_2, width=2, style=Qt.PenStyle.DashLine))
+        cb.setPen(pg.mkPen(style.ACCENT, width=3))
         ca.setZValue(2)
         cb.setZValue(3)
         plot.addItem(ca)
@@ -171,7 +170,28 @@ class FitDialog(QDialog):
         legend.addItem(ca, "Your EQ")
         legend.addItem(cb, "On the device")
         self.legend = legend
+        self._plot_widget = w
+        style.on_look(self, self.restyle)
         return w
+
+    def restyle(self) -> None:
+        """The look changed: the chart's axes, lines, fill and legend take the new theme's colours."""
+        plot = self._plot_widget.getPlotItem()
+        plot_style.style_axes(plot)
+        self._zero_line.setPen(plot_style.zero_pen())
+        for line in self._dividers:
+            line.setPen(plot_style.divider_pen())
+        for t in self._region_labels:
+            t.setColor(style.TEXT_3)
+        self._fill.setBrush(pg.mkBrush(style.hexa(style.TERTIARY, 0.28)))
+        self._ca.setPen(pg.mkPen(style.TEXT_2, width=2, style=Qt.PenStyle.DashLine))
+        self._cb.setPen(pg.mkPen(style.ACCENT, width=3))
+        self.legend.setBrush(pg.mkBrush(style.hexa(style.CARD, 0.8)))
+        self.legend.setLabelTextColor(style.TEXT_2)
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        style.dark_title_bar(self)
 
 
 def _esc(text: str) -> str:

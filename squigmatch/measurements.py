@@ -26,6 +26,11 @@ class Measurement:
     source_path: str = ""      # local file this came from, if any
     base_url: str = ""         # squig database it was downloaded from, if any
     file: str = ""             # variant file stem within that database
+    # The files `spl` was averaged from, one dB curve each on dsp.FREQ_GRID in the order fetched, with their
+    # names ("L", "R", or "L1", "L2", ..., "R1"; "" for a single combined file). Only the Compare view reads
+    # them; None for local files, target curves and anything built by hand.
+    channels_db: list | None = None
+    channel_names: list | None = None
 
     def aligned(self) -> np.ndarray:
         return self.spl - dsp.band_mean(self.spl, *ALIGN_BAND, valid=self.valid)

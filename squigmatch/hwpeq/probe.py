@@ -426,8 +426,8 @@ def _pick_scheme(vid: int, pid: int, n: int, types: list[str]):
 
 
 def suggest(result: dict) -> dict | None:
-    """A device-list entry draft from a dump result ({"candidate", "families"}) that passes catalogue.build_entry,
-    or None when nothing answered (or nothing usable was learned)."""
+    """A schema-2 device-list entry draft from a dump result ({"candidate", "families"}) that passes
+    catalogue.build_entry(entry, schema=2), or None when nothing answered (or nothing usable was learned)."""
     from . import catalogue
     c = result.get("candidate") or {}
     try:
@@ -444,27 +444,44 @@ def suggest(result: dict) -> dict | None:
             no, note = _pick_scheme(vid, pid, fam["band_count"], fam["types"])
             if no is None:
                 continue
+            sch = walkplay.SCHEMES[no]
             note = f"Suggested by Dump for support: {note} Not verified on a write."
-            entry = {"family": "walkplay", "vid": vid, "pid": pid, "name": name, "scheme": no, "verified": False,
-                     "note": note}
+            entry = {
+                "family": "walkplay", "vid": vid, "pid": pid, "name": name, "scheme": no,
+                "bands": sch.bands, "filters": list(sch.types),
+                "gain": [-10, 10], "q": [0.1, 10], "freq": [20, 20000],
+                "preamp": [int(sch.pregain[0]), int(sch.pregain[1])], "preamp_step": 1.0,
+                "slots": 1, "verified": False, "note": note,
+            }
         elif f == "fiio" and fam.get("band_count"):
-            entry = {"family": "fiio", "vid": vid, "pid": pid, "name": name, "report_id": fam["report"],
-                     "bands": max(1, min(31, int(fam["band_count"]))), "verified": False,
-                     "note": "Suggested by Dump for support: band count and report id were read; slot ids and "
-                             "the save command are the defaults and not confirmed."}
+            slot = fam.get("slot")
+            users = "USERS_B" if isinstance(slot, int) and 160 <= slot <= 169 else "USERS_A"
+            entry = {
+                "family": "fiio", "vid": vid, "pid": pid, "name": name, "report_id": fam["report"],
+                "bands": max(1, min(31, int(fam["band_count"]))),
+                "filters": ["PK", "LSC", "HSC"], "gain": [-12, 12], "q": [0.1, 10], "freq": [20, 20000],
+                "preamp": [-12, 12], "preamp_step": 0.1, "slots": 3, "users": users,
+                "verified": False,
+                "note": "Suggested by Dump for support: band count and report id were read; slot ids and "
+                        "the save command are the defaults and not confirmed.",
+            }
         elif f == "ktmicro" and fam.get("bands"):
             n = len(fam["bands"])
             types = {b["type"] for b in fam["bands"]}
-            entry = {"family": "ktmicro", "vid": vid, "pid": pid, "name": name, "bands": KT_BANDS,
-                     "types": "SHELVES" if types - {"PK"} else "PK", "verified": False,
-                     "note": f"Suggested by Dump for support: {n} band registers answered at the default "
-                             "layout; the real band count was not probed (5 assumed)."}
+            entry = {
+                "family": "ktmicro", "vid": vid, "pid": pid, "name": name, "bands": KT_BANDS,
+                "filters": ["PK", "LSC", "HSC"] if types - {"PK"} else ["PK"],
+                "gain": [-12, 12], "q": [0.2, 10], "freq": [20, 20000],
+                "preamp": [0, 0], "slots": 1, "verified": False, "quirks": {"no_preamp": True},
+                "note": f"Suggested by Dump for support: {n} band registers answered at the default "
+                        "layout; the real band count was not probed (5 assumed).",
+            }
         if entry:
             break
     if entry is None:
         return None
     try:
-        catalogue.build_entry(entry)
+        catalogue.build_entry(entry, schema=catalogue.SCHEMA_V2)
     except ValueError:
         return None
     return entry
@@ -538,7 +555,7 @@ def _text(result: dict, suggestion, verdict: str) -> str:
     if suggestion:
         import json
         L += ["Suggested device-list entry", "  " + json.dumps(suggestion, ensure_ascii=False), "",
-              "To add it: put this entry in devices/catalogue.json (or attach this dump to an issue)."]
+              "To add it: put this entry in devices/catalogue-v2.json (or attach this dump to an issue)."]
     else:
         L += ["Suggested device-list entry: none (nothing answered, so there is nothing to suggest).", "",
               "To get this device added: attach this dump to an issue."]

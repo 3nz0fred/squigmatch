@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.Button
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.PresetDto
 import app.squigmatch.android.eq.BandBadge
 import androidx.compose.foundation.layout.Box
@@ -64,6 +68,7 @@ import app.squigmatch.android.eq.formatDb
 import app.squigmatch.android.eq.formatHz
 import app.squigmatch.android.eq.formatQ
 import app.squigmatch.android.eq.shapeName
+import app.squigmatch.android.ui.theme.glassTint
 
 /** The graph's gestures do nothing here: the preview is read-only. */
 private val NoGraphActions = EqGraphActions(
@@ -105,7 +110,10 @@ fun PresetDetailSheet(
     // PartiallyExpanded is never used; Expanded must be in it or the sheet throws when it opens.
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -129,7 +137,7 @@ fun PresetDetailSheet(
                 preset == null -> Text(
                     "This preset could not be opened. Check the connection and try again.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = glassSafeTextColor(MaterialTheme.colorScheme.error),
                 )
                 else -> PresetPreview(preset)
             }
@@ -200,7 +208,7 @@ private fun StatTiles(preset: PresetDto) {
         Text(
             fitsHint(preset.eq.bands.size),
             style = MaterialTheme.typography.bodySmall,
-            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else glassSafeTextColor(MaterialTheme.colorScheme.error),
         )
     }
 }
@@ -272,7 +280,7 @@ private fun PresetActions(
     onCopy: (PresetDto) -> Unit,
 ) {
     var exportMenu by remember { mutableStateOf(false) }
-    Button(onClick = onOpenInEditor, modifier = Modifier.fillMaxWidth()) {
+    SheenButton(onClick = onOpenInEditor, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp))
         Text("Open in editor", Modifier.padding(start = 8.dp))
     }
@@ -307,7 +315,9 @@ private fun PresetActions(
                 Icon(Icons.Rounded.Save, null, Modifier.size(18.dp))
                 Text("Export file…", Modifier.padding(start = 6.dp))
             }
-            DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                 EQ_FORMATS.forEach { (key, label) ->
                     DropdownMenuItem(text = { Text(label) }, onClick = { exportMenu = false; onExport(preset, key) })
                 }
@@ -316,7 +326,7 @@ private fun PresetActions(
         if (inLibrary) {
             TextButton(
                 onClick = { onDelete(preset) },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.textButtonColors(contentColor = glassSafeTextColor(MaterialTheme.colorScheme.error)),
             ) { Text("Delete") }
         }
     }

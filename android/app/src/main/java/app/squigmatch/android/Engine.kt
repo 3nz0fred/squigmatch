@@ -5,6 +5,18 @@ import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import app.squigmatch.android.compare.CmpConverter
+import app.squigmatch.android.compare.CmpImport
+import app.squigmatch.android.compare.CmpRender
+import app.squigmatch.android.compare.CmpSetRow
+import app.squigmatch.android.compare.CmpShare
+import app.squigmatch.android.compare.CmpState
+import app.squigmatch.android.compare.parseCmpImport
+import app.squigmatch.android.compare.parseConverter
+import app.squigmatch.android.compare.parseCmpRender
+import app.squigmatch.android.compare.parseCmpSets
+import app.squigmatch.android.compare.parseCmpShare
+import app.squigmatch.android.compare.parseCmpState
 import app.squigmatch.android.device.CatalogueStatusDto
 import app.squigmatch.android.device.DacSpecDto
 import app.squigmatch.android.device.HwKnownDto
@@ -102,13 +114,22 @@ class Engine private constructor(private val bridge: PyObject) {
     /** The registry's verdict on one USB device, as raw JSON (parse with [parseDeviceInfo]). */
     fun hwIdentify(vid: Int, pid: Int, product: String, manufacturer: String, serial: String): String =
         call("hw_identify", vid, pid, product, manufacturer, serial)
+    /** The registry's verdict on one bonded Bluetooth device, as raw JSON; null when it isn't a FiiO device. */
+    fun hwIdentifyBt(name: String, address: String): String? = call("hw_identify_bt", name, address).takeIf { it != "null" }
     fun hwRead(transport: Any, infoJson: String): HwReadDto = json.decodeFromString(call("hw_read", transport, infoJson))
     /** Reads every slot (selecting each in turn, then the playing one again) and learns which slots don't exist. */
     fun hwReadAll(transport: Any, infoJson: String): HwReadDto =
         json.decodeFromString(call("hw_read_all", transport, infoJson))
+    /** Lazily reads one slot without permanently changing the playing slot. */
+    fun hwReadSlot(transport: Any, infoJson: String, slotId: Int): HwReadDto =
+        json.decodeFromString(call("hw_read_slot", transport, infoJson, slotId))
     fun hwFit(eqJson: String, infoJson: String): HwFitDto = json.decodeFromString(call("hw_fit", eqJson, infoJson))
-    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int): HwWriteDto =
-        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot))
+    fun hwWrite(transport: Any, infoJson: String, eqJson: String, slot: Int, label: String = ""): HwWriteDto =
+        json.decodeFromString(call("hw_write", transport, infoJson, eqJson, slot, label))
+    fun eqHistoryList(): List<EqHistoryEntryDto> = json.decodeFromString(call("eq_history_list"))
+    fun eqHistoryClear() {
+        call("eq_history_clear")
+    }
     fun hwSelect(transport: Any, infoJson: String, slot: Int): HwSlotDto =
         json.decodeFromString(call("hw_select", transport, infoJson, slot))
     fun hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =
@@ -151,7 +172,7 @@ class Engine private constructor(private val bridge: PyObject) {
 
     /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
-        call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
+        call("update_expected_sha256", android.util.Base64.encodeToString(sums, android.util.Base64.NO_WRAP), signature, apkName)
 
     // ---- local files, stacks and the library browser (bridge.py: load_local .. browse_brands)
 
@@ -169,6 +190,38 @@ class Engine private constructor(private val bridge: PyObject) {
     fun browse(kind: String, filters: app.squigmatch.android.ui.BrowseFilters, limit: Int? = null): app.squigmatch.android.ui.BrowseResult =
         app.squigmatch.android.ui.parseBrowseResult(call("browse", kind, filters.toJson(limit).toString()))
     fun browseBrands(kind: String, scope: String): List<String> = json.decodeFromString(call("browse_brands", kind, scope))
+
+    // ---- Compare (squigmatch/compare.py through bridge.cmp_*). Every call that takes `cap` is given the phone's limit.
+
+    fun cmpGet(cap: Int): CmpState = parseCmpState(call("cmp_get", cap))
+    /** Adds one variant of an index entry (an id from search or browse). Blocks (download). Throws at the cap. */
+    fun cmpAdd(kind: String, entryId: Int, variant: Int, cap: Int): CmpState =
+        parseCmpState(call("cmp_add", kind, """{"id":$entryId}""", variant, cap))
+    /** Adds a target curve: [targetId] is a `targetCurves` id, or a saved reference's JSON. Blocks. */
+    fun cmpAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_add_target", targetId, kind, cap))
+    // References, tilt and the rig converter (cmp_ref_*, rig_converter*): android/ENGINE_API.md
+    fun cmpRefAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_add_target", targetId, kind, cap))
+    fun cmpRefRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_remove", id, cap))
+    fun cmpRefSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_set", patchJson, cap))
+    fun rigConverter(): CmpConverter = parseConverter(call("rig_converter"))
+    fun rigConverterImport(text: String, acknowledged: Boolean): CmpConverter = parseConverter(call("rig_converter_import", text, acknowledged))
+    fun rigConverterRemove(): CmpConverter = parseConverter(call("rig_converter_remove"))
+
+    fun cmpAddLocal(name: String, text: String, cap: Int): CmpState = parseCmpState(call("cmp_add_local", name, text, cap))
+    fun cmpSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_set", patchJson, cap))
+    fun cmpRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_remove", id, cap))
+    fun cmpClear(keepPinned: Boolean, cap: Int): CmpState = parseCmpState(call("cmp_clear", keepPinned, cap))
+    fun cmpRender(points: Int, cap: Int): CmpRender = parseCmpRender(call("cmp_render", points, cap))
+    fun cmpShare(): CmpShare = parseCmpShare(call("cmp_share"))
+    /** Opens a share code or squig link; [mode] "replace" or "add". Blocks (downloads every curve). */
+    fun cmpImportShare(text: String, mode: String, cap: Int): CmpImport = parseCmpImport(call("cmp_import_share", text, mode, cap))
+    fun cmpCsv(): ExportedFile = json.decodeFromString(call("cmp_csv"))
+    fun cmpSetsList(): List<CmpSetRow> = parseCmpSets(call("cmp_sets_list"))
+    fun cmpSetsSave(name: String): CmpSetRow = json.decodeFromString(call("cmp_sets_save", name))
+    fun cmpSetsLoad(setId: String, cap: Int): CmpImport = parseCmpImport(call("cmp_sets_load", setId, cap))
+    fun cmpSetsDelete(setId: String): List<CmpSetRow> = parseCmpSets(call("cmp_sets_delete", setId))
+    /** Puts a curve on [side] of the [kind] Match session (a target curve only as the target). */
+    fun cmpToMatch(curveId: String, kind: String, side: String): EngineState = parse(call("cmp_to_match", curveId, kind, side))
 
     private fun call(name: String, vararg args: Any?): String = try {
         bridge.callAttr(name, *args).toString()

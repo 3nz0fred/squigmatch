@@ -73,10 +73,40 @@ def test_identify_products():
     assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).profile.max_bands == 5
 
 
-def test_identify_kt02h20_variant_is_ten_peaks():
+def test_identify_kt02h20_variant_is_the_five_band_jm12_without_pregain():
     for name in ("JCally KT02H20 HIFI Audio", "JCally Something"):
         i = identify(kt_candidate(0x0111, name))
-        assert i.profile.max_bands == 10 and i.types == ("PK",) and i.pregain_range == (-12.0, 0.0)
+        p = i.profile
+        assert i.model == "JCally JM12" and p.max_bands == 5 and i.types == ("PK", "LSC", "HSC")
+        assert i.pregain_range == (0.0, 0.0) and not i.params["model"].pregain_reg and i.params["model"].compensate2x
+        assert (p.limits("PK"), p.limits("LSC")) == ((-12.0, 12.0, 0.2, 10.0), (-6.0, 6.0, 0.7, 1.0))
+
+
+def test_other_0111_devices_keep_working_and_allegro_mini_is_five_peaks_halved():
+    assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).model == "KT Micro 0111 (Allegro / One DSP)"
+    i = identify(kt_candidate(0x0111, "ALLEGRO MINI"))
+    assert (i.model, i.profile.max_bands, i.types, i.pregain_range) == ("Kiwi Ears Allegro Mini", 5, ("PK",), (0.0, 0.0))
+    assert i.params["model"].compensate2x and not i.params["model"].pregain_reg
+
+
+def test_ad1_is_a_ktmicro_with_the_jm12_protocol_not_walkplay():
+    c = dataclasses.replace(kt_candidate(0x20E3, "AD1"), vid=0x3302)
+    i = identify(c)
+    assert (i.family, i.model, i.profile.max_bands, i.pregain_range) == ("ktmicro", "Kiwi Ears AD1", 5, (0.0, 0.0))
+    assert i.profile.limits("HSC") == (-6.0, 6.0, 0.7, 1.0) and i.params["model"].compensate2x
+    d, sim, _ = make(c)
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 2.0, 1.0),), 0.0), 3)
+    assert hexb(sim.log[0]) == "26 00 00 00 57 00 14 00 F4 01"   # report 0x4B, base 0x26, 1000 Hz written as 500
+    assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
+    assert identify(dataclasses.replace(kt_candidate(0x0113, "x"), vid=0x3302)).family == "unsupported"
+
+
+def test_chu2_has_five_bands_wider_peak_q_shelf_limits_and_no_halving():
+    i = identify(kt_candidate(0x0113, ""))
+    m = i.params["model"]
+    assert i.profile.max_bands == 5 and not m.compensate2x and not m.pregain_reg and i.pregain_range == (0.0, 0.0)
+    assert i.profile.limits("PK") == (-12.0, 12.0, 0.1, 10.0) and i.profile.limits("HSC") == (-6.0, 6.0, 0.7, 1.0)
+    assert (i.profile.fc_min, i.profile.fc_max) == (10.0, 20000.0)
 
 
 def test_unconfirmed_register_table_models_are_listed_but_blocked():
@@ -121,12 +151,19 @@ def test_no_pregain_written_on_internal_pregain_models():
     assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
 
 
-def test_pregain_register_on_kt02h20():
+def test_kt02h20_jm12_never_writes_the_pregain_register_and_refuses_a_pregain():
     d, sim, _ = make(kt_candidate(0x0111, "JCally KT02H20"))
-    d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), -4.0), 3)
-    assert any(hexb(p) == "66 00 00 00 57 00 FC 00 00 00" for p in sim.log)
-    assert len(sim.log) == 10 * 2 + 1 + 1 + 1
-    assert d.read_eq().pregain == -4.0
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0), 3)
+    assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
+    assert len(sim.log) == 5 * 2 + 1 + 1
+    assert hexb(sim.log[0]) == "26 00 00 00 57 00 0A 00 F4 01"   # 1000 Hz is stored as 500
+    assert d.read_eq().bands[0].fc == 1000.0 and d.read_eq().pregain == 0.0
+    with pytest.raises(DeviceUnsupported):
+        d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), -4.0), 3)
+    with pytest.raises(DeviceUnsupported):   # shelves stop at 6 dB and Q 1.0
+        d.write_eq(HwEq((HwBand("LSC", 100.0, 7.0, 0.7),), 0.0), 3)
+    with pytest.raises(DeviceUnsupported):
+        d.write_eq(HwEq((HwBand("HSC", 8000.0, 3.0, 1.5),), 0.0), 3)
 
 
 def test_read_roundtrip_drops_pads():
@@ -166,7 +203,7 @@ def test_timeout_when_no_reply():
 
 
 def test_check_refuses_bad_input():
-    d, *_ = make(kt_candidate(0x0111, "JCally KT02H20"))
+    d, *_ = make(kt_candidate(0x0111, "Kiwi Ears Allegro Mini"))
     with pytest.raises(DeviceUnsupported):
         d.write_eq(NEW, 3)  # HSC on a peak-only model
     with pytest.raises(DeviceUnsupported):
@@ -210,3 +247,82 @@ def test_write_with_backup_flags_dropped_write():
     d.transport = FakeTransport(deaf)
     res = service.write_with_backup(d, d.info, NEW, 3)
     assert not res["verified"] and any("band 1" in x for x in res["diffs"])
+
+
+# ------------------------------------------------------------------ a read right after a save
+class _BusyAfterSave(SimKt):
+    """Like the TTGK TE-C: right after a commit/slot select the chip swallows the next read (band 1's), then answers."""
+
+    def __init__(self, *a, swallow=1, **kw):
+        super().__init__(*a, **kw)
+        self.swallow = swallow
+
+    def __call__(self, rid, p):
+        if p[4] == 0x53:
+            self.busy = True
+        if p[4] == 0x52 and p[0] == self.m.band_regs(0)[0] and getattr(self, "busy", False) and self.swallow > 0:
+            self.swallow -= 1
+            self.log.append(bytes(p))
+            return []
+        return super().__call__(rid, p)
+
+
+def test_first_read_swallowed_after_a_save_is_retried():
+    info = identify(kt_candidate())
+    sim = _BusyAfterSave(info.params["model"])
+    sleeps = []
+    d = KtMicroDriver(info, FakeTransport(sim), sleep=sleeps.append)
+    diffs, got = service._write_and_verify(d, info, NEW, 3)
+    assert diffs == [] and len(got.bands) == 2
+    assert sim.swallow == 0
+    assert ktmicro.WAIT_SETTLE in sleeps
+
+
+def test_unplugged_device_still_times_out_after_retry():
+    info = identify(kt_candidate())
+    t = FakeTransport(lambda r, p: [])
+    d = KtMicroDriver(info, t, sleep=lambda s: None)
+    with pytest.raises(DeviceTimeout, match="band 1"):
+        d.read_eq()
+    assert len(t.writes) == 1 + ktmicro.READ_RETRIES
+
+
+# ------------------------------------------------------------------ phase 2 ktmicro hardening
+def test_pad_band_strips_cleanly_under_fractional_freq_scale_and_peak_q_scale():
+    from squigmatch.hwpeq import devspec
+    base_info = identify(kt_candidate(0x0113, "Chu2 DSP"))
+    info = dataclasses.replace(
+        base_info,
+        params={**base_info.params, "quirks": {"freq_scale": 0.9775, "peak_q_scale": 0.7075}},
+    )
+    sim = SimKt(info.params["model"])
+    d = KtMicroDriver(info, FakeTransport(sim), sleep=lambda s: None)
+    eq = HwEq((HwBand("PK", 500.0, 2.5, 1.5),), 0.0)
+    d.write_eq(eq, 3)
+    got = d.read_eq()
+    assert len(got.bands) == 1
+    assert got.bands[0].gain == 2.5
+
+
+def test_freq_scale_and_compensate2x_do_not_double_scale():
+    base = identify(kt_candidate(0x0111, "JCally KT02H20"))
+    assert base.params["model"].compensate2x is True
+    # Even if a Model has compensate2x=True AND a schema-2 freq_scale quirk, only freq_scale applies.
+    info = dataclasses.replace(base, params={**base.params, "quirks": {"freq_scale": 0.5}})
+    sim = SimKt(dataclasses.replace(base.params["model"], compensate2x=False))
+    tr = FakeTransport(sim)
+    d = KtMicroDriver(info, tr, sleep=lambda s: None)
+    d.write_eq(HwEq((HwBand("PK", 1000.0, 2.0, 1.0),), 0.0), 3)
+    gf_write = next(p for p in sim.log if p[4] == ktmicro.OP_WRITE and p[0] == 0x26)
+    assert int.from_bytes(gf_write[8:10], "little") == 500
+    got = d.read_eq()
+    assert len(got.bands) == 1 and got.bands[0].fc == 1000.0
+
+    # Schema-2 entry refusing both compensate2x and freq_scale
+    from squigmatch.hwpeq import devspec
+    spec = devspec.parse_spec({
+        "family": "ktmicro", "vid": 0x31B2, "pid": 0x0111, "name": "Bad KT",
+        "bands": 5, "quirks": {"freq_scale": 0.5},
+    })
+    with pytest.raises(ValueError, match="compensate2x"):
+        ktmicro.from_spec(spec, {"compensate2x": True})

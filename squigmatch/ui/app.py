@@ -29,9 +29,17 @@ def main(argv=None) -> int:
     if report_path is not None:
         _close_splash()
         from .main_window import MainWindow
-        return _self_test(app, MainWindow(), report_path)
+        code = _self_test(app, MainWindow(), report_path)
+        from . import tasks
+        tasks.exit_code = code   # kept if the exit hook has to end the process around a stuck download
+        return code
     win = _start_with_loading_window(app)
-    return app.exec()
+    code = app.exec()
+    from .main_window import destroy_windows
+    destroy_windows()   # Qt can crash at exit if widgets outlive the QApplication
+    from . import tasks
+    tasks.exit_code = code   # kept if the exit hook has to end the process around a stuck download
+    return code
 
 
 def _close_splash() -> None:
@@ -51,7 +59,8 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     from .. import __version__
     from . import loading
 
-    loader = loading.LoadingWindow(__version__, loading.peek_theme())
+    loader = loading.LoadingWindow(__version__, loading.peek_theme(), loading.peek_style(),
+                                   loading.peek_colour_theme())
     loader.centre_on_screen()
     loader.show()
     loader.pump(40)
@@ -96,6 +105,16 @@ def _device_families() -> list:
         return [f"error: {e}"]
 
 
+def _data_files_report() -> dict:
+    """What the bundled squigmatch/data folder holds, so the smoke test catches a build that left it out: how many
+    colour presets loaded (themes.json) and whether the Glass values loaded (styles.json)."""
+    try:
+        from . import glass_spec, themes
+        return {"colour_presets": len(themes.load_presets()), "glass_values": glass_spec.glass_values() is not None}
+    except Exception as e:  # report it rather than fail the whole self-test
+        return {"colour_presets": 0, "glass_values": False, "data_error": str(e)}
+
+
 def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
     """`SquigMatch.exe --self-test report.json`: start up without showing a window, wait for the IEM index,
     write what was found as JSON and exit. packaging/smoke_test.py runs this on every built exe, because a
@@ -114,7 +133,7 @@ def _self_test(app, win, report_path: str, timeout_s: float = 60.0) -> int:
     report = {"ok": bool(ws.index), "version": __version__, "iems": len(ws.index),
               "tabs": [win.tabs.tabText(i) for i in range(win.tabs.count())],
               "audio": audio.AUDIO_AVAILABLE, "audio_error": audio.AUDIO_ERROR,
-              "device_families": _device_families()}
+              "device_families": _device_families(), **_data_files_report()}
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(report, f)
     win.close()

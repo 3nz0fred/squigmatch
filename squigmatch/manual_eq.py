@@ -66,6 +66,21 @@ def q_for_octaves(octaves: float) -> float:
     return min(Q_RANGE[1], max(Q_RANGE[0], math.sqrt(k) / (k - 1.0)))
 
 
+# The 12 fixed set points "Add band" fills, band 1 to band 12 (Hz), and how close another band may be before a
+# set point counts as taken (1/6 octave).
+SET_POINTS = (20.0, 32.0, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 12000.0, 16000.0)
+COLLIDE_OCTAVES = 1.0 / 6.0
+
+
+def next_set_point(fcs) -> float | None:
+    """The lowest set point with no band within COLLIDE_OCTAVES of it, or None when every one is taken."""
+    fcs = [float(f) for f in fcs if float(f) > 0]
+    for sp in SET_POINTS:
+        if all(abs(math.log2(sp / f)) >= COLLIDE_OCTAVES for f in fcs):
+            return sp
+    return None
+
+
 def _round_sig(x: float, digits: int) -> float:
     return float(f"{x:.{digits}g}")
 

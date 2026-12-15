@@ -19,13 +19,13 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QColorDialog, QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..dsp import FREQ_GRID, LOG2_GRID
-from . import style, ui_settings
+from . import plot_style, glass_paint, style, ui_settings
 
 LX = np.log10(FREQ_GRID)
 X_MIN, X_MAX = math.log10(20), math.log10(20000)
@@ -38,8 +38,8 @@ RANGES = [("Sub-bass", 20, 60), ("Bass", 60, 250), ("Low mids", 250, 500), ("Mid
 def _legend() -> list:
     """legend key -> (label, colour) for the active theme (a function: the theme can change before the graph is built)."""
     return [("target", "Target", style.TARGET), ("source", "Source", style.SOURCE), ("post", "Source + EQ", style.POST),
-            ("target_raw", "Target before preferences", style.TEXT_3), ("spread", "Reviewer spread", style.TEXT_2),
-            ("eq", "EQ", style.EQ), ("error", "Error", style.ERROR)]
+            ("target_raw", "Target before preferences", style.OUTLINE), ("spread", "Reviewer spread", style.TEXT_2),
+            ("eq", "EQ", style.EQ), ("error", "Error", style.CURVE_ERROR)]
 # the curves whose colour the user can change, in the order the Colours dialog shows them
 CURVE_NAMES = [("target", "Target"), ("source", "Source"), ("post", "Source + EQ"), ("eq", "EQ"), ("error", "Error")]
 
@@ -130,6 +130,13 @@ class _FullScreenWindow(QWidget):
         super().__init__()
         self._on_close = on_close
 
+    def paintEvent(self, _event):
+        """The theme's window colour (the app style sheet makes a plain QWidget transparent); Glass paints its backdrop."""
+        if not style.is_glass():
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor(style.BG))
+            p.end()
+
     def closeEvent(self, ev):
         ev.accept()
         self._on_close()
@@ -193,7 +200,7 @@ class ColoursDialog(QDialog):
         current = self.graph.colours()
         for key, sw in self._swatches.items():
             sw.setStyleSheet(f"QPushButton#swatch {{ background: {current[key]}; border: 1px solid {style.SEPARATOR}; "
-                             f"border-radius: 6px; }}")
+                             f"border-radius: {style.RADIUS['chip']}px; }}")
 
 
 class ResponseGraph(QWidget):
@@ -239,7 +246,7 @@ class ResponseGraph(QWidget):
             self._paint_chip(key, b)
 
         self.view = pg.GraphicsLayoutWidget()
-        self.view.setBackground(style.CARD)
+        glass_paint.set_plot_background(self.view)
         self.view.ci.layout.setSpacing(6)
         self.view.ci.setContentsMargins(0, 0, 6, 0)
         self.top = self.view.addPlot(row=0, col=0, viewBox=_GraphViewBox(self, y_zoom=True))
@@ -293,12 +300,10 @@ class ResponseGraph(QWidget):
         p.hideButtons()
         p.showGrid(x=True, y=True, alpha=0.09)
         p.setXRange(X_MIN, X_MAX, padding=0.0)
-        tick_font = QFont(style.FONT)
-        tick_font.setPixelSize(11)
+        tick_font = style.font("caption")
+        plot_style.style_axes(p)
         for name in ("left", "bottom"):
             ax = p.getAxis(name)
-            ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-            ax.setTextPen(pg.mkPen(style.TEXT_3))
             ax.setTickFont(tick_font)
             ax.setStyle(tickLength=0, tickTextOffset=8)
         p.getAxis("left").setWidth(42)
@@ -317,8 +322,8 @@ class ResponseGraph(QWidget):
                     p.addItem(shade, ignoreBounds=True)
         # frequency-range names along the top, with faint dividers
         self.range_labels = []
-        label_font = QFont(style.FONT)
-        label_font.setPixelSize(11)
+        self._dividers = []
+        label_font = style.font("caption")
         for name, f1, f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.5, 0.0))
             t.setFont(label_font)
@@ -326,9 +331,9 @@ class ResponseGraph(QWidget):
             self.range_labels.append((t, math.log10(math.sqrt(f1 * f2))))
             if f1 > 20:
                 for p in (top, bot):
-                    p.addItem(pg.InfiniteLine(pos=math.log10(f1), angle=90,
-                                              pen=pg.mkPen(style.hexa(style.INK, 0.08), width=1,
-                                                           style=Qt.PenStyle.DotLine)), ignoreBounds=True)
+                    line = pg.InfiniteLine(pos=math.log10(f1), angle=90, pen=plot_style.divider_pen())
+                    self._dividers.append(line)
+                    p.addItem(line, ignoreBounds=True)
         # outside the match range is dimmed
         self.outside = []
         for p in (top, bot):
@@ -340,7 +345,8 @@ class ResponseGraph(QWidget):
                 p.addItem(r, ignoreBounds=True)
                 pair.append(r)
             self.outside.append(pair)
-        bot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)), ignoreBounds=True)
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=plot_style.zero_pen())
+        bot.addItem(self._zero_line, ignoreBounds=True)
 
         # reviewer spread (drawn in log10-x coordinates)
         self.spread = {}
@@ -355,7 +361,7 @@ class ResponseGraph(QWidget):
         # The target is a wide soft band with a thin core: the green "source + EQ" should run inside it.
         self.curves = {
             "target_glow": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 9, 0.22)),
-            "target_raw": top.plot(FREQ_GRID, z, pen=_pen(style.TEXT_3, 1.3, dash=True)),
+            "target_raw": top.plot(FREQ_GRID, z, pen=_pen(style.OUTLINE, 1.3, dash=True)),
             "source": top.plot(FREQ_GRID, z, pen=_pen(c["source"], 2.0, 0.9)),
             "target": top.plot(FREQ_GRID, z, pen=_pen(c["target"], 1.8)),
             "post": top.plot(FREQ_GRID, z, pen=_pen(c["post"], 2.6)),
@@ -379,6 +385,34 @@ class ResponseGraph(QWidget):
         for item, p in ((self.hover_top, top), (self.hover_bot, bot)):
             item.setZValue(20)
             p.addItem(item, ignoreBounds=True)
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: every colour fixed when the graph was built, again (axes, grid lines, labels, spread bands,
+        the user's curve colours -- the theme's own where they were never changed -- and the legend dots)."""
+        for p in (self.top, self.bottom):
+            plot_style.style_axes(p)
+        for t, _lx in self.range_labels:
+            t.setColor(style.TEXT_3)
+        for line in self._dividers:
+            line.setPen(plot_style.divider_pen())
+        self._zero_line.setPen(plot_style.zero_pen())
+        for line in self.vlines:
+            line.setPen(pg.mkPen(style.hexa(style.INK, 0.35), width=1))
+        shade = pg.mkBrush(0, 0, 0, 22 if style.THEME == "light" else 70)
+        for pair in self.outside:
+            for r in pair:
+                r.setBrush(shade)
+        for side, (_lo, _hi, fill) in self.spread.items():
+            fill.setBrush(pg.mkBrush(style.hexa(style.SIDE_COLOUR[side], 0.13)))
+        self.curves["target_raw"].setPen(_pen(style.OUTLINE, 1.3, dash=True))
+        for item in (self.nodes, self.hover_top, self.hover_bot):
+            item.setPen(pg.mkPen(style.CARD, width=2))
+        self._chip_colour = {k: c for k, _t, c in _legend()}
+        self.set_colours(ui_settings.load_graph_colours(), save=False)
+        self._chip_colour.update(self._colours)
+        for key, b in self.chips.items():                  # the legend dots, the two that are not user colours too
+            self._paint_chip(key, b)
 
     # ------------------------------------------------------------------ colours
     def colours(self) -> dict:

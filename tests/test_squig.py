@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from squigmatch import squig
 
 
@@ -224,6 +226,31 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(m.channels, 6)
         self.assertAlmostEqual(float(m.spl.mean()), 92.0, places=6)  # mean of seatings 91, 92, 93
         self.assertEqual(m.short, "X")
+        self.assertEqual(m.channel_names, ["L1", "L2", "L3", "R1", "R2", "R3"])
+        self.assertEqual(len(m.channels_db), 6)
+        self.assertAlmostEqual(float(m.channels_db[3].mean()), 91.0, places=6)    # R1
+
+    def test_channels_are_kept_but_spl_is_still_the_db_mean(self):
+        """Fits depend on `spl` being the plain dB mean of the files; Compare reads the separate channels."""
+        def text(db):
+            return "\n".join(f"{f} {db}" for f in range(20, 20000, 150))
+        files = {"X L.txt": text(80), "X R.txt": text(86)}
+        entry = {"model": "Brand X", "brand": "Brand", "short": "X", "reviewer": "R", "rig": "711",
+                 "base_url": "https://example.test/data/", "variants": [{"name": "Default", "file": "X"}]}
+        import urllib.parse
+        with mock.patch.object(squig, "cached_get_text",
+                               side_effect=lambda url, use_cache=True: files.get(urllib.parse.unquote(url.rsplit("/", 1)[1]))):
+            m = squig.download_measurement(entry)
+        np.testing.assert_allclose(m.spl, 83.0, atol=1e-9)             # (80 + 86) / 2 in dB, not 20*log10(mean(amplitude))
+        self.assertEqual((m.channel_names, m.channels), (["L", "R"], 2))
+        np.testing.assert_allclose(m.channels_db[0], 80.0, atol=1e-9)
+        np.testing.assert_allclose(m.channels_db[1], 86.0, atol=1e-9)
+        # a single combined file has one unnamed channel; local files have none
+        with mock.patch.object(squig, "cached_get_text",
+                               side_effect=lambda url, use_cache=True: text(90) if url.endswith("X.txt") else None):
+            one = squig.download_measurement(entry)
+        self.assertEqual((one.channel_names, len(one.channels_db)), ([""], 1))
+        self.assertIsNone(squig.local_measurement_from_text(text(90), "mine").channels_db)
 
 
 if __name__ == "__main__":

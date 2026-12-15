@@ -1,11 +1,11 @@
 package app.squigmatch.android.device
 
 import android.app.Application
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.Manifest
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -13,7 +13,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.android.DeviceSlotDto
 import app.squigmatch.android.Engine
+import app.squigmatch.android.EqHistoryEntryDto
+import app.squigmatch.android.PresetDto
 import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.EqBandDto
 import app.squigmatch.android.EqDocument
@@ -35,9 +38,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One attached USB device with a HID interface, as the engine's registry sees it. */
+/**
+ * One attached USB device with a HID interface, or one bonded Bluetooth device ([btAddress] set, [usb] null), as the
+ * engine's registry sees it.
+ */
 data class AttachedDevice(
-    val usb: UsbDevice,
+    val usb: UsbDevice?,
     /** Android's name for it (stable while attached): the list key. */
     val name: String,
     val permitted: Boolean,
@@ -46,9 +52,20 @@ data class AttachedDevice(
     val info: DeviceInfoDto,
     /** Looks like a DAC, dongle or headset (the rest is hidden unless "Show all USB devices" is on). */
     val audio: Boolean = true,
+    /** The Bluetooth address when this is a bonded Bluetooth device. */
+    val btAddress: String? = null,
 ) {
+    val isBluetooth: Boolean get() = btAddress != null
+
     val title: String
-        get() = info.product.ifBlank { "USB device %04X:%04X".format(usb.vendorId, usb.productId) }
+        get() = info.product.ifBlank { if (usb != null) "USB device %04X:%04X".format(usb.vendorId, usb.productId) else "Bluetooth device" }
+
+    /** "2972:0104" or "Bluetooth 40:ED:...": the ids under the name. */
+    val idText: String
+        get() = if (usb != null) "%04X:%04X".format(usb.vendorId, usb.productId) else bluetoothIdText(btAddress.orEmpty())
+
+    /** How to reach it, for the engine and the transport; null for USB and for a Bluetooth device with no channel. */
+    val btTarget: BtTarget? get() = btTargetOf(info, btAddress)
 
     val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio)
 }
@@ -80,6 +97,8 @@ data class DeviceUi(
     /** Every USB device with a HID interface; [visible] is what the screen lists. */
     val devices: List<AttachedDevice> = emptyList(),
     val showAll: Boolean = false,
+    /** Bonded Bluetooth devices are listed: the user opened them and, when Android asks, the permission is held. */
+    val bluetooth: Boolean = false,
     val selected: String? = null,
     val scanned: Boolean = false,
     /** A USB conversation is running (its label). Only user actions set this; a background scan never does. */
@@ -104,11 +123,17 @@ data class DeviceUi(
     val ask: DeviceAsk? = null,
     val outcome: DeviceOutcome? = null,
     val message: String? = null,
+    /** Inline dismissible error banner text (with optional Retry button). */
+    val errorBanner: String? = null,
+    val canRetryError: Boolean = false,
     /** Text for the screen to put on the clipboard (once), then [DeviceViewModel.clipboardDone]. */
     val clipboardOut: String? = null,
     /** The finished "Dump for support" text, shown in a sheet until dismissed. */
     val dump: String? = null,
     val undo: UndoStack = UndoStack(),
+    /** Quick-Load library presets and recent matches/DAC writes. */
+    val savedPresets: List<PresetDto> = emptyList(),
+    val recentHistory: List<EqHistoryEntryDto> = emptyList(),
 ) {
     val visible: List<AttachedDevice> get() = if (showAll) devices else devices.filter { it.audio }
     val device: AttachedDevice? get() = visible.firstOrNull { it.name == selected }
@@ -130,34 +155,37 @@ fun flatEqDocument(): EqDocument = EqDocument(0.0, listOf(EqBandDto("PK", 1000.0
 /**
  * The Device EQ screen's state. USB permission, attach and detach come in through a broadcast receiver; every
  * engine and USB call runs on [Dispatchers.IO], one at a time (a [Mutex]), because a device answers one
- * conversation at a time. A UsbHidTransport is opened per operation and closed after it.
+ * conversation at a time. A transport (USB HID or a Bluetooth GAIA link) is opened per operation and closed after it.
  *
  * A scan of the USB list ([refresh]) changes the state only when it found something different, and never marks the
  * screen busy, so a scan can't disable controls or close menus and sheets that are open.
  */
 class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("device_eq", Context.MODE_PRIVATE)
-    private val _ui = MutableStateFlow(DeviceUi(showAll = prefs.getBoolean(SHOW_ALL, false)))
+    private var btOptedIn = prefs.getBoolean(BT_ON, false)
+    private val _ui = MutableStateFlow(DeviceUi(showAll = prefs.getBoolean(SHOW_ALL, false), bluetooth = bluetoothOn()))
     val ui: StateFlow<DeviceUi> = _ui.asStateFlow()
 
     private val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
     private val lock = Mutex()
     private var scanJob: Job? = null
+    private var pendingReread = false
+    private var planJob: Job? = null
+    private var retryAction: (() -> Unit)? = null
     /** Device name + identity already read automatically once, so a scan doesn't read it again. */
     private var autoRead: String? = null
 
-    private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = refresh()
-    }
+    private val receiver: BroadcastReceiver
 
     init {
-        val filter = IntentFilter().apply {
-            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(ACTION_PERMISSION)
-        }
-        ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiver = DeviceTransport.registerSystemReceiver(
+            context = app,
+            permissionAction = ACTION_PERMISSION,
+            onDevicesChanged = { refresh() },
+            onMessage = { say(it) },
+        )
         refresh()
+        refreshQuickLoad()
         checkCatalogue()
     }
 
@@ -178,7 +206,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        getApplication<Application>().unregisterReceiver(receiver)
+        runCatching { getApplication<Application>().unregisterReceiver(receiver) }
+        DeviceTransport.closeAllPooled()
     }
 
     // ------------------------------------------------------------------ devices
@@ -188,32 +217,51 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      * often as you like (for a poll): when nothing changed, the UI state is left exactly as it was.
      */
     fun refresh(reread: Boolean = false) {
+        pendingReread = pendingReread || reread
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
                 try {
                     val engine = Engine.get(getApplication())
                     usb.deviceList.values.filter { UsbHidTransport.hasHid(it) }.sortedBy { it.deviceName }
-                        .map { describe(engine, it) }
+                        .map { describe(engine, it) } + bondedBluetooth(engine)
                 } catch (e: Exception) {
                     say(e.message ?: "Couldn't list the USB devices.")
                     null
                 }
             } ?: return@launch
+            val wantReread = pendingReread
+            pendingReread = false
             var changed = false
+            var detachedOrSwitched = false
             _ui.update { old ->
+                changed = false
+                detachedOrSwitched = false
                 if (old.scanned && sameDevices(old.devices.map { it.sig }, found.map { it.sig })) return@update old
                 changed = true
-                val shown = if (old.showAll) found else found.filter { it.audio }
+                // Preserve resolved slot banks (e.g. KA15 USERS_B 160..162) when keeping the same device.
+                val merged = found.map { d ->
+                    val prev = old.devices.firstOrNull {
+                        it.name == d.name && it.info.key.isNotEmpty() && it.info.key == d.info.key
+                    }
+                    if (prev != null && prev.info.slots != d.info.slots && d.info.slots.size <= prev.info.slots.size) {
+                        d.copy(info = d.info.copy(slots = prev.info.slots, disabledSlot = prev.info.disabledSlot))
+                    } else d
+                }
+                val shown = if (old.showAll) merged else merged.filter { it.audio }
                 val keep = old.selected?.takeIf { s -> shown.any { it.name == s } }
                     ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
+                val nextDev = shown.firstOrNull { it.name == keep }
                 val identityChanged = keep != old.selected ||
-                    old.device?.raw != shown.firstOrNull { it.name == keep }?.raw
-                val next = old.copy(devices = found, selected = keep, scanned = true)
+                    old.device?.info?.key != nextDev?.info?.key ||
+                    old.device?.permitted != nextDev?.permitted ||
+                    old.device?.info?.supported != nextDev?.info?.supported
+                detachedOrSwitched = identityChanged
+                val next = old.copy(devices = merged, selected = keep, scanned = true)
                 if (identityChanged) next.forgetDevice() else next
             }
-            if (reread) autoRead = null            // the refresh button: read every slot again, even if nothing changed
-            if (changed || reread) onDeviceSelected()
+            if (detachedOrSwitched || wantReread) autoRead = null
+            if (changed || wantReread) onDeviceSelected(wantReread)
         }
     }
 
@@ -234,7 +282,75 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private fun DeviceUi.forgetDevice() = copy(
         read = null, readAt = null, activeSlot = null, shownSlot = null, compare = emptySet(), known = emptyMap(),
         freqs = emptyList(), dac = JsonObject(emptyMap()), names = emptyMap(), plan = null, ask = null,
+        errorBanner = null, canRetryError = false,
     )
+
+    // ------------------------------------------------------------------ Bluetooth
+
+    private fun hasBluetoothPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun bluetoothOn(): Boolean = bluetoothActive(btOptedIn, Build.VERSION.SDK_INT, hasBluetoothPermission())
+
+    /** True when Android must be asked for the Bluetooth permission before Bluetooth devices can be listed. */
+    fun bluetoothNeedsPermission(): Boolean = needsBluetoothPermission(Build.VERSION.SDK_INT, hasBluetoothPermission())
+
+    /** The user turned "Show Bluetooth devices" on or off (the screen asks for the permission first, when needed). */
+    fun setBluetooth(on: Boolean) {
+        btOptedIn = on
+        prefs.edit().putBoolean(BT_ON, on).apply()
+        val active = bluetoothOn()
+        if (on && !active) say("SquigMatch needs the Nearby devices permission to list Bluetooth devices.")
+        _ui.update { it.copy(bluetooth = active, scanned = false) }
+        refresh()
+    }
+
+    /** The bonded (paired) devices the engine recognises as FiiO, as Device tab entries. Needs BLUETOOTH_CONNECT. */
+    @Suppress("MissingPermission")
+    private fun bondedBluetooth(engine: Engine): List<AttachedDevice> {
+        if (!bluetoothOn()) return emptyList()
+        val adapter = (getApplication<Application>().getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            ?: return emptyList()
+        val bonded = try {
+            adapter.bondedDevices.orEmpty()
+        } catch (_: SecurityException) {
+            return emptyList()
+        }
+        return bonded.sortedBy { it.address }.mapNotNull { b ->
+            val name = try { b.name.orEmpty() } catch (_: SecurityException) { "" }
+            val raw = try { engine.hwIdentifyBt(name, b.address) } catch (_: Exception) { null } ?: return@mapNotNull null
+            AttachedDevice(null, btListName(b.address), true, raw, parseDeviceInfo(raw), true, b.address)
+        }
+    }
+
+    /**
+     * Runs [block] with a transport to [d]: USB HID opens per operation and closes after; Bluetooth acquires a
+     * pooled GAIA lease (pooling SilencePlayer alongside BLE so the Retro Nano stays awake across back-to-back ops).
+     */
+    private fun <T> withTransport(d: AttachedDevice, block: (DeviceTransport) -> T): T {
+        val app = getApplication<Application>()
+        val bt = d.btTarget
+        val usbDevice = d.usb
+        if (usbDevice != null) {
+            val t = UsbHidTransport(usb, usbDevice)
+            return try {
+                block(t)
+            } finally {
+                runCatching { t.close() }
+            }
+        }
+        if (bt == null) throw IllegalStateException("This device has no Bluetooth channel SquigMatch can use.")
+        val lease = DeviceTransport.acquireBluetooth(app, bt)
+        return try {
+            block(lease)
+        } catch (e: Throwable) {
+            DeviceTransport.discardBluetooth(bt.address)
+            throw e
+        } finally {
+            runCatching { lease.close() }
+        }
+    }
 
     private fun describe(engine: Engine, d: UsbDevice): AttachedDevice {
         val permitted = usb.hasPermission(d)
@@ -257,7 +373,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What to do once a device is selected: show what the engine remembers of its slots, and read it once. */
-    private fun onDeviceSelected() {
+    private fun onDeviceSelected(userAsked: Boolean = false) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
@@ -276,36 +392,79 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val id = d.name + d.raw
-        if (autoRead != id) {
+        // USB auto-connect reads only the active slot (fast, non-disruptive); refreshAndRead reads every slot.
+        // Bluetooth is read only when asked (the button or refresh): it holds a fragile radio link.
+        if (autoRead != id && (!d.isBluetooth || userAsked)) {
             autoRead = id
-            readAll()   // a newly attached or chosen device: every slot, not just the playing one
+            if (userAsked) readAll() else read()
         }
     }
 
     fun select(device: AttachedDevice) {
         if (_ui.value.selected == device.name) return
+        autoRead = null
         _ui.update { it.copy(selected = device.name).forgetDevice() }
         onDeviceSelected()
     }
 
     fun setShowAll(on: Boolean) {
         prefs.edit().putBoolean(SHOW_ALL, on).apply()
+        var selectionChanged = false
         _ui.update { old ->
+            selectionChanged = false
             val next = old.copy(showAll = on)
             val keep = old.selected?.takeIf { s -> next.visible.any { it.name == s } }
                 ?: next.visible.singleOrNull { it.permitted && it.info.supported }?.name
-            if (keep != old.selected) next.copy(selected = keep).forgetDevice() else next
+            if (keep != old.selected) {
+                selectionChanged = true
+                next.copy(selected = keep).forgetDevice()
+            } else next
         }
+        if (selectionChanged) autoRead = null
         onDeviceSelected()
     }
 
     /** Shows Android's "Allow SquigMatch to access this USB device?" dialog; the answer arrives as a broadcast. */
     fun requestPermission(device: AttachedDevice) {
-        val app = getApplication<Application>()
-        // The system fills in the granted/denied extras, so the PendingIntent must be mutable on API 31+.
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val pending = PendingIntent.getBroadcast(app, 0, Intent(ACTION_PERMISSION).setPackage(app.packageName), flags)
-        usb.requestPermission(device.usb, pending)
+        DeviceTransport.requestUsbPermission(getApplication(), usb, device.usb ?: return, ACTION_PERMISSION)
+    }
+
+    // ------------------------------------------------------------------ Quick-Load (saved presets & recent history)
+
+    fun refreshQuickLoad() {
+        viewModelScope.launch {
+            val (presets, history) = withContext(Dispatchers.IO) {
+                val engine = runCatching { Engine.get(getApplication()) }.getOrNull() ?: return@withContext emptyList<PresetDto>() to emptyList<EqHistoryEntryDto>()
+                val p = runCatching { engine.presetsList("all", "") }
+                    .getOrDefault(emptyList())
+                    .sortedWith(compareBy<PresetDto> { !it.favourite }.thenBy { it.name.lowercase(Locale.ROOT) })
+                val h = runCatching { engine.eqHistoryList() }.getOrDefault(emptyList())
+                p to h
+            }
+            _ui.update { it.copy(savedPresets = presets, recentHistory = history) }
+        }
+    }
+
+    fun writePreset(preset: PresetDto, slot: Int? = null) = prepare(preset.name, slot) { preset.eq }
+
+    fun writeHistory(entry: EqHistoryEntryDto, slot: Int? = null) = prepare(entry.label, slot) { entry.eq }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { Engine.get(getApplication()).eqHistoryClear() } }
+            _ui.update { it.copy(recentHistory = emptyList()) }
+        }
+    }
+
+    fun dismissErrorBanner() {
+        retryAction = null
+        _ui.update { it.copy(errorBanner = null, canRetryError = false) }
+    }
+
+    fun retryLastError() {
+        val action = retryAction ?: return
+        dismissErrorBanner()
+        action()
     }
 
     // ------------------------------------------------------------------ slots on screen
@@ -328,33 +487,57 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ operations on the selected device
 
     /** Reads the active slot and its EQ (and the DAC settings, if the device has any). */
-    fun read() = operate("Reading…") { d, t -> readInto(d, t) }
+    fun read(): Unit = operate("Reading…", retry = { read() }) { d, t ->
+        val r = Engine.get(getApplication()).hwRead(t, d.raw)
+        applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot)
+    }
+
+    /** Lazily reads a single slot without permanently changing the playing slot. */
+    fun readSlot(slotId: Int): Unit = operate("Reading slot…", retry = { readSlot(slotId) }) { d, t ->
+        val r = Engine.get(getApplication()).hwReadSlot(t, d.raw, slotId)
+        if (slotId in r.missing) {
+            say("Slot $slotId isn't on this unit and has been hidden.")
+        }
+        applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slotId, missing = r.missing)
+    }
 
     /** Reads every slot (each is selected in turn, then the playing one again) and hides slots the unit lacks. */
-    fun readAll() = operate("Reading every slot…") { d, t -> readInto(d, t, all = true) }
+    fun readAll(): Unit = operate("Reading every slot…", retry = { readAll() }) { d, t ->
+        val r = Engine.get(getApplication()).hwReadAll(t, d.raw)
+        val resolvedSlots = r.slots.ifEmpty { d.info.slots }
+        val hidden = r.missing.count { mid -> resolvedSlots.any { it.id == mid } }
+        val gone = if (hidden == 0) "" else " $hidden listed slot(s) aren't on this unit and are hidden."
+        say("Read ${r.read} slot(s).$gone")
+        applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, missing = r.missing)
+    }
 
-    /** Makes [slot] the active one, then reads it. */
-    fun activate(slot: Int, record: Boolean = true) {
-        val prev = _ui.value.activeSlot
-        val info = _ui.value.device?.info ?: return
-        operate("Switching…") { d, t ->
-            Engine.get(getApplication()).hwSelect(t, d.raw, slot)
-            readInto(d, t, show = slot)
+    /** Makes [slot] the active one and updates state in one single bridge call. */
+    fun activate(slot: Int, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        operate("Switching…", retry = { activate(slot, record, onSuccess) }, onSuccess = onSuccess) { d, t ->
+            val prev = _ui.value.activeSlot
+            val info = d.info
+            val r = Engine.get(getApplication()).hwSelect(t, d.raw, slot)
+            applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slot)
             if (record && prev != null && prev != slot) {
-                pushUndo(d, backToText(prev, info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
+                pushUndo(d, backToText(prev, r.disabledSlot ?: info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
             }
         }
     }
 
-    fun setEnabled(on: Boolean, record: Boolean = true) {
-        val prev = _ui.value.activeSlot
-        val info = _ui.value.device?.info ?: return
-        operate(if (on) "Turning the EQ on…" else "Turning the EQ off…") { d, t ->
+    fun setEnabled(on: Boolean, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        operate(
+            if (on) "Turning the EQ on…" else "Turning the EQ off…",
+            retry = { setEnabled(on, record, onSuccess) },
+            onSuccess = onSuccess,
+        ) { d, t ->
+            val prev = _ui.value.activeSlot
+            val info = d.info
             val r = Engine.get(getApplication()).hwEnable(t, d.raw, on)
-            readInto(d, t, show = r.slot)
+            applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.slot)
             if (record) {
+                val off = r.disabledSlot ?: info.disabledSlot
                 if (prev != null && r.slot != null && prev != r.slot) {
-                    pushUndo(d, backToText(prev, info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
+                    pushUndo(d, backToText(prev, off) { slotName(info, it) }, UndoAction.GoBackTo(prev))
                 } else {
                     pushUndo(d, if (on) "turn the EQ back off" else "turn the EQ back on", UndoAction.SetEnabled(!on))
                 }
@@ -378,52 +561,60 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             DeviceAsk.Restore -> restore()
             is DeviceAsk.Reset -> {
                 val info = _ui.value.device?.info ?: return
-                doWrite("A flat EQ", flatEqDocument(), a.slot, slotName(info, a.slot))
+                doWrite("Reset to flat", flatEqDocument(), a.slot, slotName(info, a.slot))
             }
         }
     }
 
-    private fun restore(thenSlot: Int? = null, label: String = "Restoring the backup…", detail: String? = null) =
-        operate(label) { d, t ->
-            val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
-            val name = slotName(d.info, r.slot)
-            _ui.update {
-                it.copy(
-                    outcome = DeviceOutcome(
-                        title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
-                        verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
-                    ),
-                )
-            }
-            readInto(d, t, show = r.active ?: r.slot)
+    private fun restore(
+        thenSlot: Int? = null,
+        label: String = "Restoring the backup…",
+        detail: String? = null,
+        onSuccess: (() -> Unit)? = null,
+    ) = operate(label, onSuccess = onSuccess) { d, t ->
+        val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
+        val name = slotName(d.info, r.slot)
+        _ui.update { u ->
+            if (u.selected != d.name || u.device?.info?.key != d.info.key) u
+            else u.copy(
+                outcome = DeviceOutcome(
+                    title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
+                    verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
+                ),
+            )
         }
+        applyState(d, r.active ?: r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.active ?: r.slot)
+    }
 
-    fun setDac(name: String, valueJson: String, record: Boolean = true) {
-        val old = _ui.value.dac[name]
+    fun setDac(name: String, valueJson: String, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
         val what = _ui.value.dacSpecs[name]?.label ?: name
-        operate("Changing $what…") { d, t ->
+        operate("Changing $what…", onSuccess = onSuccess) { d, t ->
+            val old = _ui.value.dac[name]
             val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
-            _ui.update { it.copy(dac = dac) }
+            _ui.update { u ->
+                if (u.selected != d.name || u.device?.info?.key != d.info.key) u else u.copy(dac = dac)
+            }
             if (record && old != null && old.toString() != valueJson) {
                 pushUndo(d, "set $what back", UndoAction.DacBack(name, old.toString()))
             }
         }
     }
 
-    /** Undoes the last device action on the selected device. Undoing is never itself recorded. */
+    /** Undoes the last device action on the selected device. Entry is popped only once the op succeeds. */
     fun undo() {
         val u = _ui.value
         val top = u.undoTop ?: return
         if (u.working) return
-        _ui.update { it.copy(undo = it.undo.without(top)) }
+        val pop: () -> Unit = { _ui.update { it.copy(undo = it.undo.without(top)) } }
         when (val a = top.action) {
             is UndoAction.GoBackTo -> {
                 val info = u.device?.info ?: return
-                if (a.slot == info.disabledSlot) setEnabled(false, record = false) else activate(a.slot, record = false)
+                if (a.slot == info.disabledSlot) setEnabled(false, record = false, onSuccess = pop)
+                else activate(a.slot, record = false, onSuccess = pop)
             }
-            is UndoAction.SetEnabled -> setEnabled(a.on, record = false)
-            is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false)
-            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.")
+            is UndoAction.SetEnabled -> setEnabled(a.on, record = false, onSuccess = pop)
+            is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false, onSuccess = pop)
+            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.", onSuccess = pop)
         }
     }
 
@@ -431,7 +622,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun copyReport() {
         val d = _ui.value.device ?: return
         viewModelScope.launch {
-            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }, UsbHidTransport.describe(d.usb) + catalogueNote(it)) }
+            val where = d.usb?.let { UsbHidTransport.describe(it) } ?: ("Android Bluetooth: " + d.btAddress + ", " + (d.btTarget?.kind ?: "no channel"))
+            val text = io { it.hwReport(d.raw.ifEmpty { "{\"vid\":${d.usb?.vendorId ?: 0},\"pid\":${d.usb?.productId ?: 0}}" }, where + catalogueNote(it)) }
             if (text != null) _ui.update { it.copy(clipboardOut = text) }
         }
     }
@@ -442,16 +634,18 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun dumpForSupport() {
         val d = _ui.value.device ?: return
+        if (d.isBluetooth) return say("Dump for support is only available for USB devices. Use Copy device report instead.")
+        val usbDevice = d.usb ?: return
         if (!d.permitted) return requestPermission(d)
         viewModelScope.launch {
             lock.withLock {
                 _ui.update { it.copy(busy = "Reading the device for support…") }
                 try {
-                    val info = d.raw.ifEmpty { "{\"vid\":${d.usb.vendorId},\"pid\":${d.usb.productId}}" }
+                    val info = d.raw.ifEmpty { "{\"vid\":${usbDevice.vendorId},\"pid\":${usbDevice.productId}}" }
                     val probe = withContext(Dispatchers.IO) {
-                        val t = UsbHidTransport(usb, d.usb)
+                        val t = UsbHidTransport(usb, usbDevice)
                         try {
-                            val descriptor = t.reportDescriptor()?.let { java.util.Base64.getEncoder().encodeToString(it) }.orEmpty()
+                            val descriptor = t.reportDescriptor()?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }.orEmpty()
                             Engine.get(getApplication()).hwProbe(t, info, descriptor)
                         } finally {
                             runCatching { t.close() }
@@ -482,9 +676,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The shown slot's EQ if known, else null. */
+    /** The shown slot's EQ if known (and not EQ off), else null. */
     fun shownEq(): EqDocument? = _ui.value.let { u ->
         val s = u.shownSlot ?: u.activeSlot
+        val off = u.device?.info?.disabledSlot
+        if (s != null && off != null && s == off) return@let null
         if (s != null && s == u.activeSlot) u.read?.eq else s?.let { u.known[it]?.eq }
     }
 
@@ -515,17 +711,21 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private fun prepare(label: String, slot: Int?, source: (Engine) -> EqDocument) {
         val u = _ui.value
         val d = u.device ?: return
-        if (u.working) return
+        if (u.busy != null) return
         val target = slot ?: targetSlot(d.info, u.shownSlot, u.activeSlot) ?: return say("This device has no slot that can be written.")
         val name = slotName(d.info, target)
-        viewModelScope.launch {
+        planJob?.cancel()
+        planJob = viewModelScope.launch {
             _ui.update { it.copy(planning = "Fitting to the device…") }
             val planUi = io { engine ->
                 val doc = source(engine).copy(warnings = emptyList())
-                if (doc.bands.isEmpty()) throw Engine.EngineError("There is nothing to write: add a band first.")
+                if (doc.bands.isEmpty() && doc.preamp == 0.0) throw Engine.EngineError("There is nothing to write: add a band first.")
                 PlanUi(label, engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw), target, name)
             }
-            _ui.update { it.copy(planning = null, plan = planUi ?: it.plan) }
+            _ui.update { cur ->
+                if (cur.selected != d.name || cur.device?.info?.key != d.info.key) cur.copy(planning = null)
+                else cur.copy(planning = null, plan = planUi ?: cur.plan)
+            }
         }
     }
 
@@ -539,21 +739,24 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun doWrite(label: String, doc: EqDocument, slot: Int, slotName: String) {
-        val prevActive = _ui.value.activeSlot
         operate("Writing to $slotName…") { d, t ->
+            val prevActive = _ui.value.activeSlot
             val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
-            val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, slot)
-            _ui.update {
-                it.copy(
+            val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, slot, label)
+            val displayLabel = if (label == "Reset to flat") "A flat EQ" else label
+            _ui.update { u ->
+                if (u.selected != d.name || u.device?.info?.key != d.info.key) u
+                else u.copy(
                     outcome = DeviceOutcome(
                         title = if (w.verified) "Written and verified" else "Written, but the read-back differs",
                         verified = w.verified, diffs = w.diffs, warnings = w.warnings,
-                        detail = "$label is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
+                        detail = "$displayLabel is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
                     ),
                 )
             }
-            readInto(d, t, show = slot)
+            applyState(d, w.slot ?: slot, w.eq, w.pregain, w.freqs, w.curveDb, w.dac, w.slots, w.disabledSlot, show = slot)
             pushUndo(d, "put back what $slotName held before the write", UndoAction.RestoreBackup(prevActive))
+            if (w.verified) refreshQuickLoad()
         }
     }
 
@@ -571,46 +774,75 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     private fun pushUndo(d: AttachedDevice, text: String, action: UndoAction) =
         _ui.update { it.copy(undo = it.undo.push(UndoEntry(d.info.key, text, action))) }
 
-    /** Reads the device (which also makes the engine remember the active slot) and updates the screen. */
-    private fun readInto(d: AttachedDevice, t: UsbHidTransport, show: Int? = null, all: Boolean = false) {
+    /** Applies unified post-op state from a single bridge call (no extra USB/BT round-trip). */
+    private fun applyState(
+        d: AttachedDevice,
+        slot: Int?,
+        eq: EqDocument,
+        pregain: Double,
+        freqs: List<Double>,
+        curveDb: List<Double>,
+        dac: JsonObject,
+        resolvedSlots: List<DeviceSlotDto>,
+        resolvedDisabled: Int?,
+        show: Int? = null,
+        missing: Collection<Int> = emptyList(),
+    ) {
         val engine = Engine.get(getApplication())
-        val r = if (all) engine.hwReadAll(t, d.raw) else engine.hwRead(t, d.raw)
-        if (all) {
-            hideMissing(d.raw, r.missing)
-            val gone = if (r.missing.isEmpty()) "" else " ${r.missing.size} listed slot(s) aren't on this unit and are hidden."
-            say("Read ${r.read} slot(s).$gone")
-        }
-        val dac = try { engine.hwDac(t, d.raw) } catch (_: Exception) { JsonObject(emptyMap()) }
         val known = try { engine.hwKnown(d.raw) } catch (_: Exception) { null }
+        val effectiveMissing = if (missing.isNotEmpty()) missing else known?.missing.orEmpty()
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-        _ui.update {
-            val keepShown = it.shownSlot?.takeIf { s -> (it.device?.info ?: d.info).slots.any { sl -> sl.id == s } }
-            it.copy(
-                read = r, readAt = at, activeSlot = r.slot, dac = dac, freqs = r.freqs.ifEmpty { it.freqs },
-                known = known?.slots?.associateBy { k -> k.slot } ?: it.known,
-                shownSlot = show ?: keepShown ?: r.slot ?: defaultTargetSlot(d.info, r.slot),
+        val readDto = HwReadDto(
+            slot = slot, eq = eq, pregain = pregain, freqs = freqs, curveDb = curveDb,
+            dac = dac, slots = resolvedSlots, disabledSlot = resolvedDisabled,
+        )
+        _ui.update { u ->
+            if (u.selected != d.name || u.device?.info?.key != d.info.key) return@update u
+            val updatedDevices = u.devices.map { dev ->
+                if (dev.name != d.name || dev.info.key != d.info.key) dev
+                else {
+                    val baseSlots = resolvedSlots.ifEmpty { runCatching { parseDeviceInfo(d.raw).slots }.getOrDefault(dev.info.slots) }
+                    val filteredSlots = baseSlots.filter { it.id !in effectiveMissing }
+                    val nextDisabled = resolvedDisabled ?: dev.info.disabledSlot
+                    dev.copy(info = dev.info.copy(slots = filteredSlots, disabledSlot = nextDisabled))
+                }
+            }
+            val currentInfo = updatedDevices.firstOrNull { it.name == u.selected }?.info ?: d.info
+            val validShow = show?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } || s == currentInfo.disabledSlot }
+            val keepShown = u.shownSlot?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } || s == currentInfo.disabledSlot }
+            u.copy(
+                devices = updatedDevices,
+                read = readDto, readAt = at, activeSlot = slot, dac = dac,
+                freqs = freqs.ifEmpty { u.freqs },
+                known = known?.slots?.associateBy { k -> k.slot } ?: u.known,
+                shownSlot = validShow ?: keepShown ?: slot ?: defaultTargetSlot(currentInfo, slot),
+                errorBanner = null, canRetryError = false,
             )
         }
     }
 
-    /** Runs [block] on the selected, supported device with a transport that is closed afterwards. */
-    private fun operate(label: String, block: (AttachedDevice, UsbHidTransport) -> Unit) {
+    /** Runs [block] on the selected, supported device using USB HID or a pooled Bluetooth transport. */
+    private fun operate(
+        label: String,
+        retry: (() -> Unit)? = null,
+        onSuccess: (() -> Unit)? = null,
+        block: (AttachedDevice, DeviceTransport) -> Unit,
+    ) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
             lock.withLock {
-                _ui.update { it.copy(busy = label) }
+                _ui.update { it.copy(busy = label, errorBanner = null, canRetryError = false) }
                 try {
                     withContext(Dispatchers.IO) {
-                        val t = UsbHidTransport(usb, d.usb)
-                        try {
-                            block(d, t)
-                        } finally {
-                            runCatching { t.close() }
-                        }
+                        withTransport(d) { t -> block(d, t) }
                     }
+                    retryAction = null
+                    onSuccess?.invoke()
                 } catch (e: Exception) {
-                    say(e.message ?: "Something went wrong.")
+                    val msg = e.message ?: "Something went wrong."
+                    retryAction = retry
+                    _ui.update { it.copy(errorBanner = msg, canRetryError = retry != null) }
                 } finally {
                     _ui.update { it.copy(busy = null) }
                 }
@@ -635,6 +867,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile private var catalogueChecked = false
         const val ACTION_PERMISSION = "app.squigmatch.android.USB_PERMISSION"
         private const val SHOW_ALL = "show_all_usb"
+        private const val BT_ON = "show_bluetooth"
     }
 }
 

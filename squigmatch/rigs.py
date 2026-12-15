@@ -111,3 +111,129 @@ def save_user_curve(freqs, db, source: str):
     p.write_text(json.dumps({"source": source, "freqs": [round(float(f), 2) for f in freqs],
                              "db": [round(float(v), 2) for v in db]}), encoding="utf-8")
     return p
+
+
+# ------------------------------------------------------------------------------------------
+# The converter: load / remove a compensation curve, and the acknowledgement that goes with it
+# ------------------------------------------------------------------------------------------
+# A 711 -> 5128 conversion is an average difference between two rigs. It can be several dB off for a particular IEM
+# (above ~5 kHz, and with deep insertion), so it is for rough matching, not a measurement. Nothing is converted for
+# the user's IEM measurements until they have read that and said so; the acknowledgement is remembered next to the curve.
+ACK_FILE_NAME = "rig_comp_ack.json"
+ACK_TEXT = ("A 711 → 5128 conversion is an average difference between two rigs. It can be several dB off for a "
+            "particular IEM, especially above about 5 kHz and with deep insertion. Use it for rough matching, not as a "
+            "measurement.")
+BADGE = "converted {a}→{b}"
+MIN_POINTS, MAX_POINTS = 8, 5000
+MAX_ABS_DB = 30.0          # a real 711 / 5128 difference is a few dB; anything past this is not one
+
+
+def _ack_file():
+    from .squig import CONFIG_DIR
+    return CONFIG_DIR / ACK_FILE_NAME
+
+
+def acknowledged() -> bool:
+    try:
+        return bool(json.loads(_ack_file().read_text(encoding="utf-8")).get("acknowledged") is True)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_acknowledged(value: bool = True) -> None:
+    p = _ack_file()
+    if value:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"acknowledged": True}), encoding="utf-8")
+    else:
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def validate_compensation(data) -> tuple[list, list, str]:
+    """(freqs, db, source) from the parsed JSON of a compensation file, or ValueError with a message for people.
+    Shape: {"source": text (optional), "freqs": [Hz...], "db": [dB...]} (5128 minus 711, same length)."""
+    if not isinstance(data, dict):
+        raise ValueError("That is not a converter file: it should be a JSON object with \"freqs\" and \"db\" lists.")
+    f, db = data.get("freqs"), data.get("db")
+    if not isinstance(f, list) or not isinstance(db, list):
+        raise ValueError("The converter file needs \"freqs\" (Hz) and \"db\" (5128 minus 711, in dB) lists.")
+    if len(f) != len(db):
+        raise ValueError(f"\"freqs\" has {len(f)} values but \"db\" has {len(db)}: they must match.")
+    if not MIN_POINTS <= len(f) <= MAX_POINTS:
+        raise ValueError(f"The converter needs between {MIN_POINTS} and {MAX_POINTS} points (this one has {len(f)}).")
+    for name, arr in (("freqs", f), ("db", db)):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in arr):
+            raise ValueError(f"\"{name}\" must contain only finite numbers.")
+    fa, da = np.asarray(f, float), np.asarray(db, float)
+    if np.any(fa <= 0) or np.any(np.diff(fa) <= 0):
+        raise ValueError("\"freqs\" must be positive and strictly increasing.")
+    if fa[0] > 100.0 or fa[-1] < 10000.0:
+        raise ValueError("The converter must cover at least 100 Hz to 10 kHz.")
+    if np.max(np.abs(da)) > MAX_ABS_DB:
+        raise ValueError(f"A difference of more than {MAX_ABS_DB:g} dB between rigs is not realistic: check the file "
+                         "is 5128 minus 711 in dB.")
+    source = data.get("source")
+    return ([float(v) for v in fa], [float(v) for v in da],
+            source[:200] if isinstance(source, str) and source.strip() else "imported file")
+
+
+def install_converter(data, user_acknowledged: bool, source: str | None = None):
+    """Validate `data` (parsed JSON) and save it where `_load_curve` reads it. Refuses without the user's
+    acknowledgement (ValueError). Returns the saved path."""
+    f, db, src = validate_compensation(data)
+    if user_acknowledged is not True:
+        raise ValueError("Read the note about rig conversion and confirm before the converter is used.")
+    p = save_user_curve(f, db, source or src)
+    set_acknowledged(True)
+    return p
+
+
+def install_converter_text(text: str, user_acknowledged: bool, source: str | None = None):
+    try:
+        data = json.loads(str(text).lstrip("﻿"))
+    except ValueError as e:
+        raise ValueError("That file is not valid JSON.") from e
+    return install_converter(data, user_acknowledged, source)
+
+
+def remove_converter() -> bool:
+    """Delete the installed converter and the acknowledgement. True when there was one."""
+    had = _user_file().exists()
+    try:
+        _user_file().unlink()
+    except FileNotFoundError:
+        pass
+    set_acknowledged(False)
+    return had
+
+
+def converter_info() -> dict:
+    """{"installed", "source", "acknowledged", "points", "ack_text"} for the settings screens."""
+    f, _db, src = _load_curve()
+    return {"installed": f is not None, "source": src if f is not None else "",
+            "points": int(f.size) if f is not None else 0, "acknowledged": acknowledged(), "ack_text": ACK_TEXT}
+
+
+def badge(from_rig: str, to_rig: str) -> str:
+    return BADGE.format(a=from_rig, b=to_rig)
+
+
+def convertible(a: str, b: str) -> bool:
+    return a != b and {a, b} <= {"711", "5128"}
+
+
+def target_curve_state(source_rig: str, target_rig: str, is_iem: bool = True, convert_on: bool = True):
+    """How a TARGET CURVE (not an IEM measurement) meets a measurement of `source_rig`:
+    (compensation to add to the target, one-line note, converted badge). Never blocks anything: a target is a shape
+    to aim at, not a second measurement, so it is converted when a converter is installed and both rigs are 711 / 5128,
+    and otherwise used as it is."""
+    zero = np.zeros_like(dsp.FREQ_GRID)
+    bad = ("", "unknown", "mixed")
+    if target_rig in bad or source_rig in bad or target_rig == source_rig:
+        return zero, "", ""
+    if is_iem and convert_on and compensation_available() and convertible(source_rig, target_rig):
+        return compensation_db(target_rig, source_rig), "", badge(target_rig, source_rig)
+    return zero, f"This is a {target_rig} target; shown as-is on {source_rig} measurements.", ""
