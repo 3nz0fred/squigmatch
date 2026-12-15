@@ -115,6 +115,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.eq_editor, "EQ editor")
         self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
         self.tabs.addTab(self.device_tab, "Device EQ")
+        for ws in self.workspaces.values():
+            ws.fit_finished.connect(self.device_tab.refresh_quick_load)
         self.presets_window: PresetWindow | None = None   # created on first use
         self.eq_editor.presets_requested.connect(self.open_presets)
         self.eq_editor.presets_changed.connect(self._presets_changed)
@@ -205,6 +207,7 @@ class MainWindow(QMainWindow):
         if self.presets_window is None:
             self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self,
                                                send_to_dac=self.send_to_dac)
+            self.presets_window.presets_changed.connect(self.device_tab.refresh_quick_load)
         self.presets_window.present()
 
     def send_to_dac(self):
@@ -228,6 +231,7 @@ class MainWindow(QMainWindow):
     def _presets_changed(self):
         if self.presets_window is not None:
             self.presets_window.reload()
+        self.device_tab.refresh_quick_load()
 
     # ------------------------------------------------------------------ updates (checked in the background)
     def _check_for_update(self):

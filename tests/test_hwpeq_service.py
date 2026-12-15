@@ -513,3 +513,72 @@ def test_dac_options_uses_human_readable_filter_names():
     from squigmatch.hwpeq import walkplay
     assert service.DAC_OPTIONS["filter"] == list(walkplay.DAC_FILTERS.items())
     assert ("FAST-LL" in [name for _, name in service.DAC_OPTIONS["filter"]])
+
+
+# ------------------------------------------------------------------ phase 3 backups, undo & batching
+def test_save_backup_is_atomic_and_returns_unique_paths(config_dir):
+    p1 = service._save_backup(KA15, 7, NEW, 7)
+    p2 = service._save_backup(KA15, 7, HwEq(OLD, -1.0), 7)
+    assert p1 != p2 and p1.is_file() and p2.is_file()
+    assert not list((config_dir / "device-backups").rglob("*.tmp"))
+    assert json.loads(p1.read_text(encoding="utf-8"))["eq"]["bands"][0]["fc"] == 200.0
+    assert json.loads(p2.read_text(encoding="utf-8"))["eq"]["bands"][0]["fc"] == 500.0
+
+
+def test_restore_backup_file_restores_specific_backup_and_then_slot():
+    d, sim = driver(active=7, bands=list(OLD), pregain=-1.0)
+    old8 = HwEq((HwBand("PK", 3000.0, -5.0, 2.0),), 0.0)
+    sim.saved[8] = old8
+    r1 = service.write_with_backup(d, KA15, NEW, 7)
+    second = HwEq((HwBand("PK", 900.0, 1.0, 1.0),), 0.0)
+    service.write_with_backup(d, KA15, second, 8)
+    assert sim.saved[7] == NEW and sim.saved[8] == second
+    res = service.restore_backup_file(d, KA15, r1["backup"], then_slot=8)
+    assert res["verified"] and res["slot"] == 7
+    assert sim.saved[7] == HwEq(OLD, -1.0)
+    assert sim.active == 8
+
+
+def test_write_with_backup_restores_active_slot_when_prewrite_read_eq_fails(config_dir):
+    d, sim = driver(active=7, bands=list(OLD))
+    d.read_eq = lambda: (_ for _ in ()).throw(DeviceTimeout("No answer"))
+    with pytest.raises(DeviceTimeout):
+        service.write_with_backup(d, KA15, NEW, 8)
+    assert sim.active == 7
+    assert not list((config_dir / "device-backups").rglob("*.json"))
+
+
+def test_remember_slots_batches_and_read_slot_eq_restores_active(config_dir):
+    service.remember_slots(KA15, {7: NEW, 8: HwEq(OLD, -1.0)}, "read", missing=[9])
+    known = service.known_slots(KA15)
+    assert set(known) == {7, 8} and service.missing_slots(KA15) == {9}
+    assert not list((config_dir / "device-slots").rglob("*.tmp"))
+
+    d, sim = driver(active=7, bands=list(OLD))
+    sim.saved[8] = HwEq((HwBand("PK", 2200.0, 3.0, 1.0),), -2.0)
+    r = service.read_slot_eq(d, KA15, 8)
+    assert sim.active == 7 and r["slot"] == 7
+    assert r["eqs"][8] == sim.saved[8]
+
+
+def test_ka15_dual_bank_resolves_users_b_when_active_or_users_a_refused(config_dir):
+    # Newer KA15 firmware uses USERS_B (160, 161, 162) instead of USERS_A (7, 8, 9)
+    ka15_live = identify(candidate(0x2972, 0x0104, "FIIO KA15"))
+    present = {0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}
+    d, sim = driver(info=ka15_live, active=162, present=present, bands=list(OLD))
+    for sid in (160, 161):
+        sim.saved[sid] = HwEq((HwBand("PK", 1000.0 + sid, 1.0, 1.0),), 0.0)
+    r = service.read_active_slot(d, ka15_live)
+    resolved = r["info"]
+    assert [s.id for s in resolved.slots if s.writable] == [160, 161, 162]
+    assert d.info is resolved
+    assert 162 in r["eqs"]
+
+    # Also resolves during read_all_slots when starting on factory slot 0 (7..9 refused -> probes 160..162)
+    d2, sim2 = driver(info=ka15_live, active=0, present=present, bands=list(OLD))
+    for sid in (0, 1, 2, 3, 4, 5, 6, 160, 161, 162):
+        sim2.saved[sid] = HwEq((HwBand("PK", 800.0 + sid, 1.0, 1.0),), 0.0)
+    r2 = service.read_all_slots(d2, ka15_live, force_all=True)
+    assert [s.id for s in r2["info"].slots if s.writable] == [160, 161, 162]
+    assert {160, 161, 162}.issubset(set(r2["eqs"]))
+    assert sim2.active == 0
