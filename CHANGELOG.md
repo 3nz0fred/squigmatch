@@ -14,6 +14,16 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- Device EQ (Windows & Android): **Quick-Load ("Load EQ to slot")** panel with `Current`, `Saved Presets`, and `Recent` (recent matches and verified DAC writes) tabs, persisted EQ history (`eq_history.json`), and lazy per-slot reading without switching playing audio.
+
+### Changed
+- Device EQ (Windows & Android): restructured the Device EQ page to promote **Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, and **Restore backup** out of `More ▾` onto the main header and slot card (keeping `More ▾` for diagnostics), added fast active-slot initial connect reads, an inline dismissible error banner with Retry, and schema-2 `catalogue-v2.json` suggestions in *Dump for support*.
+
+### Fixed
+- Device EQ USB HID (Windows & Android): descriptor-aware report lengths and Report ID 0 framing; FiiO KA15 newer-firmware slot bank (`USERS_B` `160–162` & `off = 240`, including fallback against older cached catalogues); FiiO Retro Nano USB CRC false-latching and band-8 timeouts; TRN Black Pearl v1 / WalkPlay dropped write packet pacing and automatic single-retry verification; FiiO K13 R2R `switch_cmd` sync and JadeAudio JA11 post-save wait.
+- Device EQ Bluetooth (Windows & Android): connection pooling (`TransportPool` + pooled `SilencePlayer`), GATT `g !== gatt` / MTU / auth status 5 & 15 no-retry, SPP bounded connect timeout + dual `"GAIA"` RFCOMM fallback + `0x03` frame validation, Android warm-plug `singleTop` USB intent handling, API 24 Base64 compatibility, and lossless mobile bridge EQ serialization.
+
 ## [9.1.0-beta.10] - 2026-12-14
 
 ### Changed
