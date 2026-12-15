@@ -92,15 +92,15 @@ def test_walkplay_dump_te_c():
     out = probe.dump(TEC, TEC_DESC, tr)
     s = out["suggestion"]
     assert s["family"] == "walkplay" and (s["vid"], s["pid"], s["scheme"]) == (13058, 17384, 16)
-    assert s["verified"] is False
-    catalogue.build_entry(s)
+    assert s["verified"] is False and s["bands"] == 10 and s["filters"] == ["PK", "LSC", "HSC"]
+    catalogue.build_entry(s, schema=catalogue.SCHEMA_V2)
     (fam,) = out["families"]
     assert fam["band_count"] == 10 and fam["types"] == ["PK", "LSC", "HSC"] and fam["pregain"] == 7.78
     assert fam["bands"][1]["type"] == "LSC" and fam["bands"][9]["type"] == "HSC" and fam["slot_byte"] == 0x6C
     assert len(fam["bands"]) == 20
     text = out["text"]
     for needle in ("0x4B", "FF01", "80 09 00 00 00 00", "7.78", "3302:43E8", "ABC123", "device dump",
-                   "To add it: put this entry in devices/catalogue.json (or attach this dump to an issue)",
+                   "To add it: put this entry in devices/catalogue-v2.json (or attach this dump to an issue)",
                    '"scheme": 16'):
         assert needle in text, needle
     assert all(rid == 0x4B and p[0] == 0x80 for rid, p in tr.writes)
@@ -161,6 +161,7 @@ def test_fiio_probe_reads_only():
     (fam,) = out["families"]
     assert fam["family"] == "fiio" and fam["answered"] and fam["report"] == 7 and fam["band_count"] == 1
     assert out["suggestion"]["family"] == "fiio" and out["suggestion"]["bands"] == 1
+    assert catalogue.build_entry(out["suggestion"], schema=catalogue.SCHEMA_V2)
     assert tr.writes and all(probe.is_read("fiio", r, p) for r, p in tr.writes)
     assert all(not is_set for _cmd, is_set, _d in sim.log)
     assert {cmd for cmd, _s, _d in sim.log} <= {0x15, 0x16, 0x17, 0x18}
@@ -181,6 +182,7 @@ def test_ktmicro_probe_reads_only():
     (fam,) = out["families"]
     assert fam["answered"] and fam["slot"] == 3 and len(fam["bands"]) == 2
     assert out["suggestion"]["family"] == "ktmicro"
+    assert catalogue.build_entry(out["suggestion"], schema=catalogue.SCHEMA_V2)
     assert tr.writes and all(probe.is_read("ktmicro", r, p) for r, p in tr.writes)
     for bad in (ktmicro.packet(0x24, ktmicro.OP_WRITE, b"\3"), ktmicro.commit_packet(),
                 ktmicro.packet(0x70, ktmicro.OP_READ), ktmicro.packet(0x26, ktmicro.OP_READ, b"\1")):
@@ -240,7 +242,7 @@ def test_suggestions_pass_build_entry_for_every_scheme_shape():
         res = {"candidate": {"vid": 0x1234, "pid": 0x9999, "product": "X" * 100},
                "families": [{"family": "walkplay", "answered": True, "band_count": sch.bands, "types": list(sch.types)}]}
         s = probe.suggest(res)
-        assert s and catalogue.build_entry(s) and len(s["name"]) <= 60
+        assert s and catalogue.build_entry(s, schema=catalogue.SCHEMA_V2) and len(s["name"]) <= 60
         assert walkplay.SCHEMES[s["scheme"]].bands == sch.bands
     assert probe.suggest({"candidate": {"vid": 1, "pid": 2}, "families": [{"family": "walkplay", "answered": True,
                                                                           "band_count": 33, "types": ["PK"]}]}) is None

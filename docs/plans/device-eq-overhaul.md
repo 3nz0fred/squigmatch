@@ -62,3 +62,24 @@
 ### Phase 5 — Diagnostics, Regression Tests & Oversight Review
 - Upgrade `probe.suggest()` to schema-2 (`catalogue-v2.json`) and add Bluetooth GATT/SDP diagnostic dumps.
 - Add Python + Kotlin regression tests for every bug fixed, run full suites + builds, and run a `Pro` oversight review.
+
+---
+
+## Completion Status (2026-12-15, branch `beta`)
+
+- **Phase 0 (`tools/hw_test.py`):** Built live hardware harness (`list`, `probe-bt`, `test`) and baselined all 5 test devices.
+- **Phase 1 (`c216ed5`):** Descriptor-aware USB HID framing & Report ID 0 handling, Windows BT `connected`/`le_paired` tracking, `SilentStream` fixes, `_Pool` lease hardening, and dual-channel GAIA RFCOMM fallback.
+- **Phase 2 (`9d568cf`, `be12b3c`):** Hardened FiiO (CRC latching, `parse_reply` slicing, KA15 dual-bank `USERS_A` + `USERS_B` & `alt_off=240`, K13 R2R `switch_cmd`, JA11 `post_save_wait_s`), WalkPlay (retries, `copy0` guard, 40 ms pacing + automatic single-retry on dropped fire-and-forget packet), KT Micro, and GAIA v1/v3 drivers.
+- **Phase 3 (`a6e3cb1`, `5e1c6c8`):** Restructured Windows `DeviceTab` (honest top bar, diagnostics-only `More ▾`, inline error banner, promoted slot actions, fast active-slot connect read, Quick-Load `Current | Saved Presets | Recent` backed by `squigmatch/eq_history.py`, multi-write Undo stack) + `pro` oversight review fixes.
+- **Phase 4 (`9c3c458`, `da6ba70`):** Android USB HID Report ID 0 + `singleTop` + unique `requestCode`, 90 s BT `TransportPool` + pooled `SilencePlayer`, GATT `g!==gatt` + MTU + status 5/15 no-retry, SPP bounded connect + `0x03` validation, lossless `bridge.py` + single-call post-op reads + `eq_history_*`, restructured `DeviceScreen.kt` + Quick-Load + EQ-off fix + `pro` oversight review fixes.
+- **Phase 5:** Upgraded `probe.suggest()` to schema-2 (`devices/catalogue-v2.json`), verified full Python + Android test suites, Windows & Android builds, and local backup.
+
+### Live Hardware Verification Summary
+| Device | Transport | Live Result |
+|---|---|---|
+| **FiiO KA15** (`2972:0104`) | USB HID | **PASS** — 10/10 slots resolved (`USERS_B` `160..162`, `alt_off=240`), write + verify + restore passed |
+| **SnowSky Retro Nano** (`0A12:4007`) | USB HID | **PASS** — 10/10 slots read, write + verify + restore passed |
+| **SnowSky Retro Nano** (`40:ED:98:00:00:01`) | Bluetooth LE (GAIA v1) | GATT `00001100-...` probed; BLE radio returned `UNREACHABLE` while Classic was active on desk |
+| **TRN Black Pearl v1** (`3302:43E8`) | USB HID | **PASS** — 3/3 consecutive live write + verify + restore roundtrips passed (with auto-retry) |
+| **FiiO BTR17** (`40:ED:98:00:00:02`) | Bluetooth Classic (GAIA v3) | **PASS** — dual `"GAIA"` RFCOMM fallback opened in `0.80 s`, read in `0.08 s`, clean shutdown |
+| **FiiO BTR11** (`40:ED:98:00:00:03`) | Bluetooth | **Confirmed unsupported** — Classic-only `BESOTA` (`66666666-...`), no GAIA or LE EQ channel |
