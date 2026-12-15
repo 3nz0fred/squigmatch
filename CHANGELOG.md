@@ -14,6 +14,23 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Compare tab (Windows & Android)**: squig.link-style multi-curve comparison (up to 10 curves) with IEM/headphone/target/file loading, **References** (dashed target overlays with Tilt/bass/treble/ear-gain adjustments), loudness/frequency/phon level matching, baseline, smoothing, L/R/average channels with imbalance indicator, share codes (`sm2:` / `squig.link`), PNG/CSV export, saved sets, and one-click handoff to Match.
+- **Appearance gallery & Glass style (Windows & Android)**: live theme gallery with **Flat** and **Glass** styles, Dark / Black / Light modes, built-in presets (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), custom seed-colour generator, and **Sunrise** / **Randomise** band-colour schemes.
+- **Device EQ Quick-Load & UX Overhaul (Windows & Android)**: **Load EQ to slot** panel (`Current`, `Saved Presets`, `Recent` matches and verified DAC writes with persisted `eq_history.json`), promoted **Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, and **Restore backup** actions, fast active-slot initial reads, lazy per-slot reads, inline dismissible error banner with Retry, and schema-2 `catalogue-v2.json` suggestions in *Dump for support*.
+- **Device EQ over Bluetooth (Windows & Android)**: paired **FiiO Retro Nano** (full 10-band PEQ, preamp, on/off over BLE with pooled silent audio keep-alive) and **FiiO BTR17** (10-band fixed EQ gains over GAIA/SPP).
+- **Schema-2 Device Catalogue (`devices/catalogue-v2.json`, v3)** & verified hardware support: per-device limits, shelf/preamp ranges, quirks, and verified live roundtrip support for **FiiO BTR17** (USB 10-band PEQ), **Tanchjim Bunny G DSP** (USB WalkPlay 8-band `PK`/`LSC`/`HSC` @ 96 kHz), **FiiO KA15** (dual-bank `USERS_A`/`USERS_B`), **SnowSky Retro Nano** (USB & BLE), and **TRN Black Pearl v1**.
+- **Rig converter (`711 ↔ 5128`)**: load or build average rig converters in Match and Compare (Windows & Android), with target curves no longer hard-blocking cross-rig fits.
+
+### Changed
+- **Windows Material UI parity**: unified palette, pill buttons, Material switches/sliders/checkboxes, and app font on graphs to match Android.
+- **EQ editor (Windows & Android)**: **Add band** fills 12 fixed set points (20 Hz–16 kHz) lowest-free-first alongside **Remove band**, compact Android knob rows with deliberate horizontal drag, and collapsible live graph.
+- **Android Match**: 3-step pinned headers, inline target picker, and direct Step 3 export actions.
+
+### Fixed
+- **USB HID & Protocol Drivers (Windows & Android)**: descriptor-aware report lengths, Report ID `0` framing, and bidirectional IN+OUT interface ranking (fixing FiiO BTR17 MQA/media interface conflicts and Retro Nano USB); WalkPlay/FiiO write pacing and automatic single-retry verification (fixing BTR17 band-8 drops and Black Pearl v1 read-back timeouts); KA15 `USERS_B` slot bank fallback; K13 R2R `switch_cmd` sync; JadeAudio JA11 post-save wait; Echo-A / Protocol Micro high-shelf pre-gain accounting; and safe whole-dB pre-gain rounding.
+- **Bluetooth & Stability**: `TransportPool` + pooled `SilencePlayer`, GATT/RFCOMM connect & frame validation fixes, Android warm-plug `singleTop` USB intents, API 24 Base64 compatibility, lossless mobile bridge EQ serialization, clean Windows shutdown without hanging downloads, and bundled theme presets in packaged Windows/Android builds.
+
 ## [9.1.0-beta.11] - 2026-12-15
 
 ### Added
