@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit, QListWidget,
@@ -130,6 +130,8 @@ class _RowDelegate(QStyledItemDelegate):
 class PresetWindow(QDialog):
     """The Preset library. `editor` is the EqEditor: its presets.Library is the library, and Open in editor loads
     into it. `show_editor` raises the main window's EQ editor tab."""
+
+    presets_changed = pyqtSignal()
 
     def __init__(self, editor, show_editor, parent=None, send_to_dac=None):
         super().__init__(parent)
@@ -356,6 +358,7 @@ class PresetWindow(QDialog):
         n = len(self.editor.presets.list("all"))
         self.count_head.setText(f"{n} in My Library · find more under Discover online")
         self._fill_list(keep)
+        self.presets_changed.emit()
 
     def _on_tab(self, index: int) -> None:
         online = index == ONLINE

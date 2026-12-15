@@ -10,8 +10,9 @@ import json
 import math
 import os
 import re
+import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -20,7 +21,7 @@ import numpy as np
 from .. import dsp
 from ..manual_eq import BAND_TYPES, Band, ManualEq, strongest_filters
 from . import devspec, walkplay
-from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq
+from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq, Slot
 
 TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
               "HPQ": "high-pass", "AP": "all-pass"}
@@ -397,10 +398,19 @@ def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None
 def remember_slot(info: DeviceInfo, slot: int, eq: HwEq, source: str) -> None:
     """Note what `slot` held when last seen (source: "read" | "written" | "restored"). Devices like the FiiO can
     only read the active slot, so this is the only way to show the others. Never raises on a disk problem."""
+    remember_slots(info, {slot: eq}, source)
+
+
+def remember_slots(info: DeviceInfo, eqs: dict[int, HwEq], source: str, missing=None) -> None:
+    """Batch-persist remembered slots (and optionally missing slot ids) in a single atomic file write. Never raises."""
+    if not eqs and missing is None:
+        return
     data = _load_slots(info)
-    data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": datetime.now().isoformat(timespec="seconds"),
-                            "source": source}
-    _save_file(info, slots=data)
+    saved = datetime.now().isoformat(timespec="seconds")
+    for slot, eq in eqs.items():
+        data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": saved, "source": source}
+    missing_list = sorted({int(i) for i in missing}) if missing is not None else None
+    _save_file(info, slots=data, missing=missing_list)
 
 
 def missing_slots(info: DeviceInfo) -> set[int]:
@@ -416,56 +426,134 @@ def set_missing_slots(info: DeviceInfo, ids) -> None:
     _save_file(info, missing=sorted({int(i) for i in ids}))
 
 
+def _apply_alt_users(driver, info: DeviceInfo, alt_user_slots: tuple[Slot, ...]) -> DeviceInfo:
+    slots = tuple(s for s in info.slots if not s.writable) + tuple(alt_user_slots)
+    params = {**info.params, "alt_user_slots": ()}
+    resolved = replace(info, slots=slots, params=params)
+    if getattr(driver, "info", None) is info:
+        driver.info = resolved
+    return resolved
+
+
+def resolve_info(driver, info: DeviceInfo, active: int | None = None) -> DeviceInfo:
+    """Resolve firmware-dependent user slot banks (e.g. KA15 older USERS_A 7..9 vs newer USERS_B 160..162)."""
+    alt = info.params.get("alt_user_slots")
+    if not alt:
+        return info
+    alt_ids = {s.id for s in alt}
+    cur_ids = {s.id for s in info.slots if s.writable}
+    if active is not None and active in alt_ids:
+        return _apply_alt_users(driver, info, alt)
+    if cur_ids and cur_ids.issubset(missing_slots(info)):
+        return _apply_alt_users(driver, info, alt)
+    return info
+
+
 def read_active_slot(driver, info: DeviceInfo) -> dict:
     """Read only the currently active slot (non-disruptive initial connect read: never switches audio through
-    other slots). Returns {"slot", "eq", "eqs", "dac"}."""
+    other slots). Returns {"slot", "eq", "eqs", "dac", "info"}."""
     slot = driver.read_slot()
+    info = resolve_info(driver, info, active=slot)
     eq = HwEq((), 0.0) if slot is not None and slot == info.disabled_slot else driver.read_eq()
     eqs = {slot: eq} if slot is not None and info.slot(slot) is not None else {}
-    return {"slot": slot, "eq": eq, "eqs": eqs, "dac": driver.dac_settings()}
+    return {"slot": slot, "eq": eq, "eqs": eqs, "dac": driver.dac_settings(), "info": info}
 
 
-def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: bool = False) -> dict:
+def read_slot_eq(driver, info: DeviceInfo, slot_id: int) -> dict:
+    """Lazily read a single slot by selecting it, reading its EQ, and restoring the playing slot."""
+    with device_lock(info.key):
+        active = driver.read_slot()
+        info = resolve_info(driver, info, active=active)
+        if active == slot_id:
+            eq = HwEq((), 0.0) if active == info.disabled_slot else driver.read_eq()
+            eqs = {slot_id: eq} if info.slot(slot_id) is not None else {}
+            return {"slot": active, "eq": eq, "eqs": eqs, "missing": [], "dac": driver.dac_settings(), "info": info}
+        eqs, missing = {}, []
+        switched = False
+        try:
+            driver.select_slot(slot_id)
+            switched = True
+            got = driver.read_slot()
+            if got is not None and got != slot_id:
+                missing.append(slot_id)
+            else:
+                eqs[slot_id] = driver.read_eq()
+        finally:
+            if switched and active is not None:
+                try:
+                    driver.select_slot(active)
+                except DeviceUnsupported:
+                    driver.set_enabled(False)
+        end_slot = driver.read_slot()
+        eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
+        return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": missing, "dac": driver.dac_settings(), "info": info}
+
+
+def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: bool = False,
+                   should_stop=None) -> dict:
     """Read every slot by selecting each in turn, then select the one that was playing again.
 
     A slot is real when the device confirms it after being selected; one it refuses (the Melody answers an
     unknown slot with 0xF0) is listed in "missing". Previously discovered missing slots are skipped unless
     `force_all=True`. Factory presets never change, so only those not in `known` are read. Returns {"slot",
-    "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing", "dac"}."""
+    "eq" (the playing slot and its EQ, read last), "eqs": {slot: HwEq}, "missing", "dac", "info"}."""
     missing_before = set() if force_all else missing_slots(info)
     active = driver.read_slot()
+    info = resolve_info(driver, info, active=active)
     real = [s for s in info.slots if s.id != info.disabled_slot and s.id not in missing_before]
     if active is None and len(real) > 1 and info.params.get("slot_echo"):
-        return _read_all_find_playing(driver, info, real, report, missing_before)
+        return _read_all_find_playing(driver, info, real, report, missing_before, should_stop=should_stop)
     if len(real) <= 1 or active is None:
         # one slot (WalkPlay, KT Micro), or a device that can't say which slot plays: nothing to switch between,
         # and selecting would have side effects (it turns a WalkPlay's EQ on), so just read what plays
         eq = HwEq((), 0.0) if active is not None and active == info.disabled_slot else driver.read_eq()
         eqs = {active: eq} if active is not None and info.slot(active) is not None else {}
-        return {"slot": active, "eq": eq, "eqs": eqs, "missing": sorted(missing_before), "dac": driver.dac_settings()}
+        return {"slot": active, "eq": eq, "eqs": eqs, "missing": sorted(missing_before),
+                "dac": driver.dac_settings(), "info": info}
     eqs, missing = {}, list(missing_before)
     if active != info.disabled_slot and info.slot(active) is not None:
         eqs[active] = driver.read_eq()          # the playing slot first, without switching
     todo = [s for s in real if s.id != active and (s.writable or s.id not in known)]
+    probed = False
     try:
         for n, s in enumerate(todo, 1):
+            if should_stop and should_stop():
+                break
             if report:
                 report(f"Reading {s.name} ({n} of {len(todo)})…")
             driver.select_slot(s.id)
+            probed = True
             got = driver.read_slot()
             if got is not None and got != s.id:
                 missing.append(s.id)
                 continue
             eqs[s.id] = driver.read_eq()
+        alt = info.params.get("alt_user_slots")
+        cur_writable = {s.id for s in info.slots if s.writable}
+        if alt and cur_writable and cur_writable.issubset(set(missing)) and not (should_stop and should_stop()):
+            info = _apply_alt_users(driver, info, alt)
+            for n, s in enumerate(alt, 1):
+                if should_stop and should_stop():
+                    break
+                if report:
+                    report(f"Reading {s.name} ({n} of {len(alt)})…")
+                driver.select_slot(s.id)
+                probed = True
+                got = driver.read_slot()
+                if got is not None and got != s.id:
+                    missing.append(s.id)
+                    continue
+                eqs[s.id] = driver.read_eq()
     finally:
-        if todo:
+        if probed:
             try:
                 driver.select_slot(active)   # put back what was playing, whatever happened above
             except DeviceUnsupported:
                 driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
     end_slot = driver.read_slot()
     eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
-    return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)), "dac": driver.dac_settings()}
+    return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)),
+            "dac": driver.dac_settings(), "info": info}
 
 
 def _eq_distance(a: HwEq, b: HwEq) -> float:
@@ -477,13 +565,16 @@ def _eq_distance(a: HwEq, b: HwEq) -> float:
     return d
 
 
-def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_before=()) -> dict:
+def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_before=(),
+                           should_stop=None) -> dict:
     """read_all_slots for a model that can't say which slot plays (SnowSky Melody, before SquigMatch has selected
     one): read what plays now, then every slot, and select again the slot holding that EQ (the closest one if none
     matches exactly), so the sound ends as it started."""
     playing = driver.read_eq()
     eqs, missing = {}, list(missing_before)
     for n, s in enumerate(real, 1):
+        if should_stop and should_stop():
+            break
         if report:
             report(f"Reading {s.name} ({n} of {len(real)})…")
         driver.select_slot(s.id)
@@ -498,14 +589,14 @@ def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_
         except DeviceUnsupported:
             driver.set_enabled(False)
         return {"slot": driver.read_slot(), "eq": HwEq((), 0.0), "eqs": eqs, "missing": sorted(set(missing)),
-                "dac": driver.dac_settings()}
+                "dac": driver.dac_settings(), "info": info}
     if eqs:
         back = min(eqs, key=lambda sid: _eq_distance(playing, eqs[sid]))
         driver.select_slot(back)
     end_slot = driver.read_slot()
     eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
     return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)),
-            "dac": driver.dac_settings()}
+            "dac": driver.dac_settings(), "info": info}
 
 
 def known_slots(info: DeviceInfo) -> dict[int, tuple[HwEq, str, str]]:
@@ -547,10 +638,25 @@ def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None) -> P
     folder = backup_dir(info)
     folder.mkdir(parents=True, exist_ok=True)
     now = datetime.now()
-    path = folder / f"{now.strftime('%Y%m%d-%H%M%S-%f')}-{slot}.json"  # sorts by time, newest last
+    stem = f"{now.strftime('%Y%m%d-%H%M%S-%f')}-{slot}"
+    path = folder / f"{stem}.json"  # sorts by time, newest last
+    n = 1
+    while path.exists():
+        path = folder / f"{stem}-{n}.json"
+        n += 1
     data = {"version": 1, "device": info.key, "model": info.model, "slot": slot, "active_before": active,
             "saved": now.isoformat(timespec="seconds"), "eq": eq_to_dict(eq)}
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(dir=str(folder), prefix=f".{path.stem}-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return path
 
 
@@ -618,15 +724,51 @@ def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
     """
     with device_lock(info.key):
         active = driver.read_slot()
-        if active is not None and active != slot:
+        switched = active is not None and active != slot
+        if switched:
             driver.select_slot(slot)
-        current = driver.read_eq()
-        check_preamp_read_only(info, eq, current.pregain)
+        try:
+            current = driver.read_eq()
+            check_preamp_read_only(info, eq, current.pregain)
+        except BaseException:
+            if switched:
+                try:
+                    if active == info.disabled_slot:
+                        set_enabled(driver, info, False)
+                    else:
+                        driver.select_slot(active)
+                except Exception:  # noqa: BLE001 - best-effort restore of playing slot before aborting
+                    pass
+            raise
         path = _save_backup(info, slot, current, active)
         diffs, got = _write_and_verify(driver, info, eq, slot)
         if not diffs:
             remember_slot(info, slot, got, "written")
     return {"backup": str(path), "verified": not diffs, "diffs": diffs}
+
+
+def _restore_file(driver, info: DeviceInfo, path: Path, then_slot: int | None = None) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    slot = int(data["slot"])
+    diffs, got = _write_and_verify(driver, info, eq_from_dict(data["eq"]), slot)
+    if not diffs:
+        remember_slot(info, slot, got, "restored")
+    if then_slot is not None and then_slot != slot:
+        if then_slot == info.disabled_slot:
+            set_enabled(driver, info, False)
+        elif info.slot(then_slot) is not None:
+            driver.select_slot(then_slot)
+    return {"restored": str(path), "slot": slot, "verified": not diffs, "diffs": diffs}
+
+
+def restore_backup_file(driver, info: DeviceInfo, path, then_slot: int | None = None) -> dict:
+    """Write a specific backup file back to the slot it came from (verified; no new backup is made), and optionally
+    restore `then_slot` afterwards."""
+    with device_lock(info.key):
+        p = Path(path)
+        if not p.exists():
+            raise DeviceUnsupported(f"There is no backup for {info.model} at {p}.")
+        return _restore_file(driver, info, p, then_slot=then_slot)
 
 
 def restore_last_backup(driver, info: DeviceInfo) -> dict:
@@ -636,12 +778,7 @@ def restore_last_backup(driver, info: DeviceInfo) -> dict:
         path = _latest_backup(info)
         if path is None:
             raise DeviceUnsupported(f"There is no backup for {info.model} yet.")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        slot = int(data["slot"])
-        diffs, got = _write_and_verify(driver, info, eq_from_dict(data["eq"]), slot)
-        if not diffs:
-            remember_slot(info, slot, got, "restored")
-    return {"restored": str(path), "slot": slot, "verified": not diffs, "diffs": diffs}
+        return _restore_file(driver, info, path)
 
 
 # ---------------------------------------------------------------------------------------------- bridges

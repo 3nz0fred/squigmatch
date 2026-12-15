@@ -197,13 +197,15 @@ class Model:
     slot_echo: bool = False   # GET 0x16 echoes the previous reply instead of the active slot (see module doc)
     post_save_wait_s: float = WAIT_SAVE  # pause after save_cmd (JA11 drops off USB for ~2 s after save)
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
+    alt_users: tuple[tuple[int, str], ...] = ()  # alternate firmware user slot bank (e.g. KA15 USERS_B 160..162)
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
 
 # Order matters for name matching: first hit wins, so specific words come before generic ones.
 MODELS = (
-    Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True, pregain_step=1.0),
+    Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True, pregain_step=1.0,
+          alt_users=USERS_B[:3]),
     Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, users=_users((4, 8, 9)),
           factory=FACTORY_KA17, verified=True,
           note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
@@ -268,6 +270,8 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
                       params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
                               "pregain_step": m.pregain_step, "slot_echo": m.slot_echo,
                               "preamp_offset": m.preamp_offset, "post_save_wait_s": m.post_save_wait_s,
+                              **({"alt_user_slots": tuple(Slot(i, n, True) for i, n in m.alt_users)}
+                                 if m.alt_users else {}),
                               **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
                                                        "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
@@ -327,6 +331,8 @@ def from_catalogue(entry: dict) -> Model:
     offset = entry.get("preamp_offset", 0.0)
     if not catalogue._is_num(offset) or not -30.0 <= offset <= 30.0:
         raise ValueError("'preamp_offset' must be a number from -30 to 30")
+    alt_users = (_slot_list(entry.get("alt_users"), "alt_users", _USER_SETS, (), 16, 1)
+                 if entry.get("alt_users") is not None else ())
     return Model(c["name"], pids=(c["pid"],), tokens=c["tokens"],
                  report_id=catalogue.get_int(entry, "report_id", 1, 255, 7),
                  bands=catalogue.get_int(entry, "bands", 1, 31, 10),
@@ -336,7 +342,7 @@ def from_catalogue(entry: dict) -> Model:
                  verified=c["verified"], note=note, pregain_step=step, preamp=preamp, preamp_offset=float(offset),
                  pregain=catalogue.get_bool(entry, "pregain", True),
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=_post_save_wait(entry))
+                 post_save_wait_s=_post_save_wait(entry), alt_users=alt_users)
 
 
 def from_spec(spec, entry: dict) -> Model:
@@ -347,6 +353,12 @@ def from_spec(spec, entry: dict) -> Model:
     if spec.slots > len(users):
         raise ValueError(f"'slots' is {spec.slots} but 'users' lists {len(users)}")
     users = users[:spec.slots]
+    alt_users = ()
+    if entry.get("alt_users") is not None:
+        alt_users = _slot_list(entry.get("alt_users"), "alt_users", _USER_SETS, (), 16, 1)
+        if spec.slots > len(alt_users):
+            raise ValueError(f"'slots' is {spec.slots} but 'alt_users' lists {len(alt_users)}")
+        alt_users = alt_users[:spec.slots]
     factory = _slot_list(entry.get("factory"), "factory", _FACTORY_SETS, FACTORY, 16, 0)
     ids = [i for i, _n in users + factory]
     if len(set(ids)) != len(ids):
@@ -362,7 +374,7 @@ def from_spec(spec, entry: dict) -> Model:
                  types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
                  switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
-                 post_save_wait_s=_post_save_wait(entry), spec=spec)
+                 post_save_wait_s=_post_save_wait(entry), spec=spec, alt_users=alt_users)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:

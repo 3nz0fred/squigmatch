@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer
+from PyQt6.QtCore import QEventLoop, QPointF, Qt, QStringListModel, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox, QCompleter, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog,
@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, apo_outputs, audio, dsp, elevate, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import __version__, apo_outputs, audio, dsp, elevate, eq_history, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
 from . import plot_style, glass_paint, rig_converter, style
@@ -353,6 +353,8 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
 
 
 class Workspace(QWidget):
+    fit_finished = pyqtSignal()
+
     def __init__(self, kind: str, audio_engine, device_list, lib: library.Library, is_current, parent=None):
         super().__init__(parent)
         self.kind = kind
@@ -1860,6 +1862,25 @@ class Workspace(QWidget):
             msg += f" ({res.dropped_bands} inaudible band(s) under 0.1 dB dropped)"
         self.status_lbl.setText(msg)
         self._refresh()
+        filters = self.active_filters()
+        if filters:
+            try:
+                eq_history.record_eq(
+                    self.profile_name(),
+                    {
+                        "preamp": round(dsp.preamp_for(filters), 2),
+                        "bands": [
+                            {"type": f.type, "fc": float(f.fc), "gain": float(f.gain),
+                             "q": float(f.q), "enabled": True}
+                            for f in filters
+                        ],
+                    },
+                    source="match",
+                    kind=self.kind,
+                )
+            except OSError:
+                pass
+            self.fit_finished.emit()
 
     def _on_fit_failed(self, msg):
         self.start_btn.setEnabled(True)
