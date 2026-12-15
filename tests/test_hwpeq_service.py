@@ -624,3 +624,44 @@ def test_fit_for_device_and_plan_fit_accept_hweq_preserving_pregain_and_types():
     plan_pos = service.plan_fit(hw_pos, jiezi)
     assert plan_pos.original_pregain == 2.0
     assert [b.type for b in plan_pos.device.bands] == ["PK", "LPQ"]
+
+
+def test_ka15_alt_off_resolves_240_and_inherits_from_builtin_model(config_dir):
+    from squigmatch.hwpeq import devspec, fiio
+    # Simulate an older downloaded catalogue-v2 entry that omits alt_users and alt_off
+    entry = {
+        "family": "fiio", "vid": 0x2972, "pid": 0x0104, "name": "FiiO KA15", "bands": 10,
+        "filters": ["PK", "LSC", "HSC", "LPQ", "HPQ", "BP", "AP"], "gain": [-12, 12], "q": [0.1, 10],
+        "freq": [20, 20000], "preamp": [-24, 0], "preamp_step": 1.0, "slots": 3, "users": "USERS_A", "off": 10,
+        "verified": True,
+    }
+    spec = devspec.parse_spec(entry)
+    m = fiio.from_spec(spec, entry)
+    assert m.alt_users == fiio.USERS_B[:3] and m.alt_off == 240
+    info = fiio._info(candidate(0x2972, 0x0104, "FIIO KA15"), m)
+    d, _ = driver(info=info, active=240, present={0, 1, 2, 3, 4, 5, 6, 160, 161, 162, 240})
+    r = service.read_active_slot(d, info)
+    assert r["info"].disabled_slot == 240
+    assert [s.id for s in r["info"].slots if s.writable] == [160, 161, 162]
+
+
+def test_walkplay_write_and_verify_retries_once_on_dropped_packet(config_dir):
+    bp = identify(candidate(0x3302, 0x43E8, "TE-C"))
+    calls = []
+    wanted = HwEq((HwBand("PK", 1000.0, 1.5, 1.41),), -2.0)
+
+    class FlakyWalkPlay:
+        def read_slot(self):
+            return 101
+
+        def read_eq(self):
+            # First read after first write simulates a dropped pregain packet (0.0 instead of -2.0)
+            if len(calls) == 1:
+                return HwEq(wanted.bands, 0.0)
+            return wanted
+
+        def write_eq(self, eq, slot):
+            calls.append((eq, slot))
+
+    diffs, got = service._write_and_verify(FlakyWalkPlay(), bp, wanted, 101)
+    assert diffs == [] and got == wanted and len(calls) == 2

@@ -51,7 +51,7 @@ FS = 96000.0
 CUSTOM_SLOT = 101
 FREQ_RANGE = (10, 24000)  # anything outside this in a band reply is junk
 
-WAIT_WRITE = 0.02    # between band writes
+WAIT_WRITE = 0.04    # between band writes (20 ms occasionally drops a band on TTGK TE-C / Black Pearl v1)
 WAIT_READ = 0.05     # between band reads
 WAIT_BANDS = 0.1     # after the last band, before pregain/TEMP_WRITE
 WAIT_APPLY = 0.05    # TEMP_WRITE -> FLASH
@@ -484,6 +484,7 @@ class WalkPlayDriver(Driver):
         self._sleep(WAIT_BANDS)
         if devspec.preamp_writable(self.info):
             self._send(pregain_payload(eq.pregain))
+            self._pace()
         self._send(TEMP_WRITE_PAYLOAD)
         self._sleep(WAIT_APPLY)
         self._send(FLASH_PAYLOAD)

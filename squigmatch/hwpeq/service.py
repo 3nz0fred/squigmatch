@@ -442,8 +442,10 @@ def set_missing_slots(info: DeviceInfo, ids) -> None:
 
 def _apply_alt_users(driver, info: DeviceInfo, alt_user_slots: tuple[Slot, ...]) -> DeviceInfo:
     slots = tuple(s for s in info.slots if not s.writable) + tuple(alt_user_slots)
+    alt_off = info.params.get("alt_disabled_slot")
+    disabled = alt_off if alt_off is not None else info.disabled_slot
     params = {**info.params, "alt_user_slots": ()}
-    resolved = replace(info, slots=slots, params=params)
+    resolved = replace(info, slots=slots, disabled_slot=disabled, params=params)
     if getattr(driver, "info", None) is info:
         driver.info = resolved
     if resolved_bank(info) != "alt":
@@ -457,8 +459,9 @@ def resolve_info(driver, info: DeviceInfo, active: int | None = None) -> DeviceI
     if not alt:
         return info
     alt_ids = {s.id for s in alt}
+    alt_off = info.params.get("alt_disabled_slot")
     cur_ids = {s.id for s in info.slots if s.writable}
-    if active is not None and active in alt_ids:
+    if active is not None and (active in alt_ids or (alt_off is not None and active == alt_off)):
         return _apply_alt_users(driver, info, alt)
     if resolved_bank(info) == "alt":
         return _apply_alt_users(driver, info, alt)
@@ -723,14 +726,21 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
 
 
 def _write_and_verify(driver, info: DeviceInfo, eq: HwEq, slot: int) -> tuple[list[str], HwEq]:
-    driver.write_eq(eq, slot)
-    # The slot first: write_eq ends by selecting it, and some models (SnowSky Melody) only answer the slot
-    # question truthfully straight after a select.
-    active = driver.read_slot()
-    got = driver.read_eq()
-    diffs = compare_eq(eq, got, info)
-    if active is not None and active != slot:
-        diffs.append(f"active slot: selected {slot}, device reports {active}")
+    # WalkPlay writes are fire-and-forget (no ACK) and some MCUs (TTGK TE-C / Black Pearl v1) occasionally drop a
+    # band or pre-gain packet; retry once automatically if read-back finds a mismatch.
+    attempts = 2 if info.family == "walkplay" else 1
+    diffs, got = [], HwEq((), 0.0)
+    for _ in range(attempts):
+        driver.write_eq(eq, slot)
+        # The slot first: write_eq ends by selecting it, and some models (SnowSky Melody) only answer the slot
+        # question truthfully straight after a select.
+        active = driver.read_slot()
+        got = driver.read_eq()
+        diffs = compare_eq(eq, got, info)
+        if active is not None and active != slot:
+            diffs.append(f"active slot: selected {slot}, device reports {active}")
+        if not diffs:
+            break
     return diffs, got
 
 
