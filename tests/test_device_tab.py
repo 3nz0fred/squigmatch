@@ -511,8 +511,8 @@ class DeviceTabTests(unittest.TestCase):
             tab.copy_eq()
             tab.refresh_quick_load()
             assert "1 band" in tab.ql_editor_desc.text()
-            assert tab.ql_iem_btn.isEnabled() and "1 bands" in tab.ql_iem_desc.text()
-            assert tab.ql_hp_btn.isEnabled() and "1 bands" in tab.ql_hp_desc.text()
+            assert tab.ql_iem_btn.isEnabled() and "1 band" in tab.ql_iem_desc.text() and "1 bands" not in tab.ql_iem_desc.text()
+            assert tab.ql_hp_btn.isEnabled() and "1 band" in tab.ql_hp_desc.text() and "1 bands" not in tab.ql_hp_desc.text()
             assert tab.ql_clip_btn.isEnabled() and "2 bands" in tab.ql_clip_desc.text()
             tab.ql_iem_btn.click()
             idle(tab)
@@ -673,6 +673,161 @@ class DeviceTabTests(unittest.TestCase):
                 "Copy device report",
                 "Dump for support…",
             ], menu_texts
+            print("OK")
+        """)
+
+    def test_packet_lock_and_no_off_gui_thread_calls(self):
+        self._check("""
+            import threading
+            from squigmatch.hwpeq.driver import driver_for
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            assert hasattr(tab, "_pkt_lock")
+            main_thread = threading.current_thread()
+            orig_info = tab.info
+            orig_slot_label = tab.slot_label
+            off_thread_calls = []
+
+            def guarded_info():
+                if threading.current_thread() is not main_thread:
+                    off_thread_calls.append(("info", threading.current_thread().name))
+                return orig_info()
+
+            def guarded_slot_label(info, slot_id):
+                if threading.current_thread() is not main_thread:
+                    off_thread_calls.append(("slot_label", threading.current_thread().name))
+                return orig_slot_label(info, slot_id)
+
+            tab.info = guarded_info
+            tab.slot_label = guarded_slot_label
+            tab._dac = {"filter": 0}
+            tab._fill_dac({"filter": 0})
+
+            # Trigger activate (including failure path), _write, and _set_dac
+            tab.activate(8); idle(tab)
+            w.eq_editor.model.reset(); w.eq_editor.model.add(1000.0, "PK", 2.0, 1.0)
+            auto_fit_dialog("cancel")
+            tab._write(w.eq_editor.model, "EQ editor"); idle(tab)
+            # _set_dac calls drv.set_dac_setting; stub it on FiioDriver briefly or catch DeviceUnsupported cleanly
+            QMessageBox.warning = staticmethod(lambda *a, **k: None)
+            tab._set_dac("filter", 1); idle(tab)
+            assert off_thread_calls == [], off_thread_calls
+            # device_report is safe under _pkt_lock
+            assert "FiiO KA15" in tab.device_report()
+            print("OK")
+        """)
+
+    def test_ka15_poll_keeps_resolved_bank_and_restore_to_disabled_slot_skips_read_eq(self):
+        self._check("""
+            from squigmatch.hwpeq import fiio
+            ka_info = identify(KA15)
+            sim = SimFiio(active=160, present={0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}, bands=BANDS, pregain=-3.0)
+            for sid in (161, 162):
+                sim.saved[sid] = HwEq(tuple(BANDS), -1.0)
+            w = MainWindow()
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: [(KA15, identify(KA15))],
+                            open_transport=lambda cand: FakeTransport(sim), poll_ms=0)
+            loaded(tab)
+            assert [s.id for s in tab.info().slots if s.writable] == [160, 161, 162]
+            # Polling with a fresh unresolved KA15 entry must NOT revert back to 7..9
+            changed = tab._set_devices([(KA15, identify(KA15))], quiet=True)
+            assert changed is False
+            assert [s.id for s in tab.info().slots if s.writable] == [160, 161, 162]
+
+            # Write while EQ is off, then undo (restore(..., then_slot=disabled_slot)) -> read_eq must NOT be called when EQ is off
+            tab.set_enabled(False); idle(tab)
+            assert tab.active_slot == ka_info.disabled_slot == 10
+            QMessageBox.warning = staticmethod(lambda *a, **k: None)
+            auto_fit_dialog("write")
+            tab.select_slot(160); idle(tab)
+            w.eq_editor.model.reset(); w.eq_editor.model.add(1500.0, "PK", 3.0, 1.0)
+            tab.write_editor(); idle(tab)
+            assert tab.active_slot == 160
+
+            read_eq_when_off = []
+            orig_read_eq = fiio.FiioDriver.read_eq
+            def checked_read_eq(self):
+                if sim.active == ka_info.disabled_slot:
+                    read_eq_when_off.append(sim.active)
+                return orig_read_eq(self)
+            fiio.FiioDriver.read_eq = checked_read_eq
+            tab.undo(); idle(tab)
+            assert tab.active_slot == ka_info.disabled_slot
+            assert read_eq_when_off == [], read_eq_when_off
+            print("OK")
+        """)
+
+    def test_paste_and_recent_preserve_pregain_unread_guard_and_verified_history(self):
+        self._check("""
+            from PyQt6.QtCore import Qt
+            from squigmatch import eq_history
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            QMessageBox.warning = staticmethod(lambda *a, **k: None)
+
+            # 1. Unread slot guard: select unread slot 8 -> copy/edit disabled & no silent copy/open of slot 7
+            tab._known_cache = None
+            tab.selected_id = 8
+            tab._sync()
+            assert not tab.copy_btn.isEnabled() and not tab.open_editor_btn.isEnabled()
+            tab.clipboard = None
+            tab.copy_eq()
+            assert tab.clipboard is None
+            w.eq_editor.model.reset()
+            tab.open_in_editor()
+            assert len(w.eq_editor.model.bands) == 0
+
+            # 2. _eq_for_fit preserves positive pregain & LPQ/HPQ/BP/AP
+            hw_fit = tab._eq_for_fit({
+                "preamp": 2.0,
+                "bands": [{"type": "LPQ", "fc": 9000.0, "gain": 0.0, "q": 0.7, "enabled": True}],
+            })
+            assert isinstance(hw_fit, HwEq) and hw_fit.pregain == 2.0 and hw_fit.bands[0].type == "LPQ"
+
+            # 3. paste_eq preserves clipboard.pregain (even stronger cut than bands alone need)
+            tab.selected_id = 7
+            tab._sync()
+            tab.clipboard = HwEq((HwBand("PK", 1000.0, -2.0, 1.0),), -6.0)
+            plans = auto_fit_dialog("write")
+            tab.paste_eq(); idle(tab)
+            assert plans[-1].device.pregain == -6.0
+            assert sim.saved[7].pregain == -6.0
+
+            # 4. History recorded ONLY when verified, strips prior " -> ", and stores pregain
+            before_len = len(eq_history.load_history())
+            sim.tamper = lambda eq: HwEq(eq.bands, 0.0)   # force verify mismatch
+            w.eq_editor.model.reset(); w.eq_editor.model.add(1000.0, "PK", 2.0, 1.0)
+            tab.write_editor(); idle(tab)
+            assert len(eq_history.load_history()) == before_len
+
+            sim.tamper = None
+            tab._do_write(HwEq((HwBand("PK", 1200.0, 2.0, 1.0),), -3.0), tab.info().slot(7),
+                         what="My EQ → Old DAC (USER2)")
+            idle(tab)
+            latest = eq_history.load_history()[0]
+            assert latest.label == "My EQ → FiiO KA15 (USER1)", latest.label
+            assert latest.eq["preamp"] == -3.0
+
+            # 5. Nit checks: read-only write_btn text, preset selection preserved, banner dismiss styling, min width 0
+            tab.selected_id = 0
+            tab._sync()
+            assert tab.write_btn.text() == "Write to slot"
+            assert tab.banner_dismiss_btn.objectName() == "errorBannerDismiss"
+            assert tab.ql_iem_desc.minimumWidth() == 0
+
+            lib = w.eq_editor.presets
+            p1 = lib.save("Alpha", w.eq_editor.model)
+            p2 = lib.save("Omega", w.eq_editor.model)
+            tab._populate_presets_list(reload_disk=True)
+            tab.preset_list.setCurrentRow(1)
+            assert tab.preset_list.currentItem().data(Qt.ItemDataRole.UserRole).id == p2.id
+            tab.refresh_quick_load()
+            assert tab.preset_list.currentItem().data(Qt.ItemDataRole.UserRole).id == p2.id
+
+            # _read_done when info is None does not crash
+            tab.entries = []
+            tab.device_combo.clear()
+            tab._read_done({"slot": None, "eq": HwEq(()), "dac": {}})
             print("OK")
         """)
 

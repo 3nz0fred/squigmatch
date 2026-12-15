@@ -6,6 +6,7 @@ HID framing ported from devicePEQ by Jerome O'Flaherty (0BSD).
 """
 from __future__ import annotations
 
+import threading
 from collections import deque
 from typing import Callable, Protocol
 
@@ -24,18 +25,26 @@ class PacketLog:
     """Ring buffers of the most recent packets, as hex strings. Base class for transports."""
 
     def __init__(self):
+        self._lock = threading.Lock()
         self.sent: deque[str] = deque(maxlen=LOG_LEN)
         self.received: deque[str] = deque(maxlen=LOG_LEN)
 
     def _log_tx(self, report_id: int, payload: bytes) -> None:
-        self.sent.append(f"{report_id:02X}: {bytes(payload).hex(' ').upper()}")
+        entry = f"{report_id:02X}: {bytes(payload).hex(' ').upper()}"
+        with self._lock:
+            self.sent.append(entry)
 
     def _log_rx(self, report_id: int, payload: bytes) -> None:
-        self.received.append(f"{report_id:02X}: {bytes(payload).hex(' ').upper()}")
+        entry = f"{report_id:02X}: {bytes(payload).hex(' ').upper()}"
+        with self._lock:
+            self.received.append(entry)
 
     def report(self) -> str:
-        lines = ["Sent (oldest first):"] + [f"  {p}" for p in self.sent]
-        lines += ["Received (oldest first):"] + [f"  {p}" for p in self.received]
+        with self._lock:
+            sent = list(self.sent)
+            received = list(self.received)
+        lines = ["Sent (oldest first):"] + [f"  {p}" for p in sent]
+        lines += ["Received (oldest first):"] + [f"  {p}" for p in received]
         return "\n".join(lines)
 
 

@@ -572,3 +572,46 @@ def test_ja11_uses_post_save_wait_s_and_k13_switch_cmd_clean():
     switches = [(p[4], p[6]) for _, p in k13_tr.writes if p[4] == fiio.CMD_SWITCH]
     assert switches == [(0x1A, 0), (0x1A, 1), (0x1A, 0), (0x1A, 1)]
     assert k13_sleeps.count(fiio.WAIT_BANDS) >= 4
+
+
+def test_k13_enable_disable_roundtrip_updates_read_slot_and_resumes():
+    from squigmatch.hwpeq import service
+
+    k13_info = identify(candidate(pid=0x9999, product="FiiO K13 R2R"))
+    k13_sim = SimFiio(active=161)
+    k13 = FiioDriver(k13_info, FakeTransport(k13_sim), sleep=lambda _s: None)
+    assert k13.read_slot() == 161
+    k13.set_enabled(False)
+    assert k13.read_slot() == k13_info.disabled_slot == 240
+    assert k13._resume_slot == 161
+    k13.set_enabled(True)
+    assert k13.read_slot() == 161
+
+    # Resuming when CMD_SLOT itself was set to off (240) switches back to resume_slot or first writable slot
+    k13.select_slot(240)
+    assert k13.read_slot() == 240
+    k13.set_enabled(True, resume_slot=162)
+    assert k13.read_slot() == 162
+
+    # Ephemeral driver roundtrip through service.set_enabled
+    service.set_enabled(k13, k13_info, False)
+    k13_b = FiioDriver(k13_info, FakeTransport(k13_sim), sleep=lambda _s: None)
+    assert k13_b.read_slot() == 240
+    service.set_enabled(k13_b, k13_info, True)
+    assert k13_b.read_slot() == 162
+
+
+def test_from_spec_rejects_alt_users_colliding_with_factory_or_off():
+    from squigmatch.hwpeq import devspec
+
+    spec = devspec.parse_spec({
+        "family": "fiio", "vid": 0x2972, "pid": 0x0104, "name": "Test Dual Bank",
+        "bands": 10, "filters": ["PK", "LSC", "HSC"], "gain": [-12, 12], "q": [0.1, 10],
+        "freq": [20, 20000], "preamp": [-12, 0], "slots": 2, "tested": ["developer"],
+    })
+    with pytest.raises(ValueError, match="alt_users"):
+        fiio.from_spec(spec, {"users": [[7, "USER1"], [8, "USER2"]], "alt_users": [[0, "USER1"], [160, "USER2"]],
+                              "off": 10})
+    with pytest.raises(ValueError, match="alt_users"):
+        fiio.from_spec(spec, {"users": [[7, "USER1"], [8, "USER2"]], "alt_users": [[10, "USER1"], [160, "USER2"]],
+                              "off": 10})

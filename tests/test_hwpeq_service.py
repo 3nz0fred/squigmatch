@@ -582,3 +582,45 @@ def test_ka15_dual_bank_resolves_users_b_when_active_or_users_a_refused(config_d
     assert [s.id for s in r2["info"].slots if s.writable] == [160, 161, 162]
     assert {160, 161, 162}.issubset(set(r2["eqs"]))
     assert sim2.active == 0
+
+    # Bank choice ("alt") is persisted so a fresh identify() resolves with driver=None across polls/non-user starts
+    assert service.resolved_bank(ka15_live) == "alt"
+    fresh_ka15 = identify(candidate(0x2972, 0x0104, "FIIO KA15"))
+    resolved_offline = service.resolve_info(None, fresh_ka15)
+    assert [s.id for s in resolved_offline.slots if s.writable] == [160, 161, 162]
+
+
+def test_write_with_backup_rejects_unavailable_slot_and_restores_active(config_dir):
+    ka15_live = identify(candidate(0x2972, 0x0104, "FIIO KA15"))
+    present = {0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}
+    d, sim = driver(info=ka15_live, active=0, present=present, bands=list(OLD))
+    with pytest.raises(DeviceUnsupported, match="Slot 7 isn't available"):
+        service.write_with_backup(d, ka15_live, NEW, 7)
+    assert sim.active == 0
+    assert not list((config_dir / "device-backups").rglob("*.json"))
+
+
+def test_device_lock_is_reentrant():
+    lock = service.device_lock("reentrant-test")
+    assert isinstance(lock, type(threading.RLock()))
+    with lock:
+        with lock:
+            pass
+
+
+def test_fit_for_device_and_plan_fit_accept_hweq_preserving_pregain_and_types():
+    jiezi = identify(candidate(0x2972, 0x0151, "JadeAudio JIEZI"))
+    hw_neg = HwEq((HwBand("PK", 1000.0, -3.0, 1.0), HwBand("LPQ", 8000.0, 0.0, 0.7)), pregain=-5.0)
+    fitted, _warnings = service.fit_for_device(hw_neg, jiezi)
+    assert fitted.pregain == -5.0
+    assert [b.type for b in fitted.bands] == ["PK", "LPQ"]
+    plan_neg = service.plan_fit(hw_neg, jiezi)
+    assert plan_neg.method == "direct"
+    assert plan_neg.original_pregain == -5.0
+    assert plan_neg.device.pregain == -5.0
+
+    # Positive pregain is NOT clamped to 0 by ManualEq on plan_fit (original_pregain keeps +2.0)
+    hw_pos = HwEq((HwBand("PK", 1000.0, -3.0, 1.0), HwBand("LPQ", 8000.0, 0.0, 0.7)), pregain=2.0)
+    plan_pos = service.plan_fit(hw_pos, jiezi)
+    assert plan_pos.original_pregain == 2.0
+    assert [b.type for b in plan_pos.device.bands] == ["PK", "LPQ"]

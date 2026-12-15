@@ -33,16 +33,16 @@ def pregain_step(info: DeviceInfo) -> float:
     """The device's pre-gain resolution: 0.1 dB (FiiO), whole dB where it is stored as an int8 (WalkPlay, KT Micro)."""
     return float(info.params.get("pregain_step", PREGAIN_STEP))
 
-_locks: dict[str, threading.Lock] = {}
+_locks: dict[str, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _resume_slots: dict[str, int] = {}
 
 
-def device_lock(key: str) -> threading.Lock:
+def device_lock(key: str) -> threading.RLock:
     """The lock of one device. write_with_backup and restore_last_backup hold it for their whole run; take it
     yourself (`with device_lock(info.key):`) around any other multi-step operation on that device."""
     with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
+        return _locks.setdefault(key, threading.RLock())
 
 
 def resume_slot(info: DeviceInfo) -> int | None:
@@ -103,7 +103,7 @@ def _pregain_for(fitted, wanted_pre, info: DeviceInfo, warnings: list) -> float:
 
 
 def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
-    """A ManualEq or list of PEQFilters as something this device can store, plus warnings for what changed.
+    """A ManualEq, HwEq, or list of PEQFilters as something this device can store, plus warnings for what changed.
 
     Too many bands keeps the strongest. Values are clamped and rounded to the device's limits and steps. A filter
     type the device can't store is refused (DeviceUnsupported, naming the band), never relabelled: a shelf entered
@@ -113,6 +113,8 @@ def fit_for_device(eq, info: DeviceInfo) -> tuple[HwEq, list[str]]:
         raise DeviceUnsupported(info.note or f"{info.model} isn't supported.")
     if isinstance(eq, ManualEq):
         filters, wanted_pre = eq.to_filters(), eq.preamp
+    elif isinstance(eq, HwEq):
+        filters, wanted_pre = _hw_filters(eq), eq.pregain
     else:
         filters, wanted_pre = list(eq), None
     if info.params.get("fixed_bands"):
@@ -282,7 +284,7 @@ def check_preamp_read_only(info: DeviceInfo, eq: HwEq, current_pregain: float) -
 
 
 def plan_fit(eq, info: DeviceInfo, should_stop=None, current_eq: HwEq | None = None, driver=None) -> FitPlan:
-    """The best this device can do for `eq` (a ManualEq or list of PEQFilters): stored as asked when it fits,
+    """The best this device can do for `eq` (a ManualEq, HwEq, or list of PEQFilters): stored as asked when it fits,
     otherwise the better of "strongest N bands, clamped" and "re-fitted to the same curve". Raises
     DeviceUnsupported only for a device that isn't supported at all (or when a read-only pre-gain conflicts
     with `current_eq`/`driver`)."""
@@ -302,6 +304,8 @@ def plan_fit(eq, info: DeviceInfo, should_stop=None, current_eq: HwEq | None = N
 
     if isinstance(eq, ManualEq):
         filters, wanted_pre = eq.to_filters(), eq.preamp
+    elif isinstance(eq, HwEq):
+        filters, wanted_pre = _hw_filters(eq), eq.pregain
     else:
         filters, wanted_pre = list(eq), None
     original_db = dsp.cascade_db(filters)
@@ -379,13 +383,17 @@ def _load_slots(info: DeviceInfo) -> dict:
     return {k: v for k, v in slots.items() if isinstance(v, dict)} if isinstance(slots, dict) else {}
 
 
-def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None = None) -> None:
-    """Write the slot-memory file, keeping whichever part (slots / missing) isn't given. Never raises."""
+def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None = None,
+               bank: str | None = None) -> None:
+    """Write the slot-memory file, keeping whichever part (slots / missing / bank) isn't given. Never raises."""
     try:
         old = _load_file(info)
         data = {"version": 1, "device": info.key,
                 "slots": slots if slots is not None else _load_slots(info),
                 "missing": missing if missing is not None else old.get("missing", [])}
+        kept_bank = bank if bank is not None else old.get("bank")
+        if kept_bank:
+            data["bank"] = kept_bank
         path = _slots_path(info)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
@@ -393,6 +401,12 @@ def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def resolved_bank(info: DeviceInfo) -> str | None:
+    """Remembered firmware slot bank (e.g. 'alt') for dual-bank devices, or None."""
+    bank = _load_file(info).get("bank")
+    return str(bank) if isinstance(bank, str) and bank else None
 
 
 def remember_slot(info: DeviceInfo, slot: int, eq: HwEq, source: str) -> None:
@@ -432,6 +446,8 @@ def _apply_alt_users(driver, info: DeviceInfo, alt_user_slots: tuple[Slot, ...])
     resolved = replace(info, slots=slots, params=params)
     if getattr(driver, "info", None) is info:
         driver.info = resolved
+    if resolved_bank(info) != "alt":
+        _save_file(info, bank="alt")
     return resolved
 
 
@@ -443,6 +459,8 @@ def resolve_info(driver, info: DeviceInfo, active: int | None = None) -> DeviceI
     alt_ids = {s.id for s in alt}
     cur_ids = {s.id for s in info.slots if s.writable}
     if active is not None and active in alt_ids:
+        return _apply_alt_users(driver, info, alt)
+    if resolved_bank(info) == "alt":
         return _apply_alt_users(driver, info, alt)
     if cur_ids and cur_ids.issubset(missing_slots(info)):
         return _apply_alt_users(driver, info, alt)
@@ -691,7 +709,8 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
         diffs.append(f"band count: wrote {len(wanted.bands)}, device has {len(got.bands)}")
     for i, (w, g) in enumerate(zip(wanted.bands, got.bands), 1):
         wgain = w.gain if w.enabled else 0.0
-        if w.type != g.type:
+        bypassed = not w.enabled and (not g.enabled or abs(g.gain) < 1e-6)
+        if w.type != g.type and not bypassed:
             diffs.append(f"band {i} type: wrote {w.type}, device has {g.type}")
         for what, a, b, allowed, unit in (("frequency", w.fc, g.fc, max(tol(p.fc_step), abs(w.fc) * fc_rel), " Hz"),
                                           ("gain", wgain, g.gain, gain_tol, " dB"),
@@ -728,6 +747,10 @@ def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
         if switched:
             driver.select_slot(slot)
         try:
+            if switched and slot is not None and len(info.slots) > 1:
+                got = driver.read_slot()
+                if got is not None and got != slot:
+                    raise DeviceUnsupported(f"Slot {slot} isn't available on this unit.")
             current = driver.read_eq()
             check_preamp_read_only(info, eq, current.pregain)
         except BaseException:

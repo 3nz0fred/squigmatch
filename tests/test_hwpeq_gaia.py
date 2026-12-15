@@ -956,3 +956,192 @@ def test_bluetooth_discovery_connected_le_paired_and_retro_hint(monkeypatch):
     _bc, binfo = by_key["bt:40ed981d2b4b"]
     assert binfo.params["connected"] is False and binfo.params["le_paired"] is True
     bt_windows._cache = None
+
+
+def test_gaia1_bypassed_shelf_verifies_cleanly(config_dir):
+    drv, _sim = retro()
+    eq = HwEq((HwBand("LSC", 105.0, 4.0, 0.71, enabled=False),
+               HwBand("HSC", 8000.0, -3.0, 0.71, enabled=False)), -1.0)
+    res = service.write_with_backup(drv, RETRO, eq, 1)
+    assert res["verified"], res["diffs"]
+
+
+def test_pool_close_all_and_discard_serialize_with_acquire():
+    import threading
+    import time
+    from squigmatch.hwpeq import bt_windows
+
+    class SlowT:
+        def __init__(self, close_gate=None):
+            self.closed = False
+            self.close_gate = close_gate
+
+        def close(self):
+            if self.close_gate is not None:
+                self.close_gate.wait(2.0)
+            self.closed = True
+
+    # 1. close_all() while acquire() is in make() closes the new transport and rejects acquire()
+    pool = bt_windows._Pool(idle_s=3600)
+    entered = threading.Event()
+    proceed = threading.Event()
+    made = []
+
+    def slow_make():
+        entered.set()
+        proceed.wait(2.0)
+        obj = SlowT()
+        made.append(obj)
+        return obj
+
+    err = []
+
+    def acq():
+        try:
+            pool.acquire("k", slow_make)
+        except DeviceError as exc:
+            err.append(exc)
+
+    th = threading.Thread(target=acq)
+    th.start()
+    assert entered.wait(2.0)
+    close_th = threading.Thread(target=pool.close_all)
+    close_th.start()
+    time.sleep(0.03)
+    proceed.set()
+    th.join(2.0)
+    close_th.join(2.0)
+    assert len(made) == 1 and made[0].closed
+    assert err and "Shutting down" in str(err[0])
+    with pytest.raises(DeviceError, match="Shutting down"):
+        pool.acquire("k", lambda: SlowT())
+
+    # 2. discard() holds _lock_for(key) while closing, so a reconnect cannot start before old close finishes
+    pool2 = bt_windows._Pool(idle_s=3600)
+    close_gate = threading.Event()
+    closing_started = threading.Event()
+
+    class BlockingCloseT:
+        closed = False
+
+        def close(self):
+            closing_started.set()
+            close_gate.wait(2.0)
+            self.closed = True
+
+    old_t = BlockingCloseT()
+    pool2.acquire("k", lambda: old_t)
+    events = []
+    t_disc = threading.Thread(target=lambda: (pool2.discard("k", old_t), events.append("discard_done")))
+    t_disc.start()
+    assert closing_started.wait(2.0)
+
+    def make_new():
+        events.append("new_make")
+        return SlowT()
+
+    t_acq = threading.Thread(target=lambda: pool2.acquire("k", make_new))
+    t_acq.start()
+    time.sleep(0.05)
+    assert events == []
+    close_gate.set()
+    t_disc.join(2.0)
+    t_acq.join(2.0)
+    assert events == ["discard_done", "new_make"]
+    pool2.close_all()
+
+
+def test_silent_stream_close_is_idempotent_and_thread_safe(monkeypatch):
+    import sys
+    import threading
+    import types
+    from squigmatch.hwpeq import bt_windows, discovery
+
+    hostapis = {0: {"name": "Windows WASAPI"}}
+    devices = [{"name": "Headphones (RETRO NANO)", "max_output_channels": 2, "hostapi": 0, "default_samplerate": 48000}]
+    counts = {"stop": 0, "close": 0}
+
+    class FakeStream:
+        def __init__(self, **_kw):
+            pass
+
+        def start(self):
+            pass
+
+        def write(self, _z):
+            pass
+
+        def stop(self):
+            assert discovery.SD_LOCK.locked()
+            counts["stop"] += 1
+
+        def close(self):
+            assert discovery.SD_LOCK.locked()
+            counts["close"] += 1
+
+    fake_sd = types.SimpleNamespace(
+        query_devices=lambda idx=None: devices[idx] if idx is not None else devices,
+        query_hostapis=lambda i: hostapis[i],
+        OutputStream=FakeStream,
+    )
+    monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
+    s = bt_windows.SilentStream("RETRO NANO")
+    assert s.running
+    barrier = threading.Barrier(3)
+    threads = [threading.Thread(target=lambda: (barrier.wait(), s.close())) for _ in range(3)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(2.0)
+    assert counts == {"stop": 1, "close": 1}
+
+
+def test_spp_stop_cancellation_and_bt_fast_disconnect_wakeup(monkeypatch):
+    import sys
+    import threading
+    import time
+    import types
+    from squigmatch.hwpeq import bt_windows
+
+    # 1. SppGaiaTransport respects stop() during _connect retries
+    monkeypatch.setitem(sys.modules, "winrt", types.ModuleType("winrt"))
+    monkeypatch.setitem(sys.modules, "winrt.windows", types.ModuleType("winrt.windows"))
+    monkeypatch.setitem(sys.modules, "winrt.windows.devices", types.ModuleType("winrt.windows.devices"))
+    monkeypatch.setitem(sys.modules, "winrt.windows.devices.bluetooth", types.ModuleType("winrt.windows.devices.bluetooth"))
+
+    opens = []
+    checks = {"n": 0}
+
+    def stop_immediately():
+        checks["n"] += 1
+        return checks["n"] >= 2
+
+    async def fake_open(_self):
+        opens.append(1)
+        raise OSError("fail")
+
+    monkeypatch.setattr(bt_windows.SppGaiaTransport, "_open", fake_open)
+    with pytest.raises(DeviceError, match="cancelled"):
+        bt_windows.SppGaiaTransport("AA:BB:CC:DD:EE:FF", "FIIO BTR17", tries=3, stop=stop_immediately)
+    assert len(opens) == 1
+
+    # 2. Both BleGaiaTransport and SppGaiaTransport wake read() immediately when closed/disconnected
+    for cls in (bt_windows.BleGaiaTransport, bt_windows.SppGaiaTransport):
+        tr = cls.__new__(cls)
+        bt_windows.PacketLog.__init__(tr)
+        tr._q = bt_windows.Queue()
+        tr.closed = False
+        tr._closed_once = True
+
+        def trigger_disconnect(target=tr):
+            time.sleep(0.03)
+            target.closed = True
+            target._q.put(None)
+
+        th = threading.Thread(target=trigger_disconnect)
+        th.start()
+        t0 = time.monotonic()
+        with pytest.raises(DeviceError, match="disconnected"):
+            tr.read(5000)
+        assert time.monotonic() - t0 < 0.5
+        th.join(2.0)
