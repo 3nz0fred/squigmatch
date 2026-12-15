@@ -103,11 +103,13 @@ def main(argv=None) -> int:
         expect(r is not None and r.returncode == 0 and report.get("ok") is True, "starts, builds its window and loads an index",
                f"exit code {getattr(r, 'returncode', 'timeout')}, report {report}")
         expect(report.get("version") == __version__, f"is version {__version__}", str(report))
-        expect(report.get("tabs") == ["IEMs", "Headphones", "EQ editor", "Device EQ"], "has the IEMs, Headphones, EQ editor and Device EQ tabs",
+        expect(report.get("tabs") == ["IEMs", "Headphones", "Compare", "EQ editor", "Device EQ"], "has the IEMs, Headphones, Compare, EQ editor and Device EQ tabs",
                str(report))
-        expect(report.get("device_families") == ["fiio", "walkplay", "ktmicro"], "bundles every Device EQ family",
+        expect(report.get("device_families") == ["fiio", "walkplay", "ktmicro", "gaia1", "gaia3"], "bundles every Device EQ family",
                str(report))
         expect(report.get("iems") == 60, "read the cached index (no network needed)", str(report))
+        expect(report.get("colour_presets", 0) > 0, "bundles the colour presets (squigmatch/data/themes.json)", str(report))
+        expect(report.get("glass_values") is True, "bundles the Glass values (squigmatch/data/styles.json)", str(report))
         if audio.AUDIO_AVAILABLE:
             expect(report.get("audio") is True, "bundles working audio libraries", str(report))
         expect(not (home / "error.log").exists(), "logged no errors",

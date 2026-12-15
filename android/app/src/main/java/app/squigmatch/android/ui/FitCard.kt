@@ -1,5 +1,12 @@
 package app.squigmatch.android.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import app.squigmatch.android.ui.theme.BarEdge
+import app.squigmatch.android.ui.theme.GlassSurface
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
+import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,17 +24,16 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -52,7 +58,7 @@ import app.squigmatch.android.UiState
 private val LEVEL_MATCH = listOf("average" to "Average 300 Hz – 3 kHz", "frequency" to "At a frequency")
 
 /**
- * Step 2: how the EQ is built. The essentials stay in view (target curve, bands, device, Max out); everything
+ * Step 2: how the EQ is built. The essentials stay in view (bands, device, Max out); everything
  * else is under "More options", closed at first, with a badge when something there differs from [baseline].
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -64,13 +70,11 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
     var more by rememberSaveable { mutableStateOf(false) }
     val changed = changedMoreOptions(set, baseline)
     SectionCard(title = "Fit", subtitle = "How the EQ is built", modifier = modifier, container = MaterialTheme.colorScheme.surfaceContainer) {
-        TargetCurvePicker(state, engine, vm)
-
         // Bands: a big number, a box to type one (1 to 100), and the presets
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "${set.nBands}", style = MaterialTheme.typography.displayMedium,
-                color = if (placebo) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                color = glassSafeTextColor(if (placebo) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary),
             )
             Text("bands", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp).weight(1f))
             NumberField(
@@ -94,7 +98,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AnimatedVisibility(visible = engine.placebo.isNotBlank()) {
-            Text(engine.placebo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(engine.placebo, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.tertiary))
         }
 
         DropdownField(
@@ -198,33 +202,28 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
     val ready = canFit(
         engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting,
     )
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimatedVisibility(visible = state.fitting) {
-                val p = state.fitProgress
-                val total = p?.total ?: 0
-                if (p != null && total > 0) {
-                    LinearWavyProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = vm::fit,
-                    enabled = ready,
-                    modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.LargeContainerHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.LargeContainerHeight),
-                ) {
-                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.LargeContainerHeight)))
+    val bar: @Composable () -> Unit = {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Normal Material 3 buttons (40dp); while fitting, a slim progress line sits between Fit and Stop.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SheenButton(onClick = vm::fit, enabled = ready, modifier = if (state.fitting) Modifier else Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(ButtonDefaults.IconSize))
                     Text(
                         if (state.fitting) "Fitting…" else fitButtonLabel(set.nBands, engine.placeboBands),
-                        Modifier.padding(start = ButtonDefaults.iconSpacingFor(ButtonDefaults.LargeContainerHeight)),
-                        style = MaterialTheme.typography.titleMedium,
+                        Modifier.padding(start = ButtonDefaults.IconSpacing),
                     )
                 }
-                AnimatedVisibility(visible = state.fitting) {
-                    FilledTonalButton(onClick = vm::stop, modifier = Modifier.heightIn(min = ButtonDefaults.LargeContainerHeight)) {
+                if (state.fitting) {
+                    val p = state.fitProgress
+                    val total = p?.total ?: 0
+                    Box(Modifier.weight(1f)) {
+                        if (p != null && total > 0) {
+                            LinearProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                    }
+                    OutlinedButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, null, Modifier.size(ButtonDefaults.IconSize))
                         Text("Stop", Modifier.padding(start = ButtonDefaults.IconSpacing))
                     }
@@ -238,6 +237,8 @@ fun FitBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mod
             }
         }
     }
+    if (LocalStyle.current.isGlass) GlassSurface(shape = RectangleShape, barEdge = BarEdge.Top, modifier = modifier.fillMaxWidth(), content = bar)
+    else Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, modifier = modifier.fillMaxWidth(), content = bar)
 }
 
 private val ButtonGroupGap = 2.dp
@@ -265,7 +266,7 @@ private fun AdvancedLimits(engine: EngineState, vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (set.maxOut) {
-            Text("Max out is on: these are the values the fit uses.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text("Max out is on: these are the values the fit uses.", style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.tertiary))
         }
     }
 }
@@ -277,7 +278,7 @@ private fun SwitchRow(title: String, support: String, checked: Boolean, onChange
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(support, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        StyledSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -297,7 +298,7 @@ private fun PrefSlider(
             }
             NumberField(unit, shown.toDouble(), range, onCommit = onCommit, decimals = decimals, modifier = Modifier.width(132.dp))
         }
-        Slider(
+        StyledSlider(
             value = shown,
             onValueChange = { drag = it },
             onValueChangeFinished = {

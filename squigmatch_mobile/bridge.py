@@ -47,14 +47,15 @@ def start(home: str) -> None:
         return
     os.environ["SQUIGMATCH_HOME"] = str(home)
     import numpy as np
-    from squigmatch import __version__, devices, dsp, library, optimizer, squig
+    from squigmatch import __version__, devices, dsp, library, optimizer, rigs, squig
 
     from . import session as sm
     lib = library.Library(squig.CONFIG_DIR / "library.json")
     device_list = devices.load_devices()
     kinds = {k: _Kind(sm.Session(k, lib, device_list)) for k in squig.KINDS}
     freqs = np.geomspace(F_LO, F_HI, N_POINTS)
-    _ctx = {"kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer,
+    cmp_session = sm.CompareSession({k: v.session for k, v in kinds.items()})
+    _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer, "rigs": rigs,
             "version": __version__, "devices": device_list, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
 
@@ -410,6 +411,304 @@ def _load_curve(k: _Kind, ref=None, curve=None) -> str:
     return state(k.session.kind)
 
 
+# ---------------------------------------------------------------------------------------------- compare
+# One comparison for the whole app (not per kind): squigmatch/compare.py does the maths, session.CompareSession holds
+# the list. Errors are raised (ValueError / FileNotFoundError) with a message for people, like everywhere else.
+def _cmp():
+    if _ctx is None:
+        raise RuntimeError("bridge.start(home) must be called first")
+    return _ctx["cmp"], _ctx["cmp_lock"]
+
+
+def _cmp_state(cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.state(None if cap is None else int(cap)))
+
+
+def cmp_get(cap=None) -> str:
+    """The comparison: JSON `{"curves": [...], "norm", "baseline_id", "smoothing_oct", "channel", "count", "cap", ...}`."""
+    return _cmp_state(cap)
+
+
+def cmp_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
+    """Add one variant of an index entry. `entry_key` is JSON `{"id": n}` (a search / browse id; negative = saved item -(n + 1), as in load()) or
+    `{"base_url", "model", "rig"}`. *Blocking* (downloads, cached 30 days). Raises ValueError at the cap. Returns cmp_get()."""
+    k = _kind(kind)
+    key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    saved_id = -int(key["id"]) - 1 if "id" in key and int(key["id"]) < 0 else None
+    target_ref = None
+    with k.lock:
+        index = k.session.index
+        if saved_id is not None:                   # a saved item (My IEMs / Favourites), as load() takes it
+            item = _saved_item(k, saved_id)
+            if item.is_curve:
+                target_ref = {"name": item.model, "reviewer": item.reviewer, "rig": item.rig,
+                              "base_url": item.base_url,
+                              "url": item.base_url + _ctx["urlquote"](item.file) if item.file else ""}
+            else:
+                entry, _saved_variant = _saved_entry(k, saved_id)
+                variant = int(variant)
+        elif "id" in key:
+            if not 0 <= int(key["id"]) < len(index):
+                raise ValueError(f"no {k.session.noun} with id {key['id']} (the index may have been rebuilt; search again)")
+            entry, variant = index[int(key["id"])], int(variant)
+        else:
+            from squigmatch import compare
+            found = compare.find_entry(index, compare.CurveRef(id="x", base_url=str(key.get("base_url", "")),
+                                                              model=str(key.get("model", "")), rig=str(key.get("rig", ""))))
+            if found is None:
+                raise ValueError(f"{key.get('model', 'That item')} is not in the loaded index.")
+            entry, variant = found[0], int(variant)
+    if target_ref is not None:                     # a saved target curve: drawn dashed like any target
+        return cmp_add_target(json.dumps(target_ref), kind, cap)
+    variant = max(0, min(variant, len(entry["variants"]) - 1))
+    k.message = f"Downloading {entry['model']}…"
+    m = k.session.download(entry, variant)[0][0]   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_measurement(m, entry, cap)
+    k.message = f"Added {m.label}."
+    return _cmp_state(cap)
+
+
+def _target_curve_arg(k, target_id) -> dict:
+    """The target-curve index entry for an id from target_curves(kind) or a saved reference (JSON)."""
+    from squigmatch import target_curves as tc
+    if isinstance(target_id, str) and target_id.strip().startswith("{"):
+        ref = _ctx["sm"].clean_curve_ref(json.loads(target_id))
+        if ref is None:
+            raise ValueError("The target curve reference is damaged.")
+        with k.lock:
+            if not k.curve_index:
+                k.curve_index = tc.load_cached(k.session.kind, max_age_s=float("inf")) or []
+            return (tc.find_curve(k.curve_index, ref["name"], ref["rig"] or None, ref["base_url"] or None)
+                    or tc.curve_from_saved(ref["name"], ref["reviewer"], ref["rig"], ref["base_url"], k.session.kind, ref["url"]))
+    with k.lock:
+        if not 0 <= int(target_id) < len(k.curve_index):
+            raise ValueError("That target curve is no longer in the list; open the list again.")
+        return k.curve_index[int(target_id)]
+
+
+def cmp_add_target(target_id, kind: str = "iem", cap=None) -> str:
+    """Add a target curve: `target_id` is an id from `target_curves(kind)` or JSON `{"name", "reviewer", "rig",
+    "base_url", "url"}` (a saved reference). *Blocking*. Returns cmp_get(). Drawn dashed."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    curve = _target_curve_arg(k, target_id)
+    k.message = f"Downloading target curve {curve['name']}…"
+    m = tc.download_curve(curve)   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_target(curve, m, cap)
+    return _cmp_state(cap)
+
+
+def cmp_add_local(name: str, text: str, cap=None) -> str:
+    """Add the text of a REW / squig style `.txt` / `.csv` file (the same text `load_local` takes). Raises ValueError
+    when it is not a frequency response. Local curves cannot be shared and are lost when a saved set is loaded elsewhere."""
+    import hashlib
+    stem = os.path.splitext(os.path.basename(str(name).strip()))[0] or "Imported file"
+    text = str(text).lstrip("﻿")
+    tag = f"imported:{stem}:{hashlib.sha1(text.encode('utf-8', 'ignore')).hexdigest()[:12]}"
+    m = _ctx["squig"].local_measurement_from_text(text, stem, tag)
+    cs, lock = _cmp()
+    with lock:
+        cs.add_local(m, cap)
+    return _cmp_state(cap)
+
+
+def cmp_set(patch_json, cap=None) -> str:
+    """Change settings and/or curves: `{"norm": {"mode": "band"|"hz"|"phon", "hz", "phon"}, "baseline_id": id|null,
+    "smoothing_oct": 0|1/24|1/12|1/6|1/3, "channel": "avg"|"L"|"R", "curves": {id: {"colour": "#RRGGBB",
+    "offset_db", "hidden", "pinned", "label"}}}`. Any subset; nothing changes if any part is invalid (ValueError)."""
+    cs, lock = _cmp()
+    patch = json.loads(patch_json) if isinstance(patch_json, str) else dict(patch_json)
+    with lock:
+        cs.patch(patch)
+    return _cmp_state(cap)
+
+
+def cmp_ref_add_target(target_id, kind: str = "iem", cap=None) -> str:
+    """Add a target curve as a REFERENCE (dashed, muted colour, own list, at most 4, not counted toward the curve cap,
+    kept by cmp_clear). `target_id` as in cmp_add_target. *Blocking*. Raises ValueError for a rig-conversion or delta
+    curve and at the cap. Returns cmp_get()."""
+    from squigmatch import target_curves as tc
+    k = _kind(kind)
+    curve = _target_curve_arg(k, target_id)
+    k.message = f"Downloading target curve {curve['name']}\u2026"
+    m = tc.download_curve(curve)   # blocking, no lock held
+    cs, lock = _cmp()
+    with lock:
+        cs.add_reference_target(curve, m)
+    return _cmp_state(cap)
+
+
+def cmp_ref_add(kind: str, entry_key, variant: int = 0, cap=None) -> str:
+    """Add a measurement explicitly "as reference" (same keys as cmp_add). *Blocking*. Returns cmp_get()."""
+    k = _kind(kind)
+    key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    with k.lock:
+        index = k.session.index
+        if "id" in key and int(key["id"]) >= 0:
+            if not 0 <= int(key["id"]) < len(index):
+                raise ValueError(f"no {k.session.noun} with id {key['id']} (search again)")
+            entry, variant = index[int(key["id"])], int(variant)
+        elif "id" in key:
+            entry, variant = _saved_entry(k, -int(key["id"]) - 1)
+        else:
+            from squigmatch import compare
+            found = compare.find_entry(index, compare.CurveRef(id="x", base_url=str(key.get("base_url", "")),
+                                                              model=str(key.get("model", "")), rig=str(key.get("rig", ""))))
+            if found is None:
+                raise ValueError(f"{key.get('model', 'That item')} is not in the loaded index.")
+            entry, variant = found[0], int(variant)
+    variant = max(0, min(int(variant), len(entry["variants"]) - 1))
+    m = k.session.download(entry, variant)[0][0]
+    cs, lock = _cmp()
+    with lock:
+        cs.add_reference_measurement(m, entry)
+    return _cmp_state(cap)
+
+
+def cmp_ref_remove(ref_id: str, cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.remove_reference(str(ref_id))
+    return _cmp_state(cap)
+
+
+def cmp_ref_set(patch_json, cap=None) -> str:
+    """Change references and/or the tilt: `{"references": {id: {"colour", "offset_db", "hidden", "label"}},
+    "tilt": {"tilt_db_oct", "bass_db", "treble_db", "ear_db"} (any subset; "reset": true zeroes it)}`. It is cmp_set
+    restricted to these keys. ValueError (nothing changes) on anything invalid."""
+    cs, lock = _cmp()
+    patch = json.loads(patch_json) if isinstance(patch_json, str) else dict(patch_json)
+    patch = {k: v for k, v in patch.items() if k in ("references", "tilt", "baseline_id")}
+    with lock:
+        cs.patch(patch)
+    return _cmp_state(cap)
+
+
+def cmp_remove(curve_id: str, cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.remove(str(curve_id))
+    return _cmp_state(cap)
+
+
+def cmp_clear(keep_pinned: bool = True, cap=None) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.clear(bool(keep_pinned))
+    return _cmp_state(cap)
+
+
+def cmp_render(points: int = 256, cap=None) -> str:
+    """The graph data: `{"freqs", "series": [{"id", "label", "colour", "dashed", "kind", "db", "hidden", "pinned",
+    "rig", "offset_db", "channels_available", "imbalance"}], "y_range", "y_center", "baseline_id", "rig_warning",
+    "rig_target", "missing", "truncated"}`; every curve on `points` log-spaced frequencies (20 Hz - 20 kHz)."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.render(max(2, int(points)), None if cap is None else int(cap)))
+
+
+def cmp_share() -> str:
+    """JSON `{"code": "sm2:...", "squig_link": url | null}`: the code always works in SquigMatch; the link only
+    when every measurement is from one squig site."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.share())
+
+
+def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
+    """Open a SquigMatch code or a squig.link `?share=` link. *Blocking* (downloads every curve). `mode` "replace"
+    makes it the comparison, "add" adds its curves to the current one. Returns JSON `{"notes": [...], "state": cmp_get()}`;
+    curves that could not be found or downloaded are listed in notes. Raises ValueError for text that is neither."""
+    if mode not in ("replace", "add"):
+        raise ValueError(f"unknown mode {mode!r}")
+    cs, lock = _cmp()
+    with lock:
+        cset, notes = cs.parse_share(text)
+    got, failed = cs.fetch_all(cset.all_refs())   # blocking, no lock held
+    with lock:
+        notes += cs.install(cset, got, failed, None if cap is None else int(cap), mode == "replace")
+        return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
+
+
+# ---- the rig converter (711 <-> 5128): shared by Match and Compare
+def rig_converter() -> str:
+    """JSON `{"installed", "source", "points", "acknowledged", "ack_text"}`."""
+    return _dump(_ctx["rigs"].converter_info())
+
+
+def rig_converter_import(text: str, acknowledged: bool = False) -> str:
+    """Install a compensation curve from the TEXT of a JSON file `{"source", "freqs": [Hz], "db": [5128 minus 711]}`.
+    `acknowledged` must be true: the screen shows `ack_text` first and the user confirms. ValueError (message for people)
+    for a file that is not a plausible converter, or without the acknowledgement. Returns rig_converter()."""
+    _ctx["rigs"].install_converter_text(text, acknowledged is True)
+    return rig_converter()
+
+
+def rig_converter_remove() -> str:
+    """Delete the installed converter and the remembered acknowledgement. Returns rig_converter()."""
+    _ctx["rigs"].remove_converter()
+    return rig_converter()
+
+
+def cmp_csv() -> str:
+    """JSON `{"name", "text"}`: the visible curves as the graph shows them, on a 1/48-octave grid (479 rows)."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump({"name": "SquigMatch comparison.csv", "text": cs.csv()})
+
+
+def cmp_sets_list() -> str:
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.sets_list())
+
+
+def cmp_sets_save(name: str) -> str:
+    """Save the current comparison under `name` (the same name replaces it). Returns the list row."""
+    cs, lock = _cmp()
+    with lock:
+        return _dump(cs.sets_save(name))
+
+
+def cmp_sets_load(set_id: str, cap=None) -> str:
+    """Replace the comparison with a saved set. *Blocking* (downloads). Returns like cmp_import_share."""
+    cs, lock = _cmp()
+    with lock:
+        cset = cs.store.load(str(set_id))
+        notes = [f"'{c.label or c.name}' was a local file and is not in the saved set." for c in cset.curves if c.kind == "local"]
+        cset.curves = [c for c in cset.curves if c.kind != "local"]
+        if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
+            cset.baseline_id = None
+    got, failed = cs.fetch_all(cset.all_refs())
+    with lock:
+        notes += cs.install(cset, got, failed, None if cap is None else int(cap), True)
+        return _dump({"notes": notes, "state": cs.state(None if cap is None else int(cap))})
+
+
+def cmp_sets_delete(set_id: str) -> str:
+    cs, lock = _cmp()
+    with lock:
+        cs.sets_delete(str(set_id))
+        return _dump(cs.sets_list())
+
+
+def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
+    """Put curve `curve_id` on `side` of the `kind` Match session (a target curve only as the target). Returns
+    `state(kind)`; ValueError if it cannot go there."""
+    k = _kind(kind)
+    _check_side(side)
+    cs, lock = _cmp()
+    with lock, k.lock:
+        out = cs.to_match(str(curve_id), kind, side)
+    return _done(k, f"{side.title()} loaded." + ("\nThe previous EQ was for another pair: fit again." if out["cleared"] else ""))
+
+
 # ---------------------------------------------------------------------------------------------- fitting
 def fit(kind: str) -> str:
     k = _kind(kind)
@@ -435,10 +734,32 @@ def fit(kind: str) -> str:
         k.fit_info = {**k.fit_info, "running": False}
     with k.lock:
         kept = s.apply_fit(job, result)
+        fit_filters = s.all_filters() if kept else []
+        fit_label = s.profile_name() if kept else ""
+        fit_kind = s.kind
     if not kept:
         msg = "Fit discarded: the source or target changed while it ran. Fit again."
     else:
         msg = s.fit_message(result)
+        if fit_filters:
+            from squigmatch import eq_history
+            dsp = _ctx["dsp"]
+            try:
+                eq_history.record_eq(
+                    fit_label,
+                    {
+                        "preamp": round(float(dsp.preamp_for(fit_filters)), 2),
+                        "bands": [
+                            {"type": f.type, "fc": float(f.fc), "gain": float(f.gain),
+                             "q": float(f.q), "enabled": True}
+                            for f in fit_filters
+                        ],
+                    },
+                    source="match",
+                    kind=fit_kind,
+                )
+            except OSError:
+                pass
     k.message = msg
     with k.lock:
         snapshot = _state(k)
@@ -542,7 +863,7 @@ def _curves(s) -> dict:
                    for r in s.range_rows(c)] if both else [],
         "history": [[int(n), round(float(r), 3)] for n, r in s.result.history] if s.result is not None else [],
         "notes": s.notes(c),
-        "warn": c["warn"], "fit_ok": bool(c["fit_ok"]),
+        "warn": c["warn"], "fit_ok": bool(c["fit_ok"]), "converted": c.get("converted", ""),
     }
 
 
@@ -723,6 +1044,40 @@ def online_progress() -> str:
     return online_presets.progress()
 
 
+# ---------------------------------------------------------------------------------------------- EQ history
+def _history_entry_json(entry) -> dict:
+    return {
+        "id": entry.id,
+        "label": entry.label,
+        "kind": entry.kind,
+        "source": entry.source,
+        "created": entry.created,
+        "band_count": entry.band_count,
+        "preamp": float(entry.eq.get("preamp", 0.0)),
+        "eq": dict(entry.eq),
+    }
+
+
+def eq_history_list() -> str:
+    """JSON array of recent EQ history entries (newest first): id, label, source, created, band_count, preamp, eq."""
+    from squigmatch import eq_history
+    return _dump([_history_entry_json(e) for e in eq_history.load_history()])
+
+
+def eq_history_record(label: str, eq_json: str, source: str, kind: str = "") -> str:
+    """Record an EQ in recent history and return the saved entry JSON."""
+    from squigmatch import eq_history
+    entry = eq_history.record_eq(label, _hw_eq_from_any(eq_json), source=source, kind=kind or "")
+    return _dump(_history_entry_json(entry))
+
+
+def eq_history_clear() -> str:
+    """Clear all stored EQ history entries and return "[]"."""
+    from squigmatch import eq_history
+    eq_history.clear_history()
+    return "[]"
+
+
 # ---------------------------------------------------------------------------------------------- device EQ (hw_*)
 # Hardware PEQ over USB (squigmatch/hwpeq, docs/device-peq.md). Kotlin owns the USB connection and hands in an
 # object with write(int, byte[]), read(int): byte[]? and close(); it opens one per operation and closes it after.
@@ -778,24 +1133,44 @@ def _hw_info_fields(info_json) -> dict:
     return d
 
 
+def _hw_is_bt(d: dict) -> bool:
+    return bool(d.get("bt")) or bool(d.get("address"))
+
+
 def _hw_info(info_json):
-    from squigmatch.hwpeq import registry
+    from squigmatch.hwpeq import registry, service
     from squigmatch.hwpeq.discovery import UsbCandidate
     d = _hw_info_fields(info_json)
-    return registry.identify(UsbCandidate(
+    if _hw_is_bt(d):
+        # A Bluetooth device (vid 0): identified by name and address, never by the USB registry.
+        from squigmatch.hwpeq.bluetooth import identify_bluetooth
+        info = identify_bluetooth(str(d.get("product") or ""), str(d.get("address") or ""))
+        if info is None:
+            raise ValueError("not a supported Bluetooth device")
+        return service.resolve_info(None, info) if info.supported else info
+    info = registry.identify(UsbCandidate(
         int(d["vid"]), int(d["pid"]), str(d.get("product") or ""), str(d.get("manufacturer") or ""),
         str(d.get("serial") or ""), "android", int(d.get("interface", 0)), int(d.get("usage_page", 0xFF00))))
+    return service.resolve_info(None, info) if info.supported else info
+
+
+def _slots_json(info) -> list[dict]:
+    return [{"id": s.id, "name": s.name, "writable": s.writable} for s in info.slots]
 
 
 def _hw_info_json(info, d: dict) -> dict:
     p = info.profile
+    params = info.params or {}
+    can_disable = bool(params.get("can_disable",
+                                  info.disabled_slot is not None or params.get("switch_cmd") is not None))
     return {
         "key": info.key, "vid": info.vid, "pid": info.pid, "product": info.product,
         "manufacturer": d.get("manufacturer") or "", "serial": d.get("serial") or "",
         "interface": d.get("interface", 0), "usage_page": d.get("usage_page", 0xFF00),
         "family": info.family, "model": info.model, "supported": info.supported, "note": info.note,
-        "types": list(info.types), "disabled_slot": info.disabled_slot, "max_bands": p.max_bands,
-        "slots": [{"id": s.id, "name": s.name, "writable": s.writable} for s in info.slots],
+        "types": list(info.types), "disabled_slot": info.disabled_slot, "can_disable": can_disable,
+        "max_bands": p.max_bands,
+        "slots": _slots_json(info),
         "pregain_min": info.pregain_range[0], "pregain_max": info.pregain_range[1],
         "gain_min": p.gain_min, "gain_max": p.gain_max, "q_min": p.q_min, "q_max": p.q_max,
         "fc_min": p.fc_min, "fc_max": p.fc_max,
@@ -816,6 +1191,26 @@ def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str
     return _dump(_hw_info_json(_hw_info(d), d))
 
 
+def hw_identify_bt(name: str, address: str) -> str:
+    """JSON device description for one bonded Bluetooth device, or JSON `null` when it isn't a FiiO device. Like
+    hw_identify's JSON plus "bt" ("ble" or "spp": which transport Kotlin must open), "address" and "needs_audio"
+    (the device only answers EQ commands while audio plays: Kotlin streams silence during the operation). An
+    unsupported FiiO device (no control channel) comes back with "supported": false and a "note"."""
+    from squigmatch.hwpeq import service
+    from squigmatch.hwpeq.bluetooth import identify_bluetooth
+    info = identify_bluetooth(name or "", address or "")
+    if info is None:
+        return _dump(None)
+    if info.supported:
+        info = service.resolve_info(None, info)
+    out = _hw_info_json(info, {})
+    params = info.params or {}
+    out["bt"] = str(params.get("bt") or "")
+    out["address"] = str(params.get("address") or address or "")
+    out["needs_audio"] = bool(params.get("needs_audio", False))
+    return _dump(out)
+
+
 def hw_catalogue_status() -> str:
     """JSON `{"version", "source", "devices", "checked", "error", "skipped"}` of the signed device list: version 0
     and source "built-in" until one was downloaded; `devices` counts its valid entries, `checked` is the ISO time
@@ -834,20 +1229,27 @@ def hw_catalogue_refresh(force: bool) -> str:
 
 
 def _hw_eq_json(eq) -> dict:
-    """A device EQ as the editor's manual EQ JSON, plus "warnings" for what the editor can't show."""
+    """A device EQ as lossless EqDocument JSON ({"preamp", "bands", "warnings"}), plus warnings for what the
+    editor can't show."""
     from squigmatch import manual_eq
-    from squigmatch.hwpeq import service
     editable = [b for b in eq.bands if b.type in manual_eq.BAND_TYPES]
     warnings = []
     if len(editable) < len(eq.bands):
         warnings.append(f"{len(eq.bands) - len(editable)} low-pass, high-pass, band-pass or all-pass band(s) are "
                         "on the device but can't be shown in the editor.")
-    manual = service.to_manual_eq(eq)
-    if len(manual.bands) < len(editable):
-        warnings.append(f"The editor shows the {len(manual.bands)} strongest of {len(editable)} bands.")
+    if len(editable) > manual_eq.MAX_BANDS:
+        warnings.append(f"The editor shows the {manual_eq.MAX_BANDS} strongest of {len(editable)} bands.")
     if eq.pregain > 0:
         warnings.append(f"The device's pre-gain is +{eq.pregain:g} dB; the editor only cuts, so it shows 0 dB.")
-    return {**manual.to_dict(), "warnings": warnings}
+    return {
+        "preamp": float(eq.pregain),
+        "bands": [
+            {"type": str(b.type), "fc": float(b.fc), "gain": float(b.gain), "q": float(b.q),
+             "enabled": bool(b.enabled)}
+            for b in eq.bands
+        ],
+        "warnings": warnings,
+    }
 
 
 CURVE_POINTS = 256  # points of every curve sent to Kotlin (the engine's 500-point grid, thinned evenly)
@@ -875,19 +1277,32 @@ def _hw_curve_db(eq) -> list:
     return _thin(dsp.cascade_db(service._hw_filters(eq)))
 
 
+def _read_state_json(r: dict, info) -> dict:
+    resolved = r.get("info", info)
+    eq = r["eq"]
+    return {
+        "slot": r["slot"],
+        "eq": _hw_eq_json(eq),
+        "pregain": eq.pregain,
+        "freqs": _hw_freqs(),
+        "curve_db": _hw_curve_db(eq),
+        "dac": r.get("dac", {}),
+        "slots": _slots_json(resolved),
+        "disabled_slot": resolved.disabled_slot,
+    }
+
+
 def hw_read(transport, info_json) -> str:
-    """JSON {"slot", "eq", "pregain", "freqs", "curve_db"}: the active slot id (null if unknown), its EQ as a manual
-    EQ JSON (with "warnings"), the device's own pre-gain in dB and the device's curve (dB at "freqs"). The EQ is
-    also remembered as what that slot holds (service.remember_slot, source "read")."""
+    """JSON {"slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}: the active slot id (null if unknown),
+    its EQ as lossless EqDocument JSON (with editor "warnings"), the device's own pre-gain in dB, the device's curve
+    (dB at "freqs"), DAC settings, and resolved slots. Skips read_eq() when slot == disabled_slot."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
-        slot = driver.read_slot()
-        eq = driver.read_eq()
-    if slot is not None:
-        service.remember_slot(info, int(slot), eq, "read")
-    return _dump({"slot": slot, "eq": _hw_eq_json(eq), "pregain": eq.pregain, "freqs": _hw_freqs(),
-                  "curve_db": _hw_curve_db(eq)})
+        r = service.read_active_slot(driver, info)
+    resolved = r.get("info", info)
+    service.remember_slots(resolved, r["eqs"], "read")
+    return _dump(_read_state_json(r, resolved))
 
 
 def hw_read_all(transport, info_json) -> str:
@@ -899,23 +1314,92 @@ def hw_read_all(transport, info_json) -> str:
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
         r = service.read_all_slots(driver, info, known=set(service.known_slots(info)))
-    for sid, eq in r["eqs"].items():
-        service.remember_slot(info, int(sid), eq, "read")
-    service.set_missing_slots(info, r["missing"])
-    eq = r["eq"]
-    return _dump({"slot": r["slot"], "eq": _hw_eq_json(eq), "pregain": eq.pregain, "freqs": _hw_freqs(),
-                  "curve_db": _hw_curve_db(eq), "read": len(r["eqs"]), "missing": sorted(r["missing"])})
+    resolved = r.get("info", info)
+    service.remember_slots(resolved, r["eqs"], "read", missing=r["missing"])
+    return _dump({
+        **_read_state_json(r, resolved),
+        "read": len(r["eqs"]),
+        "missing": sorted(r["missing"]),
+    })
+
+
+def _alt_candidate_info(info):
+    from dataclasses import replace
+    alt = info.params.get("alt_user_slots") or ()
+    alt_off = info.params.get("alt_disabled_slot")
+    return replace(
+        info,
+        slots=tuple(s for s in info.slots if not s.writable) + tuple(alt),
+        disabled_slot=alt_off if alt_off is not None else info.disabled_slot,
+        params={**info.params, "alt_user_slots": ()},
+    )
+
+
+def hw_read_slot(transport, info_json, slot_id: int) -> str:
+    """Lazily read a single slot via service.read_slot_eq and restore the playing slot.
+    JSON is active-slot state plus "slot_id", "slot_eq" (or null if missing), "read", and "missing"."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    slot_id = int(slot_id)
+    alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
+    if info.slot(slot_id) is None and slot_id not in alt_ids:
+        raise ValueError(f"{info.model} has no slot {slot_id}.")
+    use_alt = info.slot(slot_id) is None and slot_id in alt_ids
+    work_info = _alt_candidate_info(info) if use_alt else info
+    if use_alt:
+        driver.info = work_info
+    try:
+        r = service.read_slot_eq(driver, work_info, slot_id)
+    except BaseException:
+        if use_alt:
+            driver.info = info
+        raise
+    if use_alt and slot_id in r["missing"]:
+        driver.info = info
+        resolved = info
+    elif use_alt:
+        resolved = service.resolve_info(driver, info, active=slot_id)
+    else:
+        resolved = r.get("info", info)
+    missing = None
+    if r["missing"]:
+        missing = service.missing_slots(resolved) | set(r["missing"])
+    service.remember_slots(resolved, r["eqs"], "read", missing=missing)
+    all_missing = sorted(missing if missing is not None else service.missing_slots(resolved))
+    slot_eq = r["eqs"].get(slot_id)
+    return _dump({
+        **_read_state_json(r, resolved),
+        "slot_id": slot_id,
+        "slot_eq": _hw_eq_json(slot_eq) if slot_eq is not None else None,
+        "read": len(r["eqs"]),
+        "missing": all_missing,
+    })
 
 
 def _hw_eq_from_any(eq_json):
     """A device EQ from either the editor's JSON ({"preamp", "bands"}) or the service's ({"pregain", "bands"})."""
-    from squigmatch.hwpeq import service
-    d = json.loads(eq_json) if isinstance(eq_json, str) else dict(eq_json)
-    if "pregain" in d:
-        return service.eq_from_dict(d)
     from squigmatch.hwpeq.model import HwBand, HwEq
-    m = _eq_arg(d)
-    return HwEq(tuple(HwBand(b.type, b.fc, b.gain, b.q, b.enabled) for b in m.bands), float(m.preamp))
+    d = json.loads(eq_json) if isinstance(eq_json, str) else dict(eq_json)
+    if not isinstance(d, dict):
+        raise ValueError("EQ must be a JSON object")
+    raw_bands = d.get("bands", [])
+    if not isinstance(raw_bands, list):
+        raise ValueError("EQ 'bands' must be a list")
+    try:
+        bands = tuple(
+            HwBand(
+                str(b.get("type", "PK")),
+                float(b.get("fc", 1000.0)),
+                float(b.get("gain", 0.0)),
+                float(b.get("q", 1.0)),
+                bool(b.get("enabled", True)),
+            )
+            for b in raw_bands
+        )
+        pregain = float(d["pregain"] if "pregain" in d else d.get("preamp", 0.0))
+    except (TypeError, ValueError, AttributeError) as e:
+        raise ValueError(f"invalid EQ band or pregain ({e})") from None
+    return HwEq(bands, pregain)
 
 
 def hw_remember(info_json, slot: int, eq_json, source: str) -> str:
@@ -963,7 +1447,7 @@ def hw_plan(eq_json, info_json) -> str:
     Raises only for a device that isn't supported. Needs no transport."""
     from squigmatch.hwpeq import service
     info = _hw_info(info_json)
-    plan = service.plan_fit(_eq_arg(eq_json), info)
+    plan = service.plan_fit(_hw_eq_from_any(eq_json), info)
     return _dump({"eq": _hw_eq_json(plan.device), "warnings": [], "method": plan.method,
                   "reasons": list(plan.reasons), "rms_db": round(plan.rms_db, 3), "max_db": round(plan.max_db, 3),
                   "max_at_hz": round(plan.max_at_hz, 1), "exact": bool(plan.exact), "freqs": _hw_freqs(),
@@ -971,81 +1455,159 @@ def hw_plan(eq_json, info_json) -> str:
 
 
 def hw_fit(eq_json, info_json) -> str:
-    """JSON {"eq", "warnings"}: what the device would store for this manual EQ (strongest bands kept, values
+    """JSON {"eq", "warnings"}: what the device would store for this EQ (strongest bands kept, values
     clamped and rounded, pre-gain without clipping). Raises with the reason when it can't be stored (a filter type
     the device lacks). Needs no transport."""
     from squigmatch.hwpeq import service
-    fitted, warnings = service.fit_for_device(_eq_arg(eq_json), _hw_info(info_json))
+    fitted, warnings = service.fit_for_device(_hw_eq_from_any(eq_json), _hw_info(info_json))
     return _dump({"eq": _hw_eq_json(fitted), "warnings": warnings})
 
 
-def hw_write(transport, info_json, eq_json, slot: int) -> str:
-    """Fit, back up the slot, write, read back and compare. JSON {"backup", "verified", "diffs", "warnings"}.
+def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
+    """Fit, back up the slot, write, read back and compare, then read post-op state. JSON includes {"backup",
+    "verified", "diffs", "warnings", "slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}.
     Raises (nothing written) when the EQ can't be fitted or the slot isn't writable."""
+    from dataclasses import replace
+    from squigmatch import eq_history
     from squigmatch.hwpeq import service
     from squigmatch.hwpeq.model import DeviceUnsupported
     info, driver = _hw_driver(transport, info_json)
     slot = int(slot)
+    alt = info.params.get("alt_user_slots") or ()
+    alt_ids = {s.id for s in alt}
     target = info.slot(slot)
-    if target is None or not target.writable:
+    if target is None and slot not in alt_ids:
         raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
-    fitted, warnings = service.fit_for_device(_eq_arg(eq_json), info)
-    out = service.write_with_backup(driver, info, fitted, slot)
-    return _dump({**out, "warnings": warnings})
+    if target is not None and not target.writable:
+        raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
+    parsed_eq = _hw_eq_from_any(eq_json)
+    if target is None:
+        cand_info = _alt_candidate_info(info)
+        cand_target = cand_info.slot(slot)
+        if cand_target is None or not cand_target.writable:
+            raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
+        fitted, warnings = service.fit_for_device(parsed_eq, cand_info)
+        with service.device_lock(info.key):
+            driver.info = cand_info
+            try:
+                out = service.write_with_backup(driver, cand_info, fitted, slot)
+            except BaseException:
+                driver.info = info
+                raise
+            info = service.resolve_info(driver, info, active=slot)
+            target = info.slot(slot) or cand_target
+            state = service.read_active_slot(driver, info)
+    else:
+        fitted, warnings = service.fit_for_device(parsed_eq, info)
+        with service.device_lock(info.key):
+            out = service.write_with_backup(driver, info, fitted, slot)
+            state = service.read_active_slot(driver, info)
+    resolved = state.get("info", info)
+    if out["verified"]:
+        slot_name = service.slot_names_of(resolved.key).get(slot) or target.name
+        base = str(label or "").split(" → ", 1)[0].strip()
+        if base != "Reset to flat":
+            hist_label = f"{base} → {resolved.model} ({slot_name})" if base else f"{resolved.model} ({slot_name})"
+            try:
+                eq_history.record_eq(hist_label, fitted, source="device_write")
+            except OSError:
+                pass
+    return _dump({**out, **_read_state_json(state, resolved), "warnings": warnings})
 
 
 def hw_select(transport, info_json, slot: int) -> str:
-    """Make `slot` the active one. JSON {"slot"} read back from the device."""
+    """Make `slot` the active one and return post-op active-slot state (slot, eq, pregain, freqs, curve_db, dac, slots)."""
     from squigmatch.hwpeq import service
+    from squigmatch.hwpeq.model import DeviceUnsupported
     info, driver = _hw_driver(transport, info_json)
-    if info.slot(int(slot)) is None:
+    slot = int(slot)
+    alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
+    if info.slot(slot) is None and slot not in alt_ids:
         raise ValueError(f"{info.model} has no slot {slot}.")
+    use_alt = info.slot(slot) is None and slot in alt_ids
+    cand_info = _alt_candidate_info(info) if use_alt else info
     with service.device_lock(info.key):
-        driver.select_slot(int(slot))
-        return _dump({"slot": driver.read_slot()})
+        if use_alt:
+            driver.info = cand_info
+        try:
+            driver.select_slot(slot)
+            got = driver.read_slot()
+            if got is not None and got != slot:
+                if use_alt:
+                    driver.info = info
+                raise DeviceUnsupported(f"Slot {slot} isn't available on {info.model}.")
+        except BaseException:
+            if use_alt:
+                driver.info = info
+            raise
+        if use_alt:
+            info = service.resolve_info(driver, info, active=slot)
+        r = service.read_active_slot(driver, info)
+    resolved = r.get("info", info)
+    service.remember_slots(resolved, r["eqs"], "read")
+    return _dump(_read_state_json(r, resolved))
 
 
 def hw_enable(transport, info_json, on: bool) -> str:
-    """Turn the device's EQ on or off. JSON {"enabled", "slot"} (slot read back; the off state of some devices is
-    a special slot)."""
+    """Turn the device's EQ on or off and return {"enabled", "slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
-        driver.set_enabled(bool(on))
-        return _dump({"enabled": bool(on), "slot": driver.read_slot()})
+        service.set_enabled(driver, info, bool(on))
+        r = service.read_active_slot(driver, info)
+    resolved = r.get("info", info)
+    service.remember_slots(resolved, r["eqs"], "read")
+    return _dump({"enabled": bool(on), **_read_state_json(r, resolved)})
 
 
 def hw_restore(transport, info_json, then_slot=None) -> str:
-    """Write the newest backup of this device back (verified). JSON {"restored", "slot", "verified", "diffs",
-    "active"}: "slot" is the slot the backup went into, "active" the active slot read back at the end. `then_slot`
-    (optional) is made active afterwards, as the desktop's undo of a write does ("EQ off" for devices that have it as
-    a slot). Raises when there is no backup."""
+    """Write the newest backup of this device back (verified) and read post-op state. JSON {"restored", "slot",
+    "restored_slot", "verified", "diffs", "active", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}: "slot" is
+    the slot the backup went into, "active" the active slot read back at the end. `then_slot` (optional) is made
+    active afterwards, as the desktop's undo of a write does ("EQ off" for devices that have it as a slot). Raises when
+    there is no backup."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
-    res = service.restore_last_backup(driver, info)
-    if then_slot is not None and int(then_slot) != res.get("slot"):
-        then_slot = int(then_slot)
-        with service.device_lock(info.key):
-            if then_slot == info.disabled_slot:
-                driver.set_enabled(False)
-            elif info.slot(then_slot) is not None:
-                driver.select_slot(then_slot)
     with service.device_lock(info.key):
-        res["active"] = driver.read_slot()
-    return _dump(res)
+        res = service.restore_last_backup(driver, info)
+        info = service.resolve_info(driver, info, active=res.get("slot"))
+        if then_slot is not None and int(then_slot) != res.get("slot"):
+            then_slot = int(then_slot)
+            alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
+            if then_slot == info.disabled_slot:
+                service.set_enabled(driver, info, False)
+            elif info.slot(then_slot) is not None or then_slot in alt_ids:
+                driver.select_slot(then_slot)
+        restored_slot = res["slot"]
+        state = service.read_active_slot(driver, info)
+    resolved = state.get("info", info)
+    extra_eqs = {sid: eq for sid, eq in state["eqs"].items() if sid != restored_slot}
+    if extra_eqs:
+        service.remember_slots(resolved, extra_eqs, "read")
+    state_json = _read_state_json(state, resolved)
+    return _dump({
+        **state_json,
+        **res,
+        "restored_slot": restored_slot,
+        "active": state_json["slot"],
+    })
 
 
 def hw_dac(transport, info_json) -> str:
     """JSON object of the device's DAC settings (name -> value); {} when it has none."""
+    from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
-    return _dump(driver.dac_settings())
+    with service.device_lock(info.key):
+        return _dump(driver.dac_settings())
 
 
 def hw_set_dac(transport, info_json, name: str, value_json: str) -> str:
     """Change one DAC setting (`value_json` is a JSON value) and return the settings as hw_dac does."""
+    from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
-    driver.set_dac_setting(name, json.loads(value_json))
-    return _dump(driver.dac_settings())
+    with service.device_lock(info.key):
+        driver.set_dac_setting(name, json.loads(value_json))
+        return _dump(driver.dac_settings())
 
 
 def hw_dac_labels() -> str:
@@ -1069,7 +1631,7 @@ def hw_rename(info_json, slot: int, name: str) -> str:
     """Name a slot (trimmed, cut at service.SLOT_NAME_MAX characters; empty = back to the device's own name). JSON
     is hw_names'. Raises for a slot the device doesn't have. Needs no transport."""
     from squigmatch.hwpeq import service
-    info = _hw_info(info_json)
+    info = service.resolve_info(None, _hw_info(info_json))
     if info.slot(int(slot)) is None:
         raise ValueError(f"{info.model} has no slot {slot}.")
     service.save_slot_name(info.key, int(slot), name or "")

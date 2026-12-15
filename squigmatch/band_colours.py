@@ -18,13 +18,17 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-DEFAULT_SCHEME = "Spectrum"
+DEFAULT_SCHEME = "Sunrise"
 CUSTOM = "Custom"
 MIN_STOPS, MAX_STOPS = 2, 5            # for custom and saved schemes (built-ins may have one stop)
 MAX_NAME = 40
 
 # low -> high. The stops' own lightness hardly matters: the ramp replaces it.
+# The Kotlin twin (eq/BandColours.kt) must list the same names and hex stops (a Kotlin test parses this block).
+# No brown: no stop is an HSL hue 20-60 with lightness < 45% or saturation < 40% (is_brownish); the ramp below also
+# lifts any rendered colour that would be.
 BUILTIN_SCHEMES: dict[str, tuple[str, ...]] = {
+    "Sunrise": ("#5B3FD6", "#C026D3", "#FF4D8D", "#FF7A45", "#FFC93C"),
     "Spectrum": ("#FF6B6B", "#FF9F43", "#FECA57", "#A3E635", "#34D399", "#22D3EE", "#60A5FA", "#818CF8",
                  "#C084FC", "#F472B6"),
     "Ocean": ("#1D4ED8", "#0284C7", "#06B6D4", "#14B8A6", "#6EE7B7"),
@@ -40,6 +44,8 @@ L_RAMP_DARK = (0.58, 0.90)
 L_RAMP_LIGHT = (0.40, 0.76)
 INK_DARK, INK_LIGHT = "#16161A", "#FFFFFF"   # digits on a band badge
 
+BROWN_HUE = (20.0, 60.0)
+BROWN_MIN_L, BROWN_MIN_S = 0.45, 0.40
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -86,6 +92,24 @@ def oklab_to_rgb(lab) -> tuple[float, float, float]:
     return tuple(_to_srgb(min(1.0, max(0.0, c))) for c in oklab_to_linear(lab))
 
 
+def is_brownish(hex_colour: str) -> bool:
+    """True for the muddy brown/olive range: HSL hue 20-60 degrees with lightness < 45% or saturation < 40%."""
+    r, g, b = hex_to_rgb(hex_colour)
+    hi, lo = max(r, g, b), min(r, g, b)
+    light = (hi + lo) / 2
+    d = hi - lo
+    if d == 0:
+        return False
+    sat = d / (1 - abs(2 * light - 1)) if 0 < light < 1 else 0.0
+    if hi == r:
+        hue = 60 * (((g - b) / d) % 6)
+    elif hi == g:
+        hue = 60 * ((b - r) / d + 2)
+    else:
+        hue = 60 * ((r - g) / d + 4)
+    return BROWN_HUE[0] <= hue <= BROWN_HUE[1] and (light < BROWN_MIN_L or sat < BROWN_MIN_S)
+
+
 def lightness(hex_colour: str) -> float:
     """OKLab lightness, 0 (black) .. 1 (white)."""
     return rgb_to_oklab(hex_to_rgb(hex_colour))[0]
@@ -114,6 +138,15 @@ def _with_lightness(lab, L: float) -> tuple[float, float, float]:
         else:
             hi = mid
     return (L, a * lo, b * lo)
+
+
+def _hex_at(lab, L: float) -> str:
+    """The colour of `lab` at lightness L; warm colours that would come out brown or olive are made lighter."""
+    h = rgb_to_hex(oklab_to_rgb(_with_lightness(lab, L)))
+    while is_brownish(h) and L < 0.98:
+        L += 0.01
+        h = rgb_to_hex(oklab_to_rgb(_with_lightness(lab, L)))
+    return h
 
 
 def _sample(labs, t: float):
@@ -146,23 +179,27 @@ def _gradient(stops: tuple, n: int, light: bool) -> tuple:
     l_lo, l_hi = L_RAMP_LIGHT if light else L_RAMP_DARK
     out: list[str] = []
     seen: set[str] = set()
+    prev_l = None
     for i in range(n):
         t = 0.5 if n == 1 else i / (n - 1)
         L = l_lo + (l_hi - l_lo) * t
-        lab = _with_lightness(_sample(labs, t), L)
-        h = rgb_to_hex(oklab_to_rgb(lab))
+        if prev_l is not None:                         # a lifted (non-brown) colour keeps the ramp rising
+            L = min(0.97, max(L, prev_l + 0.002))
+        lab = _sample(labs, t)
+        h = _hex_at(lab, L)
         # never two the same: step the lightness up a hair (keeps the ramp's direction), then try down
         step = 0
         while h in seen and step < 60:
             step += 1
             dL = 0.0015 * ((step + 1) // 2) * (1 if step % 2 else -1)
-            h = rgb_to_hex(oklab_to_rgb(_with_lightness(lab, min(0.99, max(0.02, L + dL)))))
+            h = _hex_at(lab, min(0.99, max(0.02, L + dL)))
         if h in seen:                                  # last resort: walk one channel by one step
             r, g, b = (int(h[k:k + 2], 16) for k in (1, 3, 5))
             options = (f"#{r:02X}{g:02X}{v:02X}" for d in range(1, 256) for v in (b + d, b - d) if 0 <= v <= 255)
             h = next(x for x in options if x not in seen)
         seen.add(h)
         out.append(h)
+        prev_l = lightness(h)
     return tuple(out)
 
 
@@ -296,3 +333,31 @@ def stops_for_editing(state: dict) -> list[str]:
     if len(stops) < MIN_STOPS:
         stops = stops + stops
     return stops
+
+
+# ---------------------------------------------------------------------------------------------- randomise
+RANDOM_STOPS = (2, 4)
+RANDOM_SAT = (0.60, 0.90)
+RANDOM_LIGHT = (0.50, 0.70)
+RANDOM_HUE_STEP = (40.0, 120.0)   # degrees between neighbouring stops, so the stops are spaced in hue
+
+
+def random_stops(rng=None) -> list[str]:
+    """A pleasant random gradient: 2-4 stops spaced in hue, HSL saturation 60-90%, lightness 50-70%, never brown
+    (is_brownish). `rng` is a random.Random (seed it for a repeatable result)."""
+    import colorsys
+    import random as _random
+    rng = rng or _random.Random()
+    n = rng.randint(*RANDOM_STOPS)
+    for _ in range(200):
+        hue = rng.uniform(0, 360)
+        sign = rng.choice((-1, 1))
+        out = []
+        for _k in range(n):
+            s, l = rng.uniform(*RANDOM_SAT), rng.uniform(*RANDOM_LIGHT)
+            r, g, b = colorsys.hls_to_rgb((hue % 360) / 360, l, s)
+            out.append(rgb_to_hex((r, g, b)))
+            hue += sign * rng.uniform(*RANDOM_HUE_STEP)
+        if not any(is_brownish(c) for c in out):
+            return out
+    return list(BUILTIN_SCHEMES[DEFAULT_SCHEME])

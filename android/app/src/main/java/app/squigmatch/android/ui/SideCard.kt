@@ -8,6 +8,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
@@ -16,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,13 +57,14 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import app.squigmatch.android.ui.theme.glassSafeTextColor
+import app.squigmatch.android.ui.theme.inputTopEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,7 +80,10 @@ import app.squigmatch.android.UiState
 /** One of the two cards: pick what you have (source) or what you want (target). */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewModel, dot: Color, modifier: Modifier = Modifier) {
+fun SideCard(
+    side: String, state: UiState, engine: EngineState, vm: MainViewModel, dot: Color, modifier: Modifier = Modifier,
+    onCompare: ((String) -> Unit)? = null,
+) {
     val s = engine.side(side)
     val noun = engine.noun
     val title = if (side == "source") "What you have" else "What you want"
@@ -130,7 +137,7 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
                 }
             },
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = search.text.isNotEmpty()),
         )
         AnimatedVisibility(visible = search.searching) { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
         // Results appear under the field: scroll them into view, above the keyboard.
@@ -173,18 +180,21 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
                 OutlinedButton(onClick = { stacking = true }, enabled = state.indexReady) { Text("+ Stack") }
             }
             OutlinedButton(onClick = { vm.stackAll(side) }, enabled = s.variants.isNotEmpty()) { Text("Stack all") }
+            // Compare hand-off: adds this side to the Compare tab and opens it (the caller does both).
+            if (onCompare != null) TextButton(onClick = { onCompare(side) }, enabled = s.loaded) { Text("Compare") }
         }
         AnimatedVisibility(visible = stacking) {
             Text(
                 "Search or browse, then pick a measurement to add to the $side's average.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
             )
         }
         if (browsing) {
-            BrowseScreen(side, engine.kind, noun, engine.nounPlural, stacking, vm) { browsing = false; stacking = false }
+            BrowseScreen(side, engine.kind, noun, engine.nounPlural, stacking, vm, onDismiss = { browsing = false; stacking = false })
         }
         importedFile?.let { file ->
             AlertDialog(
+                containerColor = glassTint(AlertDialogDefaults.containerColor),
                 onDismissRequest = { importedFile = null },
                 title = { Text("Import ${file.first}") },
                 text = { Text("Replace the current $side, or add this file to the $side average?") },
@@ -202,6 +212,16 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
                     }
                 },
             )
+        }
+
+        // The target is either an IEM / headphone (above) or a target curve (the picker): one or the other.
+        if (side == "target") {
+            HorizontalDivider()
+            Text(
+                "Or use a target curve", style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TargetCurvePicker(state, engine, vm)
         }
 
         // The members of the average: one row each with a remove button, and Clear stack.
@@ -269,7 +289,7 @@ fun SideCard(side: String, state: UiState, engine: EngineState, vm: MainViewMode
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = s.every, onCheckedChange = { vm.setEvery(side, it) }, enabled = s.loaded)
+            StyledSwitch(checked = s.every, onCheckedChange = { vm.setEvery(side, it) }, enabled = s.loaded)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

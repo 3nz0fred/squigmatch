@@ -48,9 +48,12 @@ Project page: <https://3nz0fred.github.io/squigmatch/> (once GitHub Pages is ena
   and Q, no soft limits. (Above 16 kHz measurements are mostly the test rig, so no bands are spent chasing them.)
 * **Your taste on top**: tilt, bass, treble and ear-gain preferences, as extra filters or fitted in.
 * **EQ editor**: edit up to 12 bands by hand, or open a fit and refine it. Drag the points on the graph, or use
-  knobs, faders or a table. Band colour schemes, undo and redo, Restore and Reset, and a clipping warning with
+  knobs, faders or a table. Band colour schemes (Sunrise by default, or Randomise for a new one), undo and redo, Restore and Reset, and a clipping warning with
   *Avoid clipping*. A **preset library** keeps your EQs and favourites, and *Discover* searches about 21,000
   published EQs from AutoEQ and OPRA.
+* **Compare** (Windows): a squig.link-style graph of as many curves as you like, from any reviewer, plus target curves
+  and your own files. Level-match them, set one as the 0 dB baseline, smooth, switch between left, right and average,
+  and send any curve straight to Match. See [Compare](#compare-windows).
 * **Device EQ**: reads and writes the parametric EQ stored *inside* USB DACs and dongles (FiiO, WalkPlay and KT Micro
   families). It reads every slot when you connect, hides slots a unit doesn't have, and shows a fit preview before
   every write. Each write is backed up first and read back afterwards. New dongles on these chips arrive through a
@@ -112,29 +115,43 @@ folder, self-test the installed copy and uninstall it again).
 
 `SquigMatch.apk` is a native Android app (Kotlin, Jetpack Compose, Material 3 Expressive) on the same matching
 engine as the PC app. It follows your phone's light/dark setting and wallpaper colours (Android 12+). A bar at the
-bottom has four tabs, **Match**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
+bottom has five tabs, **Match**, **Compare**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
 and Back returns to where you came from. **Match** walks you through three numbered steps:
 
 1. **Pick what you have and what you want:** search squig.link (results appear as you type) or load from your saved
    IEMs, pick a variant, and optionally switch on *Every reviewer (median)*. *Browse…* opens the library with
    brand / tips / nozzle / rig filters, *Import file…* uses your own `.txt` / `.csv` measurement, and *+ Stack* /
    *Stack all* average several measurements by hand (listed with a remove button each). Favourite and Mine save to
-   the same kind of lists as the PC app.
-2. **Fit:** the target curve, 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
+   the same kind of lists as the PC app. The target side also has *Or use a target curve* (Harman, diffuse field,
+   reviewers' own curves): the target is either a model or a curve.
+2. **Fit:** 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
    level match, rig conversion and tilt / bass / treble / ear-gain preferences sit under *More options*. The **Fit EQ**
-   bar stays at the bottom of the screen and says what is still missing.
+   bar stays at the bottom of the screen (a normal-sized button, with progress and *Stop* beside it while it runs) and
+   says what is still missing. The step you are in is pinned at the top as you scroll, and a tiny graph by the
+   settings gear jumps to the result.
 3. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
    values), the error before and after, the filter list and a **Listen** card (loudness-matched A/B with test sounds
-   or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor*, *Save as preset* and
-   *Export* (Wavelet GraphicEQ or the smoothed clone, ParametricEQ for Poweramp / Equalizer APO / Peace, or a device
-   PEQ table; Save, Share or Copy).
+   or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor* and *Save as preset*, and
+   **Export** with every format on show (Wavelet GraphicEQ or the smoothed clone, ParametricEQ for Poweramp /
+   Equalizer APO / Peace, or a device PEQ table; Save, Share or Copy).
 
 The IEMs / Headphones switch at the top keeps each kind's picks and result. The first start downloads the squig.link
 index (about a minute); after that it is cached for 3 days. **Editor** has Save as preset, Export, Send to DAC and
 Import file; **Presets** can open a preset in the editor or send it straight to the DAC; **Device** (opens by itself
 when you plug a DAC in) lets you choose what to write: the editor EQ, the last IEM or headphone fit, or the clipboard.
+
+**Compare** puts up to 10 curves on one chart, like a squig.link graph: add IEMs or headphones by search, *Browse* or an imported file, plus target curves (dashed). Normalise by loudness, at a frequency or by phon, set any curve as the baseline to see differences, smooth, switch between average, left and right channels (a red "!" flags a left/right mismatch), and drag on the chart to read every curve at that frequency. Each curve has a sheet for colour, level offset, pin, hide and remove, and *Use as source / target* sends it to Match; Match sides have a *Compare* button too. *Share* gives a code (and a squig.link address when every curve is from one site), sets can be saved and opened, and the visible curves export as CSV. Your last comparison is restored when the app starts. **References** (their own section, up to 4) are dashed target curves behind your curves, with their own colours; they stay when you clear the list, and a **Tilt** panel at the bottom applies squig.link's tilt, bass, treble and ear-gain adjustments to them (and to compared target curves), shown in the legend.
+
 Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
 profiles and the one-click updater.
+
+**Colour themes** (Settings, on Android and the PC app): besides light, dark and true black, pick a preset (Colourful,
+Ocean, Forest, Sunset, Mono, High contrast) or build your own from a seed colour (optional secondary and tertiary
+colours, standard / medium / high contrast, light / dark / follow Settings, true black) and save, load, rename,
+duplicate and delete your themes. Surfaces, bars, buttons, chips and highlights are tinted from the seed; graph line
+colours stay as set in Graph colours. On Android 12 and newer, *Wallpaper colours* takes the colours from your wallpaper
+instead (choosing a colour theme turns it off). The PC app applies a theme after a restart. Presets live in one file,
+`squigmatch/data/themes.json`, read by both apps.
 
 ### Building the APK
 
@@ -255,7 +272,7 @@ IEM typically differ by 0.3–0.4 dB, so chasing results below that fits noise.
 | `devices.py` | Device PEQ limits, quantization, `~/.squigmatch/devices.json` |
 | `export.py` | APO / ParametricEQ, Wavelet GraphicEQ, device tables, profile names, Equalizer APO config.txt management |
 | `audio.py` | Real-time A/B with lock-free state swap and loudness-matched bypass |
-| `ui/` | Main window with IEMs, Headphones, EQ editor and Device EQ tabs (`workspace.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
+| `ui/` | Main window with IEMs, Headphones, Compare, EQ editor and Device EQ tabs (`workspace.py`, `compare_tab.py` + `compare_graph.py`, `eq_editor.py`, `device_tab.py`), preset and library windows, settings, loading screen, background task runner (newest result wins), crash-proof exception hooks |
 | `hwpeq/` | Device EQ: USB protocols (FiiO, WalkPlay, KT Micro), slots, fit-to-device, backups, the signed device list (`catalogue.py`) and the read-only support dump (`probe.py`). No Qt, shared with Android |
 | `manual_eq.py`, `presets.py`, `online_presets.py` | The EQ editor's model, the preset library, and AutoEQ / OPRA search |
 | `target_curves.py` | Standard and reviewer target curves |
@@ -279,7 +296,7 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   because the two public sources of paired measurements didn't work (as of 2026-11-07): Hangout.Audio returns HTTP 403
   for its measurement files, and listener's files aren't at the path their own config declares. If you find a reviewer
   who publishes both rigs, run:
-  `python -m squigmatch derive-rig-comp --db711 <url> --db5128 <url>`
+  `python -m squigmatch derive-rig-comp --db711 <url> --db5128 <url>`, or use *Load converter…* (see Rig conversion below). Target curves are never blocked by their rig.
 * **Headphone rigs.** squig.link doesn't label headphone rigs, only whether a database is a 5128. SquigMatch treats
   the rest as one "hp" group. When source and target come from different reviewers it shows a note, because GRAS,
   EARS and other rigs differ. For best results use the same reviewer for both, or stack several reviewers.
@@ -287,6 +304,43 @@ Caches, the error log, your library and your device list live in `~/.squigmatch`
   "hd 650"). You can edit the name in the push dialog.
 * **Missing files.** Some databases list files they don't serve. For example, `squig.link/lab/hana` returned none of
   5 sampled files. Those downloads fail with a clear message, and "Stack all" skips them.
+
+## Compare (Windows)
+
+The **Compare** tab sits between Headphones and EQ editor. Search on the left (IEMs or Headphones) and click a result
+to add its curve; **Add target…** adds a standard or reviewer target (drawn dashed) and **Add file…** a measurement of
+your own. Each row has a colour swatch (click to change it), an eye to hide the curve, a pin (pinned curves survive
+*Clear*), a ±20 dB offset, a variant dropdown when the reviewer measured several, and a red **!** when the left and
+right channels differ noticeably. The toolbar sets how curves are levelled (loudness 300–3000 Hz, at one frequency,
+or squig's phon match), a baseline curve (everything is then drawn as the difference from it), smoothing, and left,
+right or average (the left and right choices are available only when a curve has separate channel files). Hover the
+graph for every curve's value at that frequency.
+
+**References** are target curves kept apart from the curves you compare (JM-1 DF and Super 22 behind a Performer 5 + 2
+and a Dunu SA6, say). They have their own section on the left (**Add reference target…**, up to 4), are drawn dashed
+in muted colours, can be hidden, recoloured or removed on their own, are not removed by **Clear**, and are saved in sets
+and share codes (`sm2:`; older `sm1:` codes still open). The **Tilt** panel under the graph is squig.link's own
+"Preference Adjustments" (tilt in dB per octave, bass shelf, treble shelf, ear gain; formulas from the graph tool's
+`updateDF`): it moves references and any target curve you compare, and the legend says how ("JM-1 DF (tilt −0.8)").
+
+### Rig conversion (711 ↔ 5128)
+Two IEM measurements from different rigs are not matched or compared directly. If you want a rough match anyway,
+**Load converter…** (next to the rig message in Match and Compare, or in Settings) loads a JSON file
+`{"source": "...", "freqs": [...], "db": [...]}` (5128 minus 711, in dB), or builds one from a reviewer's two databases.
+You are told first that a conversion is an average difference between two rigs, can be several dB off for a particular
+IEM (especially above about 5 kHz and with deep insertion), and is for rough matching, not as a measurement; only
+**I understand, use it** switches it on. Converted curves carry a "converted 711→5128" badge, and **Remove converter** in
+Settings turns it off. **Target curves are different**: a target is a shape to aim at, not a second measurement, so its
+rig never blocks a fit or a comparison. It is converted when a converter is installed and both rigs are 711 / 5128;
+otherwise it is used as it is, with a one-line note ("JM-1 DF is a 5128 target; shown as-is on 711 measurements").
+Rig-conversion curves published as "targets" ("711 to 5128") are not offered as targets at all.
+
+**Share…** gives a SquigMatch code that holds the whole comparison, and a squig.link `?share=` link when every
+measurement is on one site; **Import…** takes either. **Export** saves the graph as PNG or the curves as CSV, and
+**Save set… / Open set…** keep named comparisons. The curves you were looking at come back when you restart.
+From any curve or selection you can **Use as source / target** (opens it in the IEMs or Headphones tab), **Match A to
+B** (first selected is the source, second the target, then it starts the fit) or **Stack** several measurements into
+one side's average.
 
 ## Device EQ
 

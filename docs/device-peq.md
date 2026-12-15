@@ -40,7 +40,7 @@ entries add devices or override built-in ones. **Adding a device on a supported 
   characters), optional `tokens` (upper-case words of the USB product name; an entry with tokens only matches a
   device whose name has one of them), `verified` (default false), `note` (300 characters).
 - `walkplay`: `scheme` (one of `walkplay.SCHEMES`). `fiio`: `report_id`, `bands`, `gain`, `types` (`TYPES_3` /
-  `TYPES_7`), `users` (`USERS_A` / `USERS_B` / `USERS_K` or `[[id, name], ...]`), `factory`, `off`, `save` (`v1` /
+  `TYPES_7`), `users` (`USERS_A` / `USERS_B` / `USERS_K` / `USERS_JA11` or `[[id, name], ...]`), `factory`, `off`, `save` (`v1` /
   `v2`), `pregain_step`, `slot_echo`. `ktmicro`: `bands`, `types` (`PK` / `SHELVES`), `gain`, `q`, `pregain_reg`,
   `pregain`, `compensate2x`, `regs`, `base`. The exact ranges are checked in each module's `from_catalogue`.
 - An exact vid+pid entry wins over the built-in tables; then entries matched by `tokens`. An entry is only looked at
@@ -194,7 +194,7 @@ in plain words.
 WalkPlay band writes include the RBJ biquad at Fs 96000, scaled by 2^30 (research doc §2). Use `dsp.biquad_coeffs`
 for the maths.
 
-## Desktop (PyQt): new "Device EQ" tab
+## Desktop (PyQt6): new "Device EQ" tab
 
 - **Device list:** a Refresh button, then name + family + "supported / not supported (why)". It notices when a
   device is plugged in or unplugged (poll every 2 s while the tab is visible).

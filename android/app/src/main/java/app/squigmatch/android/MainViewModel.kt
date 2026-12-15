@@ -2,6 +2,7 @@ package app.squigmatch.android
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.res.Configuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.chart.ChartData
@@ -10,6 +11,10 @@ import app.squigmatch.android.ui.KindStates
 import app.squigmatch.android.ui.LimitField
 import app.squigmatch.android.ui.Profile
 import app.squigmatch.android.ui.SettingsRepository
+import app.squigmatch.android.ui.theme.StyleAssets
+import app.squigmatch.android.ui.theme.StyleSpecs
+import app.squigmatch.android.ui.theme.ThemeController
+import app.squigmatch.android.ui.theme.fallbackThemeIdIfUnreadable
 import app.squigmatch.android.ui.profileSettings
 import app.squigmatch.android.ui.sameCurve
 import app.squigmatch.android.update.Release
@@ -79,6 +84,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The app's own settings (theme, defaults, profiles, updates), saved between launches. */
     val settings: StateFlow<AppSettings> = repo.settings
 
+    /** Colour themes: the built-in presets and the user's own saved ones. */
+    val themes = ThemeController(app)
+
+    /** The shared Glass values (styles.json), read once; null when missing or broken, which leaves Glass unavailable. */
+    val glassValues = StyleAssets.load(app)
+
     private val _catalogue = MutableStateFlow(CatalogueUi())
     /** The device list shown in Settings (loaded when Settings asks for it). */
     val catalogue: StateFlow<CatalogueUi> = _catalogue.asStateFlow()
@@ -96,6 +107,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val loadJobs = mutableMapOf<String, Job>()
 
     init {
+        val current = repo.settings.value
+        if (resolveFallback(current) != current) repo.update(::resolveFallback)
         viewModelScope.launch {
             val e = io { Engine.get(getApplication()) }
             if (e == null) {
@@ -231,6 +244,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadSaved(side: String, item: SavedItem) {
         load(side, Loaded.Saved(item.label, item.list)) { engine!!.loadSaved(kind, side, item.id) }
+    }
+
+    // ---- hand-offs with the Compare tab
+
+    /**
+     * What Compare can add for [side] as it is now: an index entry with its variant, or the target curve. Null when
+     * the side holds nothing Compare can find again (empty, a saved item or a local file): the caller says so.
+     */
+    fun compareRequest(side: String): app.squigmatch.android.compare.CompareAdd? {
+        val e = _state.value.engine ?: return null
+        if (side == TARGET) e.settings.targetCurve?.let { return app.squigmatch.android.compare.CompareAdd.Target(kind, it) }
+        val id = loadId(side) ?: return null       // negative = a saved item, which cmp_add takes too
+        return app.squigmatch.android.compare.CompareAdd.Entry(kind, id, e.side(side).variant)
+    }
+
+    /** "Use as source / target" on a Compare curve: puts it on [side] of the current kind's Match. */
+    fun useCompareCurve(curveId: String, side: String) {
+        load(side, null) { engine!!.cmpToMatch(curveId, kind, side) }
     }
 
     private fun currentEvery(side: String) = _state.value.engine?.side(side)?.every ?: false
@@ -384,8 +415,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ app settings (saved on this device)
-    fun setTheme(theme: String) = repo.update { s -> s.copy(theme = theme) }
+    private fun isSystemDarkNow(): Boolean {
+        val uiMode = getApplication<Application>().resources.configuration.uiMode
+        return (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun resolveFallback(s: AppSettings): AppSettings {
+        val isGlass = s.style == StyleSpecs.GLASS && glassValues != null
+        val nextId = fallbackThemeIdIfUnreadable(
+            themeId = s.themeId,
+            themes = themes.state.value,
+            isGlass = isGlass,
+            appTheme = s.theme,
+            systemDark = isSystemDarkNow(),
+            glass = if (isGlass) glassValues else null,
+        )
+        return if (nextId == s.themeId) s else s.copy(themeId = nextId)
+    }
+
+    fun setTheme(theme: String) = repo.update { s -> resolveFallback(s.copy(theme = theme)) }
+    fun setStyle(name: String) = repo.update { s -> resolveFallback(s.withStyle(name)) }
     fun setDynamicColour(on: Boolean) = repo.update { s -> s.copy(dynamicColour = on) }
+
+    /** Chooses a colour theme. Picking any colour theme (including Slate) turns wallpaper colours off. */
+    fun setThemeId(id: String) = repo.update { s -> s.copy(themeId = id, dynamicColour = false) }
     fun setUpdateChannel(channel: String) = repo.update { s -> s.copy(updateChannel = channel) }
     fun setCheckUpdatesOnStart(on: Boolean) = repo.update { s -> s.copy(checkUpdatesOnStart = on) }
 
@@ -566,6 +619,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (s != null && k == kind) apply(s, message)
         }
     }
+
+    /** Re-read the Match state (after the rig converter was installed or removed). */
+    fun refreshState() { viewModelScope.launch { refresh() } }
 
     private suspend fun refresh() {
         val s = io { engine!!.state(kind) } ?: return

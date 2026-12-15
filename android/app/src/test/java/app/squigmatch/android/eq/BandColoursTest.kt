@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
+import kotlin.random.Random
 
 /** The colour maths is a port of squigmatch/band_colours.py; the expected colours below come from that module. */
 class BandColoursTest {
@@ -12,8 +14,8 @@ class BandColoursTest {
     fun spectrumGivesTheSameTwelveColoursAsThePc() {
         assertEquals(
             listOf(
-                "#D03F45", "#C76303", "#BA7E00", "#9C9A00", "#62B62C", "#0AC392",
-                "#00C6D9", "#71C1FF", "#A7C0FF", "#C8C3FF", "#E9C4FF", "#FFCEE4",
+                "#D03F45", "#D16D19", "#D5931A", "#C1C028", "#7ED34F", "#38D7A5",
+                "#1ED1E5", "#77C3FF", "#A7C0FF", "#C8C3FF", "#E9C4FF", "#FFCEE4",
             ),
             gradientColours(BUILTIN_SCHEMES.getValue("Spectrum"), 12, light = false),
         )
@@ -134,8 +136,71 @@ class BandColoursTest {
     @Test
     fun bandColoursComeInBandOrderAsOpaqueArgb() {
         val colours = BandColourState().bandColours(listOf(8000.0, 100.0), light = false)
-        val ramp = gradientColours(BUILTIN_SCHEMES.getValue("Spectrum"), 2).map(::argbOf)
+        val ramp = gradientColours(BUILTIN_SCHEMES.getValue(DEFAULT_SCHEME), 2).map(::argbOf)
         assertEquals(listOf(ramp[1], ramp[0]), colours)
         assertTrue(colours.all { it ushr 24 == 0xFFL })
+    }
+
+    @Test
+    fun sunriseIsTheDefaultAndMatchesThePc() {
+        assertEquals("Sunrise", DEFAULT_SCHEME)
+        assertEquals("Sunrise", BandColourState().scheme)
+        assertEquals(
+            listOf("#715CF3", "#C44DEC", "#FA5ABE", "#FF8F97", "#FFB68F", "#FFD983"),
+            gradientColours(BUILTIN_SCHEMES.getValue("Sunrise"), 6, light = false),
+        )
+    }
+
+    @Test
+    fun noBuiltInStopOrRenderedColourIsBrown() {
+        assertTrue(isBrownish("#8B5A2B"))
+        assertTrue(isBrownish("#808000"))
+        assertFalse(isBrownish("#FF7A45"))
+        assertFalse(isBrownish("#FFC93C"))
+        for ((name, stops) in BUILTIN_SCHEMES) {
+            for (c in stops) assertFalse(isBrownish(c), "$name stop $c")
+            for (light in listOf(false, true)) for (n in listOf(5, 12)) {
+                for (c in gradientColours(stops, n, light)) assertFalse(isBrownish(c), "$name light=$light n=$n $c")
+            }
+        }
+    }
+
+    @Test
+    fun builtInSchemesMatchThePythonSource() {
+        val candidates = listOf("../../squigmatch/band_colours.py", "../squigmatch/band_colours.py", "squigmatch/band_colours.py")
+        val file = candidates.map(::File).firstOrNull { it.exists() } ?: return // not run outside the repo
+        val text = file.readText()
+        val block = text.substring(text.indexOf("BUILTIN_SCHEMES: dict"), text.indexOf("# OKLab lightness"))
+        val py = Regex("""\"([^\"]+)\": \(([^)]*)\)""").findAll(block).associate { m ->
+            m.groupValues[1] to Regex("#[0-9A-Fa-f]{6}").findAll(m.groupValues[2]).map { it.value }.toList()
+        }
+        assertEquals(py.keys.toList(), BUILTIN_SCHEMES.keys.toList())
+        assertEquals(py, BUILTIN_SCHEMES.toMap())
+        assertTrue(text.contains("DEFAULT_SCHEME = \"$DEFAULT_SCHEME\""))
+    }
+
+    @Test
+    fun randomStopsKeepTheirConstraints() {
+        for (seed in 0 until 300) {
+            val stops = randomStops(Random(seed))
+            assertTrue(stops.size in 2..4, "$stops")
+            assertEquals(stops, randomStops(Random(seed)), "seeded: repeatable")
+            for (c in stops) {
+                assertFalse(isBrownish(c), "seed $seed $c")
+                val (h, s, l) = hslOf(c)
+                assertTrue(s in 0.58..0.92 && l in 0.48..0.72, "seed $seed $c s=$s l=$l h=$h")
+            }
+            assertEquals(stops.size, cleanStops(stops, MIN_STOPS).size)
+        }
+    }
+
+    private fun hslOf(hex: String): Triple<Double, Double, Double> {
+        val v = hex.trimStart('#').chunked(2).map { it.toInt(16) / 255.0 }
+        val hi = v.max()
+        val lo = v.min()
+        val l = (hi + lo) / 2
+        val d = hi - lo
+        val s = if (d == 0.0) 0.0 else d / (1 - kotlin.math.abs(2 * l - 1))
+        return Triple(0.0, s, l)
     }
 }

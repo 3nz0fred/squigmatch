@@ -15,7 +15,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
-    QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QBrush, QColor, QFont, QGuiApplication, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QShortcut,
 )
 from PyQt6.QtWidgets import (
@@ -28,11 +28,16 @@ from PyQt6.QtWidgets import (
 from .. import __version__, dsp, export, presets, squig
 from .. import band_colours as bcol
 from ..dsp import FREQ_GRID
-from ..manual_eq import FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, strongest_filters
-from . import style, ui_settings
+from ..manual_eq import (
+    COLLIDE_OCTAVES, FC_RANGE, GAIN_RANGE, MAX_BANDS, PREAMP_RANGE, Q_RANGE, ManualEq, next_set_point, q_for_octaves,
+    strongest_filters,
+)
+from . import glass_paint, glass_spec, plot_style, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
-from .widgets import Card, GrabSlider, RaisedFrame, Segmented, Switch, button, is_light, label, repolish
+from .widgets import (
+    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, repolish,
+)
 from .workspace import push_profile, shield_icon
 
 # the original band palette of docs/manual-eq.md (the "Spectrum" scheme's stops). The editor colours bands by
@@ -42,19 +47,22 @@ BADGE_INK = bcol.INK_DARK  # dark digits; ink_for() picks white on the darker ba
 SHAPES = (("PK", "Peak"), ("LSC", "Low shelf"), ("HSC", "High shelf"))
 SHAPE_NAME = dict(SHAPES)
 GRID = np.geomspace(FC_RANGE[0], FC_RANGE[1], 256)   # the curve grid used while editing (fast during drags)
+BALL_SIZE = 22       # a ball's diameter, px (Android: NODE_RADIUS 11 dp); the ball list below keeps the literal 22 (GlassControlsTest)
+HALO_SCALE = 1.7     # the selected ball's halo: the band colour at HALO_ALPHA, 1.7 x the ball (Android EqGraph.kt)
+HALO_ALPHA = 0.28
+BYPASS_RING_ALPHA = 0.7    # a bypassed ball: the graph's fill with a 2 px ring in the band colour at 0.7, the number at 0.8
+BYPASS_TEXT_ALPHA = 0.8
 HIT_PX = 12          # a node is grabbed within this many pixels
 SELECT_WHEEL_PX = 40  # the wheel changes Q of the selected band within this distance
 Q_PER_NOTCH = 1.05
 MAX_BANDS_TEXT = f"A manual EQ holds at most {MAX_BANDS} bands."
-ADD_TEXT = ("Add a band: brings back the band you removed last (after Clear all: the cleared bands, lowest "
-            "first), or else a new one at 0 dB in the widest empty stretch of the frequency axis. Bands are kept "
-            "in frequency order.")
+ADD_TEXT = ("Add a flat band (0 dB, one octave wide) at the lowest of the 12 set points that has no band near it: "
+            "20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12, 16 kHz. Bands are kept in frequency order.")
+REMOVE_TEXT = "Remove the highest-numbered band (one undo step)"
 RESET_TEXT = ("Reset every band but keep how many there are: flat peaks (0 dB) spread evenly from 20 Hz to 20 kHz, "
               "low to high, with a matching Q; preamp 0 dB (asks first, one undo step)")
 CARD_MIN_W, CARD_MAX_W = 176, 252      # a Knobs card (shadow margins included)
 FADER_MIN_W, FADER_MAX_W = 72, 180
-COLLIDE_OCTAVES = 1.0 / 6.0            # a brought-back band is skipped when it would sit this close to another
-REMEMBER_REMOVED = max(24, 2 * MAX_BANDS)   # removed bands "Add band" can bring back
 
 
 def band_colour(i: int) -> str:
@@ -74,6 +82,24 @@ def _qcolour(hex_colour: str, alpha: float = 1.0) -> QColor:
     return c
 
 
+def _oklab_mix(a: str, b: str, t: float) -> QColor:
+    """The colour t of the way from hex a to hex b, mixed in Oklab: what Compose's `lerp(Color, Color, t)` (Android's
+    `mix` in EqBandViews.kt) does. An sRGB mix comes out lighter in the dark stops."""
+    la, lb = bcol.rgb_to_oklab(bcol.hex_to_rgb(a)), bcol.rgb_to_oklab(bcol.hex_to_rgb(b))
+    return QColor(bcol.rgb_to_hex(bcol.oklab_to_rgb(tuple(x + (y - x) * t for x, y in zip(la, lb)))))
+
+
+def _component_stops(gradient, stops, steps: int = 24) -> None:
+    """Colour stops that interpolate each of R, G, B and A on its own between `stops` [(position, QColor)], as Skia and
+    Compose do. Qt interpolates premultiplied, which differs wherever a stop fades to a transparent colour of another
+    hue (a rim from white at 0 to black, say); the in-between stops give Android's result."""
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        for k in range(steps + 1):
+            f = k / steps
+            gradient.setColorAt(p0 + (p1 - p0) * f, QColor(*(int(round(a + (b - a) * f))
+                                                           for a, b in zip(c0.getRgb(), c1.getRgb()))))
+
+
 def _pen(colour, width):
     pen = pg.mkPen(colour, width=width)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -89,6 +115,32 @@ def _node_brush(colour: str):
 @lru_cache(maxsize=256)
 def _node_pen(colour: str, width: float):
     return pg.mkPen(colour, width=width)
+
+
+def _glass_ball_text() -> str:
+    """The band number on a glass ball: white on the dark family, the theme text on the light one."""
+    return style.TEXT if style.THEME == "light" else "#FFFFFF"
+
+
+@lru_cache(maxsize=256)
+def _glass_ball_brush(colour: str, fill_alpha: float):
+    return pg.mkBrush(_qcolour(colour, fill_alpha))
+
+
+@lru_cache(maxsize=64)
+def _glass_ball_pen(light: bool, width: float, disabled_band_colour: str | None = None):
+    ball = glass_spec.glass_values()["ball"]
+    rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
+    c = _qcolour(disabled_band_colour, rim_alpha) if disabled_band_colour else glass_edge(rim_alpha)
+    return pg.mkPen(c, width=width)
+
+
+@lru_cache(maxsize=1)
+def _highlight_symbol() -> QPainterPath:
+    """A small dot at the upper left of a ball (a scatter symbol is drawn in a -0.5..0.5 square)."""
+    path = QPainterPath()
+    path.addEllipse(QPointF(-0.17, -0.2), 0.12, 0.12)
+    return path
 
 
 def _db_tick(v: float) -> str:
@@ -175,13 +227,14 @@ class EqGraph(QWidget):
     band_added = pyqtSignal(float, float)          # fc, gain at the double-click
     band_menu = pyqtSignal(int, object)            # index, global QPoint
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, curve_colour: str | None = None):
+        """`curve_colour` is the total curve's colour (the EQ colour unless a screen draws its shown slot differently)."""
         super().__init__(parent)
         pg.setConfigOptions(antialias=True)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         self.view = pg.GraphicsLayoutWidget()
-        self.view.setBackground(style.CARD)
+        glass_paint.set_plot_background(self.view)
         self.view.setMinimumHeight(270)
         self.plot = self.view.addPlot(viewBox=_EqViewBox(self))
         self.plot.setLogMode(x=True, y=False)
@@ -191,23 +244,20 @@ class EqGraph(QWidget):
         self.plot.showGrid(x=True, y=True, alpha=0.09)
         self.plot.disableAutoRange()
         self.plot.setXRange(X_MIN, X_MAX, padding=0.0)
-        font = QFont(style.FONT)
-        font.setPixelSize(11)
+        font = style.font("caption")
+        plot_style.style_axes(self.plot)
         for name in ("left", "bottom"):
             ax = self.plot.getAxis(name)
-            ax.setPen(pg.mkPen(style.hexa(style.INK, 0.07)))
-            ax.setTextPen(pg.mkPen(style.TEXT_3))
             ax.setTickFont(font)
             ax.setStyle(tickLength=0, tickTextOffset=8)
         self.plot.getAxis("left").setWidth(44)
         self.plot.getAxis("bottom").setTicks([[(math.log10(f), s) for f, s in MAJOR_HZ],
                                               [(math.log10(f), "") for f in MINOR_HZ]])
-        self.plot.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen(style.hexa(style.INK, 0.25), width=1)),
-                          ignoreBounds=True)
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=plot_style.zero_pen())
+        self.plot.addItem(self._zero_line, ignoreBounds=True)
 
         self._regions = []
-        region_font = QFont(style.FONT)
-        region_font.setPixelSize(10)
+        region_font = style.font("caption")
         for name, f1, _f2 in RANGES:
             t = pg.TextItem(name, color=style.TEXT_3, anchor=(0.0, 0.0))
             t.textItem.setFont(region_font)
@@ -215,7 +265,7 @@ class EqGraph(QWidget):
             self._regions.append((t, math.log10(f1)))
 
         self.pair_items = {}
-        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.EQ)):
+        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST)):
             item = pg.PlotDataItem(FREQ_GRID, np.zeros_like(FREQ_GRID), pen=_pen(colour, 2))
             item.setZValue(1)
             item.setVisible(False)
@@ -227,7 +277,8 @@ class EqGraph(QWidget):
         self.sel_curve.setFillLevel(0)
         self.sel_curve.setVisible(False)
         self.plot.addItem(self.sel_curve)
-        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(style.GREEN, 3.5))
+        self._curve_colour = curve_colour          # a colour, or a function giving it (it follows a look change)
+        self.curve = pg.PlotDataItem(GRID, zeros, pen=_pen(self._total_colour(), 3.5))
         self.curve.setZValue(3)
         self.plot.addItem(self.curve)
         self.halo = pg.ScatterPlotItem(pxMode=True)
@@ -236,17 +287,42 @@ class EqGraph(QWidget):
         self.nodes = pg.ScatterPlotItem(pxMode=True)
         self.nodes.setZValue(5)
         self.plot.addItem(self.nodes)
+        self.shine = pg.ScatterPlotItem(pxMode=True, symbol=_highlight_symbol(), pen=pg.mkPen(None))   # Glass only
+        self.shine.setZValue(5.5)
+        self.plot.addItem(self.shine)
         self._labels: list[pg.TextItem] = []
         self._nodes: list[tuple[int, float, float]] = []   # (index, log10 fc, gain) as last drawn
         self._selected = -1
         self._sel_colour = None
-        self._label_font = QFont(style.FONT)
-        self._label_font.setPixelSize(10)
+        self._label_font = style.font("caption")
         self._label_font.setBold(True)
         self._label_state: list = []
+        self._last_redraw = None
+        self._shine_on = False
         self._lim = 12
         self.set_limit(12)
         v.addWidget(self.view)
+        style.on_look(self, self.restyle)
+
+    def _total_colour(self) -> str:
+        c = self._curve_colour() if callable(self._curve_colour) else self._curve_colour
+        return c or style.EQ
+
+    def restyle(self) -> None:
+        """The look changed: the axes, grid, region names, curves and band balls take the new theme's colours."""
+        plot_style.style_axes(self.plot)
+        self._zero_line.setPen(plot_style.zero_pen())
+        for t, _lx in self._regions:
+            t.setColor(style.TEXT_3)
+        for key, colour in (("target", style.TARGET), ("source", style.SOURCE), ("post", style.POST)):
+            self.pair_items[key].setPen(_pen(colour, 2))
+        self.sel_curve.setPen(_pen(style.TEXT, 2))
+        self.curve.setPen(_pen(self._total_colour(), 3.5))
+        _glass_ball_pen.cache_clear()          # keyed on light/dark only; the rim colour is the theme's INK
+        self._sel_colour = None
+        self._label_state = [None] * len(self._labels)
+        if self._last_redraw is not None:
+            self.redraw(*self._last_redraw)
 
     # ------------------------------------------------------------------ drawing
     def set_limit(self, lim: float) -> None:
@@ -259,6 +335,7 @@ class EqGraph(QWidget):
             t.setPos(lx + 0.012, lim - 0.5)
 
     def redraw(self, model, selected: int, pair: dict | None, colours=None) -> None:
+        self._last_redraw = (model, selected, pair, colours)
         bands = model.bands
         if colours is None or len(colours) != len(bands):
             colours = [band_colour(i) for i in range(len(bands))]
@@ -279,13 +356,16 @@ class EqGraph(QWidget):
                 self.sel_curve.setPen(_pen(c, 2))
                 self.sel_curve.setFillBrush(_node_brush(style.hexa(c, 0.25)))
             self.sel_curve.setVisible(True)
-            self.halo.setData(x=[math.log10(b.fc)], y=[b.gain], size=[34],
-                              brush=[_node_brush(style.hexa(c, 0.22))], pen=[_node_pen(c, 2)])
+            self.halo.setData(x=[math.log10(b.fc)], y=[b.gain], size=[BALL_SIZE * HALO_SCALE],
+                              brush=[pg.mkBrush(_qcolour(c, HALO_ALPHA))], pen=[pg.mkPen(None)])
         else:
             self.sel_curve.setVisible(False)
             self.halo.setData(x=[], y=[])
 
         xs, ys, sizes, brushes, pens = [], [], [], [], []
+        glass = glass_spec.glass_values() if style.is_glass() else None
+        light = style.THEME == "light"
+        shines: list[int] = []
         self._nodes = []
         for i, b in enumerate(bands):
             c = colours[i]
@@ -294,8 +374,28 @@ class EqGraph(QWidget):
             xs.append(lx)
             ys.append(b.gain)
             sizes.append(22)
-            brushes.append(_node_brush(style.BG if not b.enabled else c))
-            pens.append(_node_pen(c, 2.5 if i == self._selected else 1.8))
+            if glass:
+                ball = glass["ball"]
+                rim = float(ball["rim_px"])
+                brushes.append(_glass_ball_brush(c, ball["fill_alpha"] if b.enabled else ball["disabled_fill_alpha"]))
+                pens.append(_glass_ball_pen(light, rim * (1.5 if i == self._selected else 1.0),
+                                            None if b.enabled else c))
+                if b.enabled:
+                    shines.append(i)
+                continue
+            if b.enabled:          # Android: filled when on (no outline), hollow when bypassed (a band-colour ring)
+                brushes.append(_node_brush(c))
+                pens.append(pg.mkPen(None))
+            else:
+                brushes.append(_node_brush(style.CARD))
+                pens.append(_node_pen(style.hexa(c, BYPASS_RING_ALPHA), 2))
+        if glass:
+            self._shine_on = True
+            self.shine.setData(x=[xs[i] for i in shines], y=[ys[i] for i in shines], size=[sizes[i] for i in shines],
+                               brush=[pg.mkBrush(_qcolour("#FFFFFF", glass["ball"]["highlight_alpha"]))] * len(shines))
+        elif self._shine_on:                         # back from Glass: the highlights go
+            self._shine_on = False
+            self.shine.setData(x=[], y=[])
         self.nodes.setData(x=xs, y=ys, size=sizes, brush=brushes, pen=pens)
         self._sync_labels(bands, colours)
 
@@ -326,7 +426,10 @@ class EqGraph(QWidget):
             self._label_state[i] = state
             if old is None or old[:3] != state[:3]:      # the text and colour only change with number / bypass / colour
                 t.setText(str(i + 1))
-                t.setColor(c if not b.enabled else ink_for(c))
+                if style.is_glass():
+                    t.setColor(c if not b.enabled else _glass_ball_text())
+                else:
+                    t.setColor(_qcolour(c, BYPASS_TEXT_ALPHA) if not b.enabled else ink_for(c))
             t.setPos(math.log10(b.fc), b.gain)
 
     # ------------------------------------------------------------------ hit tests
@@ -353,12 +456,13 @@ class EqGraph(QWidget):
 # ---------------------------------------------------------------------------------------------- knobs
 class Knob(QWidget):
     """A raised rotary control: drag up or down, wheel, double-click = default. The value arc (band colour, with a
-    glow) runs from the default. The shadow, body, bevel and highlight are painted once per size and theme into a
+    glow) runs from the start of the sweep, or from the centre for the gain knob (bipolar). The shadow, body, bevel and highlight are painted once per size and theme into a
     cached pixmap; a repaint while turning only draws the arc and the pointer."""
 
-    def __init__(self, lo, hi, default, colour, size, log=False, parent=None):
+    def __init__(self, lo, hi, default, colour, size, log=False, parent=None, bipolar=False):
         super().__init__(parent)
         self.lo, self.hi, self.default, self.colour, self.log = lo, hi, default, colour, log
+        self.bipolar = bipolar         # the gain knob: its arc runs from the centre; the others from the start (as Android)
         self._v = default
         self._dragging = False
         self._hover = False
@@ -412,117 +516,164 @@ class Knob(QWidget):
         return s, w, r_arc, r_body
 
     def _build_static(self, dpr: float) -> QPixmap:
+        """The static layer, step for step as Android's drawKnobBody (EqBandViews.kt): the plate's shadow and well, the
+        well's lit lower lip, the track groove, the body's shadow, the body, its rim, the dished face and ring, the gloss.
+        Gradients that fade to a transparent colour of another hue interpolate component-wise, as Compose and Skia do
+        (Qt interpolates premultiplied), so those are built by _component_stops."""
         s, w, r_arc, rb = self._geometry()
         c = s / 2
         light = is_light()
+        ink = style.TEXT                                  # Android: MaterialTheme.colorScheme.onSurface
+        base = style.FILL_HOVER                           # Android: surfaceContainerHighest
+        white, black = "#FFFFFF", "#000000"
         pm = QPixmap(max(1, int(s * dpr)), max(1, int(s * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        dy = s * 0.03
         # the plate under the whole control: a soft shadow, then a recessed well the track runs in
         r_well = r_arc + w / 2 + 1.5
         for k in range(6, 0, -1):
-            p.setBrush(_qcolour("#000000", 0.035 if light else 0.09))
-            p.drawEllipse(QPointF(c, c + dy), r_well + k * s * 0.008, r_well + k * s * 0.008)
+            p.setBrush(_qcolour(black, 0.035 if light else 0.09))
+            p.drawEllipse(QPointF(c, c + s * 0.03), r_well + k * s * 0.008, r_well + k * s * 0.008)
         well = QLinearGradient(0, c - r_well, 0, c + r_well)
-        if light:
-            well.setColorAt(0.0, _qcolour("#000000", 0.10))
-            well.setColorAt(1.0, _qcolour("#000000", 0.02))
-        else:
-            well.setColorAt(0.0, _qcolour("#000000", 0.55))
-            well.setColorAt(1.0, _qcolour("#000000", 0.18))
+        well.setColorAt(0.0, _qcolour(black, 0.10 if light else 0.55))
+        well.setColorAt(1.0, _qcolour(black, 0.02 if light else 0.18))
         p.setBrush(well)
         p.drawEllipse(QPointF(c, c), r_well, r_well)
         lip = QLinearGradient(0, c - r_well, 0, c + r_well)       # the lower edge of the well catches light
-        lip.setColorAt(0.0, _qcolour(style.INK, 0.0))
-        lip.setColorAt(1.0, _qcolour("#FFFFFF" if light else style.INK, 0.9 if light else 0.14))
+        _component_stops(lip, [(0.0, QColor(0, 0, 0, 0)),
+                               (1.0, _qcolour(white if light else ink, 0.9 if light else 0.14))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(lip, 1.0))
+        p.setPen(QPen(QBrush(lip), 1.0))
         p.drawEllipse(QPointF(c, c), r_well, r_well)
         # the groove of the track
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
-        groove = QPen(_qcolour("#000000", 0.11 if light else 0.5), w)
+        groove = QPen(_qcolour(black, 0.11 if light else 0.5), w)
         groove.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(groove)
         p.drawArc(rect, 225 * 16, -270 * 16)
-        # the body: radial gradient lit from the top left
+        # the body: its own shadow, then a radial gradient lit from the top left
         p.setPen(Qt.PenStyle.NoPen)
         for k in range(7, 0, -1):
-            p.setBrush(_qcolour("#000000", 0.05 if light else 0.15))
+            p.setBrush(_qcolour(black, 0.05 if light else 0.15))
             p.drawEllipse(QPointF(c, c + s * 0.028), rb + k * s * 0.0075, rb + k * s * 0.0075)
-        base = QColor(style.FILL_HOVER)
         body = QRadialGradient(QPointF(c - rb * 0.38, c - rb * 0.5), rb * 1.75)
-        if light:
-            body.setColorAt(0.0, QColor("#FFFFFF"))
-            body.setColorAt(0.5, QColor("#F1F1F5"))
-            body.setColorAt(1.0, QColor("#C9C9D0"))
+        if light:       # mirrors Android knob body (EqBandViews.kt): its own light greys, not a role
+            stops = (QColor("#FFFFFF"), QColor("#F1F1F5"), QColor("#C9C9D0"))
         else:
-            body.setColorAt(0.0, base.lighter(215))
-            body.setColorAt(0.45, base.lighter(112))
-            body.setColorAt(1.0, base.darker(300))
+            stops = (_oklab_mix(base, white, 0.30), _oklab_mix(base, white, 0.08), _oklab_mix(base, black, 0.7))
+        for at, colour in zip((0.0, 0.45, 1.0), stops):
+            body.setColorAt(at, colour)
         p.setBrush(body)
         p.drawEllipse(QPointF(c, c), rb, rb)
         bevel = QLinearGradient(c - rb, c - rb, c + rb, c + rb)   # the rim: bright top left, dark bottom right
-        bevel.setColorAt(0.0, _qcolour("#FFFFFF", 1.0 if light else 0.5))
-        bevel.setColorAt(0.5, _qcolour("#FFFFFF", 0.0))
-        bevel.setColorAt(1.0, _qcolour("#000000", 0.28 if light else 0.6))
+        _component_stops(bevel, [(0.0, _qcolour(white, 1.0 if light else 0.5)), (0.5, _qcolour(white, 0.0)),
+                                 (1.0, _qcolour(black, 0.28 if light else 0.6))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(bevel, max(1.2, s * 0.018)))
+        p.setPen(QPen(QBrush(bevel), max(1.2, s * 0.018)))
         p.drawEllipse(QPointF(c, c), rb - 0.6, rb - 0.6)
         rf = rb * 0.8                                              # a slightly dished face inside the rim
         face = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
-        face.setColorAt(0.0, _qcolour("#000000", 0.06 if light else 0.14))
-        face.setColorAt(1.0, _qcolour("#FFFFFF", 0.7 if light else 0.08))
+        _component_stops(face, [(0.0, _qcolour(black, 0.06 if light else 0.14)),
+                                (1.0, _qcolour(white, 0.7 if light else 0.08))])
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(face)
         p.drawEllipse(QPointF(c, c), rf, rf)
         ring = QLinearGradient(c - rf, c - rf, c + rf, c + rf)
-        ring.setColorAt(0.0, _qcolour("#000000", 0.18 if light else 0.5))
-        ring.setColorAt(1.0, _qcolour("#FFFFFF", 0.9 if light else 0.16))
+        _component_stops(ring, [(0.0, _qcolour(black, 0.18 if light else 0.5)),
+                                (1.0, _qcolour(white, 0.9 if light else 0.16))])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(ring, 1.0))
+        p.setPen(QPen(QBrush(ring), 1.0))
         p.drawEllipse(QPointF(c, c), rf, rf)
-        # the glossy highlight on the upper left of the body
-        clip = QPainterPath()
-        clip.addEllipse(QPointF(c, c), rb * 0.97, rb * 0.97)
-        p.setClipPath(clip)
-        gloss = QRectF(c - rb * 0.72, c - rb * 0.95, rb * 1.25, rb * 0.82)
-        spec = QLinearGradient(0, gloss.top(), 0, gloss.bottom())
-        spec.setColorAt(0.0, _qcolour("#FFFFFF", 0.85 if light else 0.5))
-        spec.setColorAt(1.0, _qcolour("#FFFFFF", 0.0))
+        # the gloss: a soft light patch at the top left
+        gc = QPointF(c - rb * 0.34, c - rb * 0.46)
+        spec = QRadialGradient(gc, rb * 0.62)
+        spec.setColorAt(0.0, _qcolour(white, 0.85 if light else 0.30))
+        spec.setColorAt(1.0, _qcolour(white, 0.0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(spec)
-        p.drawEllipse(gloss)
+        p.drawEllipse(gc, rb * 0.62, rb * 0.62)
         p.end()
         return pm
 
     def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """A glass ring knob: a faint track ring, the value arc in the band colour from the default, a clear glass
+        cap with a rim and a soft highlight, and one dot as the pointer. Nothing is cached: it is a few strokes."""
+        v = glass_spec.glass_values()["knob"]
+        s = float(self.width())
+        c = s / 2
+        k = s / float(v["design_px"])                   # the approved design is drawn on a 120 px square
+        w = max(float(v["arc_min_px"]), float(v["arc_width_px"]) * k)
+        r_arc = float(v["arc_radius"]) * k
+        rc = float(v["cap_radius"]) * k
+        start, sweep = float(v["arc_start_deg"]), float(v["arc_sweep_deg"])
+        light = style.THEME == "light"
+        rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
+        track = QPen(glass_edge(float(v["track_alpha"]) * (float(v["track_light_factor"]) if light else 1.0)), w)
+        track.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(track)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(rect, int(start * 16), int(-sweep * 16))
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), (0.5 if self.bipolar else 0.0)
+        span = int(round(-sweep * (t - td) * 16))
+        if span:
+            arc = QPen(QColor(self.colour), w)
+            arc.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(arc)
+            p.drawArc(rect, int((start - sweep * td) * 16), span)
+        cap = QLinearGradient(0, c - rc, 0, c + rc)
+        cap.setColorAt(0.0, _qcolour("#FFFFFF", float(v["cap_top_alpha"])))
+        cap.setColorAt(1.0, _qcolour("#FFFFFF", float(v["cap_bottom_alpha"])))
+        p.setBrush(cap)
+        p.setPen(QPen(glass_edge(float(v["cap_rim_alpha_light" if light else "cap_rim_alpha_dark"])),
+                      max(1.0, float(v["cap_rim_px"]) * k)))
+        p.drawEllipse(QPointF(c, c), rc, rc)
+        if self._hover or self._dragging:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_qcolour("#FFFFFF", float(v["drag_alpha" if self._dragging else "hover_alpha"])))
+            p.drawEllipse(QPointF(c, c), rc, rc)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_qcolour("#FFFFFF", float(v["highlight_alpha"])))
+        p.drawEllipse(QPointF(c, c + float(v["highlight_dy"]) * k), float(v["highlight_rx"]) * k,
+                      float(v["highlight_ry"]) * k)
+        ang = math.radians(start - sweep * t)
+        rp = float(v["pointer_radius"]) * k
+        tip = QPointF(c + rp * math.cos(ang), c - rp * math.sin(ang))
+        p.setBrush(QColor(style.TEXT) if light else QColor("#FFFFFF"))
+        dot = max(float(v["pointer_dot_min_px"]), float(v["pointer_dot_px"]) * k)
+        p.drawEllipse(tip, dot, dot)
+
+    def _paint_current(self, p):
+        """The dynamic layer, as Android's drawKnobValue: the value arc in the band colour with two glow strokes under
+        it (alpha 0.10 and 0.22, or 0.20 and 0.40 while turning), then the pointer with its shadow, the lit dot at the
+        tip and a small cap. The arc is the band colour, never the accent."""
         dpr = self.devicePixelRatioF()
-        key = (self.width(), style.THEME, dpr)
+        key = (self.width(), style.THEME_ID, style.LOOK_SERIAL, dpr)
         if key != self._static_key:
             self._static = self._build_static(dpr)
             self._static_key = key
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.drawPixmap(0, 0, self._static)
         s, w, r_arc, rb = self._geometry()
         c = s / 2
-        light = is_light()
-        if self._hover or self._dragging:                          # brightens on hover
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#FFFFFF", 0.3 if light else (0.10 if self._dragging else 0.06)))
-            p.drawEllipse(QPointF(c, c), rb, rb)
-        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), self._to_t(self.default)
+        ink = style.TEXT
+        t, td = _clamp(self._to_t(self._v), 0.0, 1.0), (0.5 if self.bipolar else 0.0)
         span = int(round(-270 * (t - td) * 16))
         colour = QColor(self.colour)
         rect = QRectF(c - r_arc, c - r_arc, 2 * r_arc, 2 * r_arc)
         if span:
-            glow = (0.40 if self._dragging else 0.26 if self._hover else 0.17) * (0.7 if light else 1.0)
-            for extra, a in ((w * 1.3, glow * 0.5), (w * 0.6, glow)):
-                pen = QPen(_qcolour(self.colour, a), w + extra)
+            for width, a_idle, a_drag in ((w * 2.6, 0.10, 0.20), (w * 1.6, 0.22, 0.40)):
+                pen = QPen(_qcolour(self.colour, a_drag if self._dragging else a_idle), width)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 p.setPen(pen)
                 p.drawArc(rect, int((225 - 270 * td) * 16), span)
@@ -531,21 +682,26 @@ class Knob(QWidget):
             p.setPen(arc)
             p.drawArc(rect, int((225 - 270 * td) * 16), span)
         ang = math.radians(225 - 270 * t)
-        ca, sa = math.cos(ang), math.sin(ang)
-        pen = QPen(_qcolour(style.TEXT, 0.92), max(1.8, s / 30))
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawLine(QPointF(c + 0.28 * rb * ca, c - 0.28 * rb * sa), QPointF(c + 0.62 * rb * ca, c - 0.62 * rb * sa))
-        tip = QPointF(c + 0.76 * rb * ca, c - 0.76 * rb * sa)       # the lit dot at the tip
-        dot = max(1.7, s / 32)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_qcolour(self.colour, 0.30 if not self._dragging else 0.5))
-        p.drawEllipse(tip, dot * 2.3, dot * 2.3)
+        ca, sa = math.cos(ang), -math.sin(ang)                  # Android's y axis points down
+        inner = QPointF(c + rb * 0.18 * ca, c + rb * 0.18 * sa)
+        tip = QPointF(c + rb * 0.70 * ca, c + rb * 0.70 * sa)
+        shadow = QPen(_qcolour("#000000", 0.25), w * 0.62)
+        shadow.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(shadow)
+        p.drawLine(inner + QPointF(0, 1.2), tip + QPointF(0, 1.2))
+        line = QPen(_qcolour(ink, 0.85), w * 0.5)
+        line.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(line)
+        p.drawLine(inner, tip)
+        p.setPen(Qt.PenStyle.NoPen)                              # the lit dot at the tip
+        p.setBrush(_qcolour(self.colour, 0.55 if self._dragging else 0.32))
+        p.drawEllipse(tip, w * 1.25, w * 1.25)
         p.setBrush(colour)
-        p.drawEllipse(tip, dot, dot)
-        p.setBrush(_qcolour("#FFFFFF", 0.7))
-        p.drawEllipse(tip, dot * 0.4, dot * 0.4)
-        p.end()
+        p.drawEllipse(tip, w * 0.62, w * 0.62)
+        p.setBrush(_qcolour("#FFFFFF", 0.8))
+        p.drawEllipse(tip + QPointF(-w * 0.16, -w * 0.16), w * 0.22, w * 0.22)
+        p.setBrush(_qcolour(ink, 0.35))                          # the pointer's pivot: a tiny cap
+        p.drawEllipse(QPointF(c, c), w * 0.3, w * 0.3)
 
     # ------------------------------------------------------------------ mouse
     def enterEvent(self, ev):
@@ -609,12 +765,14 @@ class Badge(QWidget):
         super().__init__(parent)
         self._text = "–"
         self._colour = None
+        self._enabled = True
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-    def set_state(self, text: str, colour: str | None) -> None:
-        if text != self._text or colour != self._colour:
-            self._text, self._colour = text, colour
+    def set_state(self, text: str, colour: str | None, enabled: bool = True) -> None:
+        """`enabled` False (a bypassed band) draws the badge as a ring with the number in the band colour, as Android."""
+        if text != self._text or colour != self._colour or enabled != self._enabled:
+            self._text, self._colour, self._enabled = text, colour, enabled
             self.update()
 
     def mousePressEvent(self, ev):
@@ -624,15 +782,55 @@ class Badge(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        """A tinted glass bead: the band colour at the ball fill alpha, a rim, a small highlight, the number."""
+        ball = glass_spec.glass_values()["ball"]
+        light = style.THEME == "light"
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rim = float(ball["rim_px"])
         if self._colour:
+            rim_alpha = float(ball["rim_alpha_light" if light else "rim_alpha_dark"])
+            p.setPen(QPen(glass_edge(rim_alpha) if self._enabled else _qcolour(self._colour, rim_alpha), rim))
+            p.setBrush(_qcolour(self._colour, float(ball["fill_alpha" if self._enabled else "disabled_fill_alpha"])))
+            p.drawEllipse(r)
+            if self._enabled:                          # the shine only on a live band
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(_qcolour("#FFFFFF", float(ball["highlight_alpha"])))
+                d = r.width() * float(ball["highlight_radius"])
+                p.drawEllipse(QPointF(r.left() + r.width() * float(ball["highlight_x"]),
+                                      r.top() + r.height() * float(ball["highlight_y"])), d, d)
+            p.setPen(QColor(style.TEXT if light else "#FFFFFF"))
+            if not self._enabled:
+                p.setPen(QColor(self._colour))         # a bypassed band: the number in the band colour
+        else:
+            p.setPen(QPen(glass_edge(0.35), 1.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r)
+            p.setPen(QColor(style.TEXT_3))
+        font = QFont(self.font())
+        font.setPixelSize(max(10, int(self.height() * 0.46)))
+        font.setWeight(QFont.Weight.Bold if self._colour else QFont.Weight.DemiBold)
+        p.setFont(font)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
+
+    def _paint_current(self, p) -> None:
+        """Android's BandBadge: a flat circle in the band colour with the number in the ink that reads on it; bypassed,
+        a 1.5 px ring in the band colour with the number in the band colour."""
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self._colour and not self._enabled:
+            p.setPen(QPen(QColor(self._colour), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.adjusted(0.75, 0.75, -0.75, -0.75))
+            p.setPen(QColor(self._colour))
+        elif self._colour:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_qcolour("#000000", 0.2))
-            p.drawEllipse(r.translated(0, 1))
-            g = QRadialGradient(QPointF(r.center().x() - r.width() * 0.15, r.top() + r.height() * 0.25), r.width() * 0.9)
-            g.setColorAt(0.0, QColor(self._colour).lighter(125))
-            g.setColorAt(1.0, QColor(self._colour))
-            p.setBrush(g)
+            p.setBrush(QColor(self._colour))
             p.drawEllipse(r)
             p.setPen(QColor(ink_for(self._colour)))
         else:
@@ -645,7 +843,6 @@ class Badge(QWidget):
         font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._text)
-        p.end()
 
 
 class BandRow(QWidget):
@@ -718,6 +915,7 @@ class BandCard(RaisedFrame):
         self.reset_btn = button("↺", lambda: editor.reset_band(self.index), "plain",
                                 "Reset this band: 0 dB and Q 1.0 (frequency and shape stay)")
         self.reset_btn.setFixedSize(26, 26)
+        style.pill(self.reset_btn, 26)
         top.addWidget(self.reset_btn)
         top.addStretch(1)
         self.bypass = QCheckBox("Bypass")
@@ -758,7 +956,7 @@ class BandCard(RaisedFrame):
         v.addLayout(small)
 
     def _knob(self, editor, name, limits, default, size, log):
-        knob = Knob(limits[0], limits[1], default, editor.colour(self.index), size, log=log)
+        knob = Knob(limits[0], limits[1], default, editor.colour(self.index), size, log=log, bipolar=(name == "gain"))
         knob.on_begin = editor.begin_edit
         knob.on_value = lambda val, n=name: editor.knob_value(self.index, n, val)
         knob.on_end = editor.end_edit
@@ -777,7 +975,7 @@ class BandCard(RaisedFrame):
         old, self._key = self._key, key
         self.index = i
         self.set_accent(colour if selected else None)
-        self.badge.set_state(str(i + 1), colour)
+        self.badge.set_state(str(i + 1), colour, b.enabled)
         if old is None or old[3] != b.gain or old[4] != b.q:
             self.reset_btn.setEnabled(b.gain != 0.0 or b.q != 1.0)
         if self.bypass.isChecked() != (not b.enabled):
@@ -831,13 +1029,13 @@ class FaderColumn(RaisedFrame):
 
     def update_from(self, i: int, b, selected: bool, colour: str | None = None) -> None:
         colour = colour or band_colour(i)
-        key = (i, b.gain, b.fc, selected, colour)
+        key = (i, b.gain, b.fc, selected, colour, b.enabled)
         if key == self._key:
             return
         self._key = key
         self.index = i
         self.set_accent(colour if selected else None)
-        self.badge.set_state(str(i + 1), colour)
+        self.badge.set_state(str(i + 1), colour, b.enabled)
         self.slider.set_colour(colour)
         value = int(round(b.gain * 10))
         if self.slider.value() != value:
@@ -880,12 +1078,17 @@ class EqEditor(QWidget):
         self._audio_timer.setInterval(33)
         self._audio_timer.timeout.connect(self._audio_tick)
         self._audio_dirty = False
-        self._removed: list = []                   # bands taken out this session, newest last ("Add band" brings them back)
         self._loaded = self._snapshot()            # the EQ as last loaded (start, preset, fit, device, file): Restore
         self._last_counts = None
         self._colours: list[str] = []              # one per band, by frequency rank (see _update_colours)
         self._colour_key = None
         self._build()
+        self.refresh()
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: band colours depend on light or dark, so they are drawn again (graph, balls, table, cards)."""
+        self.push_btn.setIcon(shield_icon())       # a fresh icon: Qt keeps the pictures it derived from the old palette
         self.refresh()
 
     def _snapshot(self) -> tuple:
@@ -1010,8 +1213,12 @@ class EqEditor(QWidget):
         self.reset_btn = button("Reset", self.reset_all, None, RESET_TEXT)
         for b in (self.undo_btn, self.redo_btn, self.restore_btn, self.reset_btn):
             b.setMinimumHeight(32)
+            style.pill(b, 32)
             row.addWidget(b)
         self.load_btn = QToolButton()
+        self.load_btn.setObjectName("tonalTool")
+        style.pill(self.load_btn, 32)
+        self.load_btn.setMinimumHeight(32)
         self.load_btn.setText("Load from fit  ▾")
         self.load_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.load_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1021,6 +1228,9 @@ class EqEditor(QWidget):
         self.load_btn.setMenu(menu)
         row.addWidget(self.load_btn)
         self.tools_btn = QToolButton()
+        self.tools_btn.setObjectName("tonalTool")
+        style.pill(self.tools_btn, 32)
+        self.tools_btn.setMinimumHeight(32)
         self.tools_btn.setText("Tools  ▾")
         self.tools_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tools_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1036,6 +1246,7 @@ class EqEditor(QWidget):
                                 "Saves 'Manual EQ.txt' in Equalizer APO's config folder and makes it the active profile.")
         self.push_btn.setIcon(shield_icon())
         self.push_btn.setMinimumHeight(36)
+        style.pill(self.push_btn, 36)
         row.addWidget(self.push_btn)
         return row
 
@@ -1106,8 +1317,8 @@ class EqEditor(QWidget):
         h = QHBoxLayout(box)
         h.setContentsMargins(2, 2, 2, 2)
         h.setSpacing(0)
-        minus = button("−", lambda: on_step(-1), "plain", "Smaller")
-        plus = button("+", lambda: on_step(1), "plain", "Larger")
+        minus = button("−", lambda: on_step(-1), "stepper", "Smaller")
+        plus = button("+", lambda: on_step(1), "stepper", "Larger")
         spin = QDoubleSpinBox()
         spin.setRange(*limits)
         spin.setDecimals(decimals)
@@ -1130,6 +1341,8 @@ class EqEditor(QWidget):
         self.count_lbl.setVisible(True)
         self.add_btn = button("+ Add band", self.add_band, "tinted", ADD_TEXT)
         self.band_card.header.addWidget(self.add_btn)
+        self.remove_btn = button("− Remove band", self.remove_last_band, "tinted", REMOVE_TEXT)
+        self.band_card.header.addWidget(self.remove_btn)
         self.view_seg = Segmented(["Knobs", "Faders", "Table"])
         self.view_seg.clicked.connect(self._show_view)
         self.band_card.header.addWidget(self.view_seg)
@@ -1189,7 +1402,7 @@ class EqEditor(QWidget):
         self.clip_lbl = label("", "warning")
         self.clip_lbl.setVisible(False)
         row.addWidget(self.clip_lbl)
-        self.avoid_btn = button("Avoid clipping", self.avoid_clipping, "tinted",
+        self.avoid_btn = button("Avoid clipping", self.avoid_clipping, "primary",
                                  "Set the preamp so the curve + preamp peaks at 0 dB")
         row.addWidget(self.avoid_btn)
         card.add(row)
@@ -1268,7 +1481,7 @@ class EqEditor(QWidget):
             self.badge.set_state("–", None)
             return
         b = bands[self.selected]
-        self.badge.set_state(str(self.selected + 1), self.colour(self.selected))
+        self.badge.set_state(str(self.selected + 1), self.colour(self.selected), b.enabled)
         shape = next(n for n, (c, _s) in enumerate(SHAPES) if c == b.type)
         if self.shape_combo.currentIndex() != shape:
             self.shape_combo.setCurrentIndex(shape)
@@ -1297,6 +1510,7 @@ class EqEditor(QWidget):
             full = n >= MAX_BANDS
             self.add_btn.setEnabled(not full)
             self.add_btn.setToolTip(MAX_BANDS_TEXT if full else ADD_TEXT)
+            self.remove_btn.setEnabled(n > 0)
 
     def _rebuild_views(self) -> None:
         """The band views for the current band count (only when the count changes; values update in place)."""
@@ -1448,23 +1662,17 @@ class EqEditor(QWidget):
         if len(self.model.bands) >= MAX_BANDS:
             self._status(MAX_BANDS_TEXT)
             return
-        fc, kind, gain, q, enabled, brought_back = self._next_band()
-        i = self._do(self.model.insert_sorted, fc, kind, gain, q, enabled)
+        fc = next_set_point([b.fc for b in self.model.bands])
+        if fc is None:                       # bands dragged over every set point: the widest gap instead
+            fc = largest_gap_fc([b.fc for b in self.model.bands])
+        i = self._do(self.model.insert_sorted, fc, "PK", 0.0, q_for_octaves(1.0))
         if i is not None:
             self.select(i)
-            if brought_back:
-                self._status(f"Brought back the band you removed: {SHAPE_NAME[kind]}, {fc:.0f} Hz, {gain:+.1f} dB.")
 
-    def _next_band(self) -> tuple:
-        """What "Add band" adds: the band removed last (skipping any whose frequency now sits within 1/6 octave of
-        a band that is there), or else a flat peak in the middle of the widest empty stretch of the axis."""
-        fcs = [b.fc for b in self.model.bands]
-        for k in range(len(self._removed) - 1, -1, -1):
-            r = self._removed[k]
-            if all(abs(math.log2(r.fc / f)) >= COLLIDE_OCTAVES for f in fcs):
-                del self._removed[k]
-                return r.fc, r.type, r.gain, r.q, r.enabled, True
-        return largest_gap_fc(fcs), "PK", 0.0, 1.0, True, False
+    def remove_last_band(self) -> None:
+        """"- Remove band": takes out the highest-numbered band (the last in the list), one undo step."""
+        if self.model.bands:
+            self.remove_band(len(self.model.bands) - 1)
 
     def _add_at(self, fc: float, gain: float) -> None:
         if len(self.model.bands) >= MAX_BANDS:
@@ -1475,9 +1683,6 @@ class EqEditor(QWidget):
             self.select(i)
 
     def remove_band(self, i: int) -> None:
-        if 0 <= i < len(self.model.bands):
-            self._removed.append(replace(self.model.bands[i]))     # remembered for the next "Add band"
-            del self._removed[:-REMEMBER_REMOVED]
         self._do(self.model.remove, i)
         self.selected = min(i, len(self.model.bands) - 1)
         self.refresh()
@@ -1672,17 +1877,11 @@ class EqEditor(QWidget):
         self._status("Reset every band to 0 dB, Q 1.0 and the preamp to 0 dB.")
 
     def clear_all(self) -> None:
-        """No bands, preamp 0 dB (one undo step). The cleared bands are remembered so that "Add band" brings them
-        back one at a time, lowest frequency first, each in its place."""
-        bands = self.model.bands
-        if bands:
-            self._removed.extend(replace(b) for b in sorted(bands, key=lambda b: b.fc, reverse=True))
-            del self._removed[:-REMEMBER_REMOVED]
-        n = len(bands)
+        """No bands, preamp 0 dB (one undo step)."""
+        n = len(self.model.bands)
         self._do(self.model.reset)
         if n:
-            self._status(f"Cleared {n} band{'s' if n != 1 else ''}. “Add band” brings them back one at a time, "
-                         "lowest first; Undo brings them all back.")
+            self._status(f"Cleared {n} band{'s' if n != 1 else ''}. Undo brings them back.")
 
     def reset_band(self, i: int) -> None:
         """One band back to 0 dB and Q 1.0 (frequency, shape and bypass stay): one undo step."""

@@ -12,6 +12,7 @@ from fractions import Fraction
 import numpy as np
 
 from . import dsp
+from .hwpeq.discovery import SD_LOCK
 
 try:
     import sounddevice as sd
@@ -289,14 +290,26 @@ class AudioEngine:
             load_signal()
             self.buffer_for(self.source)
             self._zi = None
-            self.stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,
-                                          callback=self._callback)
-            self.stream.start()
+            with SD_LOCK:
+                if self.stream is None:
+                    stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,
+                                             callback=self._callback)
+                    try:
+                        stream.start()
+                    except Exception:
+                        try:
+                            stream.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                        raise
+                    self.stream = stream
 
     def stop(self):
         if self.stream is not None:
-            try:
-                self.stream.stop()
-                self.stream.close()
-            finally:
-                self.stream = None
+            with SD_LOCK:
+                if self.stream is not None:
+                    try:
+                        self.stream.stop()
+                        self.stream.close()
+                    finally:
+                        self.stream = None

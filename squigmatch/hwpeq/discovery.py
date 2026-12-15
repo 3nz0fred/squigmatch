@@ -2,8 +2,12 @@
 hidapi."""
 from __future__ import annotations
 
+import re
 import sys
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, replace
+
+SD_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -16,32 +20,97 @@ class UsbCandidate:
     path: str       # hidapi path (desktop) or an Android device name
     interface: int
     usage_page: int
+    usage: int = 0
 
 
 def _candidate(d: dict) -> UsbCandidate:
     def text(v):
         return v.decode("utf-8", "replace") if isinstance(v, bytes) else (v or "")
-    return UsbCandidate(int(d.get("vendor_id", 0)), int(d.get("product_id", 0)), text(d.get("product_string")),
-                        text(d.get("manufacturer_string")), text(d.get("serial_number")),
-                        text(d.get("path")), int(d.get("interface_number", -1)), int(d.get("usage_page", 0)))
+    iface = d.get("interface_number", -1)
+    return UsbCandidate(
+        int(d.get("vendor_id", 0) or 0),
+        int(d.get("product_id", 0) or 0),
+        text(d.get("product_string")),
+        text(d.get("manufacturer_string")),
+        text(d.get("serial_number")),
+        text(d.get("path")),
+        int(-1 if iface is None else iface),
+        int(d.get("usage_page", 0) or 0),
+        int(d.get("usage", 0) or 0),
+    )
 
 
 def _rank(c: UsbCandidate) -> int:
     """Lower is better. A PEQ interface is a vendor-defined HID collection (usage page >= 0xFF00); the consumer
-    and generic-desktop collections are what the OS already owns."""
-    return 0 if c.usage_page >= 0xFF00 else 1
+    and generic-desktop collections are what the OS already owns. Page 0xFF00 itself beats the other vendor pages:
+    the Retro Nano has 0xFF00 on interface 3 and 0xFFA0 on interface 2, and only 0xFF00 takes the EQ reports.
+    Within 0xFF00, vendor usage 1 (the standard command/output collection) beats other/unset usages."""
+    if c.usage_page == 0xFF00:
+        if c.usage == 1:
+            return -2
+        return -1 if c.usage > 0 else 0
+    return 1 if c.usage_page > 0xFF00 else 2
 
 
-def pick_interfaces(candidates, identify) -> list:
-    """One (candidate, info) per physical device, preferring the vendor-page interface when there are several.
-    All interfaces of one device share a key."""
-    best: dict = {}
+def _rank_key(c: UsbCandidate) -> tuple[int, int]:
+    return (_rank(c), 0 if c.usage == 1 else (1 if c.usage > 0 else 2))
+
+
+def _read_descriptor_reports(path: str):
+    """Best-effort parsed HID report descriptor for `path`, or None if unavailable."""
+    try:
+        import hid
+        from . import probe
+        dev = hid.device()
+        try:
+            dev.open_path(path if isinstance(path, bytes) else str(path).encode())
+            raw = dev.get_report_descriptor()
+        finally:
+            try:
+                dev.close()
+            except OSError:
+                pass
+        return probe.parse_report_descriptor(bytes(raw)) if raw else None
+    except Exception:  # noqa: BLE001 - fall back to usage-page ranking when descriptor cannot be read
+        return None
+
+
+def _descriptor_rank(c: UsbCandidate, info, descriptor_reports) -> tuple[int, int]:
+    """Rank HID collections by I/O capability and report_id match so Feature-only (BTR17 MQA) or Input-only
+    (media keys) collections never beat the bidirectional PEQ collection."""
+    if not descriptor_reports:
+        return (1, 1)
+    kinds = {r.get("kind") for r in descriptor_reports}
+    io_tier = 0 if ("input" in kinds and "output" in kinds) else 2
+    want_rid = info.params.get("report_id")
+    rid_tier = (
+        0 if want_rid is not None and any(r.get("kind") == "output" and r.get("id") == want_rid
+                                          for r in descriptor_reports)
+        else 1
+    )
+    return (io_tier, rid_tier)
+
+
+def pick_interfaces(candidates, identify, descriptor_fn=None) -> list:
+    """One (candidate, info) per physical device, preferring the vendor-page interface (and bidirectional
+    report-descriptor collections when `descriptor_fn` is provided) when there are several. All interfaces of
+    one device share a key."""
+    groups: dict = {}
     for c in candidates:
         info = identify(c)
-        cur = best.get(info.key)
-        if cur is None or _rank(c) < _rank(cur[0]):
-            best[info.key] = (c, info)
-    return list(best.values())
+        groups.setdefault(info.key, []).append((c, info))
+    out = []
+    for group in groups.values():
+        if descriptor_fn is not None and len(group) > 1 and any(i.supported for _c, i in group):
+            best = min(
+                group,
+                key=lambda item: (*_descriptor_rank(item[0], item[1], descriptor_fn(item[0].path)),
+                                  *_rank_key(item[0])),
+            )
+        else:
+            best = min(group, key=lambda item: _rank_key(item[0]))
+        out.append(best)
+    return out
 
 
 def list_desktop() -> list:
@@ -55,7 +124,38 @@ def list_desktop() -> list:
         found = [_candidate(d) for d in hid.enumerate()]
     except OSError:
         return []
-    return pick_interfaces(found, identify)
+    return pick_interfaces(found, identify, descriptor_fn=_read_descriptor_reports)
+
+
+def _model_key(text: str) -> str:
+    """Normalize a model/product string for USB-vs-BT combo correlation."""
+    cleaned = re.sub(r"\(bluetooth\)|bluetooth|snowsky|jadeaudio|fiio", "", str(text or ""), flags=re.IGNORECASE)
+    return re.sub(r"[^A-Z0-9]+", "", cleaned.upper())
+
+
+def _device_model_keys(cand: UsbCandidate, info) -> set[str]:
+    return {_model_key(x) for x in (cand.product, getattr(info, "product", ""), getattr(info, "model", ""))} - {""}
+
+
+def list_all_desktop() -> list:
+    """list_desktop() plus the paired Bluetooth devices SquigMatch can talk to (Windows, when bleak and winrt are
+    there). Bluetooth entries have vid = pid = 0, key "bt:..." and a candidate whose path starts with "bt:"."""
+    found = list_desktop()
+    usb_keys = set()
+    for uc, uinfo in found:
+        usb_keys.update(_device_model_keys(uc, uinfo))
+    try:
+        from . import bt_windows
+        bt_found = bt_windows.list_bluetooth()
+        for bc, binfo in bt_found:
+            if _device_model_keys(bc, binfo) & usb_keys:
+                params = {**binfo.params, "usb_present": True}
+            else:
+                params = {k: v for k, v in binfo.params.items() if k != "usb_present"}
+            found.append((bc, replace(binfo, params=params)))
+    except Exception:  # noqa: BLE001 - Bluetooth must never take the USB list down
+        pass
+    return found
 
 
 # ---------------------------------------------------------------------------------------------- audio or not
@@ -69,7 +169,9 @@ def audio_output_names() -> list[str]:
     """Names of the audio output devices the OS reports; [] if sounddevice is missing or fails. Never raises."""
     try:
         import sounddevice
-        return [str(d.get("name", "")) for d in sounddevice.query_devices() if d.get("max_output_channels", 0) > 0]
+        with SD_LOCK:
+            devices = sounddevice.query_devices()
+        return [str(d.get("name", "")) for d in devices if d.get("max_output_channels", 0) > 0]
     except Exception:
         return []
 
@@ -78,9 +180,8 @@ USB_PATH_PROP = "{b3f8fa53-0004-438e-9003-51a46e139bfc},2"   # an audio endpoint
 
 
 def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
-    """(VID, PID) of every USB device Windows has an audio output for, from the MMDevices registry. A DAC whose
-    name says nothing about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
-    import re
+    """(VID, PID) of every active USB audio output in Windows MMDevices registry. A DAC whose name says nothing
+    about audio ("NICEHCK NK1 MAX") is still found this way. Empty off Windows; never raises."""
     try:
         from .. import apo_outputs
         if reader is None:
@@ -89,7 +190,11 @@ def audio_usb_ids(reader=None) -> set[tuple[int, int]]:
             reader = apo_outputs.WinRegistryReader()
         ids = set()
         for guid in reader.subkeys(apo_outputs.RENDER_KEY):
-            path = reader.values(rf"{apo_outputs.RENDER_KEY}\{guid}\Properties").get(USB_PATH_PROP)
+            base = rf"{apo_outputs.RENDER_KEY}\{guid}"
+            state = reader.values(base).get("DeviceState")
+            if isinstance(state, int) and (state & apo_outputs.STATE_MASK) != apo_outputs.STATE_ACTIVE:
+                continue
+            path = reader.values(rf"{base}\Properties").get(USB_PATH_PROP)
             m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(path or "").upper())
             if m:
                 ids.add((int(m.group(1), 16), int(m.group(2), 16)))

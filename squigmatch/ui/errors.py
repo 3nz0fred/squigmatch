@@ -1,4 +1,4 @@
-"""Crash-proofing. PyQt6 aborts the whole process on an unhandled exception in a slot
+"""Crash-proofing. PyQt6 aborts the whole process (qFatal) on an unhandled exception in a slot
 (on Windows: exit code 0xC0000409, no traceback). These hooks log and show it instead."""
 from __future__ import annotations
 

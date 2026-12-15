@@ -30,8 +30,19 @@ EXCLUDES = [
     "torch", "torchvision", "tensorflow", "cupy", "cupyx", "cupy_backends", "numba", "llvmlite", "OpenGL",
     "pyqtgraph.opengl", "pyqtgraph.examples", "pyqtgraph.jupyter", "jupyter_rfb",
     "matplotlib", "pandas", "IPython", "jupyter", "notebook", "tkinter", "_tkinter",
-    "PyQt5", "PySide2", "PySide6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
+    # the app uses PyQt6; never let another Qt binding that happens to be installed get bundled
+    "PyQt5", "PySide2", "PySide6", "shiboken6", "h5py", "sklearn", "skimage", "cv2", "sympy", "PIL",
     "pytest", "psutil", "pynvml", "serial",
+    # Qt modules the app never uses (PyQt6 pulls these in only if something imports them)
+    "PyQt6.QtWebEngineCore", "PyQt6.QtWebEngineWidgets", "PyQt6.QtWebEngineQuick", "PyQt6.QtWebChannel",
+    "PyQt6.Qt3DCore", "PyQt6.Qt3DRender", "PyQt6.Qt3DInput", "PyQt6.Qt3DLogic", "PyQt6.Qt3DAnimation",
+    "PyQt6.Qt3DExtras", "PyQt6.QtMultimedia", "PyQt6.QtMultimediaWidgets", "PyQt6.QtQml", "PyQt6.QtQuick",
+    "PyQt6.QtQuickWidgets", "PyQt6.QtQuick3D", "PyQt6.QtPdf", "PyQt6.QtPdfWidgets", "PyQt6.QtCharts",
+    "PyQt6.QtDataVisualization", "PyQt6.QtDesigner", "PyQt6.QtHelp", "PyQt6.QtSql", "PyQt6.QtTest",
+    "PyQt6.QtBluetooth", "PyQt6.QtNfc", "PyQt6.QtPositioning", "PyQt6.QtLocation", "PyQt6.QtSensors",
+    "PyQt6.QtSerialPort", "PyQt6.QtSerialBus", "PyQt6.QtRemoteObjects", "PyQt6.QtScxml",
+    "PyQt6.QtSpatialAudio", "PyQt6.QtTextToSpeech", "PyQt6.QtWebSockets", "PyQt6.QtWebView",
+    "PyQt6.QtGraphs", "PyQt6.QtGraphsWidgets", "PyQt6.QtHttpServer", "PyQt6.QtStateMachine",
 ]
 
 VERSION_TEMPLATE = """VSVersionInfo(
@@ -114,8 +125,20 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
            "--specpath", str(BUILD / "pyinstaller")]
     for m in EXCLUDES:
         cmd += ["--exclude-module", m]
+    # the notices (Qt, PyQt6 etc.) travel inside the exe, next to the unpacked libraries
+    cmd += ["--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}{os.pathsep}."]
+    # themes.json / styles.json sit beside the code (squigmatch/data) and are read by path at run time
+    cmd += ["--add-data", f"{ROOT / 'squigmatch' / 'data'}{os.pathsep}squigmatch/data"]
     cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
     cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
+    # Bluetooth device EQ (Windows): bleak and the winrt projections are imported lazily, and the winrt packages
+    # are namespace packages PyInstaller can't follow, so collect them whole.
+    for pkg in ("bleak", "winrt.windows.devices.bluetooth", "winrt.windows.devices.bluetooth.rfcomm",
+                "winrt.windows.devices.bluetooth.genericattributeprofile", "winrt.windows.devices.enumeration",
+                "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.networking",
+                "winrt.windows.networking.sockets", "winrt.windows.storage.streams"):
+        cmd += ["--hidden-import", pkg]
+    cmd += ["--collect-submodules", "bleak", "--collect-binaries", "winrt", "--collect-submodules", "winrt"]
     if splash is not None:
         cmd += ["--splash", str(splash)]   # shown by the bootloader while the exe unpacks, before Python starts
         # DPI-aware from the start (Qt makes itself so anyway), so the splash is drawn sharp at 1:1 instead of

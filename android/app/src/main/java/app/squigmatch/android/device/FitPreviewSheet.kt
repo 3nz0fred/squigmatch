@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -22,12 +22,15 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassTint
 import java.util.Locale
 
 /**
@@ -46,7 +49,10 @@ fun FitPreviewSheet(
 ) {
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val plan = c.plan
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheetState) {
+    ModalBottomSheet(
+        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
+        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        onDismissRequest = onCancel, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -87,7 +93,7 @@ fun FitPreviewSheet(
             )
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onWrite, enabled = eq.bands.isNotEmpty()) { Text("Write to ${c.slotName}") }
+                SheenButton(onClick = onWrite, enabled = eq.bands.isNotEmpty()) { Text("Write to ${c.slotName}") }
                 FilledTonalButton(onClick = onOpenInEditor) { Text("Open in EQ editor") }
                 OutlinedButton(onClick = onCancel) { Text("Cancel") }
             }

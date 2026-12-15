@@ -1,12 +1,13 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabWidget, QWidget
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
 from . import style, ui_settings
+from .compare_tab import CompareTab
 from .device_tab import DeviceTab
 from .eq_editor import EqEditor
 from .preset_window import PresetWindow
@@ -24,14 +25,64 @@ def _quiet_update_check(channel, asset):
         return None
 
 
+_exit_cleanup_registered = False
+
+
+def destroy_windows() -> None:
+    """Close and delete every top-level widget while Qt is still fully alive. Qt can crash the
+    process at interpreter exit if widgets are still around when the QApplication is torn down."""
+    from .tasks import end_all_tasks
+    end_all_tasks()
+    app = QApplication.instance()
+    if app is None:
+        return
+    try:
+        widgets = QApplication.topLevelWidgets()
+    except RuntimeError:   # the application is already being torn down (second call, from atexit)
+        return
+    for w in widgets:
+        try:
+            w.close()
+            w.deleteLater()
+        except RuntimeError:  # already deleted on the C++ side
+            pass
+    app.processEvents()
+    from .tasks import end_all_tasks
+    end_all_tasks()   # anything started while the windows were closing
+
+
+class _PillTabBar(QTabBar):
+    """The root tab bar. In Glass it is a frosted strip, and a strip around pills is a pill: its corner radius is half its
+    height (kept as it resizes). In Flat no rule draws it, so the radius changes nothing."""
+
+    def __init__(self):
+        super().__init__()
+        self._radius = -1
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        r = self.height() // 2
+        if r != self._radius and self.height() > 0:
+            self._radius = r
+            self.setStyleSheet(f"QTabBar#glassStrip {{ border-radius: {r}px; }}")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, progress=None):
         """`progress(step)` (optional) is told as each part of start-up begins, for the loading window."""
         super().__init__()
+        global _exit_cleanup_registered
+        if not _exit_cleanup_registered:   # also covers scripts and tests that just fall off the end
+            import atexit
+            atexit.register(destroy_windows)
+            _exit_cleanup_registered = True
         progress = progress or (lambda _step: None)
         self.setWindowTitle(f"SquigMatch {__version__}")
         self.resize(1720, 1040)
-        style.apply(QApplication.instance(), ui_settings.load_theme())   # before any widget is built
+        style.apply(QApplication.instance(), ui_settings.active_theme(), ui_settings.load_style())   # before any widget is built
+        from . import glass_paint
+        glass_paint.install_app_backdrops(QApplication.instance())   # Glass: a painted backdrop behind every window
+        glass_paint.install_backdrop(self)
         progress("settings")
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
@@ -40,20 +91,32 @@ class MainWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
+        self.tabs.setTabBar(_PillTabBar())
+        self.tabs.tabBar().setDrawBase(False)
+        self.tabs.tabBar().setObjectName("glassStrip")     # Glass: the tab bar is a frosted pill (no rule in Flat)
         self.tabs.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # paint the theme's window colour
-        self.setCentralWidget(self.tabs)
+        holder = QWidget()                                # a little air above the Glass tab pill
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 3, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.tabs)
+        self.setCentralWidget(holder)
         self.workspaces: dict[str, Workspace] = {}
         progress("workspaces")
         for kind, title in ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones")):
             ws = Workspace(kind, self.audio, self.devices, self.library, is_current=lambda k=kind: self.current_kind() == k)
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
+        self.compare_tab = CompareTab(self.workspaces, show_workspace=self.show_workspace_tab)
+        self.tabs.addTab(self.compare_tab, "Compare")
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         progress("editor")
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
         self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
         self.tabs.addTab(self.device_tab, "Device EQ")
+        for ws in self.workspaces.values():
+            ws.fit_finished.connect(self.device_tab.refresh_quick_load)
         self.presets_window: PresetWindow | None = None   # created on first use
         self.eq_editor.presets_requested.connect(self.open_presets)
         self.eq_editor.presets_changed.connect(self._presets_changed)
@@ -91,8 +154,9 @@ class MainWindow(QMainWindow):
 
     def _build_corner(self):
         box = QWidget()
+        self._corner_box = box
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 8, 12, 0)
+        row.setContentsMargins(0, 0, 12, 0)
         row.setSpacing(8)
         self.update_btn = QPushButton("")
         self.update_btn.setObjectName("tinted")
@@ -110,7 +174,25 @@ class MainWindow(QMainWindow):
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.open_settings)
         row.addWidget(self.settings_btn)
-        self.tabs.setCornerWidget(box, Qt.Corner.TopRightCorner)
+        # Presets and Settings sit over the right end of the tab row instead of in a corner widget: a corner widget takes
+        # room from the tab bar's centring, which then centres on what is left, not on the window.
+        box.setParent(self.tabs)
+        box.installEventFilter(self)
+        self.tabs.installEventFilter(self)
+        self._place_corner()
+
+    def _place_corner(self):
+        box = self._corner_box
+        w = box.sizeHint().width()
+        box.setGeometry(self.tabs.width() - w, 0, w, self.tabs.tabBar().sizeHint().height())
+        box.raise_()
+        box.show()
+
+    def eventFilter(self, obj, event):
+        if (obj is getattr(self, "_corner_box", None) and event.type() == QEvent.Type.LayoutRequest) or \
+                (obj is getattr(self, "tabs", None) and event.type() in (QEvent.Type.Resize, QEvent.Type.Show)):
+            self._place_corner()
+        return super().eventFilter(obj, event)
 
     def open_settings(self):
         # profiles load into and save from a workspace: the visible one, or the last one on the EQ editor tab
@@ -125,6 +207,7 @@ class MainWindow(QMainWindow):
         if self.presets_window is None:
             self.presets_window = PresetWindow(self.eq_editor, self.show_editor_tab, parent=self,
                                                send_to_dac=self.send_to_dac)
+            self.presets_window.presets_changed.connect(self.device_tab.refresh_quick_load)
         self.presets_window.present()
 
     def send_to_dac(self):
@@ -134,6 +217,12 @@ class MainWindow(QMainWindow):
         self.activateWindow()
         self.device_tab.send_editor_eq()
 
+    def show_workspace_tab(self, kind):
+        """Compare's hand-offs: show the IEMs or Headphones workspace."""
+        self.tabs.setCurrentWidget(self.workspaces[kind])
+        self.raise_()
+        self.activateWindow()
+
     def show_editor_tab(self):
         self.tabs.setCurrentWidget(self.eq_editor)
         self.raise_()
@@ -142,6 +231,7 @@ class MainWindow(QMainWindow):
     def _presets_changed(self):
         if self.presets_window is not None:
             self.presets_window.reload()
+        self.device_tab.refresh_quick_load()
 
     # ------------------------------------------------------------------ updates (checked in the background)
     def _check_for_update(self):
@@ -163,12 +253,14 @@ class MainWindow(QMainWindow):
         style.dark_title_bar(self)
 
     def closeEvent(self, event):
+        self.eq_editor.save_now()   # first: nothing below may delay or prevent saving the user's edits
         self.update_runner.shutdown(timeout_ms=16000)
         if self.presets_window is not None:
             self.presets_window.shutdown()
         for ws in self.workspaces.values():
             ws.shutdown()
         self.device_tab.shutdown()
+        self.compare_tab.shutdown()
         self.eq_editor.save_now()
         try:
             self.audio.stop()

@@ -15,14 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,6 +45,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 
 /** The band colours (ARGB, band order) of the editor's chosen scheme; empty outside the editor. */
 val LocalBandColours = compositionLocalOf<List<Long>> { emptyList() }
@@ -74,7 +79,8 @@ private fun GradientStrip(stops: List<String>, modifier: Modifier = Modifier) {
 
 /**
  * The band colour controls: the scheme drop-down (built-ins, saved ones, Custom) and a menu beside it with
- * Custom colours, Save colours and Delete. The choice is kept between runs.
+ * Randomise, Custom colours, Save colours and Delete. The dice button makes a random gradient (never brown),
+ * shown live on the bands and in the strip; Save colours… keeps it. The choice is kept between runs.
  */
 @Composable
 fun ColourSchemePicker(
@@ -83,6 +89,7 @@ fun ColourSchemePicker(
     onCustom: (List<String>) -> Unit,
     onSave: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onRandomise: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -95,7 +102,9 @@ fun ColourSchemePicker(
                 Text(colours.scheme, Modifier.weight(1f))
                 GradientStrip(colours.stops(), Modifier.width(56.dp))
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = open, onDismissRequest = { open = false }) {
                 colours.names.forEach { name ->
                     DropdownMenuItem(
                         text = {
@@ -114,9 +123,13 @@ fun ColourSchemePicker(
                 }
             }
         }
+        IconButton(onClick = onRandomise) { Icon(Icons.Rounded.Casino, contentDescription = "Randomise colours") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Colour scheme options") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(
+                containerColor = glassTint(MenuDefaults.containerColor),
+                expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Randomise colours") }, onClick = { menu = false; onRandomise() })
                 DropdownMenuItem(text = { Text("Custom colours…") }, onClick = { menu = false; editing = true })
                 DropdownMenuItem(text = { Text("Save colours…") }, onClick = { menu = false; saving = true })
                 colours.saved.keys.forEach { name ->
@@ -150,6 +163,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
     val list = stops.split(",")
     val valid = list.size in MIN_STOPS..MAX_STOPS && list.all { Regex("^#[0-9A-Fa-f]{6}$").matches(it.trim()) }
     AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Custom band colours") },
         text = {
@@ -174,7 +188,7 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
                             isError = !ok,
                             label = { Text("Colour ${k + 1}") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).inputTopEdge(hasFloatingLabel = stop.isNotEmpty(), cornerRadius = 4.dp),
                         )
                     }
                 }
@@ -196,12 +210,13 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
 private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
+        containerColor = glassTint(AlertDialogDefaults.containerColor),
         onDismissRequest = onDismiss,
         title = { Text("Save colours") },
         text = {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(MAX_SCHEME_NAME) }, singleLine = true,
-                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") } },

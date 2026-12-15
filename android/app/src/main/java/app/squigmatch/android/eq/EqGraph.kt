@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,12 +48,18 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.android.ui.theme.GlassBallStyle
+import app.squigmatch.android.ui.theme.LocalStyle
+import app.squigmatch.android.ui.theme.drawGlassBall
+import app.squigmatch.android.ui.theme.glassBallTextColour
+import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.chart.ChartData
 import app.squigmatch.android.chart.DbRange
 import app.squigmatch.android.chart.PlotFrame
 import app.squigmatch.android.chart.SOUND_REGIONS
 import app.squigmatch.android.chart.X_TICKS
 import app.squigmatch.android.chart.interpolateLog2
+import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.max
@@ -110,12 +117,15 @@ fun EqGraph(
     modifier: Modifier = Modifier,
     /** A picture only: no gestures, no band menu (the preset preview uses this). */
     readOnly: Boolean = false,
+    height: androidx.compose.ui.unit.Dp = GRAPH_HEIGHT,
 ) {
     val density = LocalDensity.current
     val bandColours = LocalBandColours.current
     val measurer = rememberTextMeasurer()
     val chart = ChartColors.fromScheme()
     val primary = MaterialTheme.colorScheme.primary
+    val style = LocalStyle.current
+    val glassBalls = style.glass?.takeIf { style.isGlass }?.let { GlassBallStyle(it.ball, !style.dark, MaterialTheme.colorScheme.onSurface) }
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = chart.label)
     val nodeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
     val freqs = remember { Biquad.logGrid(GRAPH_POINTS) }
@@ -138,7 +148,7 @@ fun EqGraph(
     val sizeNow by rememberUpdatedState(size)
     val actionsNow by rememberUpdatedState(actions)
 
-    Box(modifier.fillMaxWidth().height(GRAPH_HEIGHT)) {
+    Box(modifier.fillMaxWidth().height(height)) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -182,7 +192,7 @@ fun EqGraph(
                 frame = frameOf(size, limit), freqs = freqs, curve = curve, selectedCurve = selectedCurve,
                 eq = eq, overlay = overlay.takeIf { showPair }, chart = chart, primary = primary,
                 labelStyle = labelStyle, nodeStyle = nodeStyle, measurer = measurer, limit = limit,
-                bandColours = bandColours,
+                bandColours = bandColours, glassBalls = glassBalls,
             )
         }
 
@@ -190,6 +200,7 @@ fun EqGraph(
             val band = eq.band(index)
             if (band != null) {
                 DropdownMenu(
+                    containerColor = glassTint(MenuDefaults.containerColor),
                     expanded = true,
                     onDismissRequest = { menu.value = null },
                     offset = with(density) { DpOffset(at.x.toDp(), at.y.toDp()) },
@@ -367,6 +378,7 @@ private fun DrawScope.drawGraph(
     measurer: TextMeasurer,
     limit: Float,
     bandColours: List<Long>,
+    glassBalls: GlassBallStyle? = null,
 ) {
     val plotTop = frame.plotTop
     val plotBottom = frame.plotBottom
@@ -443,6 +455,11 @@ private fun DrawScope.drawGraph(
         val colour = Color(argb)
         if (i == eq.selected) drawCircle(colour.copy(alpha = 0.28f), radius = radius * 1.7f, center = center)
         val number = (i + 1).toString()
+        if (glassBalls != null) {
+            drawGlassBall(center, radius, colour, band.enabled, i == eq.selected, glassBalls.light, glassBalls.values)
+            drawNumber(measurer, number, nodeStyle.copy(color = glassBallTextColour(glassBalls.light, band.enabled, colour, glassBalls.text)), center)
+            return@forEachIndexed
+        }
         if (band.enabled) {
             drawCircle(colour, radius = radius, center = center)
             drawNumber(measurer, number, nodeStyle.copy(color = Color(inkForArgb(argb))), center)

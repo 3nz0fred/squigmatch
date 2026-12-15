@@ -1,7 +1,7 @@
 """The Settings window: appearance, start-up defaults, profiles, and about & updates.
 
-Opened from the gear button in the main window. Everything is saved to ui.json as it changes. Themes and
-start-up defaults are read at start-up, so changing them asks for (or waits for) a restart.
+Opened from the gear button in the main window. Everything is saved to ui.json as it changes. The look (mode,
+material, colour theme) applies at once; the start-up defaults are used the next time SquigMatch starts.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 import sys
 import webbrowser
 
-from PyQt6.QtCore import QProcess, Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMessageBox,
     QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
@@ -18,8 +18,10 @@ from PyQt6.QtWidgets import (
 from .. import __version__, apo_outputs, export, updates
 from ..hwpeq import catalogue
 from . import style, ui_settings
+from .appearance import AppearanceGallery
+from .rig_converter import ConverterCard
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, Switch, label, separator
+from .widgets import Card, Segmented, Switch, label, refresh_links, separator
 from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, write_assignments
 
 CHANNEL_LABELS = ("Stable", "Beta")
@@ -37,16 +39,6 @@ def devices_line(status: dict) -> str:
     if status.get("error"):
         text += f". {status['error']}"
     return text
-
-
-def restart_app(main_window=None) -> None:
-    """Start this same SquigMatch again, then close this copy (used after a theme change)."""
-    program, args = updates.relaunch_command()
-    os.environ.update(updates.independent_env())  # startDetached passes this process's environment on
-    QProcess.startDetached(program, args)
-    if main_window is not None:
-        main_window.close()
-    QApplication.quit()
 
 
 class SettingsWindow(QDialog):
@@ -78,6 +70,7 @@ class SettingsWindow(QDialog):
         col.setSpacing(12)
         col.addWidget(self._build_appearance())
         col.addWidget(self._build_defaults())
+        col.addWidget(ConverterCard())          # rig converter: load / build / remove (ui/rig_converter.py)
         col.addWidget(self._build_profiles())
         col.addWidget(self._build_apo_outputs())
         col.addWidget(self._build_about())
@@ -97,11 +90,9 @@ class SettingsWindow(QDialog):
 
     # ------------------------------------------------------------------ sections
     def _build_appearance(self):
-        card = Card("Appearance", "takes effect when SquigMatch restarts")
-        self.theme_seg = Segmented([style.THEME_LABELS[t] for t in style.THEMES])
-        self.theme_seg.set_current(style.THEMES.index(ui_settings.load_theme()))
-        self.theme_seg.clicked.connect(self._on_theme)
-        card.add(self.theme_seg)
+        card = Card("Appearance")
+        self.gallery = AppearanceGallery()
+        card.add(self.gallery)
         return card
 
     def _build_defaults(self):
@@ -259,6 +250,8 @@ class SettingsWindow(QDialog):
         head.addStretch(1)
         link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption")
         link.setOpenExternalLinks(True)
+        self.about_link = link
+        style.on_look(self, self._relink)
         head.addWidget(link)
         card.add(head)
         card.add(separator())
@@ -310,19 +303,9 @@ class SettingsWindow(QDialog):
         return card
 
     # ------------------------------------------------------------------ appearance
-    def _on_theme(self, index: int) -> None:
-        name = style.THEMES[index]
-        if name == ui_settings.load_theme():
-            return
-        ui_settings.set_setting("theme", name)
-        box = QMessageBox(self)
-        box.setWindowTitle("Theme saved")
-        box.setText(f"The {style.THEME_LABELS[name]} theme shows when SquigMatch restarts.")
-        now = box.addButton("Restart now", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        if box.clickedButton() is now:
-            restart_app(self.parent())
+    def _relink(self) -> None:
+        """The look changed: the GitHub link takes the new theme's link colour."""
+        refresh_links(self.about_link)
 
     # ------------------------------------------------------------------ defaults
     def _save_defaults(self) -> None:

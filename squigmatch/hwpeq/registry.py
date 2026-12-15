@@ -17,7 +17,7 @@ from ..devices import DeviceProfile
 from .discovery import UsbCandidate
 from .model import DeviceInfo, device_key
 
-FAMILY_MODULES = ("fiio", "walkplay", "ktmicro")
+FAMILY_MODULES = ("fiio", "walkplay", "ktmicro", "gaia1", "gaia3")   # gaia1/gaia3: Bluetooth only (bluetooth.py)
 
 TOPPING_VID = 0x152A
 CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
@@ -25,8 +25,8 @@ CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
 def families() -> list:
     """The family modules, in FAMILY_MODULES order. Imported here rather than at the top because each family
     imports unsupported() from this module."""
-    from . import fiio, ktmicro, walkplay
-    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro}
+    from . import fiio, gaia1, gaia3, ktmicro, walkplay
+    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro, "gaia1": gaia1, "gaia3": gaia3}
     return [by_name[n] for n in FAMILY_MODULES]
 
 
@@ -44,8 +44,20 @@ def unsupported(c: UsbCandidate, model: str, note: str, audio: bool = False) -> 
 
 
 def identify(c: UsbCandidate) -> DeviceInfo:
-    """Registry lookup. Never raises: unknown devices come back as family "unsupported" with a note."""
-    for module in families():
+    """Registry lookup. Never raises: unknown devices come back as family "unsupported" with a note.
+
+    A downloaded catalogue entry beats the built-in tables: its family is asked first (the built-in WalkPlay table
+    would otherwise claim a KT Micro DAC that has a WalkPlay vendor id), and a "planned" entry (a DAC that is
+    recognised but has no driver yet) is answered right here."""
+    from . import catalogue
+    mods = families()
+    best = catalogue.best_entry(c)
+    if best is not None:
+        if best.planned:
+            from . import devspec
+            return devspec.planned_info(c, best.spec)
+        mods = sorted(mods, key=lambda m: m.FAMILY != best.family)   # stable: the entry's family first
+    for module in mods:
         info = module.match(c)
         if info is not None:
             return info

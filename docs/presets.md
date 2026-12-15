@@ -48,7 +48,7 @@ filters, "fits N bands" for a given limit (the editor's 12, or a device's), sour
 `online_preview(result_json)` → preset (not saved; for looking at a result), `online_open(result_json)` → preset
 (saved to the library: used by Open in editor / Save to My Library), `online_progress()` → str.
 
-## UI (both apps) — design reference `.design/preset-library.png`
+## UI (both apps)
 A **Preset library** window/screen: tabs **My Library · Favourites · Discover online**; header with count,
 **Import** and **Export**. Left: search box (+ Search button online), source chips **All · AutoEQ · OPRA** (online
 tab), kind chips **All · IEMs · Headphones**, a list of results/presets (name, author/details, source badge,

@@ -55,14 +55,14 @@ import kotlin.math.sqrt
 
 // ---- layout and style constants
 
-private val CORNER_RADIUS = 20.dp
+internal val CORNER_RADIUS = 20.dp
 private const val RESPONSE_SHARE = 0.68f
-private val MARGIN_LEFT = 34.dp
-private val MARGIN_RIGHT = 18.dp  // room for the centred "20k" label
-private val MARGIN_TOP = 10.dp
-private val CHART_GAP = 6.dp
-private val LABEL_BAND = 16.dp
-private val Y_LABEL_GAP = 4.dp
+internal val MARGIN_LEFT = 34.dp
+internal val MARGIN_RIGHT = 18.dp  // room for the centred "20k" label
+internal val MARGIN_TOP = 10.dp
+internal val CHART_GAP = 6.dp
+internal val LABEL_BAND = 16.dp
+internal val Y_LABEL_GAP = 4.dp
 
 private const val SPREAD_ALPHA = 0.16f   // the reviewers' spread band
 private const val DIM_ALPHA = 0.6f         // how much of the chart outside the matched range is covered
@@ -70,7 +70,7 @@ private const val BAND_ALPHA = 0.25f
 private const val AREA_ALPHA = 0.18f
 private const val ZERO_LINE_ALPHA = 0.8f
 private const val DIVIDER_ALPHA = 0.5f  // share of the grid colour used for sound-region dividers
-private val GRID_WIDTH = 1.dp
+internal val GRID_WIDTH = 1.dp
 private val TARGET_BAND_WIDTH = 8.dp
 private val TARGET_CORE_WIDTH = 1.5.dp
 private val SOURCE_WIDTH = 2.dp
@@ -78,16 +78,16 @@ private val POST_WIDTH = 2.5.dp
 private val EQ_WIDTH = 2.dp
 private val ERROR_WIDTH = 1.2.dp
 private val RAW_TARGET_WIDTH = 1.2.dp
-private val DASH_LENGTH = 5.dp
-private val NODE_RADIUS = 4.dp
-private val CURSOR_DOT_RADIUS = 4.dp
-private val DOT_RING = 2.dp
-private val PIXELS_PER_POINT = 2.dp
+internal val DASH_LENGTH = 5.dp
+internal val NODE_RADIUS = 4.dp
+internal val CURSOR_DOT_RADIUS = 4.dp
+internal val DOT_RING = 2.dp
+internal val PIXELS_PER_POINT = 2.dp
 
-private val CHIP_PADDING_X = 10.dp
-private val CHIP_PADDING_Y = 5.dp
-private val CHIP_MARGIN = 6.dp
-private val CHIP_CORNER = 12.dp
+internal val CHIP_PADDING_X = 10.dp
+internal val CHIP_PADDING_Y = 5.dp
+internal val CHIP_MARGIN = 6.dp
+internal val CHIP_CORNER = 12.dp
 
 // Material 3 Expressive "emphasized" easing at a short, snappy duration.
 private const val TRANSITION_MS = 300
@@ -178,7 +178,7 @@ private fun rememberChartTransition(data: ChartData?): ChartTransition {
 // ---- touch
 
 /** Pointer state shared by the reading cursor and the pinch gesture: whether two fingers are down, and the chart width. */
-private class TouchState {
+internal class TouchState {
     var multi = false
     var width = 1f
 }
@@ -188,7 +188,7 @@ private class TouchState {
  * two fingers are down, so a pinch does not leave a cursor behind. Vertical swipes are left alone, so the page
  * still scrolls when a finger lands on the chart. A double tap calls [doubleTap].
  */
-private fun Modifier.cursorGestures(
+internal fun Modifier.cursorGestures(
     cursor: MutableState<Float?>,
     touch: TouchState,
     doubleTap: State<(() -> Unit)?>,
@@ -219,7 +219,7 @@ private fun Modifier.cursorGestures(
  * Two-finger pinch and pan: reports the zoom about the midpoint between the fingers, and the midpoint's
  * movement, to [handler]. Consumes the two-finger movement so nothing else scrolls under it.
  */
-private fun Modifier.pinchGestures(touch: TouchState, handler: State<((Float, Float, Float) -> Unit)?>): Modifier =
+internal fun Modifier.pinchGestures(touch: TouchState, handler: State<((Float, Float, Float) -> Unit)?>): Modifier =
     pointerInput(Unit) {
         val marginLeft = MARGIN_LEFT.toPx()
         val marginRight = MARGIN_RIGHT.toPx()
@@ -261,7 +261,7 @@ private class ChartFrames(val response: PlotFrame, val lower: PlotFrame?) {
     val bottomMost: PlotFrame get() = lower ?: response
 }
 
-private class ChartPainter(
+internal class ChartPainter(
     private val colors: ChartColors,
     private val measurer: TextMeasurer,
     private val labelStyle: TextStyle,
@@ -308,7 +308,7 @@ private class ChartPainter(
     // -- axes and regions
 
     /** Draws [block] clipped to the plot area of [frame], so zoomed-in curves stop at the edges. */
-    private inline fun DrawScope.inPlot(frame: PlotFrame, crossinline block: DrawScope.() -> Unit) {
+    inline fun DrawScope.inPlot(frame: PlotFrame, crossinline block: DrawScope.() -> Unit) {
         clipRect(frame.plotLeft, frame.plotTop, frame.plotRight, frame.plotBottom) { block() }
     }
 
@@ -318,7 +318,7 @@ private class ChartPainter(
         drawFrequencyLabels(frames.bottomMost)
     }
 
-    private fun DrawScope.drawGrid(frame: PlotFrame, ticks: List<Float>) {
+    fun DrawScope.drawGrid(frame: PlotFrame, ticks: List<Float>) {
         val gridColor = colors.grid
         val width = GRID_WIDTH.toPx()
         inPlot(frame) {
@@ -343,7 +343,7 @@ private class ChartPainter(
     }
 
     /** Only the labels inside the visible window are drawn; the rest would pile up at the edges. */
-    private fun DrawScope.drawFrequencyLabels(frame: PlotFrame) {
+    fun DrawScope.drawFrequencyLabels(frame: PlotFrame) {
         val inset = Y_LABEL_GAP.toPx() / 2
         for ((freq, text) in X_TICKS) {
             val fraction = frame.window.fraction(freq)
@@ -356,7 +356,7 @@ private class ChartPainter(
     }
 
     /** Alternate sound regions shaded, and a faint divider at each boundary. */
-    private fun DrawScope.drawRegionBands(frame: PlotFrame) {
+    fun DrawScope.drawRegionBands(frame: PlotFrame) {
         SOUND_REGIONS.forEachIndexed { i, region ->
             if (i % 2 == 1) {
                 val left = max(frame.x(region.lo), frame.plotLeft)
@@ -377,7 +377,7 @@ private class ChartPainter(
      * The sound region names, centred (on the log scale) along the top of the response chart. A name is
      * skipped when the visible part of its region is too narrow for it.
      */
-    private fun DrawScope.drawRegionLabels(frame: PlotFrame) {
+    fun DrawScope.drawRegionLabels(frame: PlotFrame) {
         val pad = Y_LABEL_GAP.toPx()
         for (region in SOUND_REGIONS) {
             val left = max(frame.x(region.lo), frame.plotLeft)
@@ -453,7 +453,7 @@ private class ChartPainter(
         }
     }
 
-    private fun DrawScope.drawDot(center: Offset, radius: Float, color: Color) {
+    fun DrawScope.drawDot(center: Offset, radius: Float, color: Color) {
         drawCircle(colors.background, radius + DOT_RING.toPx(), center)
         drawCircle(color, radius, center)
     }
@@ -505,18 +505,18 @@ private class ChartPainter(
 }
 
 /** Slack, as a share of the window, before a frequency label is treated as off the chart. */
-private const val EDGE_SLACK = 1e-4f
+internal const val EDGE_SLACK = 1e-4f
 
 // ---- curve geometry helpers
 
-private fun lineStyle(width: Float, pathEffect: PathEffect? = null) =
+internal fun lineStyle(width: Float, pathEffect: PathEffect? = null) =
     Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pathEffect)
 
 /**
  * Pixel points of a curve within the frame's window, thinned to about one point per [PIXELS_PER_POINT];
  * non-finite values are skipped. One sample either side of the window is kept so the line runs to the edge.
  */
-private fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: FloatArray): List<Offset> {
+internal fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: FloatArray): List<Offset> {
     val n = min(freqs.size, values.size)
     if (n == 0) return emptyList()
     var first = 0
@@ -535,12 +535,12 @@ private fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: F
     return points
 }
 
-private fun pathOf(points: List<Offset>): Path = Path().apply {
+internal fun pathOf(points: List<Offset>): Path = Path().apply {
     points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
 }
 
 /** The curve closed down (or up) to the horizontal line at [baselineY]. */
-private fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().apply {
+internal fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().apply {
     if (points.size < 2) return@apply
     moveTo(points.first().x, baselineY)
     points.forEach { lineTo(it.x, it.y) }
@@ -548,17 +548,17 @@ private fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().appl
     close()
 }
 
-private fun DrawScope.curvePath(frame: PlotFrame, freqs: FloatArray, values: FloatArray): Path =
+internal fun DrawScope.curvePath(frame: PlotFrame, freqs: FloatArray, values: FloatArray): Path =
     pathOf(curvePoints(frame, freqs, values))
 
 // ---- formatting
 
-private const val KILO = 1000f
+internal const val KILO = 1000f
 
-private fun formatFrequency(freq: Float): String =
+internal fun formatFrequency(freq: Float): String =
     if (freq >= KILO) String.format(Locale.US, "%.2f kHz", freq / KILO) else String.format(Locale.US, "%.0f Hz", freq)
 
-private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
+internal fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
 
 // ---- preview
 

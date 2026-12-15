@@ -7,15 +7,34 @@ the scheme really changes; the editor then computes the band colours once (never
 from __future__ import annotations
 
 from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QColorDialog, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QMenu, QMessageBox, QToolButton,
     QVBoxLayout, QWidget,
 )
 
 from .. import band_colours as bc
-from . import style
-from .widgets import button, is_light, label
+from . import glass_paint, style
+from .widgets import button, glass_edge, is_light, label
+
+
+def _glass_chip(p: QPainter, rect: QRectF, colour: str, radius: float) -> None:
+    """A glass colour chip: the colour at the ball fill alpha, a rim (white; INK on the light family) and a soft
+    highlight along the top."""
+    from . import glass_spec
+    values = glass_spec.glass_values()
+    ball = values["ball"]
+    fill = QColor(colour)
+    fill.setAlphaF(max(float(ball["fill_alpha"]), float(values["chip_alpha_min"])))     # a swatch is a colour to read, so it stays strong
+    p.save()
+    p.setPen(QPen(glass_edge(float(ball["chip_rim_alpha"])), float(ball["rim_px"])))
+    p.setBrush(fill)
+    p.drawRoundedRect(rect, radius, radius)
+    top = QRectF(rect.left() + 2, rect.top() + 1.5, rect.width() - 4, max(2.0, rect.height() * 0.3))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, int(255 * float(ball["highlight_alpha"]) * float(ball["chip_highlight_factor"]))))
+    p.drawRoundedRect(top, radius * 0.6, radius * 0.6)
+    p.restore()
 
 PREVIEW_BANDS = 12
 
@@ -39,7 +58,7 @@ def gradient_icon(stops, w: int = 44, h: int = 14) -> QIcon:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(pm))
-    p.drawRoundedRect(QRectF(0, 0, w, h), 4, 4)
+    p.drawRoundedRect(QRectF(0, 0, w, h), style.RADIUS["chip"], style.RADIUS["chip"])
     p.end()
     return QIcon(rounded)
 
@@ -67,11 +86,21 @@ class Swatch(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        _glass_chip(p, r, self.colour, style.RADIUS["chip"])
+
+    def _paint_current(self, p) -> None:
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         p.setPen(QColor(style.SEPARATOR))
         p.setBrush(QColor(self.colour))
-        p.drawRoundedRect(r, 8, 8)
-        p.end()
+        p.drawRoundedRect(r, style.RADIUS["chip"], style.RADIUS["chip"])
 
 
 class RampPreview(QWidget):
@@ -91,14 +120,27 @@ class RampPreview(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p) -> None:
+        n = len(self.colours)
+        gap = 4.0
+        w = (self.width() - gap * (n - 1)) / n
+        for k, c in enumerate(self.colours):
+            _glass_chip(p, QRectF(k * (w + gap), 2, w, self.height() - 4), c, style.RADIUS["chip"])
+
+    def _paint_current(self, p) -> None:
         p.setPen(Qt.PenStyle.NoPen)
         n = len(self.colours)
         gap = 4.0
         w = (self.width() - gap * (n - 1)) / n
         for k, c in enumerate(self.colours):
             p.setBrush(QColor(c))
-            p.drawRoundedRect(QRectF(k * (w + gap), 2, w, self.height() - 4), 5, 5)
-        p.end()
+            p.drawRoundedRect(QRectF(k * (w + gap), 2, w, self.height() - 4), style.RADIUS["chip"], style.RADIUS["chip"])
 
 
 class SwatchDialog(QDialog):
@@ -110,7 +152,7 @@ class SwatchDialog(QDialog):
         self.setMinimumWidth(420)
         self.stops = list(stops)[:bc.MAX_STOPS]
         while len(self.stops) < bc.MIN_STOPS:
-            self.stops.append(self.stops[-1] if self.stops else "#0A84FF")
+            self.stops.append(self.stops[-1] if self.stops else style.ACCENT)
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 14)
         v.setSpacing(10)
@@ -128,6 +170,8 @@ class SwatchDialog(QDialog):
         row.addWidget(self.minus_btn)
         row.addWidget(self.plus_btn)
         v.addLayout(row)
+        self.random_btn = button("Randomise", self._randomise, "plain", "A random gradient (never brown)")
+        row.insertWidget(row.count() - 2, self.random_btn)
         v.addWidget(label("Preview (12 bands)", "caption"))
         self.preview = RampPreview()
         v.addWidget(self.preview)
@@ -164,6 +208,10 @@ class SwatchDialog(QDialog):
         self.stops[k] = colour.upper()
         self._sync()
 
+    def _randomise(self) -> None:
+        self.stops = bc.random_stops()
+        self._sync()
+
     def _add_stop(self) -> None:
         if len(self.stops) < bc.MAX_STOPS:
             self.stops.append(self.stops[-1])
@@ -195,6 +243,12 @@ class ColourSchemePicker(QWidget):
                               "darker, high bands lighter)")
         self.combo.activated.connect(self._activated)
         h.addWidget(self.combo)
+        self.random_btn = QToolButton()
+        self.random_btn.setText("🎲")
+        self.random_btn.setToolTip("Randomise: a new random gradient, previewed live; use Save colours… to keep it")
+        self.random_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.random_btn.clicked.connect(self.randomise)
+        h.addWidget(self.random_btn)
         self.more_btn = QToolButton()
         self.more_btn.setText("⋯")
         self.more_btn.setToolTip("Custom colours, save and delete colour schemes")
@@ -204,6 +258,11 @@ class ColourSchemePicker(QWidget):
         self.menu.aboutToShow.connect(self._fill_menu)
         self.more_btn.setMenu(self.menu)
         h.addWidget(self.more_btn)
+        self._populate()
+        style.on_look(self, self.restyle)
+
+    def restyle(self) -> None:
+        """The look changed: the drop-down's little gradients depend on light or dark, so they are drawn again."""
         self._populate()
 
     # ------------------------------------------------------------------ the drop-down
@@ -248,6 +307,7 @@ class ColourSchemePicker(QWidget):
     def _fill_menu(self) -> None:
         m = self.menu
         m.clear()
+        m.addAction("Randomise colours", self.randomise)
         m.addAction("Custom colours…", self.edit_custom)
         m.addAction("Save colours…", self.save_current)
         saved = list(self.state["saved"])
@@ -261,6 +321,12 @@ class ColourSchemePicker(QWidget):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         return self.set_custom(dlg.stops)
+
+    def randomise(self, _checked: bool = False, rng=None) -> list[str]:
+        """A pleasant random gradient (never brown) as the Custom colours, shown live; Save colours… keeps it."""
+        stops = bc.random_stops(rng)
+        self.set_custom(stops)
+        return stops
 
     def set_custom(self, stops) -> bool:
         try:

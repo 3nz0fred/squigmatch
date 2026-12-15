@@ -111,6 +111,21 @@ tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn(syncEngine)
 }
 
+// The colour presets and style values are shared with the PC app: squigmatch/data/themes.json and styles.json are packed into the app's assets.
+val themeAssets = layout.buildDirectory.dir("generated/theme-assets")
+val syncThemes = tasks.register<Sync>("syncThemes") {
+    description = "Copies the shared colour-theme presets and style values into the app's assets."
+    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"))
+    into(themeAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(themeAssets.get().asFile)
+tasks.configureEach {
+    // Everything that reads the app's assets (merge, lint, and the release-only lint-vital model task, which
+    // doesn't start with "lint") must run after the copy, or Gradle refuses the build.
+    if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(syncThemes)
+    if (name.contains("lint", ignoreCase = true)) dependsOn(syncThemes)
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -122,6 +137,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit.jupiter)

@@ -120,7 +120,8 @@ def test_unset_band_is_junk():
 def test_identify_exact_pids():
     i = identify(wp_candidate(0x3302, 0x43CC))
     assert (i.family, i.model, i.profile.max_bands) == ("walkplay", "CrinEar Protocol Max", 10)
-    assert i.types == ("PK", "LSC", "HSC") and i.profile.verified
+    assert i.types == ("PK", "LSC", "HSC", "LPQ", "HPQ") and i.profile.verified
+    assert (i.profile.gain_min, i.profile.gain_max, i.pregain_range) == (-12.0, 12.0, (-30.0, 0.0))
     i = identify(wp_candidate(0x3302, 0x12CA))
     assert i.profile.max_bands == 8 and "HSC" not in i.types and "LPQ" in i.types
     i = identify(wp_candidate(0x35D8, 0x011C, "MOONDROP Marigold"))
@@ -161,7 +162,7 @@ def test_write_sequence_and_pads():
     assert hexb(w[10]) == "01 03 02 00 FE"
     assert w[11] == walkplay.TEMP_WRITE_PAYLOAD and w[12] == walkplay.FLASH_PAYLOAD
     assert w[13] == enable_payload(True)
-    assert sleeps.count(walkplay.WAIT_WRITE) == 10 and walkplay.WAIT_BANDS in sleeps
+    assert sleeps.count(walkplay.WAIT_WRITE) == 11 and walkplay.WAIT_BANDS in sleeps
     assert all(rid == 0x4B for rid, _ in tr.writes)
 
 
@@ -231,11 +232,11 @@ def test_check_refuses_bad_input():
     with pytest.raises(DeviceUnsupported):
         d.write_eq(NEW, 5)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((HwBand("LPQ", 500, 0, 1),)), 101)
+        d.write_eq(HwEq((HwBand("BP", 500, 0, 1),)), 101)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((HwBand("PK", 500, 11, 1),)), 101)
+        d.write_eq(HwEq((HwBand("PK", 500, 13, 1),)), 101)
     with pytest.raises(DeviceUnsupported):
-        d.write_eq(HwEq((), -11.0), 101)
+        d.write_eq(HwEq((), -31.0), 101)
     with pytest.raises(DeviceUnsupported):
         d.write_eq(HwEq(tuple(HwBand("PK", 500, 0, 1) for _ in range(11))), 101)
 
@@ -347,4 +348,124 @@ def test_ttgk_te_c_is_a_scheme_16_device():
     c = UsbCandidate(vid=0x3302, pid=0x43E8, product="TE-C", manufacturer="TTGK Technology", serial="1",
                      path="", interface=0, usage_page=0x0C)
     i = walkplay.match(c)
-    assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TTGK TE-C", 10, ("PK", "LSC", "HSC"), 16)
+    assert (i.model, i.profile.max_bands, i.types, i.params["scheme"]) == ("TRN Black Pearl v1 (TTGK TE-C)", 10, ("PK", "LSC", "HSC"), 16)
+
+
+# ------------------------------------------------------------------ TE-C false "didn't answer (band 1)"
+def test_first_read_swallowed_after_a_save_is_retried():
+    """A TTGK TE-C (3302:43E8, WalkPlay) reported a write that worked as "didn't answer (band 1)": right after the
+    flash save the chip ignored the first read-back request. The driver now settles and resends once."""
+    drv, tr, sim, sleeps = make()
+    swallowed = {"done": False}
+    inner = tr.responder
+
+    def swallow_first_band_read(rid, payload):
+        if not swallowed["done"] and payload[0] == walkplay.READ and payload[1] == walkplay.CMD_BAND:
+            swallowed["done"] = True
+            return []
+        return inner(rid, payload)
+    tr.responder = swallow_first_band_read
+    eq = HwEq((HwBand("PK", 1000.0, 3.0, 1.0),), 0.0)
+    drv.write_eq(eq, walkplay.CUSTOM_SLOT)
+    assert walkplay.WAIT_SETTLE in sleeps
+    got = drv.read_eq()
+    assert swallowed["done"] and abs(got.bands[0].gain - 3.0) < 0.05
+
+
+def test_unplugged_walkplay_still_times_out_after_one_retry():
+    drv, tr, sim, sleeps = make()
+    tr.responder = lambda rid, payload: []
+    with pytest.raises(DeviceTimeout, match="band 1"):
+        drv.read_eq()
+
+
+# ------------------------------------------------------------------ phase 2 walkplay hardening
+def test_pregain_and_dac_settings_retry_when_first_reply_is_swallowed():
+    drv, tr, sim, _ = make()
+    swallowed = set()
+    inner = tr.responder
+
+    def swallow_once(rid, payload):
+        cmd = payload[1]
+        if payload[0] == walkplay.READ and cmd in (walkplay.CMD_PREGAIN, walkplay.CMD_FILTER, walkplay.CMD_GAIN_MODE):
+            if cmd not in swallowed:
+                swallowed.add(cmd)
+                return []
+        return inner(rid, payload)
+
+    tr.responder = swallow_once
+    assert drv._read_pregain() == 0.0
+    assert walkplay.CMD_PREGAIN in swallowed
+    swallowed.clear()
+    eq = drv.read_eq()
+    assert eq.pregain == 0.0 and walkplay.CMD_PREGAIN in swallowed
+    assert drv.dac_settings() == {"filter": 3, "gain_mode": 0}
+    assert {walkplay.CMD_FILTER, walkplay.CMD_GAIN_MODE} <= swallowed
+
+
+def test_identical_band_0_and_band_1_do_not_truncate_read_or_probe():
+    identical = HwBand("PK", 1000.0, 2.0, 1.0)
+    third = HwBand("PK", 3000.0, -1.5, 2.0)
+    # 1) read_eq with identical band 0 and band 1 followed by distinct band 2 and pads
+    d, tr, sim, _ = make()
+    eq_in = HwEq((identical, identical, third), -2.0)
+    d.write_eq(eq_in, 101)
+    got = d.read_eq()
+    assert len(got.bands) == 3
+    assert [(b.fc, b.gain) for b in got.bands] == [(1000.0, 2.0), (1000.0, 2.0), (3000.0, -1.5)]
+
+    # 2) probe_bands on scheme 13 with junk="copy0" and identical band 0 and band 1
+    info = identify(wp_candidate(0x3302, 0x60C3))
+    bands8 = [identical, identical] + [walkplay.pad_band(i) for i in range(2, 8)]
+    sim8 = SimWalkPlay(real_bands=8, junk="copy0", bands=bands8)
+    d8 = WalkPlayDriver(info, FakeTransport(sim8), sleep=lambda s: None)
+    assert d8.band_count() == 8
+
+
+def test_preamp_read_only_checked_before_confirmation_and_backup(config_dir):
+    from tests.test_hwpeq_catalogue_v2 import identify_walkplay_with
+    info = identify_walkplay_with({"preamp_read_only": True}, preamp=[-12, 0])
+    sim = SimWalkPlay(real_bands=10, pregain=-6)
+    tr = FakeTransport(sim)
+    drv = WalkPlayDriver(info, tr, sleep=lambda s: None)
+    filters = [service.dsp.PEQFilter("PK", 1000.0, 3.0, 1.0)]
+
+    # plan_fit refuses when current_eq or driver reports incompatible read-only pre-gain
+    with pytest.raises(DeviceUnsupported, match="can't be changed \\(it is -6 dB\\)"):
+        service.plan_fit(filters, info, current_eq=HwEq((), -6.0))
+    with pytest.raises(DeviceUnsupported, match="can't be changed \\(it is -6 dB\\)"):
+        service.plan_fit(filters, info, driver=drv)
+    # Within 0.5 dB tolerance succeeds (5.5 dB peak needs -6 dB whole-dB pregain)
+    plan_ok = service.plan_fit([service.dsp.PEQFilter("PK", 1000.0, 5.5, 1.0)], info, current_eq=HwEq((), -5.6))
+    assert plan_ok.device.pregain == -6.0
+
+    # write_with_backup refuses before creating any backup or sending any write
+    tr.writes.clear()
+    with pytest.raises(DeviceUnsupported, match="can't be changed \\(it is -6 dB\\)"):
+        service.write_with_backup(drv, info, HwEq((HwBand("PK", 1000.0, 3.0, 1.0),), -3.0), 101)
+    assert not list((config_dir / "device-backups").rglob("*.json"))
+    assert not any(p[0] == walkplay.WRITE for _, p in tr.writes)
+
+
+def test_hs_via_ls_preamp_rounds_half_away_from_zero_symmetrically():
+    from squigmatch.hwpeq import devspec
+    from tests.test_hwpeq_catalogue_v2 import identify_walkplay_with
+    info = identify_walkplay_with({"fs_hz": 93750, "hs_via_ls_preamp": True}, preamp=[-30, 0])
+    eq = HwEq((HwBand("HSC", 8000.0, 2.5, 0.7), HwBand("HSC", 10000.0, -2.5, 0.7)), -4.0)
+    dev = devspec.to_device_eq(info, eq)
+    assert [b.gain for b in dev.bands] == [-3.0, 3.0]
+    assert dev.pregain == -4.0
+    fitted, warnings = service.fit_for_device(
+        [service.dsp.PEQFilter("HSC", 8000.0, -2.5, 0.7)], info
+    )
+    assert any("sent as -3 dB" in w for w in warnings)
+
+
+def test_band_payload_clamps_fc_consistently_with_biquad_ints():
+    p_low = band_payload(0, HwBand("PK", 0.0, 2.0, 1.0), fs=96000.0)
+    assert int.from_bytes(p_low[27:29], "little") == 1
+    assert p_low[7:27] == biquad_ints("PK", 1.0, 2.0, 1.0, fs=96000.0)
+
+    p_high = band_payload(0, HwBand("PK", 60000.0, 2.0, 1.0), fs=96000.0)
+    assert int.from_bytes(p_high[27:29], "little") == 47999
+    assert p_high[7:27] == biquad_ints("PK", 47999.0, 2.0, 1.0, fs=96000.0)

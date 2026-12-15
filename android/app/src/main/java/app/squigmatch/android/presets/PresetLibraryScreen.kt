@@ -45,6 +45,7 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +83,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.ExportedFile
 import app.squigmatch.android.OnlineResultDto
 import app.squigmatch.android.PresetDto
+import app.squigmatch.android.ui.theme.GlassBar
+import app.squigmatch.android.ui.theme.GlassClickSurface
+import app.squigmatch.android.ui.theme.GlassStrip
+import app.squigmatch.android.ui.theme.glassBarColors
+import app.squigmatch.android.ui.theme.glassContainer
+import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.android.ui.theme.inputTopEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -158,34 +167,41 @@ fun PresetLibraryScreen(
     }
 
     Scaffold(
+        containerColor = glassContainer(MaterialTheme.colorScheme.background),
+        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text("Presets") },
-                subtitle = { Text("${ui.library.size} in My Library") },
-                actions = {
-                    IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Import presets")
-                    }
-                    Box {
-                        IconButton(onClick = { exportMenu = true }) {
-                            Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
+            GlassBar {
+                LargeFlexibleTopAppBar(
+                    colors = glassBarColors(),
+                    title = { Text("Presets") },
+                    subtitle = { Text("${ui.library.size} in My Library") },
+                    actions = {
+                        IconButton(onClick = { importer.launch(arrayOf("text/*", "application/json", "application/octet-stream")) }) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Import presets")
                         }
-                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
-                            listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        exportMenu = false
-                                        scope.launch { vm.exportLibrary(which)?.let { pendingExport = it; saver.launch(it.name) } }
-                                    },
-                                )
+                        Box {
+                            IconButton(onClick = { exportMenu = true }) {
+                                Icon(Icons.Rounded.Upload, contentDescription = "Export presets")
+                            }
+                            DropdownMenu(
+                                containerColor = glassTint(MenuDefaults.containerColor),
+                                expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                                listOf("all" to "Whole library", "favourites" to "Favourites only").forEach { (which, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            exportMenu = false
+                                            scope.launch { vm.exportLibrary(which)?.let { pendingExport = it; saver.launch(it.name) } }
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                scrollBehavior = scroll,
-            )
+                    },
+                    scrollBehavior = scroll,
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -206,51 +222,55 @@ fun PresetLibraryScreen(
             }
 
             item(key = "search") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = ui.query,
-                        onValueChange = vm::setQuery,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
-                        placeholder = { Text(if (online) "Search AutoEQ and OPRA" else "Search my presets") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (ui.query.isNotEmpty()) {
-                                IconButton(onClick = { vm.setQuery("") }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                GlassStrip {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ui.query,
+                            onValueChange = vm::setQuery,
+                            modifier = Modifier.weight(1f).inputTopEdge(hasLabel = false),
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.large,
+                            placeholder = { Text(if (online) "Search AutoEQ and OPRA" else "Search my presets") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (ui.query.isNotEmpty()) {
+                                    IconButton(onClick = { vm.setQuery("") }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                    }
                                 }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction = if (online) ImeAction.Search else ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onSearch = { if (online) vm.search() }),
-                    )
-                    if (online) {
-                        FilledTonalButton(
-                            onClick = vm::search,
-                            enabled = !ui.loading && ui.query.isNotBlank(),
-                            modifier = Modifier.heightIn(min = 56.dp),
-                        ) { Text("Search") }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = if (online) ImeAction.Search else ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onSearch = { if (online) vm.search() }),
+                        )
+                        if (online) {
+                            FilledTonalButton(
+                                onClick = vm::search,
+                                enabled = !ui.loading && ui.query.isNotBlank(),
+                                modifier = Modifier.heightIn(min = 56.dp),
+                            ) { Text("Search") }
+                        }
                     }
                 }
             }
 
             item(key = "chips") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (online) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SOURCE_CHIPS.forEach { (key, label) ->
-                                FilterChip(selected = ui.source == key, onClick = { vm.setSource(key) }, label = { Text(label) })
+                GlassStrip {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (online) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SOURCE_CHIPS.forEach { (key, label) ->
+                                    FilterChip(selected = ui.source == key, onClick = { vm.setSource(key) }, label = { Text(label) })
+                                }
                             }
                         }
-                    }
-                    // The kind chips narrow every tab: My Library and Favourites as well as the Discover results.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KIND_CHIPS.forEach { (key, label) ->
-                            FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
+                        // The kind chips narrow every tab: My Library and Favourites as well as the Discover results.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KIND_CHIPS.forEach { (key, label) ->
+                                FilterChip(selected = ui.kind == key, onClick = { vm.setKind(key) }, label = { Text(label) })
+                            }
                         }
                     }
                 }
@@ -258,15 +278,17 @@ fun PresetLibraryScreen(
 
             if (ui.loading) {
                 item(key = "loading") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            LoadingIndicator(Modifier.size(28.dp))
-                            Text(
-                                ui.progress.ifBlank { "Searching…" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
+                    GlassStrip(Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LoadingIndicator(Modifier.size(28.dp))
+                                Text(
+                                    ui.progress.ifBlank { "Searching…" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -389,7 +411,7 @@ private fun PresetCard(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Surface(
+    GlassClickSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -436,12 +458,14 @@ private fun SourceBadge(source: String) {
 
 @Composable
 private fun EmptyNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-    )
+    GlassStrip(Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        )
+    }
 }
 
 /** The credit line for the two online sources, with links to each project. */
@@ -456,12 +480,14 @@ private fun CreditsNote() {
         withLink(LinkAnnotation.Url(OPRA_URL, linkStyle)) { append("OPRA") }
         append(" (CC BY-SA 4.0)")
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-    )
+    GlassStrip(Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+    }
 }
 
 /** "author · details", skipping whichever is blank. */

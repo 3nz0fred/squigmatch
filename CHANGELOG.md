@@ -14,6 +14,126 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Compare tab (Windows & Android)**: squig.link-style multi-curve comparison (up to 10 curves) with IEM/headphone/target/file loading, **References** (dashed target overlays with Tilt/bass/treble/ear-gain adjustments), loudness/frequency/phon level matching, baseline, smoothing, L/R/average channels with imbalance indicator, share codes (`sm2:` / `squig.link`), PNG/CSV export, saved sets, and one-click handoff to Match.
+- **Appearance gallery & Glass style (Windows & Android)**: live theme gallery with **Flat** and **Glass** styles, Dark / Black / Light modes, built-in presets (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), custom seed-colour generator, and **Sunrise** / **Randomise** band-colour schemes.
+- **Device EQ Quick-Load & UX Overhaul (Windows & Android)**: **Load EQ to slot** panel (`Current`, `Saved Presets`, `Recent` matches and verified DAC writes with persisted `eq_history.json`), promoted **Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, and **Restore backup** actions, fast active-slot initial reads, lazy per-slot reads, inline dismissible error banner with Retry, and schema-2 `catalogue-v2.json` suggestions in *Dump for support*.
+- **Device EQ over Bluetooth (Windows & Android)**: paired **FiiO Retro Nano** (full 10-band PEQ, preamp, on/off over BLE with pooled silent audio keep-alive) and **FiiO BTR17** (10-band fixed EQ gains over GAIA/SPP).
+- **Schema-2 Device Catalogue (`devices/catalogue-v2.json`, v3)** & verified hardware support: per-device limits, shelf/preamp ranges, quirks, and verified live roundtrip support for **FiiO BTR17** (USB 10-band PEQ), **Tanchjim Bunny G DSP** (USB WalkPlay 8-band `PK`/`LSC`/`HSC` @ 96 kHz), **FiiO KA15** (dual-bank `USERS_A`/`USERS_B`), **SnowSky Retro Nano** (USB & BLE), and **TRN Black Pearl v1**.
+- **Rig converter (`711 ↔ 5128`)**: load or build average rig converters in Match and Compare (Windows & Android), with target curves no longer hard-blocking cross-rig fits.
+
+### Changed
+- **Windows Material UI parity**: unified palette, pill buttons, Material switches/sliders/checkboxes, and app font on graphs to match Android.
+- **EQ editor (Windows & Android)**: **Add band** fills 12 fixed set points (20 Hz–16 kHz) lowest-free-first alongside **Remove band**, compact Android knob rows with deliberate horizontal drag, and collapsible live graph.
+- **Android Match**: 3-step pinned headers, inline target picker, and direct Step 3 export actions.
+
+### Fixed
+- **USB HID & Protocol Drivers (Windows & Android)**: descriptor-aware report lengths, Report ID `0` framing, and bidirectional IN+OUT interface ranking (fixing FiiO BTR17 MQA/media interface conflicts and Retro Nano USB); WalkPlay/FiiO write pacing and automatic single-retry verification (fixing BTR17 band-8 drops and Black Pearl v1 read-back timeouts); KA15 `USERS_B` slot bank fallback; K13 R2R `switch_cmd` sync; JadeAudio JA11 post-save wait; Echo-A / Protocol Micro high-shelf pre-gain accounting; and safe whole-dB pre-gain rounding.
+- **Bluetooth & Stability**: `TransportPool` + pooled `SilencePlayer`, GATT/RFCOMM connect & frame validation fixes, Android warm-plug `singleTop` USB intents, API 24 Base64 compatibility, lossless mobile bridge EQ serialization, clean Windows shutdown without hanging downloads, and bundled theme presets in packaged Windows/Android builds.
+
+## [9.1.0-beta.11] - 2026-12-15
+
+### Added
+- Device EQ (Windows & Android): **Quick-Load ("Load EQ to slot")** panel with `Current`, `Saved Presets`, and `Recent` (recent matches and verified DAC writes) tabs, persisted EQ history (`eq_history.json`), and lazy per-slot reading without switching playing audio.
+
+### Changed
+- Device EQ (Windows & Android): restructured the Device EQ page to promote **Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, and **Restore backup** out of `More ▾` onto the main header and slot card (keeping `More ▾` for diagnostics), added fast active-slot initial connect reads, an inline dismissible error banner with Retry, and schema-2 `catalogue-v2.json` suggestions in *Dump for support*.
+
+### Fixed
+- Device EQ USB HID (Windows & Android): descriptor-aware report lengths and Report ID 0 framing; FiiO KA15 newer-firmware slot bank (`USERS_B` `160–162` & `off = 240`, including fallback against older cached catalogues); FiiO Retro Nano USB CRC false-latching and band-8 timeouts; TRN Black Pearl v1 / WalkPlay dropped write packet pacing and automatic single-retry verification; FiiO K13 R2R `switch_cmd` sync and JadeAudio JA11 post-save wait.
+- Device EQ Bluetooth (Windows & Android): connection pooling (`TransportPool` + pooled `SilencePlayer`), GATT `g !== gatt` / MTU / auth status 5 & 15 no-retry, SPP bounded connect timeout + dual `"GAIA"` RFCOMM fallback + `0x03` frame validation, Android warm-plug `singleTop` USB intent handling, API 24 Base64 compatibility, and lossless mobile bridge EQ serialization.
+
+## [9.1.0-beta.10] - 2026-12-14
+
+### Changed
+- Appearance is now one live gallery: Flat or Glass, Dark, Black or Light, and themes from subtle to colourful, all applied instantly with no restart. Make your own picks a colour and how colourful it is. Every combination stays readable. A hint of depth on cards and buttons, and a polish pass on spacing, alignment and corners.
+- Renamed the `mono` and `default` themes to **Graphite** and **Slate** (ids and saved settings unchanged).
+
+## [9.1.0-beta.9] - 2026-12-12
+
+### Changed
+- Windows: the app now uses the same colours, shapes and text sizes as Android. The default palette is Android's, and every colour theme now applies to everything: switches, warnings, errors and the loading window follow the theme, where some stayed fixed iOS colours before. Buttons are pills in Android's order (the main action filled, others tinted or plain), the selected tab is a tinted pill, selected choices get a tick, and switches, sliders and checkboxes are Material-style. The graphs use the app font. Saved custom themes and graph colours keep working; if you never changed your graph colours you get Android's set.
+- Glass (Android): the switch is the theme's main colour instead of green, matching Windows.
+
+### Fixed
+- Android EQ editor: the band count and the Add / Remove band buttons no longer squeeze into one row on narrow screens (text wrapped one letter per line).
+
+## [9.1.0-beta.8] - 2026-12-12
+
+### Added
+- A Glass style for the whole app (Windows and Android): frosted panels over a soft colour backdrop, glass knobs, sliders and band balls. Choose it in Settings → Style; the current look stays the default.
+
+### Fixed
+- Windows: the colour theme presets were missing from the built app (the data folder wasn't packaged), so only the built-in themes showed. They are included again, and the app's self-test now checks for them.
+- The single-file script (SquigMatch.py) had the same gap: it carried no colour presets. It now carries the presets and the Glass values inside it.
+
+## [9.1.0-beta.7] - 2026-12-08
+
+### Changed
+- EQ editor (Windows and Android): **Add band** now adds bands at 12 fixed set points, band 1 to band 12 (20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12 and 16 kHz), first to last, filling the lowest free one. A new **Remove band** button takes bands off last to first. Deleting a particular band from its card still works. Removed bands are no longer brought back by Add band; Undo does that.
+
+### Added
+- A richer device list (format 2, `devices/catalogue-v2.json`): each USB DAC carries its own limits (shelf gain and Q, minimum frequency, preamp range), its tested status and named corrections (shelf Q, shelf gain, frequency scale, filler bands, write pacing, filter sample rate), so fits respect them; Moondrop DACs without a driver yet are recognised and say so. The old list stays for older versions.
+- Device EQ over Bluetooth (Windows): the FiiO Retro Nano gets its full 10-band parametric EQ, preamp and on/off over Bluetooth LE (it only accepts changes while audio is playing, so SquigMatch plays silence to it while it works, and it forgets the EQ when it powers off). The BTR17 can set the gains of its ten fixed bands over Bluetooth; its full PEQ stays on USB. The BTR11 has no Bluetooth control channel.
+- Android: device EQ over Bluetooth for paired FiiO Retro Nano and BTR17 (turn on "Show Bluetooth devices" in the Device tab; the BTR11 has no Bluetooth control channel).
+
+### Fixed
+- Device EQ (Moondrop Echo-A, CrinEar Protocol Micro and other DACs whose high shelf is made from a low shelf plus pre-gain): a fit could pass and then be refused when sent, because the pre-gain the high shelf adds wasn't counted. Fits now leave room for it, and a high shelf that is rounded to whole dB (or to nothing, below 0.5 dB) says so. The refusal message now tells you to reduce a cut when the shelf is a cut, not a boost.
+- Device EQ: a KT Micro DAC with "JCally" in its USB name but another product id was taken for the JCally JM12. Only the JM12's own id is matched now (device list version 2).
+- Device EQ: the optimizer could use shelf Q values far outside the range where a shelf behaves well (0.4 to 1.5) when a device allows a wider range; it now stays inside both.
+- Device EQ (WalkPlay and KT Micro): a pre-gain between whole dB is rounded down (more attenuation) instead of to the nearest dB, so it can't let clipping back. Device-list entries for these families that would lose or misstate the pre-gain, or that describe a high shelf the app can't make, are now rejected with a reason.
+- Windows: closing SquigMatch saves the manual EQ first, closes Bluetooth links before a forced exit, and keeps the self-test's exit code.
+- Bluetooth: a link handed out again just as its idle timer fired could be closed under the operation using it; a failed connection retry no longer leaves the old socket open; Android no longer lets a late Bluetooth LE reply complete the next operation.
+- Windows: closing SquigMatch while it was still downloading (for example the squig.link index at start-up) could hang or crash on exit. It now always closes promptly; an unfinished download is simply dropped.
+- Windows preset library: starting a new online search while a result was selected could log an error; the old selection is now cleared quietly.
+- Device EQ: the FiiO Retro Nano now works over USB. SquigMatch was talking to the wrong one of its USB interfaces, so every write failed; it now picks the right one. The Retro Nano has no pre-gain over USB, so none is read or written, and it is marked as verified.
+- Device EQ: the FiiO KA15 and SnowSky Melody store the pre-gain in whole dB, so it is now shown and written in whole dB (3.4 dB used to read back as 3).
+- Device EQ: corrected the JadeAudio JIEZI (report id, EQ-off slot) and JA11 (user slot 3, EQ-off slot 4, and its pre-gain register that holds the value plus 12 dB).
+- Device EQ: corrected the limits SquigMatch assumes without a downloaded device list: JCally JM12 and Kiwi Ears AD1 (five bands, no pre-gain, shelves up to 6 dB, frequencies halved on the wire), Kiwi Ears Allegro Mini, Moondrop CHU II DSP and CrinEar Protocol Max. The Kiwi Ears AD1 was being treated as a WalkPlay device.
+- Device EQ: the CrinEar Protocol Micro and Moondrop Echo-A have no high-shelf filter, so a high shelf is now written as a low shelf plus pre-gain, in whole dB (not tested on hardware yet).
+- Device EQ: writing to a TRN Black Pearl v1 (it reports itself as "TTGK TE-C") and other WalkPlay and KT Micro dongles no longer reports "didn't answer (band 1)" when the write worked; the chip is given a moment to finish saving and an unanswered read is retried once.
+
+## [9.1.0-beta.3] - 2026-12-05
+
+### Fixed
+- Android release build: the shared colour-theme presets are copied before every lint step. 9.1.0-beta.2 was tagged but never published because of this; 9.1.0-beta.3 contains the same changes.
+
+## [9.1.0-beta.2] - 2026-12-05
+
+### Added
+- EQ editor, both platforms: a new default band-colour scheme, **Sunrise** (violet, magenta, coral, orange, warm yellow). It applies to new installs and to anyone who never picked a scheme; a scheme you chose or saved is kept.
+- EQ editor, both platforms: **Randomise** in the colour scheme picker makes a pleasant random gradient (2 to 4 stops spaced in hue, never brown), shown live; Save colours keeps it.
+- Android editor: the EQ graph is pinned at the top (about 30% of the screen, live as you change values) and collapses to a slim strip with the handle under it.
+
+### Changed
+- Android Match: the target curve picker moved from Fit into the target card ("What you want"), as an either/or with the model search; the step headers (1 Pick, 2 Fit, 3 Result, with the part you are in) stay pinned at the top as you scroll; a tiny live graph next to the settings gear jumps to the result; the Fit EQ bar and Stop are normal-sized buttons with a slim progress line.
+- Android Match: the export formats (Wavelet, Wavelet smoothed clone, ParametricEQ, Device PEQ) are shown in step 3 with Save / Share / Copy, instead of behind an Export sheet.
+- Band colours no longer turn brown or olive: warm oranges and yellows are lifted to a clean, lighter colour on both platforms (the built-in schemes' stops were already clean; the rendered ramp was not, especially on the light theme).
+- Android editor: the knob view is denser (one compact row per band, 48 dp knobs, about twice as many bands on screen), and knobs only change on a deliberate sideways drag; swipes up and down scroll the list even when they start on a knob. A short hint explains this the first time.
+- Colour themes on Android and the PC app: presets (Colourful, Ocean, Forest, Sunset, Mono, High contrast) and your own themes built from a seed colour (optional secondary and tertiary colours, contrast, light / dark, true black, a live light and dark preview), with Save as, Load, Rename, Duplicate and Delete. Themes are generated by one algorithm shared by both apps, with the presets in `squigmatch/data/themes.json`. Text on surfaces keeps at least 4.5:1 contrast in every preset.
+- Android Settings: the Wallpaper colours switch says what changes, shows swatches of the colours in use, and is disabled with a reason before Android 12.
+- Android: choosing a colour theme turns Wallpaper colours off, since the wallpaper scheme would otherwise hide it.
+- Compare: **References**. Load target curves (JM-1 DF, Super 22, Harman…) separately from the curves you compare: they have their own list, are drawn dashed in muted colours, are not removed by Clear, never become the baseline unless you choose them, and are kept in saved sets and share codes (now `sm2:`; older `sm1:` codes still open). Up to 4; on Android they do not count toward the 10-curve limit. Windows and Android.
+- Compare: **Tilt** panel at the bottom of the Compare view: squig.link's own preference adjustments (tilt dB/octave, bass shelf, treble shelf, ear gain), ported from its graph tool, applied to references and target curves; the legend shows it ("JM-1 DF (tilt −0.8)"). Reset puts it back.
+- **Rig converter** (711 ↔ 5128): *Load converter…* next to the rig message in Match and Compare (Windows and Android) loads a converter file, after a plain-words note that it is an average difference between two rigs, can be several dB off for a particular IEM and is for rough matching, not as a measurement. Windows can also build one from a reviewer's two databases. Converted curves carry a "converted 711→5128" badge; *Remove converter* is in Settings.
+- A target curve's rig no longer blocks a fit or a comparison. It is converted when a converter is installed and both rigs are 711 / 5128, otherwise it is used as it is, with a one-line note. Only IEM measurement against IEM measurement across rigs still asks for a converter.
+
+## [9.1.0-beta.1] - 2026-12-05
+
+### Added
+- Android: a Compare tab (a fifth item in the bottom bar) for squig.link-style comparisons of up to 10 curves: add IEMs, headphones, target curves or a local file by search, Browse or import; normalise by loudness, frequency or phon; baseline, smoothing and left/right/average channels (with the "!" imbalance flag); a chart that reads every curve at the touched frequency; per-curve colour, offset, pin, hide and remove; Use as source / target hands a curve to Match, and Match sides have a Compare button; share codes and squig links, saved sets, CSV export, and the last comparison is restored at start-up.
+- Compare (engine): the shared maths and the `cmp_*` bridge calls for a squig.link-style comparison of many curves.
+  Left, right and seating files are now kept next to the averaged curve (fits are unchanged), the channel average is in
+  linear amplitude like CrinGraph, with its left/right imbalance flag; level match by 300-3000 Hz mean, by frequency, or
+  by squig's phon loudness; baseline, smoothing, per-curve offset, rig warning, CSV, saved sets, and share links (a
+  squig.link `?share=` link for one-site sets, a self-contained SquigMatch code otherwise). No screens yet.
+- Compare tab (Windows): a squig.link-style graph of many curves between Headphones and EQ editor. Search IEMs or
+  headphones and click to add, add target curves (dashed) and your own files, and give each curve a colour, hide, pin,
+  dB offset and variant. Level match (300-3000 Hz, at a frequency, or phon), baseline, smoothing and left / right /
+  average, a "!" for left-right imbalance, a hover readout of every curve, share codes and squig.link links,
+  PNG and CSV export, saved sets, and the comparison is remembered between runs. Curves hand off to Match: use as
+  source or target, match one to another and start the fit, or stack several measurements.
+
 ## [9.0.5] - 2026-12-05
 
 ### Upgrading on Windows
@@ -616,7 +736,15 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.0.5...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0-beta.11...HEAD
+[9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
+[9.1.0-beta.10]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.10
+[9.1.0-beta.9]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.9
+[9.1.0-beta.8]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.8
+[9.1.0-beta.7]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.7
+[9.1.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.3
+[9.1.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.2
+[9.1.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.1
 [9.0.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.5
 [9.0.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.4
 [9.0.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.0.3

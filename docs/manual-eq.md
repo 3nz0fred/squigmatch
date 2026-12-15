@@ -39,12 +39,15 @@ Equalizer APO exactly like a fitted one.
     from 0 dB with a large thumb; press anywhere on the column to jump there and drag (Shift = fine, double-click
     = 0 dB; Android: tap or drag anywhere on the strip).
   * **Table**: #, shape, frequency, gain, Q, bypass, delete — all editable inline.
-  * Header shows "N bands · M enabled", **+ Add band**. A new band goes into its place by frequency; after
-    "Clear all bands", Add band brings the cleared bands back one at a time, lowest first, with their settings.
+  * Header shows "N bands · M enabled", **+ Add band** and **− Remove band**. Add band puts a flat one-octave peak
+    on the lowest free set point, band 1 to band 12: 20, 32, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 12 and 16 kHz (a set
+    point is free when no band is within 1/6 octave of it), in its place by frequency. Remove band takes out the
+    highest-numbered band, so bands come off last to first. Deleting a particular band from its card still works;
+    the next Add band refills that set point.
 * **Reset** keeps the number of bands but resets everything: flat peaks spread evenly 20 Hz–20 kHz with a matching
   Q, preamp 0 dB (one undo step). Tools → "Zero all gains (keep frequencies)" is the gentler version.
 * **Restore** goes back to the EQ as it was last loaded (a fit, a preset or a device slot). Each band card also has a
-  reset button. A removed band comes back with its old settings when you add a band again.
+  reset button. Undo brings back removed or cleared bands with their settings.
 * **Preamp** row: slider (−30…0 dB) + value; a warning "Clipping risk — x.x dB over" when the curve + preamp > 0 dB,
   and an **Avoid clipping** button.
 * **Tools** menu: Undo, Redo, Load from fit, Flatten, Sort by frequency, Import file…, Paste from clipboard,

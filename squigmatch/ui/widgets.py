@@ -1,14 +1,96 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt6.QtCore import QCoreApplication, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap, QRegion
 from PyQt6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
-    QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QStyle,
+    QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from . import style
+from . import depth, style
+
+
+# ---- a hint of depth: soft panel shadows ---------------------------------------------------------------------------
+# A panel's shadow (a Card, or a RaisedFrame's body) is painted by its parent, never by a graphics effect and never by
+# the panel itself: no geometry changes, and a plot inside a card repainting under a dragged ball does not touch it (a
+# repaint whose region misses the ring around every panel draws no shadow at all). The shadow is depth.py's nine-slice:
+# built once per look, painted at any size by blitting corners and stretching edges.
+
+SHADOW_STATS = depth.STATS      # tests read these: "builds" stays put on a resize, "draws" stays out of a drag
+
+
+def shadow_params() -> tuple[float, float, float]:
+    """(alpha, blur px, offset px) of the shadow in the current look. Glass keeps styles.json's alpha and blur."""
+    p = depth.params()
+    return p.alpha, p.blur, p.offset
+
+
+def card_radius() -> float:
+    return depth.params().radius_card
+
+
+def shadow_margin() -> int:
+    """How far the shadow reaches beyond a panel on the left and right (blur / 2); below it adds the offset."""
+    return depth.params().margin
+
+
+def _panel_rect(child) -> tuple[QRect, float] | None:
+    """The painted body of a shadowed child in its parent's coordinates, and its corner radius."""
+    if isinstance(child, Card):
+        return child.geometry(), card_radius()
+    if isinstance(child, RaisedFrame):
+        b = child.body_rect()
+        g = child.geometry()
+        return QRect(g.x() + round(b.x()), g.y() + round(b.y()), round(b.width()), round(b.height())), child._radius
+    return None
+
+
+def paint_child_shadows(widget, event) -> None:
+    """Draw the shadows of `widget`'s panel children that the repainted region can show: the region minus the panel
+    itself, within the shadow's reach. A drag that repaints the insides of several cards at once shows none."""
+    m = shadow_margin()
+    region = event.region()
+    todo = []
+    for child in widget.children():
+        if isinstance(child, (Card, RaisedFrame)) and child.isVisible():
+            panel = _panel_rect(child)
+            rect = panel[0]
+            if not region.intersected(QRegion(rect.adjusted(-m, -m, m, m))).subtracted(QRegion(rect)).isEmpty():
+                todo.append(panel)
+    if todo:
+        depth.STATS["passes"] += 1
+        p = QPainter(widget)
+        p.setClipRegion(region)
+        dpr = widget.devicePixelRatioF()
+        for rect, radius in todo:
+            depth.paint_shadow(p, rect.x(), rect.y(), rect.width(), rect.height(), radius, dpr)
+        p.end()
+
+
+class ShadowHost(QObject):
+    """Paints the shadows of the panels that are direct children of the plain widget it watches, behind them."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Paint and obj.isVisible():
+            paint_child_shadows(obj, event)
+        return False
+
+
+_shadow_host: ShadowHost | None = None
+
+
+def _attach_shadow_host(parent: QWidget | None) -> None:
+    """Watch `parent`'s paints for its panel children. A Card parent paints them itself (after its own fill, which a
+    filter running before its paintEvent would be covered by)."""
+    global _shadow_host
+    if parent is None or isinstance(parent, Card) or parent.property("_shadow_host"):
+        return
+    if _shadow_host is None:
+        _shadow_host = ShadowHost(QCoreApplication.instance())
+    parent.setProperty("_shadow_host", True)
+    parent.installEventFilter(_shadow_host)
+    parent.update()
 
 
 class Card(QFrame):
@@ -35,6 +117,19 @@ class Card(QFrame):
         if title:
             self.body.addLayout(self.header)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        _attach_shadow_host(self.parentWidget())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        paint_child_shadows(self, event)           # panels nested in this card: over its fill, under them
+        if event.rect().top() > 2:
+            return                      # the edge-light is the top row: a repaint below it (a plot inside) skips it
+        p = QPainter(self)
+        depth.paint_edge_light(p, self.width(), card_radius())
+        p.end()
+
     def setTitle(self, text: str):  # QGroupBox-compatible
         self.title_lbl.setText(text)
 
@@ -44,6 +139,26 @@ class Card(QFrame):
         else:
             self.body.addLayout(item, stretch)
         return item
+
+
+def glass_edge(a: float) -> QColor:
+    """The Glass rim / track colour: white on the dark family, INK (black) on the light one, at alpha `a`."""
+    c = QColor(style.INK if style.THEME == "light" else "#FFFFFF")
+    c.setAlphaF(max(0.0, min(1.0, a)))
+    return c
+
+
+def _glass_thumb(p: QPainter, centre: QPointF, r: float, enabled: bool = True) -> None:
+    """A round glass bead: soft shadow, white gradient (bright on top), a rim."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 55))
+    p.drawEllipse(QPointF(centre.x(), centre.y() + max(1.5, r * 0.3)), r, r)
+    g = QLinearGradient(0, centre.y() - r, 0, centre.y() + r)
+    g.setColorAt(0.0, QColor(255, 255, 255, 217 if enabled else 120))
+    g.setColorAt(1.0, QColor(255, 255, 255, 89 if enabled else 50))
+    p.setBrush(g)
+    p.setPen(QPen(glass_edge(0.9 if style.THEME != "light" else 0.45), 1.0))
+    p.drawEllipse(centre, r, r)
 
 
 class Switch(QCheckBox):
@@ -98,29 +213,96 @@ class Switch(QCheckBox):
             self._pos = 1.0 if self.isChecked() else 0.0
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p):
         y = (self.height() - self.TRACK_H) / 2
         track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
-        off, on = QColor(style.FILL_HOVER), QColor(style.GREEN)
         t = self._pos
-        colour = QColor(int(off.red() + (on.red() - off.red()) * t), int(off.green() + (on.green() - off.green()) * t),
-                        int(off.blue() + (on.blue() - off.blue()) * t))
-        if not self.isEnabled():
-            colour.setAlpha(110)
+        on = QColor(style.ACCENT)
+        on.setAlphaF((0.9 if self.isEnabled() else 0.4) * t)
+        p.setPen(QPen(glass_edge(0.35 if self.isEnabled() else 0.18), 1.0))
+        p.setBrush(glass_edge((0.22 if self.isEnabled() else 0.1) * (1 - t * 0.5)))
+        p.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), self.TRACK_H / 2, self.TRACK_H / 2)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(colour)
+        p.setBrush(on)
         p.drawRoundedRect(track, self.TRACK_H / 2, self.TRACK_H / 2)
         d = self.TRACK_H - 4
         x = track.left() + 2 + t * (self.TRACK_W - d - 4)
-        p.setBrush(QColor(0, 0, 0, 50))
-        p.drawEllipse(QRectF(x, y + 3, d, d))
-        p.setBrush(QColor("#FFFFFF") if self.isEnabled() else QColor("#9A9A9E"))
-        p.drawEllipse(QRectF(x, y + 2, d, d))
+        _glass_thumb(p, QPointF(x + d / 2, y + 2 + d / 2), d / 2, self.isEnabled())
+        self._paint_text(p)
+
+    def _paint_text(self, p):
         if self.text():
             p.setPen(QColor(style.TEXT if self.isEnabled() else style.TEXT_3))
             p.setFont(self.font())
             p.drawText(QRectF(self.TRACK_W + 11, 0, self.width() - self.TRACK_W - 11, self.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
-        p.end()
+
+    def _paint_current(self, p):
+        """Android's Material switch: on = ACCENT track and ON_ACCENT thumb; off = FILL_HOVER track, an OUTLINE border
+        and an OUTLINE thumb. Disabled is Material's 0.38 / 0.12 of the text colour; the on thumb takes the surface."""
+        y = (self.height() - self.TRACK_H) / 2
+        track = QRectF(1, y, self.TRACK_W, self.TRACK_H)
+        t = self._pos
+        if self.isEnabled():
+            fill = mix(style.FILL_HOVER, style.ACCENT, t)
+            thumb = mix(style.OUTLINE, style.ON_ACCENT, t)
+            edge = alpha(style.OUTLINE, 1.0 - t)
+        else:
+            # Material would draw the on track at 0.12 with a surface thumb and the off outline at 0.12 (about 1.2:1 between
+            # thumb and track). The lead ruled disabled controls must still read at 2.0:1, so the on track, the off outline
+            # and the off thumb take 0.38 and only the off track keeps 0.12.
+            ink, dim, faint = style.TEXT, style.STATE["disabled_text"], style.STATE["disabled_fill"]
+            fill = alpha(ink, faint + (dim - faint) * t)
+            thumb = _lerp(alpha(ink, dim), QColor(style.CARD), t)
+            edge = alpha(ink, dim * (1.0 - t))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(track, self.TRACK_H / 2, self.TRACK_H / 2)
+        if edge.alpha():
+            p.setPen(QPen(edge, 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(track.adjusted(0.75, 0.75, -0.75, -0.75), self.TRACK_H / 2 - 0.75, self.TRACK_H / 2 - 0.75)
+        d = self.TRACK_H - 4
+        x = track.left() + 2 + t * (self.TRACK_W - d - 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(alpha("#000000", style.DEPTH["thumb_shadow"] if self.isEnabled() else 0.0))     # a 1 px shadow
+        p.drawEllipse(QRectF(x, y + 3, d, d))
+        p.setBrush(thumb)
+        p.drawEllipse(QRectF(x, y + 2, d, d))
+        self._paint_text(p)
+
+
+class _SegmentButton(QPushButton):
+    """One segment. The checked word segment draws "✓ " before its label, as Android's SegmentedButton does; the text
+    itself (what text() returns) never changes. A word segment reserves room for the tick in its size hint, so checking
+    it never resizes it and the tick never clips. Number segments (the band counts) never draw one; the fill marks them."""
+
+    TICK = "\u2713 "
+
+    def _is_number(self) -> bool:
+        return self.text().strip().replace(".", "", 1).isdigit()
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        if not self._is_number():
+            hint.setWidth(hint.width() + self.fontMetrics().horizontalAdvance(self.TICK))
+        return hint
+
+    def paintEvent(self, event):
+        label = self.TICK + self.text()
+        if (not self.isChecked() or self._is_number()
+                or self.fontMetrics().horizontalAdvance(label) > self.width() - 2 * style.SEGMENT_PADDING):
+            return super().paintEvent(event)
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        opt.text = label
+        QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, opt)
 
 
 class Segmented(QFrame):
@@ -138,7 +320,7 @@ class Segmented(QFrame):
         self.group.setExclusive(exclusive)
         self.buttons = []
         for i, text in enumerate(labels):
-            b = QPushButton(text)
+            b = _SegmentButton(text)
             b.setObjectName("segment")
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -181,10 +363,83 @@ class StatTile(QFrame):
         self.setToolTip(tip)
 
 
+def refresh_links(lbl: QLabel) -> None:
+    """A label with <a> links lays its text out once, in the palette's link colour of that moment. After a look change
+    its text is set again (cleared first: the same text is a no-op) so the links take the new colour."""
+    html = lbl.text()
+    lbl.setText("")
+    lbl.setText(html)
+
+
 def separator() -> QFrame:
     f = QFrame()
     f.setObjectName("separator")
     return f
+
+
+def glass_strip(layout) -> QWidget:
+    """A row of controls drawn straight on the window, as a widget named "glassStrip": in Glass the style sheet frosts it
+    like a card so the text on it stays readable; in Current the name matches no rule and it is invisible. It adds no
+    margin, so the row keeps its size and position."""
+    strip = _Strip()
+    strip.setObjectName("glassStrip")
+    strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    layout.setContentsMargins(0, 0, 0, 0)
+    strip.setLayout(layout)
+    strip.watch_children()
+    return strip
+
+
+def control_height() -> int:
+    """The height the style gives an input (a combo box's size hint, which a spin box and a line edit share)."""
+    from PyQt6.QtWidgets import QComboBox
+    probe = QComboBox()
+    probe.ensurePolished()
+    return probe.sizeHint().height()
+
+
+def toolbar_frame(layout, plain_first: bool = False) -> QFrame:
+    """A row of controls as one bar: a QFrame named "toolbar" (card-coloured with the panel radius in Flat, the frosted
+    strip in Glass) around `layout`. Every button, drop-down, number box and switch in it gets the input height, and
+    the buttons are pills of that height, so the row shares one centre line. `plain_first`: the row starts with a plain
+    (text) button, whose own 8 px padding is taken off the left margin so both ends of the row have the same inset."""
+    from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox, QToolButton
+    frame = QFrame()
+    frame.setObjectName("toolbar")
+    layout.setContentsMargins(6 if plain_first else 14, 8, 14, 8)
+    frame.setLayout(layout)
+    h = control_height()
+    for w in frame.findChildren(QWidget):
+        if isinstance(w, (QPushButton, QToolButton)):
+            w.setMinimumHeight(h)
+            w.setMaximumHeight(h)
+            style.pill(w, h)
+        elif isinstance(w, (QComboBox, QAbstractSpinBox, QCheckBox)):
+            w.setFixedHeight(h)
+    return frame
+
+
+class _Strip(QWidget):
+    """A glass strip that is hidden while every widget in it is hidden (as an empty row layout takes no room), and
+    shown again when one of them is shown."""
+
+    def watch_children(self) -> None:
+        self._kids = [i.widget() for i in (self.layout().itemAt(n) for n in range(self.layout().count())) if i.widget()]
+        for w in self._kids:
+            w.installEventFilter(self)
+        self._sync()
+
+    def _sync(self) -> None:
+        if any(w.isVisibleTo(self) for w in self._kids) or not self._kids:
+            if self.parentWidget() is not None and self.isHidden():     # never show a strip that has no parent yet
+                self.show()
+        else:
+            self.hide()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            self._sync()
+        return False
 
 
 def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:
@@ -208,8 +463,12 @@ def button(text: str, slot, name: str | None = None, tip: str | None = None) -> 
 
 
 def repolish(widget):
+    """Apply the style sheet rules a changed property now selects. A frame also needs a StyleChange to take in a new
+    border and padding (without it a label that becomes a bordered pill keeps its old, zero padding)."""
     widget.style().unpolish(widget)
     widget.style().polish(widget)
+    QCoreApplication.sendEvent(widget, QEvent(QEvent.Type.StyleChange))
+    widget.updateGeometry()
 
 
 def is_light() -> bool:
@@ -221,6 +480,11 @@ def mix(a: str, b: str, t: float) -> QColor:
     ca, cb = QColor(a), QColor(b)
     return QColor(int(ca.red() + (cb.red() - ca.red()) * t), int(ca.green() + (cb.green() - ca.green()) * t),
                   int(ca.blue() + (cb.blue() - ca.blue()) * t))
+
+
+def _lerp(a: QColor, b: QColor, t: float) -> QColor:
+    """The colour t of the way from a to b, alpha included."""
+    return QColor(*(int(round(x + (y - x) * t)) for x, y in zip(a.getRgb(), b.getRgb())))
 
 
 def alpha(colour, a: float) -> QColor:
@@ -286,9 +550,16 @@ class GrabSlider(QSlider):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if style.is_glass():
+            self._paint_glass(p)
+        else:
+            self._paint_current(p)
+        p.end()
+
+    def _paint_glass(self, p):
+        """A frosted pill track, an accent fill from `home` to the value and a round glass thumb."""
         colour = QColor(self._colour or style.ACCENT)
-        if not self.isEnabled():
-            colour.setAlphaF(0.35)
+        colour.setAlphaF(0.9 if self.isEnabled() else 0.35)
         vert = self._vertical()
         mid = (self.width() if vert else self.height()) / 2.0
         start, length = self._span()
@@ -296,11 +567,43 @@ class GrabSlider(QSlider):
         def pt(a: float) -> QPointF:
             return QPointF(mid, a) if vert else QPointF(a, mid)
 
-        pen = QPen(QColor(style.FILL_PRESSED), self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
+        half = self.TRACK / 2.0
+        if vert:
+            rect = QRectF(mid - half, start - half, self.TRACK, length + self.TRACK)
+        else:
+            rect = QRectF(start - half, mid - half, length + self.TRACK, self.TRACK)
+        p.setPen(QPen(glass_edge(0.35), 1.0))
+        p.setBrush(glass_edge(0.22))
+        p.drawRoundedRect(rect, half, half)
+        home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
+        p.setPen(QPen(glass_edge(0.45), 1.5))
+        tick = self.THUMB + 4
+        if vert:
+            p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))
+        else:
+            p.drawLine(QPointF(home, mid - tick), QPointF(home, mid + tick))
+        at = self._pos_of(self.value())
+        p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(pt(home), pt(at))
+        _glass_thumb(p, pt(at), self.THUMB + (2 if self.isSliderDown() else 0), self.isEnabled())
+
+    def _paint_current(self, p):
+        """Android's Material slider: the bar from `home` to the value and the thumb in the accent (or the fader's own
+        colour) over a SECONDARY_CONTAINER track. Disabled is the text colour at 0.38 over 0.12."""
+        enabled = self.isEnabled()
+        colour = QColor(self._colour or style.ACCENT) if enabled else alpha(style.TEXT, style.STATE["disabled_text"])
+        track = QColor(style.SECONDARY_CONTAINER) if enabled else alpha(style.TEXT, style.STATE["disabled_fill"])
+        vert = self._vertical()
+        mid = (self.width() if vert else self.height()) / 2.0
+        start, length = self._span()
+
+        def pt(a: float) -> QPointF:
+            return QPointF(mid, a) if vert else QPointF(a, mid)
+
+        p.setPen(QPen(track, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(pt(start), pt(start + length))
         home = self._pos_of(max(self.minimum(), min(self.maximum(), self.home)))
-        p.setPen(QPen(QColor(style.TEXT_3), 1.5))
+        p.setPen(QPen(QColor(style.OUTLINE), 1.5))
         tick = self.THUMB + 4
         if vert:
             p.drawLine(QPointF(mid - tick, home), QPointF(mid + tick, home))
@@ -310,13 +613,9 @@ class GrabSlider(QSlider):
         p.setPen(QPen(colour, self.TRACK, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(pt(home), pt(at))
         r = self.THUMB + (2 if self.isSliderDown() else 0)
-        p.setPen(QPen(QColor(0, 0, 0, 90), 1.0))
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
         p.drawEllipse(pt(at), r, r)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 200))
-        p.drawEllipse(pt(at), 3.0, 3.0)
-        p.end()
 
     # ---- mouse
     def _follow(self, ev) -> None:
@@ -365,20 +664,25 @@ class GrabSlider(QSlider):
 
 
 class RaisedFrame(QFrame):
-    """A raised panel painted by hand: soft drop shadow, a gentle top-lit gradient and a hairline edge that is
-    lighter on top. The whole look is one pixmap cached per size, theme and pixel ratio, so a repaint (a knob
-    turning inside) is a single blit. Leave PAD (plus the inset below) around the contents in the layout."""
+    """A raised panel painted by hand: a gentle top-lit gradient, a hairline edge that is lighter on top and the
+    top edge-light. Its soft shadow is the shared one (ShadowHost paints it from the parent, like a Card's). The body is
+    one pixmap cached per size, theme and pixel ratio, so a repaint (a knob turning inside) is a single blit. Leave
+    PAD (plus the inset below) around the contents in the layout."""
 
     PAD = 9           # room for the shadow on the left, right and top
     TOP_INSET = 6     # the body starts this far from the top (the shadow falls downwards)
     BOTTOM_INSET = 12
 
-    def __init__(self, radius: float = 12, parent=None):
+    def __init__(self, radius: float = style.RADIUS["menu"], parent=None):
         super().__init__(parent)
         self._radius = radius
         self._accent = None
         self._cache = None
         self._cache_key = None
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        _attach_shadow_host(self.parentWidget())
 
     def set_accent(self, colour) -> None:
         """Outline the panel in `colour` (None: no accent). Repaints only when it changed."""
@@ -390,9 +694,36 @@ class RaisedFrame(QFrame):
         return QRectF(self.PAD, self.TOP_INSET, self.width() - 2 * self.PAD,
                       self.height() - self.TOP_INSET - self.BOTTOM_INSET)
 
+    def _build_glass(self, dpr: float) -> QPixmap:
+        """The Glass panel: a frosted body (translucent CARD, glass edge, bright top edge, edge-light). An accent
+        outline is kept as in Current. Cached like the Current pixmap; the shadow is the shared one."""
+        from . import glass_paint, glass_spec
+        values = glass_spec.glass_values()
+        w, h = self.width(), self.height()
+        pm = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        body = self.body_rect()
+        r = self._radius
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
+        colours = {"CARD": style.CARD, "INK": style.INK}
+        glass_paint.paint_frosted(p, body, colours, values, r, edge_light=True)
+        if self._accent:
+            edge = body.adjusted(0.5, 0.5, -0.5, -0.5)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(alpha(self._accent, 0.22), 5))
+            p.drawRoundedRect(edge, r, r)
+            p.setPen(QPen(QColor(self._accent), 1.6))
+            p.drawRoundedRect(edge, r, r)
+        p.end()
+        return pm
+
     def _build(self, dpr: float) -> QPixmap:
         w, h = self.width(), self.height()
-        pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+        pm = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
@@ -401,12 +732,6 @@ class RaisedFrame(QFrame):
         r = self._radius
         light = is_light()
         p.setPen(Qt.PenStyle.NoPen)
-        layers = 9
-        each = (0.03 if light else 0.085)
-        for k in range(layers, 0, -1):          # the soft shadow: stacked, growing, faint rounded rectangles
-            p.setBrush(alpha("#000000", each))
-            p.drawRoundedRect(body.translated(0, 3).adjusted(-k * 0.8, -k * 0.8, k * 0.8, k * 0.8), r + k * 0.8,
-                              r + k * 0.8)
         grad = QLinearGradient(body.topLeft(), body.bottomLeft())
         if light:
             grad.setColorAt(0.0, QColor(style.CARD))
@@ -435,14 +760,16 @@ class RaisedFrame(QFrame):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(rim, 1.0))
             p.drawRoundedRect(edge, r, r)
+        depth.paint_edge_light(p, body.width(), r, body.left(), body.top())
         p.end()
         return pm
 
     def paintEvent(self, _event):
         dpr = self.devicePixelRatioF()
-        key = (self.width(), self.height(), dpr, style.THEME, self._accent)
+        glass = style.is_glass()
+        key = (self.width(), self.height(), dpr, style.THEME_ID, style.LOOK_SERIAL, self._accent) + ((True,) if glass else ())
         if key != self._cache_key:
-            self._cache = self._build(dpr)
+            self._cache = self._build_glass(dpr) if glass else self._build(dpr)
             self._cache_key = key
         p = QPainter(self)
         p.drawPixmap(0, 0, self._cache)

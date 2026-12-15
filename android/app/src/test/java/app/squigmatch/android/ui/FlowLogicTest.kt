@@ -71,7 +71,26 @@ class FlowLogicTest {
 
     @Test
     fun onlyFourRoutesAreTabs() {
-        assertEquals(listOf("Match", "Editor", "Presets", "Device"), Route.entries.filter { it.isTab }.map { it.label })
+        assertEquals(listOf("Match", "Compare", "Editor", "Presets", "Device"), Route.entries.filter { it.isTab }.map { it.label })
+    }
+
+    @Test
+    fun compareIsATabWhoseHandOffsComeBackToWhereTheyStarted() {
+        val tab = NavStack().selectTab(Route.Compare)
+        assertEquals(listOf(Route.Match, Route.Compare), tab.entries)
+        assertEquals(Route.Compare, tab.selectedTab)
+        // "Use as source" on a curve: Match on top of Compare, and Back returns to Compare
+        val used = tab.go(Route.Match)
+        assertEquals(Route.Match, used.current)
+        assertEquals(Route.Compare, used.pop()!!.current)
+        // "Compare" on a Match side: Compare pushed on Match, Back returns to Match
+        val fromMatch = NavStack().go(Route.Compare)
+        assertEquals(listOf(Route.Match, Route.Compare), fromMatch.entries)
+        assertEquals(Route.Match, fromMatch.pop()!!.current)
+        // Settings from Compare keeps Compare highlighted; the saved stack round-trips
+        val settings = tab.go(Route.Settings)
+        assertEquals(Route.Compare, settings.selectedTab)
+        assertEquals(settings, NavStack.decode(settings.encode()))
     }
 
     // ---- per-kind state

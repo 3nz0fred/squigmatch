@@ -1,6 +1,8 @@
 package app.squigmatch.android.audio
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import app.squigmatch.android.ui.StyledSwitch
+import app.squigmatch.android.ui.StyledSlider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,21 +16,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +41,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
+import app.squigmatch.android.ui.theme.GlassCard
+import app.squigmatch.android.ui.theme.SheenButton
+import app.squigmatch.android.ui.theme.glassSafeTextColor
+import app.squigmatch.android.ui.theme.glassTint
 
 /**
  * "Listen": A/B the given EQ on a test signal or the user's own file (workspace._build_audio on Windows).
@@ -77,7 +79,7 @@ fun AbCard(
                     Text("A/B with test sounds or your music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (ui.busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(22.dp), strokeWidth = 2.dp)
-                Button(
+                SheenButton(
                     onClick = { if (mine) AbPlayer.stop() else AbPlayer.play(context, owner, bands, preamp) },
                     modifier = Modifier.heightIn(min = 48.dp),
                     enabled = mine || ui.choice != AbChoice.File || ui.fileName != null,
@@ -96,7 +98,9 @@ fun AbCard(
                         )
                         Icon(Icons.Rounded.ArrowDropDown, null)
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenu(
+                        containerColor = glassTint(MenuDefaults.containerColor),
+                        expanded = menu, onDismissRequest = { menu = false }) {
                         AbChoice.entries.forEach { c ->
                             DropdownMenuItem(
                                 text = { Text(c.label) },
@@ -137,26 +141,26 @@ fun AbCard(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = ui.loudnessMatch, onCheckedChange = AbPlayer::setLoudnessMatch)
+                StyledSwitch(checked = ui.loudnessMatch, onCheckedChange = AbPlayer::setLoudnessMatch)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Level", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 12.dp))
-                Slider(
+                StyledSlider(
                     value = ui.levelDb, onValueChange = AbPlayer::setLevelDb, valueRange = -40f..0f,
                     modifier = Modifier.weight(1f),
                 )
                 Text("%.0f dB".format(ui.levelDb), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
             }
-            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ui.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error)) }
         }
     }
 
     if (framed) {
-        Card(
+        GlassCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            container = MaterialTheme.colorScheme.surfaceContainerLow,
         ) { body() }
     } else {
         Box(modifier) { body() }

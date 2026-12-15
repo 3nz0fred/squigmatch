@@ -20,6 +20,8 @@ packages to be installed separately.
 | [NumPy](https://numpy.org/) 2.2 | Number crunching | BSD 3-Clause (the wheel also bundles OpenBLAS and parts of GCC's runtime, under BSD and GPL-with-GCC-exception terms) |
 | [SciPy](https://scipy.org/) 1.15 | The optimiser and filters | BSD 3-Clause (also bundles OpenBLAS and the GCC runtime) |
 | [pyqtgraph](https://www.pyqtgraph.org/) 0.14 | Graphs | MIT |
+| [bleak](https://github.com/hbldh/bleak) 3.1 | Bluetooth LE for Device EQ (Windows) | MIT |
+| [winrt](https://github.com/pywinrt/pywinrt) projections 3.2 | Windows Bluetooth APIs for Device EQ (Windows) | MIT |
 | [requests](https://requests.readthedocs.io/) | Downloads from squig.link, GitHub and the preset sources | Apache 2.0 |
 | [urllib3](https://urllib3.readthedocs.io/), [idna](https://github.com/kjd/idna), [charset-normalizer](https://github.com/Ousret/charset_normalizer) | Used by requests | MIT |
 | [certifi](https://github.com/certifi/python-certifi) | HTTPS certificate bundle | MPL 2.0 |
@@ -60,6 +62,11 @@ Material icons are by Google, under the Apache 2.0 licence. The Android SDK and 
 * **[devicePEQ](https://github.com/jeromeof/devicePEQ)** by Jerome O'Flaherty (0BSD) and
   **[fiio-k13-control](https://github.com/SmookeyDev/fiio-k13-control)** by SmookeyDev (MIT): the USB protocols for
   Device EQ were ported from these. No code or binaries from device makers' apps are included.
+* **[CrinGraph](https://github.com/mlochbaum/CrinGraph)** (the squig.link graph tool): SquigMatch's comparison view
+  re-implements its documented behaviour (channel averaging, imbalance, normalisation) in Python. No CrinGraph
+  source code is copied into this repository.
+* **[fiio-bta30-protocol](https://github.com/Hypfer/fiio-bta30-protocol)** by Hypfer (the FiiO BTA30 Bluetooth protocol): the
+  protocol description used for the Bluetooth Device EQ support. WTFPL (do what you want).
 * **[Equalizer APO](https://sourceforge.net/projects/equalizerapo/)** is a separate program (GPL v2). SquigMatch
   does not include it; it only writes text files for it.
 

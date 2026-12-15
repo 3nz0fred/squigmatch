@@ -1,6 +1,8 @@
 # Plan: squig-style comparisons (Windows + Android)
 
-Status: **proposal, not built**. Written 2026-12-05 for review.
+Status: **built** (C1-C6 shipped in 9.1.0-beta.1). Follow-up built after that: **references** (separate dashed target list, cap 4),
+**tilt** (squig's preference adjustments) and the **rig converter** with its acknowledgement: engine, Windows and Android
+(see CHANGELOG `[Unreleased]`, android/ENGINE_API.md "References, tilt and the rig converter"). Written 2026-12-05.
 
 ## 1. What "squig-style" means
 
