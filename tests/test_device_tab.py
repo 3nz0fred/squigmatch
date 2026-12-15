@@ -721,7 +721,7 @@ class DeviceTabTests(unittest.TestCase):
         self._check("""
             from squigmatch.hwpeq import fiio
             ka_info = identify(KA15)
-            sim = SimFiio(active=160, present={0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162}, bands=BANDS, pregain=-3.0)
+            sim = SimFiio(active=160, present={0, 1, 2, 3, 4, 5, 6, 10, 160, 161, 162, 240}, bands=BANDS, pregain=-3.0)
             for sid in (161, 162):
                 sim.saved[sid] = HwEq(tuple(BANDS), -1.0)
             w = MainWindow()
@@ -733,10 +733,12 @@ class DeviceTabTests(unittest.TestCase):
             changed = tab._set_devices([(KA15, identify(KA15))], quiet=True)
             assert changed is False
             assert [s.id for s in tab.info().slots if s.writable] == [160, 161, 162]
+            off = tab.info().disabled_slot
+            assert off == 240, off  # newer-firmware USERS_B bank uses alt_off
 
             # Write while EQ is off, then undo (restore(..., then_slot=disabled_slot)) -> read_eq must NOT be called when EQ is off
             tab.set_enabled(False); idle(tab)
-            assert tab.active_slot == ka_info.disabled_slot == 10
+            assert tab.active_slot == off
             QMessageBox.warning = staticmethod(lambda *a, **k: None)
             auto_fit_dialog("write")
             tab.select_slot(160); idle(tab)
@@ -747,12 +749,12 @@ class DeviceTabTests(unittest.TestCase):
             read_eq_when_off = []
             orig_read_eq = fiio.FiioDriver.read_eq
             def checked_read_eq(self):
-                if sim.active == ka_info.disabled_slot:
+                if sim.active == off:
                     read_eq_when_off.append(sim.active)
                 return orig_read_eq(self)
             fiio.FiioDriver.read_eq = checked_read_eq
             tab.undo(); idle(tab)
-            assert tab.active_slot == ka_info.disabled_slot
+            assert tab.active_slot == off
             assert read_eq_when_off == [], read_eq_when_off
             print("OK")
         """)
