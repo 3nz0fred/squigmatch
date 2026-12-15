@@ -21,9 +21,11 @@ Project page: <https://3nz0fred.github.io/squigmatch/>.
 </p>
 
 <p>
-  <img src="docs/screenshots/android-start.png" width="240" alt="Android app: pick what you have and what you want">
-  <img src="docs/screenshots/android-result.png" width="240" alt="Android app: the result graph">
-  <img src="docs/screenshots/android-export.png" width="240" alt="Android app: error before and after, and export">
+  <img src="docs/screenshots/android-start.png" width="180" alt="Android app: pick what you have and what you want">
+  <img src="docs/screenshots/android-result.png" width="180" alt="Android app: the result graph">
+  <img src="docs/screenshots/android-export.png" width="180" alt="Android app: Next steps and EQ export">
+  <img src="docs/screenshots/android-editor.png" width="180" alt="Android app: EQ editor with Sunrise band points and knobs">
+  <img src="docs/screenshots/android-compare.png" width="180" alt="Android app: Compare tab with frequency response curves and references">
 </p>
 
 ## Contents
