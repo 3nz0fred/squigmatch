@@ -1,7 +1,9 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, Qt
+import os
+
+from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
@@ -120,6 +122,7 @@ class MainWindow(QMainWindow):
             ws.send_to_device = self._send_fit_to_device
         self.device_tab.connected_changed.connect(
             lambda info: [ws.set_connected_device(info) for ws in self.workspaces.values()])
+        QTimer.singleShot(0, self._startup_scan)
         self.presets_window: PresetWindow | None = None   # created on first use
         self.eq_editor.presets_requested.connect(self.open_presets)
         self.eq_editor.presets_changed.connect(self._presets_changed)
@@ -219,6 +222,11 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
         self.device_tab.send_editor_eq()
+
+    def _startup_scan(self) -> None:
+        """One quiet look for a connected EQ device (off the UI thread), so Fit EQ knows it without opening Device EQ."""
+        if not self.device_tab.entries and not os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN"):   # set by the tests
+            self.device_tab._scan(quiet=True)
 
     def _send_fit_to_device(self, kind: str) -> None:
         self.tabs.setCurrentWidget(self.device_tab)

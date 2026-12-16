@@ -428,7 +428,7 @@ class Workspace(QWidget):
         self.max_out_chk.setChecked(bool(d.get("max_out", False)))
         self.bands_spin.setValue(int(d.get("bands", 10)))
         self.shelves_chk.setChecked(bool(d.get("shelves", True)))
-        self._hold_shelves()
+        self._hold_shelves(bool(d.get("shelves", True)))
         self.smooth_chk.setChecked(bool(d.get("smooth", True)))
 
     def settings_snapshot(self) -> dict:
@@ -438,7 +438,7 @@ class Workspace(QWidget):
             "bands": self.bands_spin.value(),
             "max_out": self.max_out_chk.isChecked(),
             "limits": {k: s.value() for k, s in self._limit_spins().items()},
-            "switches": {"shelves": self.shelves_chk.isChecked(), "smooth": self.smooth_chk.isChecked(),
+            "switches": {"shelves": self._shelves_wish(), "smooth": self.smooth_chk.isChecked(),
                          "agree": self.agree_chk.isChecked()},
             "prefs": {k: s.value() for k, s in self.pref_spins.items()},
             "layered": self.layer_chk.isChecked(),
@@ -472,6 +472,7 @@ class Workspace(QWidget):
                     quietly(spin, lambda s=spin, v=limits[key]: s.setValue(number(s, v)))
         self.bands_spin.setValue(int(snap.get("bands", self.bands_spin.value())))
         switches = snap.get("switches") or {}
+        wish = bool(switches["shelves"]) if "shelves" in switches else self._shelves_wish()
         for key, chk in (("shelves", self.shelves_chk), ("smooth", self.smooth_chk), ("agree", self.agree_chk)):
             if key in switches:
                 quietly(chk, lambda c=chk, v=bool(switches[key]): c.setChecked(v))
@@ -481,7 +482,8 @@ class Workspace(QWidget):
                 quietly(spin, lambda s=spin, v=prefs_in[key]: s.setValue(number(s, v)))
         if "layered" in snap:
             quietly(self.layer_chk, lambda: self.layer_chk.setChecked(bool(snap["layered"])))
-        self._hold_shelves()
+        self._hold_shelves(wish)
+        self._update_send_btn()
         self._on_prefs_changed()                        # also refreshes the graph and the metrics
         self._refresh()
         saved = snap.get("target_curve")
@@ -1402,6 +1404,7 @@ class Workspace(QWidget):
             return " — the running fit was for the previous pair and was stopped; fit again."
         if self.base_filters:
             self.base_filters, self.fit_result = [], None
+            self._update_send_btn()
             return " — the previous EQ was fitted for a different pair and was cleared; fit again."
         return ""
 
@@ -1760,6 +1763,16 @@ class Workspace(QWidget):
         types = self._connected_info.types if self._connected_info is not None else ()
         return "LSC" in types and "HSC" in types
 
+    def _shelves_blocked(self) -> bool:
+        """True while a connected device without both shelf types is the selected one."""
+        return self._connected_selected() and not self._connected_shelves_ok()
+
+    def _shelves_wish(self) -> bool:
+        """The shelves setting as asked for: while a device forces it off, the remembered wish, not the forced value."""
+        if self._shelves_blocked() and self._shelves_saved is not None:
+            return self._shelves_saved
+        return self.shelves_chk.isChecked()
+
     def set_connected_device(self, info) -> None:
         """Show the connected EQ device at the top of the Device list (None removes it)."""
         combo = self.device_combo
@@ -1771,7 +1784,8 @@ class Workspace(QWidget):
             combo.removeItem(0)
             self._connected_info = None
             idx = self._device_index(self._after_connected) if self._after_connected else None
-            combo.setCurrentIndex(idx if idx is not None else 0)
+            if was_selected:                          # a user who already moved to another entry keeps it
+                combo.setCurrentIndex(idx if idx is not None else 0)
             combo.blockSignals(False)
             self._after_connected = None
             self._on_device_changed()
@@ -1789,13 +1803,10 @@ class Workspace(QWidget):
         combo.blockSignals(False)
         self._on_device_changed()
 
-    def _hold_shelves(self) -> None:
-        """A no-shelf connected device keeps the switch off, whatever a default or profile just set; the wish is kept."""
-        if self._connected_selected() and not self._connected_shelves_ok():
-            if self.shelves_chk.isChecked():
-                self._shelves_saved = True
-            elif self._shelves_saved is None:
-                self._shelves_saved = False
+    def _hold_shelves(self, wish: bool) -> None:
+        """A no-shelf connected device keeps the switch off whatever a default or profile asked for; the wish is kept."""
+        if self._shelves_blocked():
+            self._shelves_saved = bool(wish)
             self._set_shelves(False)
 
     def _set_shelves(self, on: bool) -> None:
@@ -1805,7 +1816,7 @@ class Workspace(QWidget):
         self.shelves_chk.blockSignals(False)
 
     def _update_send_btn(self) -> None:
-        show = self._connected_selected() and bool(self.active_filters())
+        show = self._connected_selected() and bool(self.base_filters)
         if show:
             self.send_btn.setToolTip(f"Write this fit to {self._connected_info.profile.name} (shows a preview first)")
         self.send_btn.setVisible(show)
@@ -1820,7 +1831,7 @@ class Workspace(QWidget):
         self.boost_spin.setMaximum(max(1.0, d.gain_max))
         self.cut_spin.setMinimum(min(-1.0, d.gain_min))
         self.q_spin.setMaximum(max(1.0, d.q_max))
-        if self._connected_selected() and not self._connected_shelves_ok():
+        if self._shelves_blocked():
             if self._shelves_saved is None:
                 self._shelves_saved = self.shelves_chk.isChecked()
             self._set_shelves(False)
@@ -1877,7 +1888,8 @@ class Workspace(QWidget):
         cfg = optimizer.OptimizerConfig(
             n_bands=self.bands_spin.value(), min_freq=float(self.min_spin.value()), max_freq=float(self.max_spin.value()),
             max_boost_db=self.boost_spin.value(), max_cut_db=self.cut_spin.value(), max_q=self.q_spin.value(),
-            use_shelves=self.shelves_chk.isChecked() and not (self._connected_selected() and not self._connected_shelves_ok()), treble_rolloff_hz=float(self.rolloff_spin.value()),
+            use_shelves=self.shelves_chk.isChecked() and not self._shelves_blocked(),
+            treble_rolloff_hz=float(self.rolloff_spin.value()),
             treble_boost_cap_db=self.cap_spin.value(), smoothing=self.smooth_chk.isChecked())
         if self.max_out_chk.isChecked():
             cfg = optimizer.max_out(cfg)
