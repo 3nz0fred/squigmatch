@@ -223,10 +223,12 @@ class MainWindow(QMainWindow):
         self.activateWindow()
         self.device_tab.send_editor_eq()
 
-    def _startup_scan(self) -> None:
+    def _startup_scan(self, retry: bool = True) -> None:
         """One quiet look for a connected EQ device (off the UI thread), so Fit EQ knows it without opening Device EQ."""
         if not self.device_tab.entries and not os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN"):   # set by the tests
-            self.device_tab._scan(quiet=True)
+            # A menu or dialog open at that moment drops the result: look once more in 3 s (never more than once).
+            again = (lambda: QTimer.singleShot(3000, lambda: self._startup_scan(False))) if retry else None
+            self.device_tab._scan(quiet=True, dropped=again)
 
     def _send_fit_to_device(self, kind: str) -> None:
         self.tabs.setCurrentWidget(self.device_tab)

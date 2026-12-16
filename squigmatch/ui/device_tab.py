@@ -1103,11 +1103,13 @@ class DeviceTab(QWidget):
         ui_settings.save_ui(data)
         self._scan(quiet=True)
 
-    def _scan(self, quiet: bool, after=None) -> None:
+    def _scan(self, quiet: bool, after=None, dropped=None) -> None:
         """Look for devices off the GUI thread. `after()` runs once the new list has been shown (not when it failed)."""
         hid_ok = self._hid_available()
         self.hid_lbl.setVisible(not hid_ok)
         if self.busy:
+            if dropped is not None:
+                dropped()
             return
         if quiet:
             # The 2 s background poll: its own channel and flag, and no _sync(). Marking the tab busy greyed
@@ -1139,6 +1141,8 @@ class DeviceTab(QWidget):
                 # Leave the screen alone while a menu, list or the device picker is open, or an operation runs:
                 # the next poll picks the change up.
                 if self.busy or QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None:
+                    if dropped is not None:
+                        dropped()
                     return
             else:
                 self.busy = False
@@ -2018,33 +2022,42 @@ class DeviceTab(QWidget):
         self.write_editor()
 
     def write_fit(self, kind: str) -> None:
-        """Write a workspace's fit to the selected device. Looks for the device again first: if it has gone, or can no
-        longer be written to, nothing is written and the status line says so."""
+        """Write a workspace's fit to the selected device. Looks for the device again first, and writes only if the same
+        device is still selected and writable; the fit is read after that look, so the one on screen is the one written."""
         ws = self.workspaces.get(kind)
-        filters = ws.active_filters() if ws is not None else []
         name = "IEM" if kind == squig.KIND_IEM else "headphone"
-        if not filters:
-            self.status(f"No {name} fit yet: fit an EQ on the {name} tab first.")
-            return
         if self.busy:
             self.status("Device EQ is busy. Try again in a moment.")
             return
-        label_name = ws.profile_name() if ws is not None else f"Last {name} fit"
+
+        def identity(info):
+            return (info.key, any(sl.writable for sl in info.slots)) if info is not None else None
+
         before = self.info()
-        before_key = before.key if before is not None else None
+        before_id = identity(before)
         before_name = before.model if before is not None else "The device"
 
         def write_now():
             info = self.info()
-            if before_key is not None and (info is None or info.key != before_key):
-                self.status(f"{before_name} is no longer connected. Nothing was written.")
+            if before_id is None or identity(info) != before_id:
+                if before_id is not None and info is None:
+                    self.status(f"{before_name} is no longer connected. Nothing was written.")
+                else:
+                    self.status("The connected device changed \u2014 check Fit EQ's Device list and press Send to device again.")
                 return
-            if info is not None and info.supported and not any(sl.writable for sl in info.slots):
+            if self.busy:
+                self.status("Device EQ is busy. Try again in a moment.")
+                return
+            filters = ws.active_filters() if ws is not None else []
+            if not filters:
+                self.status(f"No {name} fit yet: fit an EQ on the {name} tab first.")
+                return
+            if not info.supported or not before_id[1]:
                 self.status(f"{info.model} has no slot that can be written. Nothing was written.")
                 return
-            self._write(list(filters), label_name)
+            self._write(list(filters), ws.profile_name() if ws is not None else f"Last {name} fit")
 
-        self.status("Looking for the device…")
+        self.status("Looking for the device\u2026")
         self._scan(quiet=False, after=write_now)
 
     @staticmethod
