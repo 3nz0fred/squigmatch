@@ -117,6 +117,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.device_tab, "Device EQ")
         for ws in self.workspaces.values():
             ws.fit_finished.connect(self.device_tab.refresh_quick_load)
+            ws.send_to_device = self._send_fit_to_device
+        self.device_tab.connected_changed.connect(
+            lambda info: [ws.set_connected_device(info) for ws in self.workspaces.values()])
         self.presets_window: PresetWindow | None = None   # created on first use
         self.eq_editor.presets_requested.connect(self.open_presets)
         self.eq_editor.presets_changed.connect(self._presets_changed)
@@ -216,6 +219,10 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
         self.device_tab.send_editor_eq()
+
+    def _send_fit_to_device(self, kind: str) -> None:
+        self.tabs.setCurrentWidget(self.device_tab)
+        self.device_tab.write_fit(kind)
 
     def show_workspace_tab(self, kind):
         """Compare's hand-offs: show the IEMs or Headphones workspace."""

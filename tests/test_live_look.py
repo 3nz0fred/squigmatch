@@ -58,6 +58,7 @@ GRAB = BUILD + textwrap.dedent("""
     start, switch_to, out = os.environ["LOOK_START"], os.environ.get("LOOK_SWITCH", ""), os.environ["LOOK_OUT"]
     save_look(start)
     win = MainWindow()
+    win.device_tab._discover = lambda: []      # no real USB device: one plugged in would change the Fit EQ card mid-run
     win.resize(1720, 1040)
     win.show()
     settle()
