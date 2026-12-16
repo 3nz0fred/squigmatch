@@ -1103,7 +1103,8 @@ class DeviceTab(QWidget):
         ui_settings.save_ui(data)
         self._scan(quiet=True)
 
-    def _scan(self, quiet: bool) -> None:
+    def _scan(self, quiet: bool, after=None) -> None:
+        """Look for devices off the GUI thread. `after()` runs once the new list has been shown (not when it failed)."""
         hid_ok = self._hid_available()
         self.hid_lbl.setVisible(not hid_ok)
         if self.busy:
@@ -1156,6 +1157,8 @@ class DeviceTab(QWidget):
                 self._sync()
             if reread and kind == "ok" and not changed:   # a new device is read by _select already
                 self.read_all(modal_errors=False)
+            if after is not None and kind == "ok":
+                after()
 
         def crashed(msg):
             if quiet:
@@ -1242,7 +1245,7 @@ class DeviceTab(QWidget):
         info = self.info()
         if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
             info = None
-        key = info.key if info is not None else None
+        key = (info.key, info.profile, any(sl.writable for sl in info.slots)) if info is not None else None
         if key == self._connected_key:
             return
         self._connected_key = key
@@ -2015,14 +2018,34 @@ class DeviceTab(QWidget):
         self.write_editor()
 
     def write_fit(self, kind: str) -> None:
+        """Write a workspace's fit to the selected device. Looks for the device again first: if it has gone, or can no
+        longer be written to, nothing is written and the status line says so."""
         ws = self.workspaces.get(kind)
         filters = ws.active_filters() if ws is not None else []
         name = "IEM" if kind == squig.KIND_IEM else "headphone"
         if not filters:
             self.status(f"No {name} fit yet: fit an EQ on the {name} tab first.")
             return
+        if self.busy:
+            self.status("Device EQ is busy. Try again in a moment.")
+            return
         label_name = ws.profile_name() if ws is not None else f"Last {name} fit"
-        self._write(list(filters), label_name)
+        before = self.info()
+        before_key = before.key if before is not None else None
+        before_name = before.model if before is not None else "The device"
+
+        def write_now():
+            info = self.info()
+            if before_key is not None and (info is None or info.key != before_key):
+                self.status(f"{before_name} is no longer connected. Nothing was written.")
+                return
+            if info is not None and info.supported and not any(sl.writable for sl in info.slots):
+                self.status(f"{info.model} has no slot that can be written. Nothing was written.")
+                return
+            self._write(list(filters), label_name)
+
+        self.status("Looking for the device…")
+        self._scan(quiet=False, after=write_now)
 
     @staticmethod
     def _has_bands(eq) -> bool:
@@ -2031,7 +2054,14 @@ class DeviceTab(QWidget):
     def _write(self, eq, what: str, slot=None) -> None:
         """Plan the fit of `eq` (a ManualEq, HwEq, or a list of PEQFilters) off the GUI thread, preview it, then write."""
         info, slot = self.info(), slot or self.selected_slot()
-        if info is None or not info.supported or slot is None or self.busy:
+        if self.busy:
+            self.status("Device EQ is busy. Try again in a moment.")
+            return
+        if info is None or not info.supported:
+            self.status("No supported device is selected. Nothing was written.")
+            return
+        if slot is None:
+            self.status("Pick a slot on the device first. Nothing was written.")
             return
         if not slot.writable:
             self.status(f"{self.slot_name(info, slot)} is read-only. Pick another slot.")

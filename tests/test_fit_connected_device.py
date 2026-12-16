@@ -51,9 +51,10 @@ class FitConnectedDeviceTests(unittest.TestCase):
             ws.set_connected_device(None)
             assert ws.device_combo.count() == n and ws._device().name == before
             assert ws.bands_spin.maximum() == min(100, ws._device().max_bands)
-            ws.set_connected_device(fake()); ws.device_combo.setCurrentIndex(1)   # user moved away, then it leaves
+            ws.set_connected_device(fake()); ws.device_combo.setCurrentIndex(2)   # user moved away, then it leaves
+            moved = ws._device().name
             ws.set_connected_device(None)
-            assert ws.device_combo.count() == n
+            assert ws.device_combo.count() == n and ws._device().name == moved, (ws._device().name, moved)
         """)
 
     def test_shelves_need_lsc_and_hsc(self):
@@ -93,6 +94,65 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert ws.send_btn.isHidden()                       # connected, but no fit yet
         """)
 
+    def test_clearing_the_fit_hides_send(self):
+        self._check("""
+            from squigmatch.dsp import PEQFilter
+            w = MainWindow(); ws = ws_of(w)
+            ws.base_filters = [PEQFilter("PK", 1000.0, 2.0, 1.0)]
+            ws.set_connected_device(fake())
+            assert not ws.send_btn.isHidden()
+            ws._measurements_changed("source")                  # a new source clears the fit
+            assert ws.base_filters == [] and ws.send_btn.isHidden()
+        """)
+
+    def test_shelves_wish_survives_a_no_shelf_device(self):
+        self._check("""
+            w = MainWindow(); ws = ws_of(w)
+            ws.set_connected_device(fake(types=("PK",)))
+            ws.apply_snapshot({"device": "Fake DAC", "switches": {"shelves": False}})
+            assert not ws.shelves_chk.isChecked() and ws.settings_snapshot()["switches"]["shelves"] is False
+            ws.device_combo.setCurrentIndex(1)                  # Generic: shelves were asked off, so they stay off
+            assert not ws.shelves_chk.isChecked() and ws.shelves_chk.isEnabled()
+            ws.device_combo.setCurrentIndex(0)
+            ws.apply_snapshot({"device": "Fake DAC", "switches": {"shelves": True}})
+            assert not ws.shelves_chk.isChecked()               # forced off ...
+            assert ws.settings_snapshot()["switches"]["shelves"] is True    # ... but saved as asked
+            ws.device_combo.setCurrentIndex(1)
+            assert ws.shelves_chk.isChecked()
+        """)
+
+    def test_startup_scan_finds_the_device(self):
+        self._check("""
+            from squigmatch.hwpeq import discovery
+            from squigmatch.ui import device_tab as dt
+            os.environ.pop("SQUIGMATCH_NO_DEVICE_SCAN", None)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            discovery.list_all_desktop = lambda: [entry(KA15)]
+            dt.open_device = lambda cand: FakeTransport(sim)
+            w = MainWindow(); ws = ws_of(w)
+            wait_for(lambda: "(connected)" in ws.device_combo.itemText(0))
+            assert ws.device_combo.currentIndex() == 0
+        """)
+
+    def test_write_fit_rescans_and_refuses_when_gone(self):
+        self._check("""
+            from squigmatch.dsp import PEQFilter
+            seen = auto_fit_dialog("write")
+            found = [entry(KA15)]
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            w = MainWindow()
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: found,
+                            open_transport=lambda cand: FakeTransport(sim), poll_ms=0)
+            got = []; tab.connected_changed.connect(got.append)
+            loaded(tab)
+            w.workspaces["iem"].base_filters = [PEQFilter("PK", 1000.0, 2.0, 1.0)]
+            found.clear()                                       # unplugged before Send
+            n = len(sim.log)
+            tab.write_fit("iem"); idle(tab)
+            assert "no longer connected" in tab.status_lbl.text(), tab.status_lbl.text()
+            assert seen == [] and len(sim.log) == n and got[-1] is None, (seen, got)
+        """)
+
     def test_signal_and_unsupported_or_readonly_never_appear(self):
         self._check("""
             got = []
@@ -108,14 +168,12 @@ class FitConnectedDeviceTests(unittest.TestCase):
             tab2.show_all_chk.setChecked(True); wait_for(lambda: tab2.device_combo.count() > 0); app.processEvents()
             assert tab2.entries and not tab2.entries[0][1].supported
             assert not [g for g in got2 if g is not None], got2
-            # read-only slots: the emit helper filters them out
-            tab3 = tab2
             import dataclasses
             ro = dataclasses.replace(identify(KA15), slots=(Slot(1, "Preset", False),))
-            tab3.entries = [(KA15, ro)]; tab3.device_combo.addItem("x"); tab3._connected_key = "zz"
-            tab3.device_combo.setCurrentIndex(0)
-            got2.clear(); tab3._emit_connected()
-            assert got2 == [None], got2
+            w3, tab3, _ = make([(KA15, ro)])
+            got3 = []; tab3.connected_changed.connect(got3.append)
+            tab3.refresh(); wait_for(lambda: tab3.device_combo.count() > 0); app.processEvents()
+            assert tab3.info() is not None and not [g for g in got3 if g is not None], got3
         """)
 
 
