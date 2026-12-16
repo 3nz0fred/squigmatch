@@ -153,6 +153,46 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert seen == [] and len(sim.log) == n and got[-1] is None, (seen, got)
         """)
 
+    def test_write_fit_refuses_when_another_device_answers(self):
+        self._check("""
+            from squigmatch.dsp import PEQFilter
+            seen = auto_fit_dialog("write")
+            melody = candidate(pid=0x0126, product="SNOWSKY Melody")
+            found = [entry(KA15)]
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            w = MainWindow()
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: found,
+                            open_transport=lambda cand: FakeTransport(sim), poll_ms=0)
+            loaded(tab)
+            w.workspaces["iem"].base_filters = [PEQFilter("PK", 1000.0, 2.0, 1.0)]
+            found[:] = [entry(melody)]                          # a different device answers the rescan
+            n = len(sim.log)
+            tab.write_fit("iem")
+            wait_for(lambda: "device changed" in tab.status_lbl.text())
+            assert tab.status_lbl.text().startswith("The connected device changed"), tab.status_lbl.text()
+            idle(tab)
+            assert seen == [], seen                             # no fit preview was even shown
+            assert not [e for e in sim.log[n:] if e[1]], sim.log[n:]    # reading the new device is fine; no set command
+
+        """)
+
+    def test_startup_scan_retries_once_after_a_dropped_result(self):
+        self._check("""
+            from PyQt6.QtWidgets import QWidget
+            from squigmatch.hwpeq import discovery
+            from squigmatch.ui import device_tab as dt
+            os.environ.pop("SQUIGMATCH_NO_DEVICE_SCAN", None)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            discovery.list_all_desktop = lambda: [entry(KA15)]
+            dt.open_device = lambda cand: FakeTransport(sim)
+            calls, modal = [], QWidget()
+            dt.QApplication.activeModalWidget = staticmethod(lambda: (calls.append(1), modal if len(calls) == 1 else None)[1])
+            w = MainWindow(); ws = ws_of(w)
+            wait_for(lambda: len(calls) >= 1)
+            assert "(connected)" not in ws.device_combo.itemText(0)   # the first result was dropped
+            wait_for(lambda: "(connected)" in ws.device_combo.itemText(0), secs=10)   # the retry, 3 s later, found it
+        """)
+
     def test_signal_and_unsupported_or_readonly_never_appear(self):
         self._check("""
             got = []
