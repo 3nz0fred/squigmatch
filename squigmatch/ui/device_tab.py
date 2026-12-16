@@ -488,6 +488,9 @@ class DumpDialog(QDialog):
 
 
 class DeviceTab(QWidget):
+    # The selected supported device with a writable slot (a DeviceInfo), or None. Emitted only when its key changes.
+    connected_changed = pyqtSignal(object)
+
     def __init__(self, eq_editor, workspaces: dict, open_editor=None, discover=None, open_transport=None,
                  hid_available=None, poll_ms: int = 2000, list_interfaces=None, parent=None):
         super().__init__(parent)
@@ -503,6 +506,7 @@ class DeviceTab(QWidget):
         self._hid_available = hid_available
         self.runner = TaskRunner(self)
         self.entries: list = []          # [(UsbCandidate, DeviceInfo)]
+        self._connected_key = None
         self.current: HwEq | None = None
         self.active_slot: int | None = None
         self.clipboard: HwEq | None = None
@@ -1224,6 +1228,7 @@ class DeviceTab(QWidget):
         self._populating = True
         self.device_combo.setCurrentIndex(row)
         self._populating = False
+        self._emit_connected()
         if row >= 0 and keys[row] == prev:
             self._update_conn(self.info())
             self._show_selected()   # same device still selected: keep what it shows
@@ -1232,9 +1237,21 @@ class DeviceTab(QWidget):
             self._select(row)
         return True
 
+    def _emit_connected(self) -> None:
+        """Tell the Fit EQ tabs which device (if any) they may fit for: supported and with a writable slot."""
+        info = self.info()
+        if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
+            info = None
+        key = info.key if info is not None else None
+        if key == self._connected_key:
+            return
+        self._connected_key = key
+        self.connected_changed.emit(info)
+
     def _select(self, row: int) -> None:
         if self._populating:
             return
+        self._emit_connected()
         self.current = None
         self.active_slot = None
         self.selected_id = None
