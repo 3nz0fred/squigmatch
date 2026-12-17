@@ -139,7 +139,11 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
         }
         AnimatedVisibility(visible = more) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SwitchRow("Shelf filters", "Use low and high shelves where they help.", set.useShelves, vm::setShelves)
+                SwitchRow(
+                    "Shelf filters",
+                    if (set.shelvesLocked) "This device doesn't have both low and high shelves." else "Use low and high shelves where they help.",
+                    set.useShelves, vm::setShelves, enabled = !set.shelvesLocked,
+                )
                 SwitchRow("Smooth first", "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).", set.smoothing, vm::setSmoothing)
                 SwitchRow("Weight by reviewer agreement", "With stacked measurements, trust frequencies where reviewers agree more.", set.agreement, vm::setAgreement)
 
@@ -272,13 +276,13 @@ private fun AdvancedLimits(engine: EngineState, vm: MainViewModel) {
 }
 
 @Composable
-private fun SwitchRow(title: String, support: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, support: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(support, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        StyledSwitch(checked = checked, onCheckedChange = onChange)
+        StyledSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

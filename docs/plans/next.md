@@ -20,7 +20,9 @@ Last updated: 2026-12-17. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.
 ### Moondrop TWS (waiting on the user)
 
   "Moondrop U.C.T.S. No public EQ protocol found. Fit-only works today.
-- Needed from the user: which device is the TWS set, and whether MOONDROP Link offers custom PEQ or only presets.
+- The user confirmed (2026-12-17): the TWS set is the **MOONDROP MIRAGE**. Moondrop's app has a 5-band PEQ for some TWS
+  (Space Travel 2, Pudding), saved in the buds; no source says the Mirage has it.
+- Needed from the user: does the MOONDROP app show custom PEQ (bands) for the Mirage, or only presets?
   Writing EQ would need an Android HCI snoop log. Never send anything to the earbuds without the user's say-so.
 
 ### Housekeeping done 2026-12-17

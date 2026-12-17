@@ -1,0 +1,61 @@
+package app.squigmatch.android.ui
+
+import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.android.DeviceSlotDto
+import app.squigmatch.android.device.AttachedDevice
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ConnectedFitTest {
+    private fun device(
+        key: String = "2972:0104:KA15",
+        supported: Boolean = true,
+        writable: Boolean = true,
+        permitted: Boolean = true,
+        raw: String = """{"vid":10610}""",
+    ) = AttachedDevice(
+        usb = null, name = "/dev/bus/usb/001/002", permitted = permitted, raw = raw,
+        info = DeviceInfoDto(key = key, model = "KA15", supported = supported, slots = listOf(DeviceSlotDto(1, "Slot 1", writable))),
+    )
+
+    @Test
+    fun aSupportedWritableDeviceIsOffered() {
+        val o = connectedOffer(device())
+        assertEquals("2972:0104:KA15", o?.key)
+        assertEquals("""{"vid":10610}""", o?.raw)
+    }
+
+    @Test
+    fun unsupportedReadOnlyOrUnreadableDevicesAreNotOffered() {
+        assertNull(connectedOffer(null))
+        assertNull(connectedOffer(device(supported = false)))
+        assertNull(connectedOffer(device(writable = false)))
+        assertNull(connectedOffer(device(permitted = false, raw = "")))
+        assertNull(connectedOffer(device(raw = "")))
+    }
+
+    @Test
+    fun aDeviceThatBecomesReadOnlyOrGoesIsTheSameAsNoneForTheEffect() {
+        // The effect is keyed on the offer's key: key -> null (clear), null -> key (offer), same key -> nothing to send.
+        val keys = listOf(device(), device(), device(writable = false), null, device(key = "other")).map { connectedOffer(it)?.key }
+        assertEquals(listOf("2972:0104:KA15", "2972:0104:KA15", null, null, "other"), keys)
+        assertEquals(listOf("2972:0104:KA15", null, "other"), keys.fold(emptyList<String?>()) { acc, k -> if (acc.isNotEmpty() && acc.last() == k) acc else acc + k })
+    }
+
+    @Test
+    fun theSendButtonSaysDeviceOnlyForTheConnectedEntry() {
+        assertEquals("Send to device", sendLabel(true))
+        assertEquals("Send to DAC", sendLabel(false))
+    }
+
+    @Test
+    fun aHandOffGoesOnlyToTheDeviceItWasAskedFor() {
+        assertTrue(sameDevice(null, null))
+        assertTrue(sameDevice("2972:0104:KA15", device()))
+        assertFalse(sameDevice("2972:0104:KA15", device(key = "other")))
+        assertFalse(sameDevice("2972:0104:KA15", null))
+    }
+}

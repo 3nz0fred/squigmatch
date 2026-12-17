@@ -98,6 +98,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     // What the Device tab writes (a choice, or what the tab before handed over) and a "Send to DAC" waiting for a device.
     var writeSourceName by rememberSaveable { mutableStateOf<String?>(null) }
     var autoWriteName by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoWriteKey by rememberSaveable { mutableStateOf<String?>(null) }   // the connected device a Fit "Send to device" was for
 
     // The EQ editor's state lives in its own ViewModel for the whole run of the app.
     val eqVm: EqEditorViewModel = viewModel()
@@ -108,6 +109,14 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     // The comparison (curves, chart data, saved sets) lives for the whole run too.
     val compareVm: CompareViewModel = viewModel()
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
+
+    // The Device tab's supported, writable device is offered in the Fit device list (and taken away again).
+    // Only a change of (key, writable) is sent; the engine puts back the previous choice when it goes.
+    val deviceUi by deviceVm.ui.collectAsStateWithLifecycle()
+    val offer = connectedOffer(deviceUi.device)
+    LaunchedEffect(offer?.key, state.engine != null) {
+        if (state.engine != null) vm.setConnectedDevice(offer?.raw)
+    }
 
     // Launched by plugging a supported USB device in: open Device once (and on warm-plug via onNewIntent).
     val launchIntent = (LocalContext.current as? Activity)?.intent
@@ -154,7 +163,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     }
 
     // A "Send to DAC" that never found a device is dropped when the user leaves the Device tab.
-    LaunchedEffect(nav.current) { if (nav.current != Route.Device) autoWriteName = null }
+    LaunchedEffect(nav.current) { if (nav.current != Route.Device) { autoWriteName = null; autoWriteKey = null } }
 
     BackHandler(enabled = nav.pop() != null) { nav.pop()?.let { nav = it } }
 
@@ -163,6 +172,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     val toDevice: (WriteSource, Boolean) -> Unit = { source, autoStart ->
         writeSourceName = source.name
         autoWriteName = if (autoStart) source.name else null
+        autoWriteKey = null
         nav = nav.go(Route.Device)
     }
 
@@ -215,7 +225,10 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
                             nav = nav.go(Route.Editor)
                         },
                         onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
-                        onSendToDevice = { toDevice(fitSourceOf(state.kind), true) },
+                        onSendToDevice = {
+                            toDevice(fitSourceOf(state.kind), true)
+                            if (state.engine?.settings?.deviceConnected == true) autoWriteKey = offer?.key
+                        },
                         say = { text -> scope.launch { snackbar.showSnackbar(text) } },
                         // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
                         onCompare = { side ->
@@ -261,7 +274,8 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
                         writeSource = writeSource,
                         onWriteSource = { writeSourceName = it.name },
                         autoWrite = autoWriteName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } },
-                        onAutoWriteHandled = { autoWriteName = null },
+                        autoWriteKey = autoWriteKey,
+                        onAutoWriteHandled = { autoWriteName = null; autoWriteKey = null },
                         editorEq = { eqVm.ui.value.eq.toDocument() },
                         onOpenInEditor = { doc, name ->
                             eqVm.loadPreset(doc, name)
