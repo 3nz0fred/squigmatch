@@ -48,6 +48,8 @@ class Engine private constructor(private val bridge: PyObject) {
         parse(call("load", kind, side, id, variant, every))
     fun loadSaved(kind: String, side: String, savedId: Int): EngineState = parse(call("load_saved", kind, side, savedId))
     fun state(kind: String): EngineState = parse(call("state", kind))
+    /** Offers the connected EQ device ([infoJson]: hw_identify's JSON; null clears it) in both Fit device lists. */
+    fun setConnectedDevice(infoJson: String?) { call("set_connected_device", infoJson) }
     fun swap(kind: String): EngineState = parse(call("swap", kind))
     fun toggleList(kind: String, side: String, name: String): EngineState = parse(call("toggle_list", kind, side, name))
     fun setSettings(kind: String, settings: JsonObject): EngineState =

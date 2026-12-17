@@ -404,7 +404,7 @@ private fun NextSteps(
     ) {
         SheenButton(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(Icons.Rounded.Usb, null, Modifier.size(ButtonDefaults.IconSize))
-            Text("Send to DAC", Modifier.padding(start = 8.dp))
+            Text(sendLabel(engine.settings.deviceConnected), Modifier.padding(start = 8.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = onLoadFit, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {

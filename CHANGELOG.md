@@ -15,7 +15,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [Unreleased]
 
 ### Added
-- Fit EQ: a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit respects its exact limits, with Send to device to write it.
+- Fit EQ (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit respects its exact limits, with Send to device to write it.
+  On Android it follows the Device tab's selected device and is taken away again (restoring your previous choice) when it goes.
 
 ## [9.1.0] - 2026-12-15
 

@@ -37,6 +37,8 @@ class _Kind:
         self.stop = threading.Event()
         self.index_ids: dict[int, int] = {}   # id(entry) -> position in session.index
         self.saved: list = []                 # LibraryItems behind state()["saved"] ids
+        self.after_connected: str | None = None   # the Device entry that was selected before the connected one
+        self.shelves_saved: bool | None = None    # the shelves wish, kept while a no-shelf connected device forces them off
 
 
 # ---------------------------------------------------------------------------------------------- lifecycle
@@ -56,7 +58,7 @@ def start(home: str) -> None:
     freqs = np.geomspace(F_LO, F_HI, N_POINTS)
     cmp_session = sm.CompareSession({k: v.session for k, v in kinds.items()})
     _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer, "rigs": rigs,
-            "version": __version__, "devices": device_list, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
+            "version": __version__, "devices": device_list, "connected": None, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
 
 
@@ -302,10 +304,14 @@ def set_settings(kind: str, settings: str) -> str:
         if "n_bands" in new:
             s.n_bands = max(1, min(int(_num(new["n_bands"])), sm.MAX_BANDS))
         if "device" in new:
-            s.device = next((d for d in _ctx["devices"] if d.name == new["device"]), None) or _unknown_device(new)
+            s.device = _find_device(new["device"]) or _unknown_device(new)
             s.clamp_to_device()
+        _sync_shelves(k)
         if "use_shelves" in new:
-            s.use_shelves = bool(new["use_shelves"])
+            if _shelves_locked(s):
+                k.shelves_saved = bool(new["use_shelves"])   # a device without both shelf types keeps them off; the wish is kept
+            else:
+                s.use_shelves = bool(new["use_shelves"])
         if "max_out" in new:
             s.max_out = bool(new["max_out"])
         if "layer_prefs" in new:
@@ -337,6 +343,79 @@ def set_settings(kind: str, settings: str) -> str:
 
 def _unknown_device(new):
     raise ValueError(f"unknown device {new['device']!r}")
+
+
+# ---------------------------------------------------------------------------------------------- the connected device
+# The Device EQ tab's selected supported, writable device is offered in the Fit device list as "<name> (connected)",
+# at the top (same as the desktop's Fit EQ). Kotlin passes the device's hw_identify JSON; None clears it.
+def _find_device(name):
+    """The device entry called `name`: the catalogue or connected entry by its exact name, else the connected one by
+    its plain name (a saved profile or default that named the device before it was connected)."""
+    found = next((d for d in _ctx["devices"] if d.name == name), None)
+    c = _ctx["connected"]
+    if found is None and c is not None and name == c["plain"]:
+        found = c["profile"]
+    return found
+
+
+def _shelves_locked(s) -> bool:
+    c = _ctx["connected"]
+    return c is not None and s.device is c["profile"] and not c["shelves_ok"]
+
+
+def _sync_shelves(k: _Kind) -> None:
+    """Keep the shelf switch off while a connected device without both LSC and HSC is selected, and give the
+    remembered wish back once another device is."""
+    s = k.session
+    if _shelves_locked(s):
+        if k.shelves_saved is None:
+            k.shelves_saved = s.use_shelves
+        s.use_shelves = False
+    elif k.shelves_saved is not None:
+        s.use_shelves = k.shelves_saved
+        k.shelves_saved = None
+
+
+def set_connected_device(info_json=None) -> str:
+    """Offer the device `info_json` (hw_identify's JSON; empty or null clears it) as "<name> (connected)" at the top of
+    both kinds' Device lists and select it. Unsupported or read-only devices count as none. Clearing removes the entry
+    and, if it was still selected, goes back to the entry selected before. Returns the entry's name or JSON null."""
+    if _ctx is None:
+        raise RuntimeError("bridge.start(home) must be called first")
+    from dataclasses import replace
+    info = None
+    if info_json and str(info_json).strip() not in ("", "null"):
+        info = _hw_info(info_json)
+        if not (info.supported and any(sl.writable for sl in info.slots)):
+            info = None
+    old = _ctx["connected"]
+    devices = _ctx["devices"]
+    if old is not None:
+        devices.remove(old["profile"])
+    if info is None:
+        _ctx["connected"] = None
+    else:
+        profile = replace(info.profile, name=f"{info.profile.name} (connected)")
+        _ctx["connected"] = {"profile": profile, "plain": info.profile.name, "key": info.key,
+                             "shelves_ok": "LSC" in info.types and "HSC" in info.types}
+        devices.insert(0, profile)
+    new = _ctx["connected"]
+    for k in _ctx["kinds"].values():
+        with k.lock:
+            s = k.session
+            if new is None:
+                if old is not None and s.device is old["profile"]:     # a user who moved on keeps their choice
+                    back = next((d for d in devices if d.name == k.after_connected), None)
+                    s.device = back or devices[0]
+                    s.clamp_to_device()
+                k.after_connected = None
+            else:
+                if old is None:
+                    k.after_connected = s.device.name
+                s.device = new["profile"]
+                s.clamp_to_device()
+            _sync_shelves(k)
+    return _dump(new["profile"].name if new is not None else None)
 
 
 # ---------------------------------------------------------------------------------------------- target curves
@@ -798,6 +877,8 @@ def _state(k: _Kind) -> dict:
         "sides": {side: _side(s, side) for side in sm.SIDES},
         "settings": {"n_bands": s.n_bands, "device": s.device.name, "use_shelves": s.use_shelves,
                      "max_out": s.max_out, "layer_prefs": s.layer_prefs,
+                     "device_connected": _ctx["connected"] is not None and s.device is _ctx["connected"]["profile"],
+                     "shelves_locked": _shelves_locked(s),
                      "prefs": {"tilt": s.prefs.tilt_db_oct, "bass": s.prefs.bass_db, "treble": s.prefs.treble_db,
                                "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS,
                      "smoothing": s.smoothing, "agreement": s.agreement, "rig_comp": s.rig_comp,

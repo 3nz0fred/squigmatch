@@ -93,6 +93,7 @@ import app.squigmatch.android.EqHistoryEntryDto
 import app.squigmatch.android.PresetDto
 import app.squigmatch.android.ui.WriteSource
 import app.squigmatch.android.ui.availableSources
+import app.squigmatch.android.ui.sameDevice
 import app.squigmatch.android.ui.effectiveSource
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassStrip
@@ -115,7 +116,7 @@ import java.util.Locale
  *
  * What the big Write button writes is the "What to write" selector: [writeSource] is the user's choice (or what the
  * screen they came from handed over), shown only if it still exists among [editorHasBands], [fitKinds] and the
- * clipboard. [autoWrite] is a hand-off ("Send to DAC"): once a device and a slot are ready it starts that write
+ * clipboard. [autoWrite] is a hand-off ("Send to DAC"; [autoWriteKey]: only to that device): once a device and a slot are ready it starts that write
  * (the preview sheet) by itself, then calls [onAutoWriteHandled]; until then the screen says what is missing.
  * [editorEq] is the EQ editor's current EQ; [onOpenInEditor] loads an EQ (with a name for the message) into the editor.
  */
@@ -128,6 +129,7 @@ fun DeviceScreen(
     writeSource: WriteSource?,
     onWriteSource: (WriteSource) -> Unit,
     autoWrite: WriteSource?,
+    autoWriteKey: String? = null,
     onAutoWriteHandled: () -> Unit,
     editorEq: () -> EqDocument,
     onOpenInEditor: (EqDocument, String) -> Unit,
@@ -187,6 +189,7 @@ fun DeviceScreen(
     val missing = when {
         !ui.scanned || ui.busy != null && ui.read == null -> "Looking for your device…"
         d0 == null -> "Plug in a USB DAC or dongle (an OTG adapter may be needed), or pair a Bluetooth one."
+        autoWrite != null && !sameDevice(autoWriteKey, d0) -> "The connected device changed. Cancel, then press Send to device again."
         !d0.permitted -> "Allow access to ${d0.title} below."
         !d0.info.supported -> "${d0.title} isn't supported yet."
         targetSlot(d0.info, ui.shownSlot, ui.activeSlot) == null -> "This device has no slot that can be written."

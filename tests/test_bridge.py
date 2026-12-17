@@ -796,6 +796,87 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertFalse(bad["supported"])
         self.assertTrue(bad["note"])
 
+    # ---- the connected device in the Fit device list
+    def _connected(self, **changes):
+        """set_connected_device for the sim KA15, with some DeviceInfo fields changed (no real device is touched)."""
+        from dataclasses import replace
+        self.addCleanup(self.bridge.set_connected_device, None)
+        info = replace(self.bridge._hw_info(self.info), **changes)
+        with mock.patch.object(self.bridge, "_hw_info", return_value=info):
+            return self.bridge.set_connected_device(self.info), info
+
+    def _fit(self, kind="iem"):
+        return json.loads(self.bridge.state(kind))
+
+    def test_connected_device_is_listed_first_selected_and_limits_the_fit(self):
+        before = self._fit()
+        name, info = self._connected(types=("PK", "LSC", "HSC"))
+        label = f"{info.profile.name} (connected)"
+        self.assertEqual(json.loads(name), label)
+        for kind in ("iem", "headphone"):
+            st = self._fit(kind)
+            self.assertEqual(st["devices"][0], label)
+            self.assertEqual(st["devices"][1:], before["devices"])
+            self.assertEqual(st["settings"]["device"], label)
+            self.assertTrue(st["settings"]["device_connected"])
+            self.assertFalse(st["settings"]["shelves_locked"])
+            self.assertEqual(st["settings"]["limit_bounds"]["boost"][1], max(1.0, info.profile.gain_max))
+        self.bridge.set_connected_device(None)
+        after = self._fit()
+        self.assertEqual(after["devices"], before["devices"])
+        self.assertEqual(after["settings"]["device"], before["settings"]["device"])    # back to the previous entry
+        self.assertFalse(after["settings"]["device_connected"])
+
+    def test_disconnect_keeps_a_choice_made_after_connecting(self):
+        before = self._fit()
+        self._connected(types=("PK", "LSC", "HSC"))
+        other = before["devices"][1] if before["settings"]["device"] == before["devices"][0] else before["devices"][0]
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        self.bridge.set_connected_device(None)
+        self.assertEqual(self._fit()["settings"]["device"], other)
+        self.assertEqual(self._fit("headphone")["settings"]["device"], before["settings"]["device"])  # untouched kind
+
+    def test_connected_name_lookups_use_the_label_or_the_plain_name_and_unknown_still_raises(self):
+        _name, info = self._connected(types=("PK", "LSC", "HSC"))
+        label, plain = f"{info.profile.name} (connected)", info.profile.name
+        other = self._fit()["devices"][1]
+        for asked in (label, plain):
+            self.bridge.set_settings("iem", json.dumps({"device": other}))
+            self.assertEqual(self.bridge.set_settings("iem", json.dumps({"device": asked})) and self._fit()["settings"]["device"], label)
+        self.bridge.set_connected_device(None)
+        with self.assertRaisesRegex(ValueError, "unknown device"):
+            self.bridge.set_settings("iem", json.dumps({"device": label}))     # absent: falls back like any unknown name
+
+    def test_shelves_need_both_lsc_and_hsc_and_the_wish_comes_back(self):
+        self.bridge.set_settings("iem", json.dumps({"use_shelves": True}))
+        self._connected(types=("PK", "LSC"))
+        st = self._fit()["settings"]
+        self.assertTrue(st["shelves_locked"])
+        self.assertFalse(st["use_shelves"])
+        self.bridge.set_settings("iem", json.dumps({"use_shelves": False}))      # asked while locked: remembered, not applied
+        self.bridge.set_settings("iem", json.dumps({"use_shelves": True}))
+        self.assertFalse(self._fit()["settings"]["use_shelves"])
+        other = self._fit()["devices"][1]
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        st = self._fit()["settings"]
+        self.assertTrue(st["use_shelves"] and not st["shelves_locked"])         # the wish is restored
+        self.bridge.set_connected_device(None)
+        self.assertTrue(self._fit()["settings"]["use_shelves"])
+        self._connected(types=("PK", "LSC", "HSC"))
+        self.assertTrue(self._fit()["settings"]["use_shelves"])
+
+    def test_unsupported_or_read_only_devices_never_appear(self):
+        plain = self._fit()["devices"]
+        bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))
+        self.assertEqual(json.loads(self.bridge.set_connected_device(json.dumps(bad))), None)
+        self.assertEqual(self._fit()["devices"], plain)
+        from dataclasses import replace
+        info = self.bridge._hw_info(self.info)
+        ro = replace(info, slots=tuple(replace(sl, writable=False) for sl in info.slots))
+        with mock.patch.object(self.bridge, "_hw_info", return_value=ro):
+            self.assertEqual(json.loads(self.bridge.set_connected_device(self.info)), None)
+        self.assertEqual(self._fit()["devices"], plain)
+
     def test_catalogue_status_and_refresh(self):
         st = json.loads(self.bridge.hw_catalogue_status())
         self.assertEqual((st["version"], st["source"], st["error"]), (0, "built-in", None))

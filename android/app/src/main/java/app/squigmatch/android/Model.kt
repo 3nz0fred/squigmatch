@@ -81,6 +81,10 @@ data class Settings(
     @SerialName("n_bands") val nBands: Int = 10,
     val device: String = "",
     @SerialName("use_shelves") val useShelves: Boolean = true,
+    /** The selected device is the connected USB/Bluetooth one (listed first, "(connected)"). */
+    @SerialName("device_connected") val deviceConnected: Boolean = false,
+    /** A connected device without both LSC and HSC keeps shelf filters off. */
+    @SerialName("shelves_locked") val shelvesLocked: Boolean = false,
     @SerialName("max_out") val maxOut: Boolean = false,
     @SerialName("layer_prefs") val layerPrefs: Boolean = true,
     val prefs: Prefs = Prefs(),

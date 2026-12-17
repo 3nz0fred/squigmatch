@@ -345,6 +345,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ settings
     fun setBands(n: Int) = settings { put("n_bands", n) }
     fun setDevice(name: String) = settings { put("device", name) }
+
+    /** The Device tab's selected EQ device ([raw]: its hw_identify JSON) for the Fit device lists; null when there is none. */
+    fun setConnectedDevice(raw: String?) {
+        viewModelScope.launch {
+            io { engine!!.setConnectedDevice(raw) } ?: return@launch
+            refresh()
+        }
+    }
     fun setShelves(on: Boolean) = settings { put("use_shelves", on) }
     fun setMaxOut(on: Boolean) = settings { put("max_out", on) }
     fun setLayer(on: Boolean) = settings { put("layer_prefs", on) }
