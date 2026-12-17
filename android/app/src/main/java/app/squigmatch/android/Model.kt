@@ -85,6 +85,8 @@ data class Settings(
     @SerialName("device_connected") val deviceConnected: Boolean = false,
     /** A connected device without both LSC and HSC keeps shelf filters off. */
     @SerialName("shelves_locked") val shelvesLocked: Boolean = false,
+    /** The shelf switch as asked for: what a profile or default saves, not the value a device forced off. */
+    @SerialName("shelves_wish") val shelvesWish: Boolean = true,
     @SerialName("max_out") val maxOut: Boolean = false,
     @SerialName("layer_prefs") val layerPrefs: Boolean = true,
     val prefs: Prefs = Prefs(),
@@ -181,6 +183,8 @@ data class EngineState(
     val sides: Map<String, SideState> = emptyMap(),
     val settings: Settings = Settings(),
     val devices: List<String> = emptyList(),
+    /** The connected device's own name: the first entry of [devices] (shown "(connected)"), or null. */
+    val connected: String? = null,
     val presets: List<Int> = listOf(5, 8, 10, 15, 20, 30, 50, 100),
     @SerialName("placebo_bands") val placeboBands: Int = 30,
     val placebo: String = "",

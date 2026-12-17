@@ -114,7 +114,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     // Only a change of (key, writable) is sent; the engine puts back the previous choice when it goes.
     val deviceUi by deviceVm.ui.collectAsStateWithLifecycle()
     val offer = connectedOffer(deviceUi.device)
-    LaunchedEffect(offer?.key, state.engine != null) {
+    LaunchedEffect(offer, state.engine != null) {
         if (state.engine != null) vm.setConnectedDevice(offer?.raw)
     }
 
@@ -227,7 +227,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
                         onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
                         onSendToDevice = {
                             toDevice(fitSourceOf(state.kind), true)
-                            if (state.engine?.settings?.deviceConnected == true) autoWriteKey = offer?.key
+                            if (state.engine?.settings?.deviceConnected == true) autoWriteKey = offer?.key ?: NO_DEVICE
                         },
                         say = { text -> scope.launch { snackbar.showSnackbar(text) } },
                         // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).

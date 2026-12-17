@@ -58,4 +58,21 @@ class ConnectedFitTest {
         assertFalse(sameDevice("2972:0104:KA15", device(key = "other")))
         assertFalse(sameDevice("2972:0104:KA15", null))
     }
+
+    @Test
+    fun theConnectedEntryIsLabelledAndAlwaysSavedByItsPlainName() {
+        val engine = listOf("KA15", "Equalizer APO", "Generic")
+        assertEquals(listOf("KA15 (connected)", "Equalizer APO", "Generic"), deviceOptions(engine, "KA15"))
+        assertEquals(engine, deviceOptions(engine, null))
+        assertEquals("KA15 (connected)", deviceLabel("KA15", "KA15"))
+        assertEquals("Generic", deviceLabel("Generic", "KA15"))
+        assertEquals("KA15", deviceName("KA15 (connected)"))
+        assertEquals("Generic", deviceName("Generic"))
+    }
+
+    @Test
+    fun aHandOffForAConnectedDeviceThatWentIsNeverStarted() {
+        assertFalse(sameDevice(NO_DEVICE, device()))
+        assertFalse(sameDevice(NO_DEVICE, null))
+    }
 }

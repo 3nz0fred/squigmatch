@@ -68,7 +68,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
     val placebo = set.nBands > engine.placeboBands
     var advanced by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
-    val changed = changedMoreOptions(set, baseline)
+    val changed = changedMoreOptions(set.copy(useShelves = set.shelvesWish), baseline)
     SectionCard(title = "Fit", subtitle = "How the EQ is built", modifier = modifier, container = MaterialTheme.colorScheme.surfaceContainer) {
         // Bands: a big number, a box to type one (1 to 100), and the presets
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,10 +103,10 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
 
         DropdownField(
             label = "Device",
-            value = set.device,
-            options = engine.devices,
+            value = deviceLabel(set.device, engine.connected),
+            options = deviceOptions(engine.devices, engine.connected),
             optionLabel = { it },
-            onSelect = { vm.setDevice(it) },
+            onSelect = { vm.setDevice(deviceName(it)) },
             modifier = Modifier.fillMaxWidth(),
         )
         SwitchRow(
