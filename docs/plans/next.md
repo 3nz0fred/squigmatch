@@ -15,7 +15,18 @@ Last updated: 2026-12-17. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.
 - Tests set `SQUIGMATCH_NO_DEVICE_SCAN` (tests/__init__.py) so a plugged-in device can't change results.
 - Verified by the lead: full suite `1197 passed, 79 skipped`; single-file `834 tests OK (skipped=108)`.
 - Left alone on purpose: the Bands value is not restored after a few-band device is unplugged.
-- **Android parity: not done yet** (see the next steps).
+- Android parity done: `b7c7ef6`, `9149b0f` (Opus review fixes: plain saved names, repeat push keeps the user's
+  choice, startup defaults before the push, shelves wish), `d6a22db` (startup gate try/finally, ENGINE_API.md).
+  Bridge `set_connected_device`; Kotlin helpers in `ui/ConnectedFit.kt`. Android has no rescan before Send (its
+  device list is live); an `autoWriteKey` guard refuses a write to a different device.
+- Verified by the lead after the Android fixes: full Python `1197 passed, 88 skipped`; Android 363 tests, 0 failures
+  (uncached, fresh XML); single-file 843 run, 1 failure = the known flaky test below.
+- Builds in `dist/new` (2026-12-17): exe/cli/py from `329a7dc` (Android commits don't touch `squigmatch/`), APK from
+  `d6a22db`. `--builds` backup: `SquigMatch Backups\2026-12-17_0115_beta-d6a22db`.
+
+### Known flaky test (pre-existing, not from this work)
+- `tests/test_appearance.py::GalleryTests::test_make_your_own_opens_no_stray_windows` crashes at Qt shutdown
+  (0xC0000005) about 1 run in 5, measured 3/15 on both `main` (`f411da2`) and beta.
 
 ### Moondrop TWS (waiting on the user)
 
