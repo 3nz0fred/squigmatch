@@ -23,6 +23,7 @@ import app.squigmatch.android.update.UpdateVerificationException
 import app.squigmatch.android.update.Updater
 import app.squigmatch.android.update.isNewer
 import app.squigmatch.android.update.pickRelease
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -103,6 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val kindLoaded = KindStates<Map<String, Loaded>>()
 
     private var engine: Engine? = null
+    private val startupDone = CompletableDeferred<Unit>()
+    private val connectedLock = Mutex()
     private val searchJobs = mutableMapOf<String, Job>()
     private val loadJobs = mutableMapOf<String, Job>()
 
@@ -118,6 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             engine = e
             refresh()
             applyStartupDefaults()
+            startupDone.complete(Unit)     // the connected device is pushed only after the defaults, so it wins
             loadIndex()
         }
         if (repo.settings.value.checkUpdatesOnStart) checkForUpdates(startup = true)
@@ -349,8 +355,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The Device tab's selected EQ device ([raw]: its hw_identify JSON) for the Fit device lists; null when there is none. */
     fun setConnectedDevice(raw: String?) {
         viewModelScope.launch {
-            io { engine!!.setConnectedDevice(raw) } ?: return@launch
-            refresh()
+            startupDone.await()
+            connectedLock.withLock {     // one push at a time, in the order they came
+                io(report = false) { engine!!.setConnectedDevice(raw) } ?: return@withLock
+                refresh()
+            }
         }
     }
     fun setShelves(on: Boolean) = settings { put("use_shelves", on) }
@@ -408,7 +417,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Once, when the engine has loaded: the saved defaults that differ from the engine's settings. */
-    private fun applyStartupDefaults() {
+    private suspend fun applyStartupDefaults() {
         val d = repo.settings.value.defaults
         val current = _state.value.engine?.settings ?: return
         val changes = buildJsonObject {
@@ -419,7 +428,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             d.smooth?.takeIf { it != current.smoothing }?.let { put("smoothing", it) }
             d.layer?.takeIf { it != current.layerPrefs }?.let { put("layer_prefs", it) }
         }
-        if (changes.isNotEmpty()) mutate(null) { engine!!.setSettings(kind, changes) }
+        if (changes.isNotEmpty()) {
+            val s = io { engine!!.setSettings(kind, changes) } ?: return
+            apply(s, null)
+        }
     }
 
     // ------------------------------------------------------------------ app settings (saved on this device)
@@ -463,7 +475,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value.engine?.settings ?: return
         val profile = Profile(
             id = System.currentTimeMillis(), name = name.trim(), bands = s.nBands, device = s.device,
-            maxOut = s.maxOut, shelves = s.useShelves, layer = s.layerPrefs, prefs = s.prefs,
+            maxOut = s.maxOut, shelves = s.shelvesWish, layer = s.layerPrefs, prefs = s.prefs,
             limits = s.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
             normHz = s.normHz, rigComp = s.rigComp, targetCurve = s.targetCurve,
         )

@@ -130,8 +130,9 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(s["prefs"], {"tilt": 0.2, "bass": 3.5, "treble": 0.0, "eargain": 0.0})
         self.assertIn("Placebo", json.loads(self.bridge.set_settings("iem", '{"n_bands": 31}'))["placebo"])
         self.assertEqual(json.loads(self.bridge.set_settings("iem", '{"n_bands": 999}'))["settings"]["n_bands"], 100)
-        with self.assertRaisesRegex(ValueError, "unknown device"):
-            self.bridge.set_settings("iem", '{"device": "nope"}')
+        before = json.loads(self.bridge.state("iem"))["settings"]["device"]
+        s = json.loads(self.bridge.set_settings("iem", '{"device": "nope", "n_bands": 12}'))["settings"]
+        self.assertEqual((s["device"], s["n_bands"]), (before, 12))      # an unknown device keeps the current one, no error
 
     def test_fit_exports_and_filter_roles(self):
         self.load_pair(1)
@@ -811,41 +812,84 @@ class BridgeDeviceTests(unittest.TestCase):
     def test_connected_device_is_listed_first_selected_and_limits_the_fit(self):
         before = self._fit()
         name, info = self._connected(types=("PK", "LSC", "HSC"))
-        label = f"{info.profile.name} (connected)"
-        self.assertEqual(json.loads(name), label)
+        plain = info.profile.name
+        self.assertEqual(json.loads(name), plain)
         for kind in ("iem", "headphone"):
             st = self._fit(kind)
-            self.assertEqual(st["devices"][0], label)
+            self.assertEqual(st["devices"][0], plain)           # plain: the "(connected)" label is Kotlin's
             self.assertEqual(st["devices"][1:], before["devices"])
-            self.assertEqual(st["settings"]["device"], label)
+            self.assertEqual(st["connected"], plain)
+            self.assertEqual(st["settings"]["device"], plain)
             self.assertTrue(st["settings"]["device_connected"])
             self.assertFalse(st["settings"]["shelves_locked"])
             self.assertEqual(st["settings"]["limit_bounds"]["boost"][1], max(1.0, info.profile.gain_max))
         self.bridge.set_connected_device(None)
         after = self._fit()
         self.assertEqual(after["devices"], before["devices"])
+        self.assertIsNone(after["connected"])
         self.assertEqual(after["settings"]["device"], before["settings"]["device"])    # back to the previous entry
         self.assertFalse(after["settings"]["device_connected"])
 
     def test_disconnect_keeps_a_choice_made_after_connecting(self):
-        before = self._fit()
+        before, before_h = self._fit(), self._fit("headphone")
         self._connected(types=("PK", "LSC", "HSC"))
         other = before["devices"][1] if before["settings"]["device"] == before["devices"][0] else before["devices"][0]
         self.bridge.set_settings("iem", json.dumps({"device": other}))
         self.bridge.set_connected_device(None)
         self.assertEqual(self._fit()["settings"]["device"], other)
-        self.assertEqual(self._fit("headphone")["settings"]["device"], before["settings"]["device"])  # untouched kind
+        self.assertEqual(self._fit("headphone")["settings"]["device"], before_h["settings"]["device"])  # untouched kind
 
-    def test_connected_name_lookups_use_the_label_or_the_plain_name_and_unknown_still_raises(self):
+    def test_names_find_the_connected_entry_and_missing_ones_keep_the_current_device(self):
         _name, info = self._connected(types=("PK", "LSC", "HSC"))
-        label, plain = f"{info.profile.name} (connected)", info.profile.name
+        plain = info.profile.name
         other = self._fit()["devices"][1]
-        for asked in (label, plain):
+        for asked in (plain, plain + " (connected)"):             # a stray label is ignored, not a different name
             self.bridge.set_settings("iem", json.dumps({"device": other}))
-            self.assertEqual(self.bridge.set_settings("iem", json.dumps({"device": asked})) and self._fit()["settings"]["device"], label)
+            self.bridge.set_settings("iem", json.dumps({"device": asked}))
+            self.assertEqual(self._fit()["settings"]["device"], plain)
         self.bridge.set_connected_device(None)
-        with self.assertRaisesRegex(ValueError, "unknown device"):
-            self.bridge.set_settings("iem", json.dumps({"device": label}))     # absent: falls back like any unknown name
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        self.bridge.set_settings("iem", json.dumps({"device": plain, "n_bands": 11}))   # absent now: no error
+        st = self._fit()["settings"]
+        self.assertEqual((st["device"], st["n_bands"]), (other, 11))
+
+    def test_a_profile_saved_while_connected_loads_after_disconnect(self):
+        _name, info = self._connected(types=("PK", "LSC", "HSC"))
+        saved = self._fit()["settings"]["device"]                  # what Kotlin stores in a profile
+        self.assertNotIn("(connected)", saved)
+        self.bridge.set_connected_device(None)
+        other = self._fit()["devices"][1]
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        st = json.loads(self.bridge.set_settings("iem", json.dumps({"device": saved, "n_bands": 14, "max_out": True})))["settings"]
+        self.assertEqual((st["device"], st["n_bands"], st["max_out"]), (other, 14, True))
+        self.bridge.set_settings("iem", json.dumps({"max_out": False}))
+
+    def test_a_default_naming_the_device_before_the_push_ends_up_on_the_connected_entry(self):
+        _name, info = self._connected(types=("PK", "LSC", "HSC"))
+        plain = info.profile.name
+        self.bridge.set_connected_device(None)
+        self.bridge.set_settings("iem", json.dumps({"device": plain, "n_bands": 13}))     # start-up defaults, nothing connected yet
+        self.assertEqual(self._fit()["settings"]["n_bands"], 13)
+        self._connected(types=("PK", "LSC", "HSC"))
+        st = self._fit()["settings"]
+        self.assertEqual((st["device"], st["device_connected"]), (plain, True))
+
+    def test_pushing_the_same_device_again_keeps_the_users_choice(self):
+        _name, info = self._connected(types=("PK", "LSC", "HSC"))
+        other = self._fit()["devices"][1]
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        with mock.patch.object(self.bridge, "_hw_info", return_value=info):
+            self.bridge.set_connected_device(self.info)
+        self.assertEqual(self._fit()["settings"]["device"], other)
+        self.assertEqual(self._fit()["devices"][0], info.profile.name)
+        self.assertEqual(self._fit("headphone")["settings"]["device"], info.profile.name)   # still on it, on the new object
+        self.assertTrue(self._fit("headphone")["settings"]["device_connected"])
+
+    def test_an_unreadable_device_counts_as_none_without_an_error(self):
+        plain = self._fit()["devices"]
+        with mock.patch.object(self.bridge, "_hw_info", side_effect=ValueError("not a device (bad JSON)")):
+            self.assertEqual(json.loads(self.bridge.set_connected_device("garbage")), None)
+        self.assertEqual(self._fit()["devices"], plain)
 
     def test_shelves_need_both_lsc_and_hsc_and_the_wish_comes_back(self):
         self.bridge.set_settings("iem", json.dumps({"use_shelves": True}))
@@ -853,9 +897,11 @@ class BridgeDeviceTests(unittest.TestCase):
         st = self._fit()["settings"]
         self.assertTrue(st["shelves_locked"])
         self.assertFalse(st["use_shelves"])
+        self.assertTrue(st["shelves_wish"])                       # what a saved profile or default keeps
         self.bridge.set_settings("iem", json.dumps({"use_shelves": False}))      # asked while locked: remembered, not applied
         self.bridge.set_settings("iem", json.dumps({"use_shelves": True}))
         self.assertFalse(self._fit()["settings"]["use_shelves"])
+        self.assertTrue(self._fit()["settings"]["shelves_wish"])
         other = self._fit()["devices"][1]
         self.bridge.set_settings("iem", json.dumps({"device": other}))
         st = self._fit()["settings"]

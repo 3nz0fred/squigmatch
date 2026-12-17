@@ -304,8 +304,10 @@ def set_settings(kind: str, settings: str) -> str:
         if "n_bands" in new:
             s.n_bands = max(1, min(int(_num(new["n_bands"])), sm.MAX_BANDS))
         if "device" in new:
-            s.device = _find_device(new["device"]) or _unknown_device(new)
-            s.clamp_to_device()
+            found = _find_device(new["device"])        # a name that isn't there (a device no longer plugged in): keep the current one
+            if found is not None:
+                s.device = found
+                s.clamp_to_device()
         _sync_shelves(k)
         if "use_shelves" in new:
             if _shelves_locked(s):
@@ -341,21 +343,19 @@ def set_settings(kind: str, settings: str) -> str:
     return state(kind)
 
 
-def _unknown_device(new):
-    raise ValueError(f"unknown device {new['device']!r}")
-
-
 # ---------------------------------------------------------------------------------------------- the connected device
 # The Device EQ tab's selected supported, writable device is offered in the Fit device list as "<name> (connected)",
 # at the top (same as the desktop's Fit EQ). Kotlin passes the device's hw_identify JSON; None clears it.
+CONNECTED_SUFFIX = " (connected)"   # Kotlin's label for the connected entry; the engine's own names never carry it
+
+
 def _find_device(name):
-    """The device entry called `name`: the catalogue or connected entry by its exact name, else the connected one by
-    its plain name (a saved profile or default that named the device before it was connected)."""
-    found = next((d for d in _ctx["devices"] if d.name == name), None)
-    c = _ctx["connected"]
-    if found is None and c is not None and name == c["plain"]:
-        found = c["profile"]
-    return found
+    """The device entry called `name` (a trailing " (connected)" is ignored), or None. The connected device is a
+    plain-named entry at the top of the list, so a saved profile or default that named it finds it while it is there."""
+    name = str(name)
+    if name.endswith(CONNECTED_SUFFIX):
+        name = name[:-len(CONNECTED_SUFFIX)]
+    return next((d for d in _ctx["devices"] if d.name == name), None)
 
 
 def _shelves_locked(s) -> bool:
@@ -377,32 +377,43 @@ def _sync_shelves(k: _Kind) -> None:
 
 
 def set_connected_device(info_json=None) -> str:
-    """Offer the device `info_json` (hw_identify's JSON; empty or null clears it) as "<name> (connected)" at the top of
-    both kinds' Device lists and select it. Unsupported or read-only devices count as none. Clearing removes the entry
-    and, if it was still selected, goes back to the entry selected before. Returns the entry's name or JSON null."""
+    """Offer the device `info_json` (hw_identify's JSON; empty or null clears it) at the top of both kinds' Device
+    lists (state "connected" names it; Kotlin labels it "(connected)") and select it. Unsupported, read-only or
+    unreadable devices count as none. Clearing removes the entry and, if it was still selected, goes back to the entry
+    selected before. Pushing the device that is already offered changes nobody's selection. Returns the entry's name
+    or JSON null."""
     if _ctx is None:
         raise RuntimeError("bridge.start(home) must be called first")
     from dataclasses import replace
     info = None
     if info_json and str(info_json).strip() not in ("", "null"):
-        info = _hw_info(info_json)
-        if not (info.supported and any(sl.writable for sl in info.slots)):
+        try:
+            info = _hw_info(info_json)
+        except Exception:
+            info = None
+        if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
             info = None
     old = _ctx["connected"]
     devices = _ctx["devices"]
+    profile = replace(info.profile) if info is not None else None      # its own object: "selected" is told by identity
+    new = None if info is None else {"profile": profile, "plain": info.profile.name, "key": info.key,
+                                     "shelves_ok": "LSC" in info.types and "HSC" in info.types}
+    same = old is not None and new is not None and old["key"] == new["key"]
     if old is not None:
+        i = devices.index(old["profile"])
         devices.remove(old["profile"])
-    if info is None:
-        _ctx["connected"] = None
-    else:
-        profile = replace(info.profile, name=f"{info.profile.name} (connected)")
-        _ctx["connected"] = {"profile": profile, "plain": info.profile.name, "key": info.key,
-                             "shelves_ok": "LSC" in info.types and "HSC" in info.types}
-        devices.insert(0, profile)
-    new = _ctx["connected"]
+    if new is not None:
+        devices.insert(i if same else 0, profile)
+    _ctx["connected"] = new
     for k in _ctx["kinds"].values():
         with k.lock:
             s = k.session
+            if same:
+                if s.device is old["profile"]:        # the user's own choice elsewhere is left alone
+                    s.device = profile
+                    s.clamp_to_device()
+                    _sync_shelves(k)
+                continue
             if new is None:
                 if old is not None and s.device is old["profile"]:     # a user who moved on keeps their choice
                     back = next((d for d in devices if d.name == k.after_connected), None)
@@ -412,10 +423,10 @@ def set_connected_device(info_json=None) -> str:
             else:
                 if old is None:
                     k.after_connected = s.device.name
-                s.device = new["profile"]
+                s.device = profile
                 s.clamp_to_device()
             _sync_shelves(k)
-    return _dump(new["profile"].name if new is not None else None)
+    return _dump(new["plain"] if new is not None else None)
 
 
 # ---------------------------------------------------------------------------------------------- target curves
@@ -878,6 +889,7 @@ def _state(k: _Kind) -> dict:
         "settings": {"n_bands": s.n_bands, "device": s.device.name, "use_shelves": s.use_shelves,
                      "max_out": s.max_out, "layer_prefs": s.layer_prefs,
                      "device_connected": _ctx["connected"] is not None and s.device is _ctx["connected"]["profile"],
+                     "shelves_wish": s.use_shelves if k.shelves_saved is None else k.shelves_saved,
                      "shelves_locked": _shelves_locked(s),
                      "prefs": {"tilt": s.prefs.tilt_db_oct, "bass": s.prefs.bass_db, "treble": s.prefs.treble_db,
                                "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS,
@@ -887,6 +899,7 @@ def _state(k: _Kind) -> dict:
                      "limit_bounds": {key: list(b) for key, b in sm.limit_bounds(s.device).items()},
                      "limit_defaults": dict(sm.LIMIT_DEFAULTS), "target_curve": s.curve_ref()},
         "devices": [d.name for d in _ctx["devices"]],
+        "connected": _ctx["connected"]["plain"] if _ctx["connected"] is not None else None,
         "presets": list(sm.BAND_PRESETS), "placebo_bands": _ctx["optimizer"].PLACEBO_BANDS,
         "placebo": sm.placebo_line(s.n_bands, s.noun),
         "formats": [{"key": key, "label": label} for key, (label, _suffix) in sm.FORMATS.items()],

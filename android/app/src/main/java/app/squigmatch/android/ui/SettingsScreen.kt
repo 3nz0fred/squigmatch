@@ -566,10 +566,10 @@ private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainVi
         }
         DropdownField(
             label = "Device",
-            value = device,
-            options = engine?.devices.orEmpty(),
+            value = deviceLabel(device, engine?.connected),
+            options = deviceOptions(engine?.devices.orEmpty(), engine?.connected),
             optionLabel = { it },
-            onSelect = vm::setDefaultDevice,
+            onSelect = { vm.setDefaultDevice(deviceName(it)) },
             modifier = Modifier.fillMaxWidth(),
             enabled = engine != null,
         )
@@ -579,7 +579,7 @@ private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainVi
         )
         SettingsSwitch(
             "Shelf filters", "Use low and high shelves where they help.",
-            d.shelves ?: current?.useShelves ?: true, vm::setDefaultShelves,
+            d.shelves ?: current?.shelvesWish ?: true, vm::setDefaultShelves,
         )
         SettingsSwitch(
             "Smooth first", "Fit a smoothed difference: 1/24 octave, widening to 1/3 octave above 5 kHz.",
