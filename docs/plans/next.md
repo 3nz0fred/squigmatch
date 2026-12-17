@@ -1,6 +1,33 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-14 02:38Z. `origin` = 3nz0fred/squigmatch. Branch: `beta` (`fcc264e`, pushed; `9.1.0-beta.10` ready to cut once CI `49198673859` is green). `main` = `782160b` (`9.0.5` + GitHub Pages/SEO).
+Last updated: 2026-12-17. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.1.0 stable, released 2026-12-15).
+`beta` = local, ahead of `origin/beta` (`f411da2`) by the Fit EQ connected-device commits below, not pushed.
+
+## IN FLIGHT (2026-12-16/17, resume here)
+
+### Fit EQ: connected USB/Bluetooth device (on beta, not pushed, not released)
+- Spec: `docs/superpowers/specs/2026-12-16-fit-connected-device-design.md`.
+- Commits: `20bd284` (build), `e71f8c2` (Opus review fixes), `329a7dc` (re-review fixes: same-device check before write,
+  start-up scan retry). Then a notes commit.
+- What it does: a supported, writable device from Device EQ shows at the top of Fit EQ's Device list as
+  "<name> (connected)" with its exact limits; Send to device rescans, refuses if the device changed or went, then writes
+  via the usual preview. One quiet scan at start-up; no polling while Device EQ is hidden.
+- Tests set `SQUIGMATCH_NO_DEVICE_SCAN` (tests/__init__.py) so a plugged-in device can't change results.
+- Verified by the lead: full suite `1197 passed, 79 skipped`; single-file `834 tests OK (skipped=108)`.
+- Left alone on purpose: the Bands value is not restored after a few-band device is unplugged.
+- **Android parity: not done yet** (see the next steps).
+
+### Moondrop TWS (waiting on the user)
+
+  "Moondrop U.C.T.S. No public EQ protocol found. Fit-only works today.
+- Needed from the user: which device is the TWS set, and whether MOONDROP Link offers custom PEQ or only presets.
+  Writing EQ would need an Android HCI snoop log. Never send anything to the earbuds without the user's say-so.
+
+### Housekeeping done 2026-12-17
+- Every local side branch (`worktree-agent-*`, `editor-colours`, `themes-rework`) was already in beta and was deleted.
+
+### Saved for later (user)
+- Run the Android Kotlin unit tests in CI (`tests.yml`, uncached Gradle).
 
 ## Done and released in 9.1.0-beta.1
 - Android redesign: four (now five) bottom tabs, numbered Match steps, Next steps, the "What to write" source on Device.
@@ -32,7 +59,7 @@ Each item needs Windows/Android parity unless it is Android-only by nature.
    - a "Load converter…" for 711↔5128, behind an acknowledgement dialog;
    - target curves are never blocked by rig.
 
-## IN FLIGHT at the 2026-12-13 session (resume here)
+## Earlier: the 2026-12-13 session (all done; released in 9.1.0, the notes below are history)
 
 ### 000. Theme gallery, live theme engine, a hint of depth, Windows polish (started 2026-12-13, on beta)
 **Released so far:** 9.1.0-beta.9 (2026-12-12) = the Windows look that follows Android (section 00 below). Nothing of the gallery work is
