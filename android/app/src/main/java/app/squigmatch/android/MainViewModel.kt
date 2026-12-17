@@ -122,8 +122,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             engine = e
             refresh()
-            applyStartupDefaults()
-            startupDone.complete(Unit)     // the connected device is pushed only after the defaults, so it wins
+            try {
+                applyStartupDefaults()
+            } finally {
+                startupDone.complete(Unit) // the connected device is pushed only after the defaults, so it wins
+            }
             loadIndex()
         }
         if (repo.settings.value.checkUpdatesOnStart) checkForUpdates(startup = true)

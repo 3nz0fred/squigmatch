@@ -34,6 +34,7 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 ## Settings and fitting
 | Function | Returns | Notes |
 |---|---|---|
+| `set_connected_device(info_json)` | the entry name (JSON string) or `null` | `info_json` is the selected Device EQ device (`hw_identify` JSON) or `null`/empty to clear. A supported device with a writable slot becomes the first entry of `state.devices` (plain name) and `state.connected`, and is selected for both kinds; clearing removes it and restores the previous device only where it was still selected. A repeat push of the same device never re-selects. Shelves are locked off unless the device has both LSC and HSC types. An unreadable device counts as none. |
 | `set_settings(kind, json)` | JSON state | Any subset of `{"n_bands", "device", "use_shelves", "max_out", "layer_prefs", "smoothing", "agreement", "rig_comp", "norm_mode": "average"｜"frequency", "norm_hz", "limits": {"min", "max", "boost", "cut", "q", "rolloff", "cap"}, "prefs": {"tilt", "bass", "treble", "eargain"}}`. `device` is a device name from `state.devices` (plain, never with Kotlin's " (connected)" label, which is ignored); a name that isn't there keeps the current device and does not raise. A connected device (`set_connected_device`) is the first entry of `state.devices` and `state.connected`; `settings.shelves_wish` is the shelf switch as asked for while `settings.shelves_locked` forces it off. Numbers are clamped to the PC app's ranges (tilt ±3, bass/treble ±12, ear gain ±8, bands 1-100, level match 100-5000 Hz, limits as `state.settings.limit_bounds`); a value that isn't a number raises. |
 | `target_curves(kind, force=False)` | JSON list | *blocking* the first time. Target curves, starred (favourite) ones first, then standard targets, then reviewers': `[{"id", "label", "name", "category", "reviewer", "rig", "starred", "sources"}]`. `target_curve_list(kind)` is the same list again, fast, after a star changed. |
 | `load_curve(kind, id)` / `load_curve_ref(kind, ref_json)` | JSON state | *blocking*: make a listed curve, or a saved one (`{"name", "reviewer", "rig", "base_url", "url"}`, as `state.settings.target_curve` and profiles have it) the target. A curve can't be swapped to the source. |
@@ -56,8 +57,8 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
   },
   "settings": {"n_bands": 10, "device": "Equalizer APO / Peace (PC)", "use_shelves": true, "max_out": false,
                "layer_prefs": true, "prefs": {"tilt": 0.0, "bass": 0.0, "treble": 0.0, "eargain": 0.0},
-               "max_bands": 100},
-  "devices": ["Equalizer APO / Peace (PC)", "..."],
+               "max_bands": 100, "device_connected": false, "shelves_locked": false, "shelves_wish": true},
+  "devices": ["Equalizer APO / Peace (PC)", "..."], "connected": null,
   "presets": [5, 8, 10, 15, 20, 30, 50, 100], "placebo_bands": 30, "placebo": "",
   "formats": [{"key": "wavelet", "label": "Wavelet (GraphicEQ)"}, "..."],
   "saved": [{"id": 0, "label": "AFUL Performer8 — DucBloke | 711", "list": "owned"}, "..."],
