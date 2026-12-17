@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.2.0-beta.1] - 2026-12-17
+
 ### Added
 - Fit EQ (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit respects its exact limits, with Send to device to write it.
   On Android it follows the Device tab's selected device and is taken away again (restoring your previous choice) when it goes.
@@ -742,7 +744,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.0...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.2.0-beta.1...HEAD
+[9.2.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.1
 [9.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0
 [9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
 [9.1.0-beta.10]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.10
