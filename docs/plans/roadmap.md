@@ -52,6 +52,7 @@ Last updated: 2026-12-19. This file merges three sources:
 | T2.2 | **TWS datasheet import.** The user is building a datasheet (Mirage, U.C.T.S., Space Travel, Sparks…). | Fit-only profiles (bands, gain/Q/frequency limits, shelves) can be imported straight from the spec columns. Writing EQ directly needs a protocol driver per chip family; the datasheet alone doesn't give that. | waiting for the datasheet |
 | T2.3 | **Moondrop Mirage direct EQ.** | It needs to know whether the MOONDROP app gives the Mirage custom PEQ, plus an Android HCI snoop log. Read-only until the user says so. | waiting on the user |
 | T2.4 | Bluetooth follow-ups: Bluetooth LE mode, combo USB+BT dongles, the Retro Nano over BLE (UNREACHABLE while Classic was active). | Needs hardware on the desk. | open |
+| T2.5 | **EQ presets and shape adjusters** (the user's idea, 2026-12-19): range boost/cut (sub-bass, bass, male and female vocals, treble, air, all reversible), overall shapes (V, strong V, W, L, tilts), an amount control, stacking, and ready-made presets that can be sent or exported. | Plan: `docs/plans/eq-shapes.md`. Demo: `.design/overhaul/eq-shapes.html`. To be built with the Compose EQ editor (phase 5). | planned |
 
 ## Tier 3: polish and loose ends
 
