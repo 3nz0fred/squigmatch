@@ -31,15 +31,30 @@ class PickedText(val name: String, val text: String)
 
 class PickedBytes(val name: String, val bytes: ByteArray)
 
+/** What opening a file came to: the file, the user backing out (say nothing), or a failure to read it (say [Failed.message]). */
+sealed interface OpenResult<out T> {
+    data class Picked<T>(val value: T) : OpenResult<T>
+    data object Cancelled : OpenResult<Nothing>
+    data class Failed(val message: String) : OpenResult<Nothing>
+}
+
+/** What saving a file came to: written, the user backing out (say nothing), or a failure to write it. */
+sealed interface SaveResult {
+    data object Saved : SaveResult
+    data object Cancelled : SaveResult
+    data class Failed(val message: String) : SaveResult
+}
+
 /**
  * Pick and save files. Every call suspends without blocking the caller's thread (the UI thread on both platforms) and
- * returns null/false when the user cancels. [extensions] are lower-case without the dot ("txt", "csv"); empty means any.
+ * says what happened with an [OpenResult] or [SaveResult]; a cancel is not a failure. [extensions] are lower-case without
+ * the dot ("txt", "csv"); empty means any.
  */
 interface FilePicker {
-    suspend fun openText(title: String, extensions: List<String> = emptyList()): PickedText?
-    suspend fun openBytes(title: String, extensions: List<String> = emptyList()): PickedBytes?
-    suspend fun saveText(suggestedName: String, text: String, extensions: List<String> = emptyList()): Boolean
-    suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String> = emptyList()): Boolean
+    suspend fun openText(title: String, extensions: List<String> = emptyList()): OpenResult<PickedText>
+    suspend fun openBytes(title: String, extensions: List<String> = emptyList()): OpenResult<PickedBytes>
+    suspend fun saveText(suggestedName: String, text: String, extensions: List<String> = emptyList()): SaveResult
+    suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String> = emptyList()): SaveResult
 }
 
 interface Clipboard {

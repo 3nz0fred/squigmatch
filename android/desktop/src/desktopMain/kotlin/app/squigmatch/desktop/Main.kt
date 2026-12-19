@@ -36,8 +36,11 @@ fun main() {
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val services = desktopPlatformServices(File(trialHome(), "settings.json"))
-    val model = MatchViewModel(engine, scope, replay = ReplayPolicy.Replay, services = services, settings = services.settings.appSettings())
-    bridge.onRestart = { model.onEngineRestart() }
+    // one view model per kind over the one settings repository; the headphone one is idle until its tab is used
+    val settings = services.settings.appSettings()
+    val model = MatchViewModel(engine, scope, kind = "iem", replay = ReplayPolicy.Replay, services = services, settings = settings)
+    val headphones = MatchViewModel(engine, scope, kind = "headphone", replay = ReplayPolicy.Replay, services = services, settings = settings)
+    bridge.onRestart = { model.onEngineRestart(); headphones.onEngineRestart() }   // both kinds lose their models; one that never started does nothing
     val appearance = Appearance.fromProperties()
     val micaTry = micaSupported()
     application {

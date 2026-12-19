@@ -33,10 +33,10 @@ fun inMemoryPlatformServices(): PlatformServices {
     return PlatformServices(
         settings = SettingsFiles { name -> synchronized(stores) { stores.getOrPut(name) { InMemorySettingsStore() } } },
         files = object : FilePicker {
-            override suspend fun openText(title: String, extensions: List<String>): PickedText? = null
-            override suspend fun openBytes(title: String, extensions: List<String>): PickedBytes? = null
-            override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>) = false
-            override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>) = false
+            override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> = OpenResult.Cancelled
+            override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = OpenResult.Cancelled
+            override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult = SaveResult.Cancelled
+            override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
         },
         clipboard = clip,
         sharer = object : Sharer {

@@ -160,5 +160,13 @@ class SettingsRepository(private val prefs: SettingsStore) {
     }
 }
 
-/** The app settings repository over these files' "squigmatch_settings" store (one per app; every view model shares it). */
-fun SettingsFiles.appSettings(): SettingsRepository = SettingsRepository(open(SettingsRepository.PREFS))
+private val repositories = java.util.WeakHashMap<SettingsFiles, SettingsRepository>()
+
+/**
+ * The app settings repository over these files' "squigmatch_settings" store. There is exactly one per [SettingsFiles]
+ * (made on the first call, the same instance after): two repositories over one store would each keep a stale copy of
+ * the profiles and defaults, so every view model and screen of an app must get its repository from here.
+ */
+fun SettingsFiles.appSettings(): SettingsRepository = synchronized(repositories) {
+    repositories.getOrPut(this) { SettingsRepository(open(SettingsRepository.PREFS)) }
+}

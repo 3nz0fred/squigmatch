@@ -18,7 +18,9 @@ import app.squigmatch.shared.browse.BrowseFilters
 import app.squigmatch.shared.browse.BrowseResult
 import app.squigmatch.shared.browse.BrowseRow
 import app.squigmatch.shared.chart.ChartData
+import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.platform.PlatformServices
+import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.ShareOutcome
 import app.squigmatch.shared.settings.AppSettings
 import app.squigmatch.shared.settings.Defaults
@@ -28,14 +30,13 @@ import app.squigmatch.shared.toChartData
 import app.squigmatch.shared.withPreviewEq
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
@@ -44,7 +45,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -120,13 +120,19 @@ class MatchViewModel(
     private val recording get() = replay == ReplayPolicy.Replay
 
     // ---- one-shot outputs
-    private val handOffs = Channel<MatchEvent>(Channel.BUFFERED)
-    /** Hand-offs to other screens, each delivered once to whoever collects. */
+    private val handOffs = Channel<MatchEvent>(Channel.UNLIMITED)
+    /**
+     * Hand-offs to other screens, each delivered once. Collect in exactly ONE place (the platform's navigation): the
+     * events queue up while nothing collects, so none is lost, and a second collector would take events from the first.
+     */
     val events: Flow<MatchEvent> = handOffs.receiveAsFlow()
 
-    private val messageFlow = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** Short messages for a snackbar ("Saved profile X.", "Copied ... to the clipboard."); the status line shows them too. */
-    val messages: SharedFlow<String> = messageFlow
+    private val messageQueue = Channel<String>(Channel.UNLIMITED)
+    /**
+     * Short messages for a snackbar ("Saved profile X.", "Copied ... to the clipboard."); the status line shows them too.
+     * Collect in exactly ONE place (the screen's snackbar host): messages queue up while nothing collects, so none is lost.
+     */
+    val messages: Flow<String> = messageQueue.receiveAsFlow()
 
     // ---- app settings: profiles and start-up defaults (the same store and keys Android has always used)
     /** The app's settings, with the saved profiles and start-up defaults. */
@@ -134,14 +140,9 @@ class MatchViewModel(
     val defaults: Defaults get() = settings.settings.value.defaults
     val profiles: List<Profile> get() = settings.settings.value.profiles
 
-    // settings writes go one at a time, in order, off the UI thread
-    private val settingsWrites = Channel<(AppSettings) -> AppSettings>(Channel.UNLIMITED)
-
-    init {
-        uiScope.launch(io) { for (change in settingsWrites) runCatching { settings.update(change) } }
-    }
-
-    private fun updateSettings(change: (AppSettings) -> AppSettings) { settingsWrites.trySend(change) }
+    // written at once (SharedPreferences applies in the background itself; the desktop file is a few bytes), so [profiles]
+    // shows a save immediately and nothing is queued that a cleared view model could lose
+    private fun updateSettings(change: (AppSettings) -> AppSettings) { settings.update(change) }
 
     private var sourceHits by mutableStateOf<List<SearchHit>>(emptyList())
     private var targetHits by mutableStateOf<List<SearchHit>>(emptyList())
@@ -246,25 +247,42 @@ class MatchViewModel(
 
     private val startupDone = CompletableDeferred<Unit>()
 
-    /** Loads the index (first run downloads it: about a minute), then the state, then the saved start-up defaults. */
+    @Volatile private var started = false
+
+    /**
+     * Reads the state and applies the saved start-up defaults (so the connected device's lock does not wait for a first-run
+     * index download), then loads the index (first run downloads it: about a minute) and reads the state again.
+     */
     fun start(force: Boolean = false) {
+        started = true
         uiScope.launch {
             if (force) { indexReady = false; error = null }
-            val poll = launch { pollStatus() }
             try {
-                withContext(io) { engine.loadIndex(kind, force) }
-                val (first, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }
-                applyState(first, chart)
+                if (!startupDone.isCompleted) {
+                    try {
+                        val first = serial { fetchState() }
+                        applyStartupDefaults(first)
+                    } finally { startupDone.complete(Unit) }   // the connected device is pushed only after the defaults, so it wins
+                }
+                val poll = launch { pollStatus() }
+                try { withContext(io) { engine.loadIndex(kind, force) } } finally { poll.cancel() }
+                serial { fetchState() }
                 indexReady = true
-                status = "${state?.indexCount ?: 0} ${state?.nounPlural ?: "IEMs"}"
-                if (!startupDone.isCompleted) applyStartupDefaults(first)
+                status = "${"%,d".format(state?.indexCount ?: 0)} ${state?.nounPlural ?: "IEMs"} ready. Search below."
                 // what was typed while the index loaded is searched now
                 for (side in Side.entries) if (query(side).trim().length >= 2) onQuery(side, query(side))
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 error = e.message ?: "Could not load the index."
                 status = "Index not loaded"
-            } finally { poll.cancel(); startupDone.complete(Unit) }   // the connected device is pushed only after the defaults, so it wins
+            }
         }
+    }
+
+    /** Reads the engine's state and shows it (the chart arrays are made off the UI thread). Call inside [serial]. */
+    private suspend fun fetchState(): EngineState {
+        val (fresh, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }
+        applyState(fresh, chart)
+        return fresh
     }
 
     /** Downloads the index again (the Re-index button). */
@@ -275,15 +293,17 @@ class MatchViewModel(
         val changes = startupDefaultChanges(defaults, first.settings)
         if (changes.isEmpty()) return
         try {
-            val (fresh, chart) = withContext(io) { engine.setSettings(kind, changes).let { it to it.curves.toChartData() } }
-            if (recording) lastSettings = merge(lastSettings, changes)
-            applyState(fresh, chart)
-        } catch (e: Exception) { /* the defaults are a convenience: the engine keeps its own settings */ }
+            serial {
+                val (fresh, chart) = withContext(io) { engine.setSettings(kind, changes).let { it to it.curves.toChartData() } }
+                if (recording) lastSettings = merge(lastSettings, changes)
+                applyState(fresh, chart)
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the defaults are a convenience: the engine keeps its own settings */ }
     }
 
     private suspend fun pollStatus() {
         while (currentCoroutineContext().isActive) {
-            val text = try { withContext(io) { engine.progress(kind) } } catch (e: Exception) { "" }
+            val text = try { withContext(io) { engine.progress(kind) } } catch (e: CancellationException) { throw e } catch (e: Exception) { "" }
             if (text.isNotBlank()) status = text
             delay(400)
         }
@@ -303,16 +323,15 @@ class MatchViewModel(
     fun refreshState() {
         uiScope.launch {
             try {
-                val (fresh, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }
-                applyState(fresh, chart)
-            } catch (e: Exception) { /* the next call shows the problem */ }
+                serial { fetchState() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the next call shows the problem */ }
         }
     }
 
     // ---- messages
 
     /** Shows [text] in the status line and as a snackbar message. */
-    fun say(text: String) { status = text; messageFlow.tryEmit(text) }
+    fun say(text: String) { status = text; messageQueue.trySend(text) }
 
     fun errorShown() { error = null }
     fun noticeShown() { notice = null }
@@ -328,7 +347,7 @@ class MatchViewModel(
         searchJobs[side] = uiScope.launch {
             delay(150)
             searching = searching + side
-            val hits = try { withContext(io) { engine.search(kind, text) } } catch (e: Exception) { emptyList() }
+            val hits = try { withContext(io) { engine.search(kind, text) } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
             searching = searching - side
             setHits(side, hits)
         }
@@ -466,9 +485,15 @@ class MatchViewModel(
      * ([pendingImport]: answer with [confirmImport] or [cancelImport]); an empty one (or a target curve) is replaced.
      */
     fun importFile(side: Side) {
-        if (fitting) return
+        if (fitting) { say(FINISH_FIT_FIRST); return }
         uiScope.launch {
-            val file = try { services.files.openText("Import a measurement", listOf("txt", "csv")) } catch (e: Exception) { null } ?: return@launch
+            val result = try { services.files.openText("Import a measurement", listOf("txt", "csv")) }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { OpenResult.Failed(e.message ?: "") }
+            val file = when (result) {
+                OpenResult.Cancelled -> return@launch
+                is OpenResult.Failed -> { say("Could not read that file."); return@launch }
+                is OpenResult.Picked -> result.value
+            }
             val averaged = state?.side(side.key)?.loaded == true && !(side == Side.Target && state?.settings?.targetCurve != null)
             if (averaged) pendingImport = PendingImport(side, file.name, file.text)
             else importLocal(side, file.name, file.text, stack = false)
@@ -486,7 +511,7 @@ class MatchViewModel(
 
     /** A measurement file's text as the side ([stack] false) or added to the side's average ([stack] true). */
     fun importLocal(side: Side, fileName: String, text: String, stack: Boolean) {
-        if (fitting) return
+        if (fitting) { say(FINISH_FIT_FIRST); return }
         val stem = fileStem(fileName)
         run("Importing $stem\u2026", side, commit = {
             loaded.remove(side)
@@ -514,7 +539,7 @@ class MatchViewModel(
             try {
                 targetCurves = withContext(io) { engine.targetCurves(kind, force) }
                 error = null
-            } catch (e: Exception) { error = e.message ?: "Could not load the target curves." }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Could not load the target curves." }
             finally { poll.cancel(); curvesLoading = false }
         }
     }
@@ -523,25 +548,21 @@ class MatchViewModel(
     private fun refreshCurveList() {
         if (targetCurves.isEmpty()) return
         uiScope.launch {
-            try { targetCurves = withContext(io) { engine.targetCurveList(kind) } } catch (e: Exception) { /* the old order stays */ }
+            try { targetCurves = withContext(io) { engine.targetCurveList(kind) } } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the old order stays */ }
         }
     }
 
     fun pickCurve(entry: CurveEntry) {
         if (fitting) return
         targetQuery = ""
-        uiScope.launch {
-            status = "Loading ${entry.label}\u2026"
-            val poll = launch { pollStatus() }
-            try {
-                val (fresh, chart) = withContext(io) { engine.loadCurve(kind, entry.id).let { it to it.curves.toChartData() } }
-                // from now on the curve is remembered by what it is, not by its place in the list
-                loaded.remove(Side.Target)
-                record(Side.Target, listOf(fresh.settings.targetCurve?.let { SideStep.Ref(it) } ?: SideStep.Curve(entry.id)))
-                applyState(fresh, chart); error = null
-                status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
-            } catch (e: Exception) { error = e.message ?: "Could not load the curve." }
-            finally { poll.cancel() }
+        loadJobs[Side.Target]?.cancel()
+        loadJobs[Side.Target] = uiScope.launch {
+            // from now on the curve is remembered by what it is, not by its place in the list
+            var step: SideStep = SideStep.Curve(entry.id)
+            val fresh = call("Loading ${entry.label}\u2026", Side.Target, true, commit = { loaded.remove(Side.Target); record(Side.Target, listOf(step)) }) {
+                engine.loadCurve(kind, entry.id).also { step = it.settings.targetCurve?.let { ref -> SideStep.Ref(ref) } ?: SideStep.Curve(entry.id) }
+            }
+            if (fresh == null) error = error ?: "Could not load the curve."
         }
     }
 
@@ -568,23 +589,22 @@ class MatchViewModel(
             if (delayMs > 0) delay(delayMs)
             browseBusy = true
             try { browseResult = withContext(io) { engine.browse(kind, browseFilters, BROWSE_LIMIT) } }
-            catch (e: Exception) { error = e.message ?: "The library could not be listed." }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "The library could not be listed." }
             finally { browseBusy = false }
         }
     }
 
     /** The brands the browser's brand filter offers for [scope] (a BrowseScope value); empty when the engine fails. */
     suspend fun browseBrands(scope: String): List<String> =
-        try { withContext(io) { engine.browseBrands(kind, scope) } } catch (e: Exception) { emptyList() }
+        try { withContext(io) { engine.browseBrands(kind, scope) } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
     /** Uses a browser row for the side it was opened for: loads it, or adds it to the stack. The browser stays open when stacking. */
     fun pickRow(row: BrowseRow, stack: Boolean) {
         val side = browsing ?: return
         if (row.isSaved) {
+            val item = state?.saved?.firstOrNull { it.id == row.savedId } ?: return
             if (stack) say("Stack from the index: saved items can only replace the ${side.key}.")
             closeBrowse()
-            if (fitting) return
-            val item = state?.saved?.firstOrNull { it.id == row.savedId } ?: SavedItem(row.savedId, row.label, "")
             loadSaved(side, item)
             return
         }
@@ -642,7 +662,7 @@ class MatchViewModel(
                 try {
                     withContext(io) { engine.setConnectedDevice(raw) }
                     if (recording) lastConnected = raw
-                } catch (e: Exception) { return@withLock }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { return@withLock }
                 refreshState()
             }
         }
@@ -729,31 +749,39 @@ class MatchViewModel(
 
     // ---- engine calls
 
-    private var ticket = 0L
-    private var applied = 0L
+    /**
+     * Every engine call that changes what the screen shows goes through here, one at a time and in the order it was asked
+     * for (the lock is fair): a result is shown as it arrives and a later call can never be overtaken by an earlier one.
+     * A caller that is cancelled while it waits for its turn never starts; one that has started runs to the end (its
+     * engine call cannot be taken back, so its record and its result must be kept).
+     */
+    private val engineLock = Mutex()
+
+    private suspend fun <T> serial(block: suspend () -> T): T = engineLock.withLock { withContext(NonCancellable) { block() } }
+
+    private val loadJobs = HashMap<Side, Job>()
 
     /**
-     * One engine call that returns the new state, made off the UI thread. [busy] is the status text meanwhile; [side] shows
-     * that side as loading and [progress] polls the engine's download text. [commit] records what the call did (the side's
-     * steps, what it was loaded from, the last settings) and runs only after the call succeeded, so a restart in the middle
-     * of the call replays the old steps and the call itself is not done twice. A state that arrives after a newer one is
-     * not shown. Returns the state, or null (with [error] set) when the call failed.
+     * One engine call that returns the new state, made off the UI thread and in turn (see [serial]). [busy] is the status
+     * text meanwhile; [side] shows that side as loading and [progress] polls the engine's download text. [commit] records
+     * what the call did (the side's steps, what it was loaded from, the last settings) and runs only after the call
+     * succeeded, so a restart in the middle of the call replays the old steps and the call itself is not done twice.
+     * Returns the state, or null (with [error] set) when the call failed.
      */
     private suspend fun call(busy: String?, side: Side?, progress: Boolean, commit: () -> Unit = {}, block: () -> EngineState): EngineState? {
-        val mine = ++ticket
         if (busy != null) status = busy
         if (side != null) { loadingCounts[side] = (loadingCounts[side] ?: 0) + 1; loading = loading + side }
-        val poll = if (progress) uiScope.launch { pollStatus() } else null
+        var poll: Job? = null
         try {
-            val (fresh, chart) = withContext(io) { block().let { it to it.curves.toChartData() } }
-            commit()
-            if (mine > applied) {
-                applied = mine
+            return serial {
+                if (progress) poll = uiScope.launch { pollStatus() }
+                val (fresh, chart) = withContext(io) { block().let { it to it.curves.toChartData() } }
+                commit()
                 applyState(fresh, chart)
                 status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
+                error = null
+                fresh
             }
-            error = null
-            return fresh
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -768,8 +796,11 @@ class MatchViewModel(
         }
     }
 
+    /** Starts [call]; a newer call for the same [side] replaces one still waiting for its turn (as a new load did on Android). */
     private fun run(busy: String?, side: Side? = null, commit: () -> Unit = {}, block: () -> EngineState) {
-        uiScope.launch { call(busy, side, side != null, commit, block) }
+        if (side != null) loadJobs[side]?.cancel()
+        val job = uiScope.launch { call(busy, side, side != null, commit, block) }
+        if (side != null) loadJobs[side] = job
     }
 
     /** Replaces what is remembered for [side], when restart replay is on. */
@@ -793,29 +824,31 @@ class MatchViewModel(
                     fit = p
                     if (p.rmse != null) status = "Fitting: ${p.stage}, error ${"%.2f".format(java.util.Locale.US, p.rmse)} dB (${"%.1f".format(java.util.Locale.US, p.elapsed)} s)"
                     refreshChart()
-                } catch (_: Exception) {}
+                } catch (e: CancellationException) { throw e } catch (_: Exception) {}
                 delay(200)
             }
         }
         uiScope.launch {
             try {
-                val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
-                outcome.state?.let { applyState(it, chart) }
-                if (outcome.ok) {
-                    fitSeconds = (System.nanoTime() - t0) / 1e9
-                    status = state?.summary?.lineSequence()?.firstOrNull().orEmpty()
-                } else {
-                    error = outcome.message.ifBlank { "Nothing could be fitted." }
-                    status = error.orEmpty()
+                serial {
+                    val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
+                    outcome.state?.let { applyState(it, chart) }
+                    if (outcome.ok) {
+                        fitSeconds = (System.nanoTime() - t0) / 1e9
+                        status = state?.summary?.lineSequence()?.firstOrNull().orEmpty()
+                    } else {
+                        error = outcome.message.ifBlank { "Nothing could be fitted." }
+                        status = error.orEmpty()
+                    }
                 }
-            } catch (e: Exception) { error = e.message ?: "The fit failed." }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "The fit failed." }
             finally { pollJob?.cancel(); fitting = false; refreshChart() }
         }
     }
 
     fun stopFit() {
         status = "Stopping\u2026"
-        uiScope.launch { try { withContext(io) { engine.stop(kind) } } catch (_: Exception) {} }
+        uiScope.launch { try { withContext(io) { engine.stop(kind) } } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
     }
 
     // ---- export
@@ -834,33 +867,37 @@ class MatchViewModel(
     suspend fun export(format: String = exportFormat): ExportedFile? =
         try { withContext(io) { engine.export(kind, format) } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Nothing to export yet."; null }
 
-    /** Export in the chosen format to a file the user picks. */
-    fun saveExport(format: String = exportFormat) {
-        uiScope.launch {
-            val f = export(format) ?: return@launch
-            val ok = try { services.files.saveText(f.name, f.text, listOf("txt")) } catch (e: Exception) { false }
-            say(if (ok) "Saved ${f.name}." else "${f.name} was not saved.")
+    /**
+     * Export in [format] to a file the user picks. True when it was saved (the export sheet closes on that); a cancelled
+     * picker says nothing and gives false, a failed write says "Could not save ..." and gives false.
+     */
+    suspend fun saveExport(format: String = exportFormat): Boolean {
+        val f = export(format) ?: return false
+        val result = try { services.files.saveText(f.name, f.text, listOf("txt")) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { SaveResult.Failed(e.message ?: "") }
+        return when (result) {
+            SaveResult.Saved -> { say("Saved ${f.name}."); true }
+            SaveResult.Cancelled -> false
+            is SaveResult.Failed -> { say("Could not save ${f.name}."); false }
         }
     }
 
-    /** Export in the chosen format to the clipboard. */
-    fun copyExport(format: String = exportFormat) {
-        uiScope.launch {
-            val f = export(format) ?: return@launch
-            try { services.clipboard.copyText(f.name, f.text); say("Copied ${f.name} to the clipboard.") }
-            catch (e: Exception) { say("Could not copy ${f.name}.") }
-        }
+    /** Export in [format] to the clipboard. True when it was copied. */
+    suspend fun copyExport(format: String = exportFormat): Boolean {
+        val f = export(format) ?: return false
+        return try { services.clipboard.copyText(f.name, f.text); say("Copied ${f.name} to the clipboard."); true }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { say("Could not copy ${f.name}."); false }
     }
 
-    /** Export in the chosen format to the share sheet (the clipboard where there is none). */
-    fun shareExport(format: String = exportFormat) {
-        uiScope.launch {
-            val f = export(format) ?: return@launch
-            when (try { services.sharer.shareText(f.name, f.text) } catch (e: Exception) { ShareOutcome.Failed }) {
-                ShareOutcome.Shared -> say("Shared ${f.name}.")
-                ShareOutcome.CopiedInstead -> say("There is no share sheet here: copied ${f.name} to the clipboard.")
-                ShareOutcome.Failed -> say("Could not share ${f.name}.")
-            }
+    /** Export in [format] to the share sheet (the clipboard where there is none). True when it was shared or copied. */
+    suspend fun shareExport(format: String = exportFormat): Boolean {
+        val f = export(format) ?: return false
+        val outcome = try { services.sharer.shareText(f.name, f.text) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { ShareOutcome.Failed }
+        return when (outcome) {
+            ShareOutcome.Shared -> { say("Shared ${f.name}."); true }
+            ShareOutcome.CopiedInstead -> { say("There is no share sheet here: copied ${f.name} to the clipboard."); true }
+            ShareOutcome.Failed -> { say("Could not share ${f.name}."); false }
         }
     }
 
@@ -873,7 +910,7 @@ class MatchViewModel(
      * Does nothing at all under [ReplayPolicy.None] (Android: Python runs in-process and is never restarted).
      */
     fun onEngineRestart() {
-        if (replay != ReplayPolicy.Replay) return
+        if (replay != ReplayPolicy.Replay || !started) return   // a view model that was never started has nothing to bring back
         pollJob?.cancel()
         uiScope.launch {
             notice = "Engine restarted, reloading your ${state?.nounPlural ?: "IEMs"}\u2026"
@@ -887,11 +924,12 @@ class MatchViewModel(
             lastConnected?.let { engine.setConnectedDevice(it) }
             lastSettings?.let { engine.setSettings(kind, it) }
             val fresh = engine.state(kind)
+            val chart = fresh.curves.toChartData()   // made here, on the engine's thread, not on the UI thread
             uiScope.launch {
-                applyState(fresh); indexReady = true
+                applyState(fresh, chart); indexReady = true
                 notice = "Engine restarted. Your ${fresh.nounPlural} and settings were reloaded; press Fit EQ again."
             }
-        } catch (e: Exception) {
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
             uiScope.launch { notice = "Engine restarted, reload your IEMs (${e.message})" }
         }
     }
@@ -912,5 +950,6 @@ class MatchViewModel(
     companion object {
         /** The most rows the browser lists at once. */
         const val BROWSE_LIMIT = 300
+        private const val FINISH_FIT_FIRST = "Finish or stop the fit first."
     }
 }

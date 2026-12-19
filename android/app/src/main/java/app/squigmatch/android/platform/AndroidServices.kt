@@ -14,9 +14,11 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import app.squigmatch.shared.platform.Clipboard
 import app.squigmatch.shared.platform.FilePicker
+import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.platform.PickedBytes
 import app.squigmatch.shared.platform.PickedText
 import app.squigmatch.shared.platform.PlatformServices
+import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.SettingsFiles
 import app.squigmatch.shared.platform.SettingsStore
 import app.squigmatch.shared.platform.ShareOutcome
@@ -86,6 +88,14 @@ class AndroidSettingsFiles(private val prefsFor: (String) -> SharedPreferences) 
     constructor(context: Context) : this({ name -> context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE) })
 
     override fun open(name: String): SettingsStore = AndroidSettingsStore(prefsFor(name))
+
+    companion object {
+        @Volatile private var process: AndroidSettingsFiles? = null
+
+        /** The one settings-files object of this process: its [app.squigmatch.shared.settings.appSettings] is the one repository every screen and view model shares. */
+        fun of(context: Context): AndroidSettingsFiles =
+            process ?: synchronized(this) { process ?: AndroidSettingsFiles(context.applicationContext).also { process = it } }
+    }
 }
 
 /** Launches the system's document screens and returns the chosen address as text (a content:// URI). The Activity side is [ActivityResultBridge]. */
@@ -155,20 +165,30 @@ class ActivityResultBridge(activity: ComponentActivity) : DocumentLauncher {
 
 /** Open and save through the system document screens. File and extension to MIME mapping is [mimeFor]. */
 class AndroidFilePicker(private val launcher: DocumentLauncher, private val io: DocumentIo) : FilePicker {
-    override suspend fun openText(title: String, extensions: List<String>): PickedText? =
-        openBytes(title, extensions)?.let { PickedText(it.name, it.bytes.decodeToString()) }
+    override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> =
+        when (val r = openBytes(title, extensions)) {
+            is OpenResult.Picked -> OpenResult.Picked(PickedText(r.value.name, r.value.bytes.decodeToString()))
+            OpenResult.Cancelled -> OpenResult.Cancelled
+            is OpenResult.Failed -> r
+        }
 
-    override suspend fun openBytes(title: String, extensions: List<String>): PickedBytes? {
-        val uri = launcher.pickToOpen(openMimes(extensions)) ?: return null
-        return withContext(Dispatchers.IO) { runCatching { PickedBytes(io.displayName(uri), io.readBytes(uri)) }.getOrNull() }
+    override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> {
+        val uri = launcher.pickToOpen(openMimes(extensions)) ?: return OpenResult.Cancelled
+        return withContext(Dispatchers.IO) {
+            try { OpenResult.Picked(PickedBytes(io.displayName(uri), io.readBytes(uri))) }
+            catch (e: Exception) { OpenResult.Failed(e.message ?: "Could not read the file.") }
+        }
     }
 
-    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): Boolean =
+    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult =
         saveBytes(suggestedName, text.encodeToByteArray(), extensions)
 
-    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): Boolean {
-        val uri = launcher.pickToCreate(mimeFor(suggestedName, extensions), suggestedName) ?: return false
-        return withContext(Dispatchers.IO) { runCatching { io.writeBytes(uri, bytes) }.isSuccess }
+    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult {
+        val uri = launcher.pickToCreate(mimeFor(suggestedName, extensions), suggestedName) ?: return SaveResult.Cancelled
+        return withContext(Dispatchers.IO) {
+            try { io.writeBytes(uri, bytes); SaveResult.Saved }
+            catch (e: Exception) { SaveResult.Failed(e.message ?: "Could not write the file.") }
+        }
     }
 
     companion object {
@@ -222,7 +242,7 @@ class AndroidUrlOpener(private val context: Context) : UrlOpener {
 fun androidPlatformServices(activity: ComponentActivity): PlatformServices {
     val app = activity.applicationContext
     return PlatformServices(
-        settings = AndroidSettingsFiles(app),
+        settings = AndroidSettingsFiles.of(app),
         files = AndroidFilePicker(ActivityResultBridge(activity), ContentResolverIo(activity)),
         clipboard = AndroidClipboard(app),
         sharer = AndroidSharer(app),

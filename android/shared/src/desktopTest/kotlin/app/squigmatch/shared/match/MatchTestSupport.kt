@@ -14,7 +14,9 @@ import app.squigmatch.shared.SideState
 import app.squigmatch.shared.platform.Clipboard
 import app.squigmatch.shared.platform.FilePicker
 import app.squigmatch.shared.platform.InMemorySettingsStore
+import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.platform.PickedBytes
+import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.PickedText
 import app.squigmatch.shared.platform.PlatformServices
 import app.squigmatch.shared.platform.SettingsFiles
@@ -32,8 +34,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** An engine that records every call and answers from [state]; a function named in [failing] throws like the real bridge does. */
-internal class FakeBridge : EngineBridge {
-    val calls = mutableListOf<Pair<String, List<Any?>>>()
+internal open class FakeBridge : EngineBridge {
+    val calls: MutableList<Pair<String, List<Any?>>> = java.util.Collections.synchronizedList(mutableListOf())
     var state = EngineState(indexCount = 100, formats = listOf(Format("apo", "Equalizer APO"), Format("wavelet", "Wavelet")))
     val failing = mutableSetOf<String>()
     var curves = listOf(CurveEntry(7, "Harman IE 2019", "Harman IE 2019"), CurveEntry(9, "Diffuse field", "Diffuse field"))
@@ -67,14 +69,18 @@ internal class FakeBridge : EngineBridge {
 }
 
 internal class FakePicker : FilePicker {
-    var nextText: PickedText? = null
-    var saveResult = true
+    var nextOpen: OpenResult<PickedText> = OpenResult.Cancelled
+    var nextText: PickedText?
+        get() = (nextOpen as? OpenResult.Picked)?.value
+        set(v) { nextOpen = if (v == null) OpenResult.Cancelled else OpenResult.Picked(v) }
+    var saveOutcome: SaveResult = SaveResult.Saved
+    var saveThrows: Throwable? = null
     val saved = mutableListOf<Triple<String, String, List<String>>>()
     val opened = mutableListOf<Pair<String, List<String>>>()
-    override suspend fun openText(title: String, extensions: List<String>): PickedText? { opened += title to extensions; return nextText }
-    override suspend fun openBytes(title: String, extensions: List<String>): PickedBytes? = null
-    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): Boolean { saved += Triple(suggestedName, text, extensions); return saveResult }
-    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>) = false
+    override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> { opened += title to extensions; return nextOpen }
+    override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = OpenResult.Cancelled
+    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult { saveThrows?.let { throw it }; saved += Triple(suggestedName, text, extensions); return saveOutcome }
+    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
 }
 
 internal class FakeClipboard : Clipboard {
@@ -97,15 +103,18 @@ internal class Rig(
     val clipboard: FakeClipboard = FakeClipboard(),
     val sharer: FakeSharer = FakeSharer(),
     kind: String = "iem",
+    uiDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+    io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+    val repo: SettingsRepository = SettingsRepository(store),
+    collectMessages: Boolean = true,
 ) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val scope = CoroutineScope(SupervisorJob() + uiDispatcher)
     val services = PlatformServices(
         settings = SettingsFiles { store }, files = picker, clipboard = clipboard, sharer = sharer,
         urls = object : UrlOpener { override fun open(url: String) = false },
     )
-    val repo = SettingsRepository(store)
-    val vm = MatchViewModel(Engine(bridge), scope, Dispatchers.Unconfined, kind, replay, services, repo, now = { 1234L })
-    val messages = mutableListOf<String>().also { list -> scope.launch { vm.messages.collect { list += it } } }
+    val vm = MatchViewModel(Engine(bridge), scope, io, kind, replay, services, repo, now = { 1234L })
+    val messages = mutableListOf<String>().also { list -> if (collectMessages) scope.launch { vm.messages.collect { list += it } } }
     fun started() = apply { vm.start() }
     fun close() = scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
 }

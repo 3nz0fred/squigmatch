@@ -67,23 +67,30 @@ class DesktopServicesTest {
             seenExt = ext
             if (save) { assertEquals("a.csv", name); out } else src
         }
-        val t = picker.openText("Import", listOf(".TXT", "csv"))!!
+        val t = (picker.openText("Import", listOf(".TXT", "csv")) as OpenResult.Picked).value
         assertEquals("IEM left.txt", t.name); assertEquals("1 2", t.text); assertEquals(listOf("txt", "csv"), seenExt)
-        assertArrayEquals(byteArrayOf(0x31, 0x20, 0x32), picker.openBytes("x")!!.bytes)
-        assertTrue(picker.saveText("a.csv", "x,y", listOf("csv")))
+        assertArrayEquals(byteArrayOf(0x31, 0x20, 0x32), (picker.openBytes("x") as OpenResult.Picked).value.bytes)
+        assertEquals(SaveResult.Saved, picker.saveText("a.csv", "x,y", listOf("csv")))
         assertEquals("x,y", out.readText())
     }
 
     @Test
-    fun cancelledPickerReturnsNullAndFalse() = runBlocking {
+    fun cancelledPickerIsCancelledNotFailed() = runBlocking {
         val picker = DesktopFilePicker { _, _, _, _ -> null }
-        assertNull(picker.openText("x")); assertNull(picker.openBytes("x")); assertFalse(picker.saveText("n", "t"))
+        assertEquals(OpenResult.Cancelled, picker.openText("x")); assertEquals(OpenResult.Cancelled, picker.openBytes("x"))
+        assertEquals(SaveResult.Cancelled, picker.saveText("n", "t"))
     }
 
     @Test
-    fun unreadableFileIsNullNotACrash() = runBlocking {
+    fun unreadableFileIsFailedNotACrash() = runBlocking {
         val picker = DesktopFilePicker { _, _, _, _ -> File(dir, "nope.txt") }
-        assertNull(picker.openText("x"))
+        assertTrue(picker.openText("x") is OpenResult.Failed)
+    }
+
+    @Test
+    fun unwritableFileIsFailed() = runBlocking {
+        val picker = DesktopFilePicker { _, _, _, _ -> File(dir, "no/such/dir/out.txt") }
+        assertTrue(picker.saveText("out.txt", "t") is SaveResult.Failed)
     }
 
     @Test

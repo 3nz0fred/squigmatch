@@ -40,20 +40,26 @@ class AwtFileChooser(private val owner: () -> Frame? = { null }) : FileChooser {
 
 /** Never blocks the caller: the chooser and the file reads and writes all run on the IO dispatcher. */
 class DesktopFilePicker(private val chooser: FileChooser = AwtFileChooser()) : FilePicker {
-    override suspend fun openText(title: String, extensions: List<String>): PickedText? =
-        openBytes(title, extensions)?.let { PickedText(it.name, it.bytes.decodeToString()) }
+    override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> =
+        when (val r = openBytes(title, extensions)) {
+            is OpenResult.Picked -> OpenResult.Picked(PickedText(r.value.name, r.value.bytes.decodeToString()))
+            OpenResult.Cancelled -> OpenResult.Cancelled
+            is OpenResult.Failed -> r
+        }
 
-    override suspend fun openBytes(title: String, extensions: List<String>): PickedBytes? = withContext(Dispatchers.IO) {
-        val f = chooser.choose(false, title, "", normalizedExtensions(extensions)) ?: return@withContext null
-        runCatching { PickedBytes(f.name, f.readBytes()) }.getOrNull()
+    override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = withContext(Dispatchers.IO) {
+        val f = chooser.choose(false, title, "", normalizedExtensions(extensions)) ?: return@withContext OpenResult.Cancelled
+        try { OpenResult.Picked(PickedBytes(f.name, f.readBytes())) }
+        catch (e: Exception) { OpenResult.Failed(e.message ?: "Could not read ${f.name}.") }
     }
 
-    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): Boolean =
+    override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult =
         saveBytes(suggestedName, text.encodeToByteArray(), extensions)
 
-    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): Boolean = withContext(Dispatchers.IO) {
-        val f = chooser.choose(true, "Save", suggestedName, normalizedExtensions(extensions)) ?: return@withContext false
-        runCatching { f.writeBytes(bytes) }.isSuccess
+    override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = withContext(Dispatchers.IO) {
+        val f = chooser.choose(true, "Save", suggestedName, normalizedExtensions(extensions)) ?: return@withContext SaveResult.Cancelled
+        try { f.writeBytes(bytes); SaveResult.Saved }
+        catch (e: Exception) { SaveResult.Failed(e.message ?: "Could not write ${f.name}.") }
     }
 }
 

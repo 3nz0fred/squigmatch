@@ -1,5 +1,8 @@
 package app.squigmatch.android.platform
 
+import app.squigmatch.shared.platform.OpenResult
+import app.squigmatch.shared.platform.SaveResult
+
 import android.content.SharedPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -102,18 +105,30 @@ class AndroidServicesTest {
     fun pickerReadsAndWritesThroughTheLauncher() = runBlocking {
         val launcher = FakeLauncher(uri, uri); val io = FakeIo()
         val picker = AndroidFilePicker(launcher, io)
-        val t = picker.openText("Import", listOf("txt"))!!
+        val t = (picker.openText("Import", listOf("txt")) as OpenResult.Picked).value
         assertEquals("IEM left.txt", t.name); assertEquals("20 -1", t.text)
         assertEquals(listOf("text/plain", "*/*"), launcher.openMimes)
-        assertTrue(picker.saveText("out.csv", "a,b", listOf("csv")))
+        assertEquals(SaveResult.Saved, picker.saveText("out.csv", "a,b", listOf("csv")))
         assertEquals("text/csv" to "out.csv", launcher.created)
         assertEquals("a,b", io.written!!.decodeToString())
     }
 
     @Test
-    fun cancelledPickerIsNullOrFalse() = runBlocking {
+    fun cancelledPickerIsCancelledNotFailed() = runBlocking {
         val picker = AndroidFilePicker(FakeLauncher(null, null), FakeIo())
-        assertNull(picker.openBytes("x")); assertFalse(picker.saveText("a.txt", "t"))
+        assertEquals(OpenResult.Cancelled, picker.openBytes("x")); assertEquals(SaveResult.Cancelled, picker.saveText("a.txt", "t"))
+    }
+
+    @Test
+    fun aReadOrWriteThatFailsIsFailedWithItsMessage() = runBlocking {
+        val bad = object : DocumentIo {
+            override fun displayName(uri: String) = "a.txt"
+            override fun readBytes(uri: String): ByteArray = throw java.io.IOException("disk gone")
+            override fun writeBytes(uri: String, bytes: ByteArray) = throw java.io.IOException("read-only")
+        }
+        val picker = AndroidFilePicker(FakeLauncher(uri, uri), bad)
+        assertEquals(OpenResult.Failed("disk gone"), picker.openText("x"))
+        assertEquals(SaveResult.Failed("read-only"), picker.saveText("a.txt", "t"))
     }
 
     @Test

@@ -11,6 +11,7 @@ import app.squigmatch.shared.WishSettings
 import app.squigmatch.shared.browse.BrowseRow
 import app.squigmatch.shared.platform.InMemorySettingsStore
 import app.squigmatch.shared.platform.PickedText
+import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.ShareOutcome
 import app.squigmatch.shared.settings.Profile
 import kotlinx.coroutines.flow.first
@@ -54,7 +55,7 @@ class MatchViewModelParityTest {
         assertEquals(true, sent["max_out"]!!.jsonPrimitive.boolean)
         assertEquals("headphone", r.vm.defaults.tab)
         val names = r.bridge.names()
-        assertTrue(names.indexOf("load_index") < names.indexOf("set_settings"), "defaults come after the index")
+        assertTrue(names.indexOf("set_settings") < names.indexOf("load_index"), "defaults go in straight after the first state, before the index")
     }
 
     @Test fun startUpDefaultsThatMatchTheEngineSendNothing() {
@@ -220,44 +221,50 @@ class MatchViewModelParityTest {
 
     // ---- export
 
-    @Test fun savingAnExportGivesTheFilePickerTheEnginesFile() {
+    @Test fun savingAnExportGivesTheFilePickerTheEnginesFile() = runBlocking {
         val r = rig()
         r.withState(r.bridge.state.copy(curves = fittedCurves()))
-        r.vm.saveExport()
+        assertTrue(r.vm.saveExport(), "true: the sheet may close")
         val s = r.picker.saved.single()
         assertEquals("Match.txt", s.first); assertEquals("Preamp: -3 dB", s.second)
         assertEquals(listOf("iem", "apo"), r.bridge.callsOf("export").single().second)
         assertEquals("Saved Match.txt.", r.messages.last())
     }
 
-    @Test fun aSaveThatDoesNotHappenSaysSo() {
-        val r = rig { picker.saveResult = false }
-        r.vm.saveExport("wavelet")
-        assertEquals("Match.txt was not saved.", r.messages.last())
+    @Test fun aFailedSaveSaysSoAndKeepsTheSheetOpen() = runBlocking {
+        val r = rig { picker.saveOutcome = SaveResult.Failed("disk full") }
+        assertFalse(r.vm.saveExport("wavelet"))
+        assertEquals("Could not save Match.txt.", r.messages.last())
         assertEquals("wavelet", r.bridge.callsOf("export").single().second.last())
     }
 
-    @Test fun copyingAnExportPutsItOnTheClipboard() {
+    @Test fun aCancelledSaveIsSilent() = runBlocking {
+        val r = rig { picker.saveOutcome = SaveResult.Cancelled }
+        assertFalse(r.vm.saveExport())
+        assertTrue(r.messages.isEmpty())
+    }
+
+    @Test fun copyingAnExportPutsItOnTheClipboard() = runBlocking {
         val r = rig()
-        r.vm.copyExport()
+        assertTrue(r.vm.copyExport())
         assertEquals("Preamp: -3 dB", r.clipboard.text)
         assertEquals("Copied Match.txt to the clipboard.", r.messages.last())
     }
 
-    @Test fun sharingSaysWhatTheShareSheetDid() {
+    @Test fun sharingSaysWhatTheShareSheetDid() = runBlocking {
         val r = rig()
-        r.vm.shareExport()
+        assertTrue(r.vm.shareExport())
         assertEquals("Shared Match.txt.", r.messages.last())
-        r.sharer.outcome = ShareOutcome.CopiedInstead; r.vm.shareExport()
+        r.sharer.outcome = ShareOutcome.CopiedInstead; assertTrue(r.vm.shareExport())
         assertTrue(r.messages.last().startsWith("There is no share sheet here"))
-        r.sharer.outcome = ShareOutcome.Failed; r.vm.shareExport()
+        r.sharer.outcome = ShareOutcome.Failed; assertFalse(r.vm.shareExport())
         assertEquals("Could not share Match.txt.", r.messages.last())
     }
 
-    @Test fun anExportTheEngineRefusesShowsItsMessageAndWritesNothing() {
+    @Test fun anExportTheEngineRefusesShowsItsMessageAndWritesNothing() = runBlocking {
         val r = rig()
         r.bridge.failing += "export"
-        r.vm.saveExport(); r.vm.copyExport()
+        assertFalse(r.vm.saveExport()); assertFalse(r.vm.copyExport())
         assertEquals("export failed", r.vm.error)
         assertTrue(r.picker.saved.isEmpty()); assertNull(r.clipboard.text)
     }
