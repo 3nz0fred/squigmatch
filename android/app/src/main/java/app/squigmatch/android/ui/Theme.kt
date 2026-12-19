@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.settings.AppSettings
+
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme

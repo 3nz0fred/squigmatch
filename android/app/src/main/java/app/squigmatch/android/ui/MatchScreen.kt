@@ -1,5 +1,13 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.canFit
+import app.squigmatch.shared.match.fitButtonLabel
+import app.squigmatch.shared.match.sendLabel
+import app.squigmatch.shared.match.thumbnailKeys
+import app.squigmatch.shared.match.thumbnailPoints
+import app.squigmatch.shared.match.thumbnailVisible
+import app.squigmatch.shared.settings.Defaults
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

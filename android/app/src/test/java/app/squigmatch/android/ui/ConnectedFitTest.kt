@@ -1,5 +1,10 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.deviceLabel
+import app.squigmatch.shared.match.deviceName
+import app.squigmatch.shared.match.deviceOptions
+import app.squigmatch.shared.match.sendLabel
+
 import app.squigmatch.shared.DeviceInfoDto
 import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.android.device.AttachedDevice

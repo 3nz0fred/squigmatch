@@ -16,6 +16,9 @@ import androidx.compose.ui.window.rememberWindowState
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.SidecarBridge
 import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.ReplayPolicy
+import app.squigmatch.shared.platform.desktopPlatformServices
+import app.squigmatch.shared.settings.appSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +35,8 @@ fun main() {
     val bridge = SidecarBridge(trialHome())
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val model = MatchViewModel(engine, scope)
+    val services = desktopPlatformServices(File(trialHome(), "settings.json"))
+    val model = MatchViewModel(engine, scope, replay = ReplayPolicy.Replay, services = services, settings = services.settings.appSettings())
     bridge.onRestart = { model.onEngineRestart() }
     val appearance = Appearance.fromProperties()
     val micaTry = micaSupported()

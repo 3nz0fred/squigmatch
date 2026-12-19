@@ -5,6 +5,9 @@ import androidx.compose.ui.unit.Density
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.EngineBridge
 import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.ReplayPolicy
+import app.squigmatch.shared.platform.inMemoryPlatformServices
+import app.squigmatch.shared.settings.appSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +28,7 @@ class CannedBridge(private val stateJson: String) : EngineBridge {
 /** Renders the Match window (no visible window) at [width]x[height] with the state in [stateJson] and returns the PNG bytes. */
 fun renderMatchPng(stateJson: String, width: Int = 1440, height: Int = 900, fitting: Boolean = false): ByteArray {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val model = MatchViewModel(Engine(CannedBridge(stateJson)), scope, io = Dispatchers.Unconfined)
+    val model = inMemoryPlatformServices().let { MatchViewModel(Engine(CannedBridge(stateJson)), scope, Dispatchers.Unconfined, replay = ReplayPolicy.None, services = it, settings = it.settings.appSettings()) }
     model.start()
     val scene = ImageComposeScene(width, height, Density(1f)) { MatchApp(model, Appearance.fromProperties()) }
     try {

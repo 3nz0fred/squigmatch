@@ -1,5 +1,8 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.curveHeading
+import app.squigmatch.shared.match.filterCurves
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

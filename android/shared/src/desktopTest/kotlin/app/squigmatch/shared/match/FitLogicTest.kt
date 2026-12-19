@@ -1,8 +1,10 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match
 
 import app.squigmatch.shared.CurveEntry
 import app.squigmatch.shared.CurveRef
 import app.squigmatch.shared.Limits
+import app.squigmatch.shared.settings.Defaults
+import app.squigmatch.shared.settings.Profile
 import app.squigmatch.shared.Prefs
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json

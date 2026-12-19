@@ -25,21 +25,6 @@ const val BT_PRESENCE_POLL_MS = 5_000L
 /** Handed to the engine when a hand-off was meant for the connected device but none is offered any more: never matches. */
 const val NO_DEVICE = "\u0000none"
 
-private const val CONNECTED_SUFFIX = " (connected)"
-
-/** The Device list as shown: the engine's names, the connected one (always first) with "(connected)" after it. */
-fun deviceOptions(devices: List<String>, connected: String?): List<String> =
-    devices.mapIndexed { i, n -> if (i == 0 && connected != null && n == connected) n + CONNECTED_SUFFIX else n }
-
-/** One device name as shown (see [deviceOptions]). */
-fun deviceLabel(name: String, connected: String?): String = if (connected != null && name == connected) name + CONNECTED_SUFFIX else name
-
-/** What is stored, saved or sent to the engine for a shown device: the plain name, never with "(connected)". */
-fun deviceName(label: String): String = label.removeSuffix(CONNECTED_SUFFIX)
-
-/** The Next steps button: "Send to device" while the connected device is the selected one, else "Send to DAC". */
-fun sendLabel(connectedSelected: Boolean): String = if (connectedSelected) "Send to device" else "Send to DAC"
-
 /** A hand-off aimed at one connected device still goes to that device (null: no particular one was asked for). */
 fun sameDevice(expectedKey: String?, current: AttachedDevice?): Boolean =
     expectedKey == null || current?.info?.key == expectedKey

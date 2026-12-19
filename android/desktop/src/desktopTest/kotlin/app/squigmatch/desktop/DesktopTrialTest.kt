@@ -3,6 +3,9 @@ package app.squigmatch.desktop
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.EngineBridge
 import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.ReplayPolicy
+import app.squigmatch.shared.platform.inMemoryPlatformServices
+import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.TargetMode
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +55,7 @@ class DesktopTrialTest {
     @Test fun settingsAndFitGoThroughTheEngine() {
         val bridge = Recording()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val model = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
+        val model = testModel(Engine(bridge), scope)
         model.start()
         assertTrue(model.indexReady)
         model.setSetting("n_bands", 15)
@@ -69,7 +72,7 @@ class DesktopTrialTest {
     @Test fun anEngineRestartReloadsTheIndexAndSettings() {
         val bridge = Recording()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val model = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
+        val model = testModel(Engine(bridge), scope)
         model.start()
         model.setSetting("max_out", true)
         bridge.calls.clear()
@@ -105,7 +108,7 @@ class MatchViewModelTest {
         fun names() = calls.map { it.first }
     }
 
-    private fun model(bridge: Recording, scope: CoroutineScope) = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined).also { it.start() }
+    private fun model(bridge: Recording, scope: CoroutineScope) = testModel(Engine(bridge), scope).also { it.start() }
 
     @Test fun stackingAndStackAllGoThroughTheEngine() {
         val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -224,4 +227,10 @@ class MatchViewModelTest {
         assertEquals(listOf("source" to 6, "target" to 5), loadsOf(bridge))
         scope.cancel()
     }
+}
+
+/** A view model over in-memory services with desktop restart replay, as the desktop app builds it. */
+internal fun testModel(engine: Engine, scope: CoroutineScope, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined): MatchViewModel {
+    val services = inMemoryPlatformServices()
+    return MatchViewModel(engine, scope, io, replay = ReplayPolicy.Replay, services = services, settings = services.settings.appSettings())
 }

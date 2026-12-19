@@ -12,6 +12,3 @@ fun readPickedFile(context: Context, uri: Uri): Pair<String, String> {
     val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
     return name to text
 }
-
-/** A file name without its extension ("IEM left.txt" -> "IEM left"). */
-fun fileStem(name: String): String = name.substringBeforeLast('.', name).ifBlank { name }

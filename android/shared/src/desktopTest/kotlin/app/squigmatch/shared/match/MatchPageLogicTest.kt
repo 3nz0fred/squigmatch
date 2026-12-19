@@ -1,4 +1,4 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match
 
 import app.squigmatch.shared.chart.ChartData
 import app.squigmatch.shared.chart.SeriesKey

@@ -1,6 +1,7 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match
 
 import app.squigmatch.shared.Settings
+import app.squigmatch.shared.settings.Defaults
 
 // Pure Kotlin (no Android imports) so the app's navigation and hand-off rules can be unit-tested on the JVM.
 

@@ -1,11 +1,11 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.settings
 
-import android.content.Context
-import android.content.SharedPreferences
 import app.squigmatch.shared.CurveRef
 import app.squigmatch.shared.Limits
 import app.squigmatch.shared.Prefs
 import app.squigmatch.shared.ui.theme.StyleSpecs
+import app.squigmatch.shared.platform.SettingsFiles
+import app.squigmatch.shared.platform.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,37 +71,38 @@ data class AppSettings(
 fun styleChoiceEnabled(values: app.squigmatch.shared.ui.theme.GlassValues?): Boolean = values != null
 
 /**
- * App settings in SharedPreferences "squigmatch_settings". Every read and write is guarded: a damaged
+ * App settings in the store "squigmatch_settings" (on Android the SharedPreferences file of that name, with the same keys and
+ * native types as before; on desktop an object of that name in settings.json). Every read and write is guarded: a damaged
  * value falls back to its default instead of crashing.
  */
-class SettingsRepository(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+class SettingsRepository(private val prefs: SettingsStore) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     /** Applies [change] to the current settings and saves the result. */
-    fun update(change: (AppSettings) -> AppSettings) {
-        val next = change(_settings.value)
+    fun update(change: (AppSettings) -> AppSettings) = synchronized(this) {
+        val before = _settings.value
+        val next = change(before)
         _settings.value = next
-        write(next)
+        write(before, next)
     }
 
     private fun read(): AppSettings = try {
         AppSettings(
-            theme = prefs.getString(KEY_THEME, null)?.takeIf { it in THEMES } ?: "system",
-            dynamicColour = prefs.getBoolean(KEY_DYNAMIC, true),
-            themeId = prefs.getString(KEY_THEME_ID, null)?.takeIf { it.isNotBlank() && it.length <= 60 } ?: "default",
-            style = AppSettings.cleanStyle(prefs.getString(KEY_STYLE, null)),
-            updateChannel = prefs.getString(KEY_CHANNEL, null)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
-            checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START, true),
+            theme = prefs.getString(KEY_THEME)?.takeIf { it in THEMES } ?: "system",
+            dynamicColour = prefs.getBoolean(KEY_DYNAMIC) ?: true,
+            themeId = prefs.getString(KEY_THEME_ID)?.takeIf { it.isNotBlank() && it.length <= 60 } ?: "default",
+            style = AppSettings.cleanStyle(prefs.getString(KEY_STYLE)),
+            updateChannel = prefs.getString(KEY_CHANNEL)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
+            checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START) ?: true,
             defaults = Defaults(
-                tab = prefs.getString(KEY_TAB, null)?.takeIf { it == "iem" || it == "headphone" },
-                smooth = optBool(KEY_SMOOTH),
-                bands = optInt(KEY_BANDS)?.takeIf { it in 1..100 },
-                device = prefs.getString(KEY_DEVICE, null),
-                maxOut = optBool(KEY_MAX_OUT),
-                shelves = optBool(KEY_SHELVES),
-                layer = optBool(KEY_LAYER),
+                tab = prefs.getString(KEY_TAB)?.takeIf { it == "iem" || it == "headphone" },
+                smooth = prefs.getBoolean(KEY_SMOOTH),
+                bands = prefs.getInt(KEY_BANDS)?.takeIf { it in 1..100 },
+                device = prefs.getString(KEY_DEVICE),
+                maxOut = prefs.getBoolean(KEY_MAX_OUT),
+                shelves = prefs.getBoolean(KEY_SHELVES),
+                layer = prefs.getBoolean(KEY_LAYER),
             ),
             profiles = readProfiles(),
         )
@@ -110,7 +111,7 @@ class SettingsRepository(context: Context) {
     }
 
     private fun readProfiles(): List<Profile> {
-        val text = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
+        val text = prefs.getString(KEY_PROFILES) ?: return emptyList()
         return try {
             JSON.decodeFromString(ListSerializer(Profile.serializer()), text)
         } catch (e: Exception) {
@@ -118,34 +119,28 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    private fun write(s: AppSettings) {
-        prefs.edit().apply {
-            putString(KEY_THEME, s.theme)
-            putBoolean(KEY_DYNAMIC, s.dynamicColour)
-            putString(KEY_THEME_ID, s.themeId)
-            putString(KEY_STYLE, s.style)
-            putString(KEY_CHANNEL, s.updateChannel)
-            putBoolean(KEY_CHECK_START, s.checkUpdatesOnStart)
-            putOptString(KEY_TAB, s.defaults.tab)
-            putOptBool(KEY_SMOOTH, s.defaults.smooth)
-            putOptInt(KEY_BANDS, s.defaults.bands)
-            putOptString(KEY_DEVICE, s.defaults.device)
-            putOptBool(KEY_MAX_OUT, s.defaults.maxOut)
-            putOptBool(KEY_SHELVES, s.defaults.shelves)
-            putOptBool(KEY_LAYER, s.defaults.layer)
-            putString(KEY_PROFILES, JSON.encodeToString(ListSerializer(Profile.serializer()), s.profiles))
-        }.apply()
+    /** Writes what differs between [a] and [b] (one file write per changed key on desktop, so not everything every time). */
+    private fun write(a: AppSettings, b: AppSettings) {
+        if (a.theme != b.theme) prefs.putString(KEY_THEME, b.theme)
+        if (a.dynamicColour != b.dynamicColour) prefs.putBoolean(KEY_DYNAMIC, b.dynamicColour)
+        if (a.themeId != b.themeId) prefs.putString(KEY_THEME_ID, b.themeId)
+        if (a.style != b.style) prefs.putString(KEY_STYLE, b.style)
+        if (a.updateChannel != b.updateChannel) prefs.putString(KEY_CHANNEL, b.updateChannel)
+        if (a.checkUpdatesOnStart != b.checkUpdatesOnStart) prefs.putBoolean(KEY_CHECK_START, b.checkUpdatesOnStart)
+        // a null default removes its key: "leave the engine's own setting alone"
+        if (a.defaults.tab != b.defaults.tab) prefs.putString(KEY_TAB, b.defaults.tab)
+        if (a.defaults.smooth != b.defaults.smooth) prefs.putBoolean(KEY_SMOOTH, b.defaults.smooth)
+        if (a.defaults.bands != b.defaults.bands) prefs.putInt(KEY_BANDS, b.defaults.bands)
+        if (a.defaults.device != b.defaults.device) prefs.putString(KEY_DEVICE, b.defaults.device)
+        if (a.defaults.maxOut != b.defaults.maxOut) prefs.putBoolean(KEY_MAX_OUT, b.defaults.maxOut)
+        if (a.defaults.shelves != b.defaults.shelves) prefs.putBoolean(KEY_SHELVES, b.defaults.shelves)
+        if (a.defaults.layer != b.defaults.layer) prefs.putBoolean(KEY_LAYER, b.defaults.layer)
+        if (a.profiles != b.profiles) prefs.putString(KEY_PROFILES, JSON.encodeToString(ListSerializer(Profile.serializer()), b.profiles))
     }
 
-    private fun optInt(key: String): Int? = if (prefs.contains(key)) prefs.getInt(key, 0) else null
-    private fun optBool(key: String): Boolean? = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
-
-    private fun SharedPreferences.Editor.putOptInt(key: String, v: Int?) = if (v == null) remove(key) else putInt(key, v)
-    private fun SharedPreferences.Editor.putOptBool(key: String, v: Boolean?) = if (v == null) remove(key) else putBoolean(key, v)
-    private fun SharedPreferences.Editor.putOptString(key: String, v: String?) = if (v == null) remove(key) else putString(key, v)
-
     companion object {
-        private const val PREFS = "squigmatch_settings"
+        /** The store's name: the SharedPreferences file today's Android app already uses. Do not rename. */
+        const val PREFS = "squigmatch_settings"
         private const val KEY_THEME = "theme"
         private const val KEY_DYNAMIC = "dynamic_colour"
         private const val KEY_THEME_ID = "theme_id"
@@ -164,3 +159,6 @@ class SettingsRepository(context: Context) {
         private val JSON = Json { ignoreUnknownKeys = true }
     }
 }
+
+/** The app settings repository over these files' "squigmatch_settings" store (one per app; every view model shares it). */
+fun SettingsFiles.appSettings(): SettingsRepository = SettingsRepository(open(SettingsRepository.PREFS))

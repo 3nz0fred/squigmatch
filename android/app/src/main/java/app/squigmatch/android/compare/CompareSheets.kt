@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.ui.BrowseScreen
 import app.squigmatch.android.ui.CurveList
-import app.squigmatch.android.ui.fileStem
+import app.squigmatch.shared.match.fileStem
 import app.squigmatch.android.ui.readPickedFile
 import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassSafeTextColor

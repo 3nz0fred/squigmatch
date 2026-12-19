@@ -1,5 +1,21 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.bandBoxMax
+import app.squigmatch.shared.match.valueOf
+import app.squigmatch.shared.match.FitRanges
+import app.squigmatch.shared.match.LimitField
+import app.squigmatch.shared.match.bandChipEnabled
+import app.squigmatch.shared.match.canFit
+import app.squigmatch.shared.match.deviceLabel
+import app.squigmatch.shared.match.deviceName
+import app.squigmatch.shared.match.deviceOptions
+import app.squigmatch.shared.match.fitButtonLabel
+import app.squigmatch.shared.match.limitRange
+import app.squigmatch.shared.match.lockedBy
+import app.squigmatch.shared.match.lockedHint
+import app.squigmatch.shared.match.maxOutCaption
+import app.squigmatch.shared.match.sliderSteps
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

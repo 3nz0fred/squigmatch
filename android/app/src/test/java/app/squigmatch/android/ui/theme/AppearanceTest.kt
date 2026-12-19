@@ -12,7 +12,7 @@ import app.squigmatch.shared.ui.theme.contrastRatio
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import app.squigmatch.android.ui.AppSettings
+import app.squigmatch.shared.settings.AppSettings
 import app.squigmatch.shared.ui.theme.LegacyDarkScheme as Dark
 import app.squigmatch.shared.ui.theme.schemeFor
 import app.squigmatch.shared.ui.theme.glassBackdropPeak

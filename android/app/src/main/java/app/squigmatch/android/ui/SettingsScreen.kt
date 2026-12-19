@@ -1,5 +1,15 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.FitRanges
+import app.squigmatch.shared.match.deviceLabel
+import app.squigmatch.shared.match.deviceName
+import app.squigmatch.shared.match.deviceOptions
+import app.squigmatch.shared.match.profileSummary
+import app.squigmatch.shared.settings.AppSettings
+import app.squigmatch.shared.settings.Defaults
+import app.squigmatch.shared.settings.Profile
+import app.squigmatch.shared.settings.styleChoiceEnabled
+
 import app.squigmatch.shared.ui.theme.glassBackdropPeak
 import app.squigmatch.shared.ui.theme.glassPanelAlpha
 import app.squigmatch.shared.ui.theme.visibleGallery

@@ -1,5 +1,10 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.match.Quality
+import app.squigmatch.shared.match.errorQuality
+import app.squigmatch.shared.match.errorTileTitle
+import app.squigmatch.shared.match.hzLabel
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

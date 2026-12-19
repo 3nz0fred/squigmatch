@@ -18,18 +18,18 @@ import android.content.res.Configuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.shared.chart.ChartData
-import app.squigmatch.android.ui.AppSettings
-import app.squigmatch.android.ui.KindStates
-import app.squigmatch.android.ui.LimitField
-import app.squigmatch.android.ui.Profile
+import app.squigmatch.shared.settings.AppSettings
+import app.squigmatch.shared.match.KindStates
+import app.squigmatch.shared.match.LimitField
+import app.squigmatch.shared.settings.Profile
 import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.ui.theme.StyleAssets
 import app.squigmatch.shared.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.ThemeController
-import app.squigmatch.android.ui.profileFrom
-import app.squigmatch.android.ui.profileSettings
-import app.squigmatch.android.ui.startupDefaultChanges
-import app.squigmatch.android.ui.sameCurve
+import app.squigmatch.shared.match.profileFrom
+import app.squigmatch.shared.match.profileSettings
+import app.squigmatch.shared.match.startupDefaultChanges
+import app.squigmatch.shared.match.sameCurve
 import app.squigmatch.shared.update.Release
 import app.squigmatch.shared.update.UpdateCheck
 import app.squigmatch.android.update.UpdateVerificationException
@@ -308,7 +308,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A picked .txt / .csv file as the side ([stack] false) or added to the side's average ([stack] true). */
     fun importLocal(side: String, fileName: String, text: String, stack: Boolean) {
-        load(side, null) { engine!!.loadLocal(kind, side, app.squigmatch.android.ui.fileStem(fileName), text, if (stack) "stack" else "replace") }
+        load(side, null) { engine!!.loadLocal(kind, side, app.squigmatch.shared.match.fileStem(fileName), text, if (stack) "stack" else "replace") }
     }
 
     /** + Stack: adds one variant of an index entry to the side's average (the entry is loaded if the side is empty). */

@@ -91,10 +91,10 @@ import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.EqHistoryEntryDto
 import app.squigmatch.shared.PresetDto
-import app.squigmatch.android.ui.WriteSource
-import app.squigmatch.android.ui.availableSources
+import app.squigmatch.shared.match.WriteSource
+import app.squigmatch.shared.match.availableSources
 import app.squigmatch.android.ui.sameDevice
-import app.squigmatch.android.ui.effectiveSource
+import app.squigmatch.shared.match.effectiveSource
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassStrip
 import app.squigmatch.android.ui.theme.GlassSurface
@@ -104,7 +104,7 @@ import app.squigmatch.android.ui.theme.glassContainer
 import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
-import app.squigmatch.android.ui.writeButtonLabel
+import app.squigmatch.shared.match.writeButtonLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

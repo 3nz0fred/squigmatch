@@ -11,7 +11,7 @@ import app.squigmatch.shared.ui.theme.contrastRatio
 import app.squigmatch.shared.ui.theme.statusPillAlpha
 
 import androidx.compose.ui.graphics.toArgb
-import app.squigmatch.android.ui.AppSettings
+import app.squigmatch.shared.settings.AppSettings
 import app.squigmatch.shared.ui.theme.schemeFor
 import app.squigmatch.shared.ui.theme.glassPanelAlpha
 import app.squigmatch.shared.ui.theme.glassPanelTexts
@@ -20,7 +20,7 @@ import app.squigmatch.shared.ui.theme.glassStatusPillAlpha
 import app.squigmatch.shared.ui.theme.glassBackdropPeak
 import app.squigmatch.shared.ui.theme.glassBackdrops
 import app.squigmatch.shared.ui.theme.glassSafeTextColor
-import app.squigmatch.android.ui.styleChoiceEnabled
+import app.squigmatch.shared.settings.styleChoiceEnabled
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
