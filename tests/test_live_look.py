@@ -59,6 +59,7 @@ GRAB = BUILD + textwrap.dedent("""
     save_look(start)
     win = MainWindow()
     win.device_tab._discover = lambda: []      # no real USB device: one plugged in would change the Fit EQ card mid-run
+    win.device_tab._discover_presence = lambda: []   # nor the presence scan (bound at construction, so set it too)
     win.resize(1720, 1040)
     win.show()
     settle()
