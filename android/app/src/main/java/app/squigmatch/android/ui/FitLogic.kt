@@ -3,6 +3,7 @@ package app.squigmatch.android.ui
 import app.squigmatch.android.CurveEntry
 import app.squigmatch.android.CurveRef
 import app.squigmatch.android.Limits
+import app.squigmatch.android.Settings
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -39,8 +40,26 @@ enum class LimitField(val key: String, val label: String, val unit: String, val 
     CAP("cap", "Treble boost cap", " dB", false, 1.0),
 }
 
+/** The profile [name] saves from the engine's settings [s]: the user's own values (the wish), not what a device forced. */
+fun profileFrom(s: Settings, name: String, id: Long): Profile = Profile(
+    id = id, name = name.trim(), bands = s.wish.nBands, device = s.device,
+    maxOut = s.maxOut, shelves = s.shelvesWish, layer = s.layerPrefs, prefs = s.prefs,
+    limits = s.wish.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
+    normHz = s.normHz, rigComp = s.rigComp, targetCurve = s.targetCurve,
+)
+
+/** The saved start-up defaults that differ from the engine's [current] settings (compared with the user's wish). */
+fun startupDefaultChanges(d: Defaults, current: Settings): JsonObject = buildJsonObject {
+    d.bands?.takeIf { it != current.wish.nBands }?.let { put("n_bands", it) }
+    d.device?.takeIf { it != current.device }?.let { put("device", it) }
+    d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
+    d.shelves?.takeIf { it != current.shelvesWish }?.let { put("use_shelves", it) }
+    d.smooth?.takeIf { it != current.smoothing }?.let { put("smoothing", it) }
+    d.layer?.takeIf { it != current.layerPrefs }?.let { put("layer_prefs", it) }
+}
+
 /** The device that fixes [field] (the control shows its value, greyed out), or null when the user may set it. */
-fun lockedBy(set: app.squigmatch.android.Settings, field: LimitField): String? = set.locked[field.key]
+fun lockedBy(set: Settings, field: LimitField): String? = set.locked[field.key]
 
 /** "Set by <device>": the hint under a greyed-out control. */
 fun lockedHint(device: String): String = "Set by $device"

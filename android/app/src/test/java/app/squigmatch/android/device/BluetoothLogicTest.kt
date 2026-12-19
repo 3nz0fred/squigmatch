@@ -26,6 +26,28 @@ class BluetoothLogicTest {
     }
 
     @Test
+    fun aFailedQueryIsUnknownNotDisconnected() {
+        val m = PresenceMemory()
+        assertNull(m.answer(null))                                   // nothing known yet: unknown
+        assertEquals(setOf("A"), m.answer(setOf("A")))
+        assertEquals(setOf("A"), m.answer(null))                     // one failed poll reuses the last good answer
+        assertNull(m.answer(null))                                   // a second one is unknown again
+        assertEquals(emptySet<String>(), m.answer(emptySet()))        // a real "nobody connected" is still believed
+        assertEquals(emptySet<String>(), m.answer(null))
+    }
+
+    @Test
+    fun aSwitchedOffBluetoothSelectionMovesToADeviceThatIsHere() {
+        val off = SelCandidate("bt:aa", usable = true, offlineBluetooth = true)
+        val usb = SelCandidate("/dev/1", usable = true, offlineBluetooth = false)
+        assertEquals("/dev/1", moveOffOfflineBluetooth("bt:aa", listOf(off, usb)))
+        assertEquals("bt:aa", moveOffOfflineBluetooth("bt:aa", listOf(off)))                      // nothing else here
+        assertEquals("bt:aa", moveOffOfflineBluetooth("bt:aa", listOf(off, usb.copy(usable = false))))
+        assertEquals("/dev/1", moveOffOfflineBluetooth("/dev/1", listOf(off, usb)))               // a present choice stays
+        assertNull(moveOffOfflineBluetooth(null, listOf(off, usb)))
+    }
+
+    @Test
     fun aChangeOfConnectionStateIsADifferentScan() {
         val on = DeviceSig("bt:aa", true, "{}", true, true)
         assertFalse(sameDevices(listOf(on), listOf(on.copy(connected = false))))

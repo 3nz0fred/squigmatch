@@ -820,6 +820,7 @@ class Workspace(QWidget):
         self._connected_info = None          # the connected USB/Bluetooth EQ device, shown as combo entry 0
         self._after_connected = None         # name of the entry selected before it arrived
         self._shelves_saved = None           # the shelves switch as the user had it, while a no-shelf device is chosen
+        self._locking = False                # the device is fitting the controls: their changes are not the user's
         self._seg_tips: list = []            # the band chips' own tooltips, to put back
         self._wish: dict = {}                # the user's own value of each setting the chosen device overrides (key -> value)
         self._lock_tips: dict = {}           # the tooltips of the controls the device greyed out, to put back
@@ -843,6 +844,7 @@ class Workspace(QWidget):
         self.bands_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.bands_spin.setToolTip("Beyond about 10–20 bands you fit measurement noise, not sound. Up to 100 allowed anyway.")
         self.bands_spin.valueChanged.connect(self._on_bands_changed)
+        self.bands_spin.valueChanged.connect(self._on_bands_edited)
         bands.addWidget(self.bands_spin)
         self.bands_seg = Segmented([str(n) for n in BAND_PRESETS])
         for n, b in zip(BAND_PRESETS, self.bands_seg.buttons):
@@ -1908,13 +1910,26 @@ class Workspace(QWidget):
         """The device or Max out changed: put the user's values back, then fit them to the device again."""
         old = {k: self._lock_spin(k).value() for k in self._static_ranges}
         self._release_locks()
-        self._apply_device_locks()
-        for key, was in old.items():
-            spin = self._lock_spin(key)
-            if spin.value() != was:
-                spin.valueChanged.emit(spin.value())
+        self._apply_device_locks(emit=False)
+        self._emit_changes(old)
 
-    def _apply_device_locks(self) -> None:
+    def _emit_changes(self, old: dict) -> None:
+        """Tell the rest of the window about the values the device changed (once each, and not as the user's edit)."""
+        self._locking = True
+        try:
+            for key, was in old.items():
+                spin = self._lock_spin(key)
+                if spin.value() != was:
+                    spin.valueChanged.emit(spin.value())
+        finally:
+            self._locking = False
+
+    def _on_bands_edited(self, _n) -> None:
+        """The user changed the band count while the device caps it: the new value is their wish now."""
+        if not self._locking:
+            self._wish.pop("bands", None)
+
+    def _apply_device_locks(self, emit: bool = True) -> None:
         """Fit the controls to the chosen device (call after _release_locks): a value inside the device's range stays
         and the control's range narrows; a value outside it is replaced by the nearest one the device has, the control
         is greyed out and the user's value is remembered. Bands: the value is clamped, the chips above it are greyed."""
@@ -1944,10 +1959,8 @@ class Workspace(QWidget):
             if n > top:
                 b.setEnabled(False)
                 b.setToolTip(f"Set by {d.name}: up to {top} bands")
-        for key, old in before.items():                # what the old setMaximum did: tell the rest of the window
-            spin = self._lock_spin(key)
-            if spin.value() != old:
-                spin.valueChanged.emit(spin.value())
+        if emit:                                       # what the old setMaximum did: tell the rest of the window
+            self._emit_changes(before)
 
     def _limit_spins(self):
         return {"min": self.min_spin, "max": self.max_spin, "boost": self.boost_spin, "cut": self.cut_spin,

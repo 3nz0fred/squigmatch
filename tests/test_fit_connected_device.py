@@ -175,6 +175,58 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert ws.bands_spin.value() == 30 and ws.boost_spin.value() == 15.0
         """)
 
+    def test_a_band_change_made_while_capped_becomes_the_wish(self):
+        self._check("""
+            w = MainWindow(); ws = ws_of(w)
+            ws.set_connected_device(fake(bands=5, gain=6.0))
+            ws.apply_snapshot({"device": "Fake DAC", "bands": 30})
+            assert ws.bands_spin.value() == 5 and ws.settings_snapshot()["bands"] == 30
+            ws.bands_spin.setValue(3)                              # the user picks 3 (a chip click does the same)
+            assert ws.settings_snapshot()["bands"] == 3, ws.settings_snapshot()["bands"]
+            ws.device_combo.setCurrentIndex(1)                     # leaving the device keeps the user's 3
+            assert ws.bands_spin.value() == 3
+        """)
+
+    def test_a_switched_off_bluetooth_selection_moves_to_a_connected_device_without_a_read(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows
+            btr = bluetooth.identify_bluetooth("FIIO BTR17", "AA:BB:CC:DD:EE:01", connected=False)
+            found, presence, opened = [(bt_windows.candidate(btr), btr)], [(bt_windows.candidate(btr), btr)], []
+            w = MainWindow(); ws = ws_of(w)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: list(found), discover_presence=lambda: list(presence),
+                            open_transport=lambda cand: (opened.append(cand), FakeTransport(sim))[1],
+                            poll_ms=0, hidden_poll_ms=0)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); wait_for(lambda: tab.device_combo.count() > 0); idle(tab)
+            assert ws._connected_info is None
+            opened.clear()
+            presence[:] = presence + [entry(KA15)]                 # a USB device appears while the tab is hidden
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is not None); idle(tab)
+            assert "KA15" in ws._connected_info.model or ws._connected_info.supported
+            assert opened == [] and sim.log == [] and tab._needs_read, (opened, sim.log)
+        """)
+
+    def test_a_winrt_failure_during_the_hidden_refresh_keeps_the_entry_and_the_offer(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows, discovery
+            states = [[{"name": "FIIO BTR17", "address": "AA:BB:CC:DD:EE:01", "classic_paired": True,
+                        "classic_connected": True, "le_paired": False, "le_connected": False}]]
+            bt_windows._cache = None
+            bt_windows._paired_states = lambda: states[0]
+            discovery.list_desktop = lambda read_descriptors=True: []
+            w = MainWindow(); ws = ws_of(w)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=discovery.list_all_desktop,
+                            discover_presence=discovery.list_presence_desktop,
+                            open_transport=lambda cand: (_ for _ in ()).throw(AssertionError("opened")), poll_ms=0, hidden_poll_ms=0)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); wait_for(lambda: ws._connected_info is not None); idle(tab)
+            states[0] = None                                       # WinRT fails
+            tab._poll_hidden(); idle(tab)
+            import time; time.sleep(0.3); app.processEvents()
+            assert ws._connected_info is not None and tab.entries and "(connected)" in ws.device_combo.itemText(0)
+        """)
+
     def test_startup_scan_finds_the_device(self):
         self._check("""
             from squigmatch.hwpeq import discovery

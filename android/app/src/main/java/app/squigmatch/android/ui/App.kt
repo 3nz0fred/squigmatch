@@ -127,7 +127,7 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
         if (!deviceUi.bluetooth) return@LaunchedEffect
         while (true) {
             delay(BT_PRESENCE_POLL_MS)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) deviceVm.refresh()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) deviceVm.refresh(background = true)
         }
     }
 

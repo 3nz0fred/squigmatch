@@ -15,7 +15,9 @@ import app.squigmatch.android.ui.theme.StyleAssets
 import app.squigmatch.android.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.ThemeController
 import app.squigmatch.android.ui.theme.fallbackThemeIdIfUnreadable
+import app.squigmatch.android.ui.profileFrom
 import app.squigmatch.android.ui.profileSettings
+import app.squigmatch.android.ui.startupDefaultChanges
 import app.squigmatch.android.ui.sameCurve
 import app.squigmatch.android.update.Release
 import app.squigmatch.android.update.UpdateCheck
@@ -423,14 +425,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun applyStartupDefaults() {
         val d = repo.settings.value.defaults
         val current = _state.value.engine?.settings ?: return
-        val changes = buildJsonObject {
-            d.bands?.takeIf { it != current.wish.nBands }?.let { put("n_bands", it) }
-            d.device?.takeIf { it != current.device }?.let { put("device", it) }
-            d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
-            d.shelves?.takeIf { it != current.useShelves }?.let { put("use_shelves", it) }
-            d.smooth?.takeIf { it != current.smoothing }?.let { put("smoothing", it) }
-            d.layer?.takeIf { it != current.layerPrefs }?.let { put("layer_prefs", it) }
-        }
+        val changes = startupDefaultChanges(d, current)
         if (changes.isNotEmpty()) {
             val s = io { engine!!.setSettings(kind, changes) } ?: return
             apply(s, null)
@@ -476,12 +471,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves the engine's current settings under [name]. */
     fun saveProfile(name: String) {
         val s = _state.value.engine?.settings ?: return
-        val profile = Profile(
-            id = System.currentTimeMillis(), name = name.trim(), bands = s.wish.nBands, device = s.device,
-            maxOut = s.maxOut, shelves = s.shelvesWish, layer = s.layerPrefs, prefs = s.prefs,
-            limits = s.wish.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
-            normHz = s.normHz, rigComp = s.rigComp, targetCurve = s.targetCurve,
-        )
+        val profile = profileFrom(s, name, System.currentTimeMillis())
         repo.update { cur -> cur.copy(profiles = cur.profiles + profile) }
         say("Saved profile ${profile.name}.")
     }

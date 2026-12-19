@@ -35,6 +35,30 @@ fun btTargetOf(info: DeviceInfoDto, address: String?): BtTarget? {
 }
 
 /**
+ * Remembers the last good answer to "who is connected": a failed query (null) is "unknown", never "nobody", and the last
+ * good answer is reused for one poll before the status is called unknown again.
+ */
+class PresenceMemory {
+    private var lastGood: Set<String>? = null
+    private var staleUsed = false
+
+    fun answer(fresh: Set<String>?): Set<String>? {
+        if (fresh != null) {
+            lastGood = fresh
+            staleUsed = false
+            return fresh
+        }
+        val old = lastGood
+        if (old != null && !staleUsed) {
+            staleUsed = true
+            return old
+        }
+        lastGood = null
+        return null
+    }
+}
+
+/**
  * Whether a bonded device is connected right now: true or false when [live] (the addresses Android reports as connected)
  * could be read, null when it couldn't (then the device is given the benefit of the doubt).
  */

@@ -100,6 +100,19 @@ fun backToText(prev: Int, disabledSlot: Int?, nameOf: (Int) -> String): String =
 /** What decides whether the screen has to change when the USB list is scanned again. */
 data class DeviceSig(val name: String, val permitted: Boolean, val raw: String, val audio: Boolean, val connected: Boolean? = null)
 
+/** One entry of the Device list as far as choosing the selected one goes. */
+data class SelCandidate(val name: String, val usable: Boolean, val offlineBluetooth: Boolean)
+
+/**
+ * The selected device after a scan: a Bluetooth device that is paired but switched off gives way to a usable device
+ * that is here (so Fit offers it). Anything else keeps its selection.
+ */
+fun moveOffOfflineBluetooth(keep: String?, list: List<SelCandidate>): String? {
+    val current = list.firstOrNull { it.name == keep } ?: return keep
+    if (!current.offlineBluetooth) return keep
+    return list.firstOrNull { it.usable && !it.offlineBluetooth }?.name ?: keep
+}
+
 /** True when a scan found nothing new: a background scan must then leave the UI state alone (no blinking). */
 fun sameDevices(a: List<DeviceSig>, b: List<DeviceSig>): Boolean = a == b
 

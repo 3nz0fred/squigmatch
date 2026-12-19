@@ -218,7 +218,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
      * Lists the attached USB devices that have a HID interface and asks the engine what each one is. Safe to call as
      * often as you like (for a poll): when nothing changed, the UI state is left exactly as it was.
      */
-    fun refresh(reread: Boolean = false) {
+    fun refresh(reread: Boolean = false, background: Boolean = false) {
         pendingReread = pendingReread || reread
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -251,8 +251,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                     } else d
                 }
                 val shown = if (old.showAll) merged else merged.filter { it.audio }
-                val keep = old.selected?.takeIf { s -> shown.any { it.name == s } }
+                val kept = old.selected?.takeIf { s -> shown.any { it.name == s } }
                     ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
+                val keep = moveOffOfflineBluetooth(kept, shown.map {
+                    SelCandidate(it.name, it.permitted && it.info.supported, it.isBluetooth && it.connected == false)
+                })
                 val nextDev = shown.firstOrNull { it.name == keep }
                 val identityChanged = keep != old.selected ||
                     old.device?.info?.key != nextDev?.info?.key ||
@@ -263,8 +266,20 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 if (identityChanged) next.forgetDevice() else next
             }
             if (detachedOrSwitched || wantReread) autoRead = null
-            if (changed || wantReread) onDeviceSelected(wantReread)
+            // The slow background look (Fit EQ's connected device) never starts a read: that waits for the user or the Device tab.
+            if (changed || wantReread) onDeviceSelected(wantReread, allowAutoRead = !background || wantReread)
+            else if (!background) onTabShown()      // a broadcast that found nothing new still reads a device the poll found first
         }
+    }
+
+    /** The Device tab came on screen: read the selected USB device if it hasn't been read yet (a background look doesn't). */
+    fun onTabShown() {
+        val d = _ui.value.device ?: return
+        if (_ui.value.working || !d.permitted || !d.info.supported || d.isBluetooth) return
+        val id = d.name + d.raw
+        if (autoRead == id) return
+        autoRead = id
+        read()
     }
 
     /** The refresh button: look for devices again, then read every slot of the selected one. */
@@ -376,7 +391,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What to do once a device is selected: show what the engine remembers of its slots, and read it once. */
-    private fun onDeviceSelected(userAsked: Boolean = false) {
+    private fun onDeviceSelected(userAsked: Boolean = false, allowAutoRead: Boolean = true) {
         val d = _ui.value.device ?: return
         if (!d.permitted || !d.info.supported) return
         viewModelScope.launch {
@@ -397,7 +412,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val id = d.name + d.raw
         // USB auto-connect reads only the active slot (fast, non-disruptive); refreshAndRead reads every slot.
         // Bluetooth is read only when asked (the button or refresh): it holds a fragile radio link.
-        if (autoRead != id && (!d.isBluetooth || userAsked)) {
+        if (allowAutoRead && autoRead != id && (!d.isBluetooth || userAsked)) {
             autoRead = id
             if (userAsked) readAll() else read()
         }

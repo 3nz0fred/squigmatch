@@ -18,6 +18,21 @@ class FitLogicTest {
     private val engineJson = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun aProfileAndTheStartupDefaultsUseTheUsersValuesNotTheForcedOnes() {
+        val set = engineJson.decodeFromString(app.squigmatch.android.Settings.serializer(), """{
+            "n_bands": 5, "band_cap": 5, "device": "Fake DAC", "locked": {"boost": "Fake DAC"},
+            "limits": {"boost": 6.0}, "wish": {"n_bands": 10, "limits": {"boost": 20.0}}
+        }""")
+        val p = profileFrom(set, "  Mine ", 7L)
+        assertEquals("Mine", p.name)
+        assertEquals(10, p.bands)
+        assertEquals(20.0, p.limits?.boost)
+        // A default of 10 bands already matches the wish: nothing to send. A different one is sent.
+        assertFalse(startupDefaultChanges(Defaults(bands = 10), set).containsKey("n_bands"))
+        assertEquals(12, startupDefaultChanges(Defaults(bands = 12), set)["n_bands"]?.jsonPrimitive?.content?.toInt())
+    }
+
+    @Test
     fun aDeviceLocksTheSettingsItFixesAndTheWishKeepsTheUsersValues() {
         val set = engineJson.decodeFromString(app.squigmatch.android.Settings.serializer(), """{
             "n_bands": 5, "band_cap": 5, "locked": {"boost": "Fake DAC", "q": "Fake DAC"},

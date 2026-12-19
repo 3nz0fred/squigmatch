@@ -533,7 +533,7 @@ class SppGaiaTransport(PacketLog):
 # ---------------------------------------------------------------------------------------------- discovery
 _ADDRESS_AT_END = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})$")
 _cache: tuple[float, list] | None = None
-CACHE_S = 10.0
+CACHE_S = 5.0
 
 
 async def _paired_async() -> list[dict]:
@@ -567,8 +567,9 @@ async def _paired_async() -> list[dict]:
                     is_conn = dev.connection_status == BluetoothConnectionStatus.CONNECTED
                     if hasattr(dev, "close"):
                         dev.close()
-            except Exception:  # noqa: BLE001 - treat status lookup failure as disconnected
+            except Exception:  # noqa: BLE001 - the status couldn't be read: unknown, not "disconnected"
                 is_conn = False
+                entry["unknown"] = True
             if kind == "classic":
                 entry["classic_paired"] = True
                 entry["classic_connected"] = entry["classic_connected"] or is_conn
@@ -578,18 +579,20 @@ async def _paired_async() -> list[dict]:
     return list(found.values())
 
 
-def _paired_states() -> list[dict]:
+def _paired_states():
+    """The paired devices' states; [] when there is no Bluetooth support. None when Windows can't be asked (an
+    exception): "unknown", so a caller keeps what it knew instead of dropping every paired device."""
     if not available():
         return []
     try:
         return asyncio.run(_paired_async())
     except Exception:  # noqa: BLE001 - discovery must never break the Device EQ tab
-        return []
+        return None
 
 
 def paired_devices() -> list[tuple[str, str]]:
     """[(name, "AA:BB:CC:DD:EE:FF")] of the paired devices; [] when Bluetooth or the packages aren't there."""
-    return [(d["name"], d["address"]) for d in _paired_states()]
+    return [(d["name"], d["address"]) for d in (_paired_states() or [])]
 
 
 def candidate(info) -> UsbCandidate:
@@ -607,11 +610,18 @@ def list_bluetooth(force: bool = False) -> list:
     if not force and _cache is not None and now - _cache[0] < CACHE_S:
         return list(_cache[1])
     out = []
-    for entry in _paired_states():
+    states = _paired_states()
+    if states is None:                      # Windows couldn't be asked: keep the last answer, ask again next time
+        return list(_cache[1]) if _cache is not None else []
+    for entry in states:
         if isinstance(entry, dict):
             name = entry["name"]
             address = entry["address"]
             connected = bool(entry.get("classic_connected") or entry.get("le_connected"))
+            if entry.get("unknown") and not connected:      # a status that couldn't be read keeps what was known
+                was = {i.params.get("address"): i.params.get("connected") for _c, i in (_cache[1] if _cache else [])}
+                if was.get(address) is True:
+                    connected = True
             le_paired = bool(entry.get("le_paired"))
             info = bluetooth.identify_bluetooth(
                 name, address, connected=connected, le_paired=le_paired, bt_name=name,

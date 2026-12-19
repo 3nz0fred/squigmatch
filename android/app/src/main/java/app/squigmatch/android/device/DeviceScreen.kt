@@ -156,6 +156,7 @@ fun DeviceScreen(
 
     LaunchedEffect(Unit) {
         vm.refreshQuickLoad()
+        vm.onTabShown()
     }
     LaunchedEffect(ui.message) {
         val m = ui.message ?: return@LaunchedEffect

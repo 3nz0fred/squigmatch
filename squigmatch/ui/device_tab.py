@@ -520,6 +520,7 @@ class DeviceTab(QWidget):
         self._dac: dict = {}      # the DAC settings as last read (an undo needs the old value)
         self._populating = False
         self._scanned = False
+        self._shut = False               # shutdown() ran: no timer may start again
         self._needs_read = False         # a device was picked while the tab was hidden: read it when it is shown
         self._hidden = 0                 # devices left out of the list as not audio
         self._pkt_lock = threading.Lock()
@@ -1108,7 +1109,8 @@ class DeviceTab(QWidget):
             self._scan(quiet=True)
 
     def _poll_hidden(self) -> None:
-        if (not self.isVisible() and not self.busy and not self._scanning
+        if (not self._shut and not self.isVisible() and not self.busy and not self._scanning
+                and not self.window().isMinimized()
                 and QApplication.activeModalWidget() is None
                 and QApplication.activePopupWidget() is None):
             self._scan(quiet=True, presence=True)
@@ -1264,6 +1266,11 @@ class DeviceTab(QWidget):
         keys = [i.key for _c, i in self.entries]
         if prev in keys:
             row = keys.index(prev)
+            if not self._present(self.entries[row][1]):
+                # The selected Bluetooth device is switched off: move to a device that is here, so Fit EQ is offered it.
+                alive = next((n for n, (_c, i) in enumerate(self.entries) if i.supported and self._present(i)), None)
+                if alive is not None:
+                    row = alive
         else:
             row = next((n for n, (_c, i) in enumerate(self.entries) if i.supported), 0 if self.entries else -1)
         if not self.entries:
@@ -1281,12 +1288,17 @@ class DeviceTab(QWidget):
             self._select(row, read=not presence)
         return True
 
+    @staticmethod
+    def _present(info) -> bool:
+        """Here right now: USB devices enumerate only while plugged in; a paired Bluetooth one must also be connected."""
+        return not (is_bluetooth(info) and info.params.get("connected") is False)
+
     def _emit_connected(self) -> None:
         """Tell the Fit EQ tabs which device (if any) they may fit for: supported and with a writable slot."""
         info = self.info()
         if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
             info = None
-        if info is not None and is_bluetooth(info) and info.params.get("connected") is False:
+        if info is not None and not self._present(info):
             info = None      # paired but switched off or out of range: not a device Fit EQ can fit for
         key = (info.key, info.profile, any(sl.writable for sl in info.slots)) if info is not None else None
         if key == self._connected_key:
@@ -2419,10 +2431,11 @@ class DeviceTab(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.timer.stop()
-        if self.hidden_timer.interval() > 0:
+        if self.hidden_timer.interval() > 0 and not self._shut:
             self.hidden_timer.start()
 
     def shutdown(self) -> None:
+        self._shut = True
         self.timer.stop()
         self.hidden_timer.stop()
         self.runner.shutdown(timeout_ms=3000)
