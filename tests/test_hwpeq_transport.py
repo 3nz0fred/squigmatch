@@ -196,8 +196,8 @@ def test_list_all_desktop_tags_usb_present_on_combo_bt(monkeypatch):
         (bt_windows.candidate(bt_btr11_info), bt_btr11_info),
     ]
 
-    monkeypatch.setattr(discovery, "list_desktop", lambda: list(usb_list))
-    monkeypatch.setattr(bt_windows, "list_bluetooth", lambda: list(bt_list))
+    monkeypatch.setattr(discovery, "list_desktop", lambda *_a, **_k: list(usb_list))
+    monkeypatch.setattr(bt_windows, "list_bluetooth", lambda *_a, **_k: list(bt_list))
     all_devs = discovery.list_all_desktop()
     by_key = {info.key: info for _c, info in all_devs}
     assert by_key[bt_retro_info.key].params.get("usb_present") is True
@@ -205,7 +205,7 @@ def test_list_all_desktop_tags_usb_present_on_combo_bt(monkeypatch):
     assert "usb_present" not in by_key[bt_btr11_info.key].params
 
     # Unplugging USB clears the tag even if bt_windows returns cached DeviceInfo objects
-    monkeypatch.setattr(discovery, "list_desktop", lambda: [])
+    monkeypatch.setattr(discovery, "list_desktop", lambda *_a, **_k: [])
     all_devs2 = discovery.list_all_desktop()
     by_key2 = {info.key: info for _c, info in all_devs2}
     assert "usb_present" not in by_key2[bt_retro_info.key].params
