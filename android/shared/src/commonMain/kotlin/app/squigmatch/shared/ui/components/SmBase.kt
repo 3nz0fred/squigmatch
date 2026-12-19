@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -127,26 +128,31 @@ val LocalSmHaze = staticCompositionLocalOf<HazeState?> { null }
 
 /**
  * The window background. Flat: the window colour. Glass: the window colour under two soft coloured fields (the signal
- * and the tertiary colour, with a light touch of the secondary) that glass panes blur and tint.
+ * and the tertiary colour, with a light touch of the secondary) that glass panes blur and tint. [blur] false makes
+ * the panes a plain tint over the same fields (no live blur), the cheaper Glass.
  */
 @Composable
-fun SmBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     val t = LocalSmTokens.current
     val haze = remember { HazeState() }
     Box(modifier) {
         val back = Modifier.matchParentSize().background(t.bg)
         if (t.glass) {
-            Box(back.hazeSource(haze).drawBehind {
-                fun field(colour: Color, cx: Float, cy: Float, rx: Float, ry: Float) = scale(1f, ry / rx, pivot = Offset(cx, cy)) {
-                    drawCircle(Brush.radialGradient(0f to colour, 0.62f to Color.Transparent, center = Offset(cx, cy), radius = rx), rx, Offset(cx, cy))
-                }
+            Box((if (blur) back.hazeSource(haze) else back).drawWithCache {
+                // the three coloured fields as brushes made once per size, not per frame
+                class Field(val brush: Brush, val centre: Offset, val rx: Float, val ratio: Float)
+                fun field(colour: Color, cx: Float, cy: Float, rx: Float, ry: Float) =
+                    Field(Brush.radialGradient(0f to colour, 0.62f to Color.Transparent, center = Offset(cx, cy), radius = rx), Offset(cx, cy), rx, ry / rx)
                 val d = density
-                field(t.washA, size.width * 0.12f, size.height * 0.08f, 900 * d, 620 * d)
-                field(t.washB, size.width * 0.92f, size.height * 0.92f, 900 * d, 700 * d)
-                field(t.washC, size.width * 0.60f, size.height * 0.40f, 700 * d, 500 * d)
+                val fields = listOf(
+                    field(t.washA, size.width * 0.12f, size.height * 0.08f, 900 * d, 620 * d),
+                    field(t.washB, size.width * 0.92f, size.height * 0.92f, 900 * d, 700 * d),
+                    field(t.washC, size.width * 0.60f, size.height * 0.40f, 700 * d, 500 * d),
+                )
+                onDrawBehind { for (f in fields) scale(1f, f.ratio, pivot = f.centre) { drawCircle(f.brush, f.rx, f.centre) } }
             })
         } else Box(back)
-        CompositionLocalProvider(LocalSmHaze provides (if (t.glass) haze else null)) { content() }
+        CompositionLocalProvider(LocalSmHaze provides (if (t.glass && blur) haze else null)) { content() }
     }
 }
 

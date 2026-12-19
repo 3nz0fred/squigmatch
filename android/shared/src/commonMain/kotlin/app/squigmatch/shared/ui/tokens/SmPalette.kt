@@ -24,14 +24,34 @@ data class SmPalette(
     val acs: String, val onAcs: String, val acsHover: String, val acsPressed: String,
     /** The signal as text, curves and the focus ring (darker than [ac] in light mode). */
     val acText: String,
+    /** What outlines a fill that carries on/value state (a switch track, a slider fill): the fill itself where it reaches 3:1 on the panel, else the darker signal text tone. */
+    val acOutline: String,
     val ok: String, val okGlow: SmAlpha, val warn: String, val bad: String,
     val shadow: SmAlpha, val acGlow: SmAlpha,
     val washA: SmAlpha, val washB: SmAlpha, val washC: SmAlpha,
     val glassFill: SmAlpha, val glassLine: SmAlpha,
     val errorCurve: String, val sourceCurve: String,
 ) {
+    /** The panel colours glass can show: the glass fill over the plain window, each wash at its peak, and the washes stacked. */
+    fun glassPanels(): List<String> = glassBackdrops(bg, washes()).map { Tonal.mix(it, s1, glassFill.alpha) }
+
+    private fun washes() = listOf(washA, washB, washC)
+
     companion object {
         private fun mix(a: String, b: String, t: Double) = Tonal.mix(a, b, t)
+
+        /** The window colour, then each wash at its peak over it, then all of them stacked: the worst backdrops a glass pane can sit on. */
+        fun glassBackdrops(bg: String, washes: List<SmAlpha>): List<String> {
+            fun over(under: String, w: SmAlpha) = Tonal.mix(under, w.hex, w.alpha)
+            return listOf(bg) + washes.map { over(bg, it) } + washes.fold(bg) { acc, w -> over(acc, w) }
+        }
+
+        private fun glassLegible(bg: String, s1: String, alpha: Double, washes: List<SmAlpha>, tx: String, tx2: String, sig: String): Boolean =
+            glassBackdrops(bg, washes).all { back ->
+                val panel = Tonal.mix(back, s1, alpha)
+                ThemeRules.contrast(tx, panel) >= ThemeRules.MIN_TEXT_CONTRAST && ThemeRules.contrast(tx2, panel) >= ThemeRules.MIN_TEXT_CONTRAST &&
+                    ThemeRules.contrast(sig, panel) >= ThemeRules.MIN_SIGNAL_CONTRAST
+            }
 
         fun build(spec: ThemeSpec, mode: SmMode, material: SmMaterial = SmMaterial.Flat): SmPalette {
             val r = ThemeRules.roles(spec, mode)
@@ -70,13 +90,20 @@ data class SmPalette(
             val onAcs = ThemeRules.legible(onAcsBase, listOf(acs), ThemeRules.MIN_TEXT_CONTRAST, if (ThemeRules.onColour(acs) == "#FFFFFF") "#FFFFFF" else "#000000")
             // hover and pressed move the selected fill towards its text; less far where that would cost legibility
             val acsHover = state(acs, onAcs, 0.10, onAcs)
-            // pressed moves away from the text colour, which only adds contrast
-            val acsPressed = state(acs, if (ThemeRules.onColour(onAcs) == "#FFFFFF") "#FFFFFF" else "#000000", 0.14, onAcs)
+            // pressed is always darker than resting (limited only where the text on it would lose legibility)
+            val acsPressed = state(acs, "#000000", if (light) 0.16 else 0.14, onAcs)
 
             val ok = if (light) "#2E7D32" else "#7DDB7F"
             val warn = if (light) "#9A6700" else "#F2C14E"
             val bad = ThemeRules.legible(role("error"), panels, ThemeRules.MIN_SIGNAL_CONTRAST, ink)
             val data = ThemeRules.dataColours(spec, mode, r, acText)
+
+            // glass panes are translucent: raise the fill until text stays legible over the strongest wash behind it
+            val washes = listOf(
+                SmAlpha(ac, if (light) 0.40 else 0.42), SmAlpha(role("tertiary"), if (light) 0.34 else 0.38), SmAlpha(role("secondary"), if (light) 0.18 else 0.16),
+            )
+            var glassAlpha = if (light) 0.62 else 0.58
+            while (glassAlpha < 1.0 && !glassLegible(bg, s1, glassAlpha, washes, tx, tx2, acText)) glassAlpha = Math.round((glassAlpha + 0.02) * 100) / 100.0
 
             return SmPalette(
                 mode = mode, material = material,
@@ -89,7 +116,7 @@ data class SmPalette(
                 thumb = if (light) "#FFFFFF" else mix(s2, role("onSurface"), 0.12),
                 ac = ac, onAc = onAc, acHover = acHover, acPressed = acPressed,
                 acs = acs, onAcs = onAcs, acsHover = acsHover, acsPressed = acsPressed,
-                acText = acText,
+                acText = acText, acOutline = if (ThemeRules.contrast(ac, s1) >= ThemeRules.MIN_SIGNAL_CONTRAST) ac else acText,
                 ok = ok, okGlow = if (light) SmAlpha("#2E7D32", 0.18) else SmAlpha("#7DDB7F", 0.20), warn = warn, bad = bad,
                 shadow = SmAlpha("#000000", if (light) 0.12 else 0.45),
                 acGlow = SmAlpha(ac, if (light) 0.25 else 0.35),
@@ -97,7 +124,7 @@ data class SmPalette(
                 washA = SmAlpha(ac, if (light) 0.40 else 0.42),
                 washB = SmAlpha(role("tertiary"), if (light) 0.34 else 0.38),
                 washC = SmAlpha(role("secondary"), if (light) 0.18 else 0.16),
-                glassFill = SmAlpha(s1, if (light) 0.62 else 0.58),
+                glassFill = SmAlpha(s1, glassAlpha),
                 glassLine = SmAlpha(if (light) "#FFFFFF" else role("onSurface"), if (light) 0.70 else 0.10),
                 errorCurve = data.error, sourceCurve = data.source,
             )

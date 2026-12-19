@@ -67,8 +67,10 @@ object GalleryWindowMain {
     @JvmStatic fun main(args: Array<String>) = application {
         Window(onCloseRequest = ::exitApplication, title = "SquigMatch design gallery", state = rememberWindowState(size = DpSize(1500.dp, 1000.dp))) {
             var mode by remember { mutableStateOf(0) }
-            var material by remember { mutableStateOf(0) }
+            var material by remember { mutableStateOf(1) }
             var theme by remember { mutableStateOf(0) }
+            val blur = System.getProperty("squigmatch.blur") != "false"
+            if (System.getProperty("squigmatch.autoplay") == "true") androidx.compose.runtime.LaunchedEffect(Unit) { autoplay(blur, { mode = it }, { theme = it }); exitApplication() }
             val themes = remember { galleryThemes() }
             val spec = themes[theme]
             Column(Modifier.fillMaxSize()) {
@@ -79,8 +81,23 @@ object GalleryWindowMain {
                         SmSegmented(themes.map { it.name }, theme, { theme = it })
                     }
                 }
-                SmGallery(spec, SmMode.entries[mode], SmMaterial.entries[material], scroll = true)
+                SmGallery(spec, SmMode.entries[mode], SmMaterial.entries[material], scroll = true, blur = blur)
             }
         }
     }
+}
+
+/** Working-set size of this process in MB, from tasklist. */
+private fun rssMb(): Long = ProcessBuilder("tasklist", "/FI", "PID eq ${ProcessHandle.current().pid()}", "/FO", "CSV", "/NH").start()
+    .inputStream.bufferedReader().readText().split("\",\"").getOrNull(4)?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
+
+/** Memory check for glass: idle, then after cycling mode and theme for a while (what a user moving through the app does). Prints RSS. */
+private suspend fun autoplay(blur: Boolean, setMode: (Int) -> Unit, setTheme: (Int) -> Unit) {
+    kotlinx.coroutines.delay(8000)
+    val idle = rssMb()
+    val end = System.currentTimeMillis() + 15000
+    var i = 0
+    while (System.currentTimeMillis() < end) { setMode(i % 3); setTheme(i % 7); i++; kotlinx.coroutines.delay(150) }
+    kotlinx.coroutines.delay(1500)
+    println("RSS blur=$blur idle=${idle}MB after-interaction=${rssMb()}MB")
 }

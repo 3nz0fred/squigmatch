@@ -28,7 +28,11 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -55,10 +59,13 @@ fun SmKnob(
     size: Dp = LocalSmDensity.current.knob,
     colour: Color? = null,
     onValueChangeFinished: (() -> Unit)? = null,
+    /** The spoken name of the knob ("Gain"). */
+    contentDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
     val st = interactionSource.smInteraction(enabled)
+    val focus = remember { FocusRequester() }
     var dragging by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
@@ -73,26 +80,38 @@ fun SmKnob(
     Box(
         modifier.size(size).alpha(if (enabled) 1f else 0.45f)
             .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                if (!enabled) disabled()
                 progressBarRangeInfo = ProgressBarRangeInfo(current.coerceIn(range.start, range.endInclusive), range.start..range.endInclusive)
                 if (enabled) setProgress { v -> change(v.coerceIn(range.start, range.endInclusive)); true }
             }
             .hoverable(interactionSource, enabled)
+            .focusRequester(focus)
             .focusable(enabled, interactionSource)
             .onKeyEvent { e ->
                 if (!enabled || e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (e.key) {
                     Key.DirectionUp, Key.DirectionRight -> { move(0.02f); finished?.invoke(); true }
                     Key.DirectionDown, Key.DirectionLeft -> { move(-0.02f); finished?.invoke(); true }
+                    Key.MoveHome -> { change(range.start); finished?.invoke(); true }
+                    Key.MoveEnd -> { change(range.endInclusive); finished?.invoke(); true }
                     else -> false
                 }
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
+                // the value is accumulated here during a drag, not read back from the recomposed state
+                var acc = 0f
                 detectDragGestures(
-                    onDragStart = { dragging = true },
+                    onDragStart = { dragging = true; focus.requestFocus(); acc = current },
                     onDragEnd = { dragging = false; finished?.invoke() },
                     onDragCancel = { dragging = false; finished?.invoke() },
-                ) { c, drag -> c.consume(); move(-drag.y / (150.dp.toPx())) }
+                ) { c, drag ->
+                    c.consume()
+                    val span = range.endInclusive - range.start
+                    acc = (acc - drag.y / 150.dp.toPx() * span).coerceIn(range.start, range.endInclusive)
+                    change(acc)
+                }
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput

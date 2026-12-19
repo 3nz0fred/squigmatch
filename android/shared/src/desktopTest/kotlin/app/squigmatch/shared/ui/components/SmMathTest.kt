@@ -28,4 +28,11 @@ class SmMathTest {
         assertEquals("8000", formatNumber(8000.0, 0, signed = false))
         assertEquals("16000", formatNumber(15999.6, 0, signed = false))
     }
+
+    @Test fun aNumberShownRoundedIsNotCommittedWithoutAnEdit() {
+        assertEquals(NumberCommit.None, numberCommit("0.7", 0.707, 1, false), "0.707 shown as 0.7 must not be written back")
+        assertEquals(NumberCommit.Value(0.9), numberCommit("0.9", 0.707, 1, false))
+        assertEquals(NumberCommit.Revert, numberCommit("abc", 0.707, 1, false))
+        assertEquals(NumberCommit.Value(-2.5), numberCommit("\u22122.5", 1.0, 1, true))
+    }
 }

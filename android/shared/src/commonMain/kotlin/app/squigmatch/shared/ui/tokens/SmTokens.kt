@@ -54,6 +54,7 @@ class SmTokens(val palette: SmPalette) {
     val acsPressed = c(palette.acsPressed)
     /** The signal as text, curves and the keyboard focus ring. */
     val acText = c(palette.acText)
+    val acOutline = c(palette.acOutline)
     val acGlow = palette.acGlow.colour()
     val ok = c(palette.ok)
     val okGlow = palette.okGlow.colour()
@@ -136,12 +137,26 @@ fun SmTheme(
     spec: ThemeSpec,
     mode: SmMode = SmMode.Dark,
     material: SmMaterial = SmMaterial.Flat,
-    density: SmDensity = SmDensity.Desktop,
+    density: SmDensity? = null,
     fonts: SmFonts = SmFonts(),
+    /** The window width, when known: picks the sizing by window-size class (see [SmDensity.forWidth]) unless [density] is given. Desktop sizing when neither is known. */
+    windowWidth: Dp? = null,
     content: @Composable () -> Unit,
 ) {
     val tokens = remember(spec, mode, material) { SmTokens.of(spec, mode, material) }
-    SmTheme(tokens, density, fonts, content)
+    SmTheme(tokens, density ?: windowWidth?.let { SmDensity.forWidth(it) } ?: SmDensity.Desktop, fonts, content)
+}
+
+/** [SmTheme] that measures its own width: phone sizing under 600 dp, desktop sizing above. */
+@Composable
+fun SmAdaptiveTheme(
+    spec: ThemeSpec,
+    mode: SmMode = SmMode.Dark,
+    material: SmMaterial = SmMaterial.Flat,
+    fonts: SmFonts = SmFonts(),
+    content: @Composable () -> Unit,
+) = androidx.compose.foundation.layout.BoxWithConstraints {
+    SmTheme(spec, mode, material, windowWidth = maxWidth, fonts = fonts, content = content)
 }
 
 @Composable

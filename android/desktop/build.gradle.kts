@@ -48,7 +48,7 @@ fun javaExecOn(name: String, main: String, argsList: () -> List<String>) = tasks
     classpath = files(comp.output.allOutputs, comp.runtimeDependencyFiles)
     mainClass.set(main)
     workingDir = repoRoot
-    doFirst { args(argsList()) }
+    doFirst { args(argsList()); listOf("squigmatch.blur", "squigmatch.autoplay").forEach { k -> findProperty(k)?.let { jvmArgs("-D$k=$it") } } }
 }
 javaExecOn("renderScreenshot", "app.squigmatch.desktop.ScreenshotMain") { listOfNotNull(property("inState").toString(), property("outPng").toString(), findProperty("heightPx")?.toString()) }
 javaExecOn("renderGallery", "app.squigmatch.desktop.GalleryMain") { listOfNotNull(findProperty("outDir")?.toString() ?: ".design/overhaul/phase2") }

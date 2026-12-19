@@ -153,7 +153,10 @@ fun SmGalleryBody() {
             }
             SmPane(Modifier.weight(1f), spacing = 8.dp) {
                 SmStepHeader("Result")
-                SmText("0.21 dB", color = t.acText, size = 30.sp, mono = true, weight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmText("0.21", color = t.acText, size = 30.sp, mono = true, weight = FontWeight.Medium)
+                    SmText("dB", color = t.tx2, size = 13.sp, modifier = Modifier.padding(bottom = 5.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.width(26.dp).height(4.dp).background(t.errorCurve))
                     SmText("Error", color = t.tx2, size = 12.sp)
@@ -167,9 +170,9 @@ fun SmGalleryBody() {
 
 /** The gallery as a window-sized screen: the backdrop with the body on it. */
 @Composable
-fun SmGallery(spec: ThemeSpec, mode: SmMode, material: SmMaterial, scroll: Boolean = false) {
+fun SmGallery(spec: ThemeSpec, mode: SmMode, material: SmMaterial, scroll: Boolean = false, blur: Boolean = true) {
     SmTheme(spec, mode, material, SmDensity.Desktop, DesktopFonts) {
-        SmBackdrop(Modifier.fillMaxSize()) {
+        SmBackdrop(Modifier.fillMaxSize(), blur) {
             Box(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier) { SmGalleryBody() }
         }
     }

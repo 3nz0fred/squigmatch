@@ -58,4 +58,17 @@ class GalleryRenderTest {
             assertNotEquals(base, fill(kind, null, false), "$kind disabled")
         }
     }
+
+    @Test fun aNumberFieldDoesNotCallBackWithoutUserInput() {
+        var calls = 0
+        renderPng(300, 100) {
+            SmTheme(ocean, SmMode.Dark, SmMaterial.Flat, fonts = DesktopFonts) {
+                androidx.compose.foundation.layout.Column {
+                    app.squigmatch.shared.ui.components.SmNumberField(0.707, { calls++ }, Modifier.size(120.dp, 32.dp), decimals = 1)
+                    app.squigmatch.shared.ui.components.SmNumberField(0.707, { calls++ }, Modifier.size(120.dp, 32.dp), decimals = 1, locked = true, lockedBy = "KA15")
+                }
+            }
+        }
+        assertEquals(0, calls)
+    }
 }

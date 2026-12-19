@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
@@ -52,6 +55,8 @@ fun SmButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     tooltip: String? = null,
+    /** The spoken name of an icon-only button (defaults to the tooltip). */
+    contentDescription: String? = text ?: tooltip,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
@@ -86,7 +91,8 @@ fun SmButton(
             .background(animated, shape)
             .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
             .hoverable(interactionSource, enabled)
-            .clickable(interactionSource, null, enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource, null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (text == null && contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         contentAlignment = Alignment.Center,
         propagateMinConstraints = false,
     ) {
@@ -94,7 +100,7 @@ fun SmButton(
             Modifier.padding(horizontal = if (text == null) 0.dp else if (d.target > 40.dp) 18.dp else 12.dp),
             Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
-            if (icon != null) Icon(icon, contentDescription = text, modifier = Modifier.size(d.icon), tint = fg)
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(d.icon), tint = fg)
             if (text != null) SmText(text, color = fg, weight = FontWeight.Medium)
         }
         SmTooltipLayer(tooltip)
@@ -143,7 +149,7 @@ fun SmChip(
     if (onClick == null) Box(modifier, contentAlignment = Alignment.Center) { content() }
     else Box(
         modifier.defaultMinSize(minHeight = d.target).hoverable(interactionSource, enabled)
-            .clickable(interactionSource, null, enabled = enabled, role = Role.Button, onClick = onClick),
+            .toggleable(selected, interactionSource, null, enabled, Role.Checkbox) { onClick() },
         contentAlignment = Alignment.Center,
     ) { content() }
 }

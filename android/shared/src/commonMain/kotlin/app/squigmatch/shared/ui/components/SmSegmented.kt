@@ -4,7 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +27,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
@@ -50,7 +50,7 @@ fun SmSegmented(
     val outer = RoundedCornerShape(d.radius + 2.dp)
     Row(
         modifier.height(d.control).alpha(if (enabled) 1f else 0.45f)
-            .background(t.s2, outer).border(1.dp, t.line2, outer).padding(horizontal = 3.dp),
+            .background(t.s2, outer).border(1.dp, t.line2, outer).padding(horizontal = 3.dp).selectableGroup(),
         Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
     ) {
         options.forEachIndexed { i, label -> Segment(i, label, i == selected, enabled) { onSelect(i) } }
@@ -80,9 +80,8 @@ private fun SegmentBody(label: String, on: Boolean, enabled: Boolean, onClick: (
     val fg = if (on) t.onAcs else if (st.hovered) t.tx else t.tx2
     // the hit area is the whole height of the control; the pill is inset 3 dp inside it
     Box(
-        Modifier.fillMaxHeight().hoverable(src, enabled)
-            .clickable(src, null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .semantics { this.selected = on }
+        Modifier.fillMaxHeight().defaultMinSize(minWidth = d.target).hoverable(src, enabled)
+            .selectable(on, src, null, enabled, Role.RadioButton, onClick)
             .padding(vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {

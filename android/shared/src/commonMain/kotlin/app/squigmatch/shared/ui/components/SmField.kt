@@ -30,6 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +73,7 @@ fun SmField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onFocusLost: (() -> Unit)? = null,
     onEnter: (() -> Unit)? = null,
+    keyboardActions: KeyboardActions = KeyboardActions(onDone = { onEnter?.invoke() }),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
@@ -83,12 +88,12 @@ fun SmField(
         .alpha(if (enabled) 1f else 0.45f)
         .clip(shape)
         .then(
-            if (locked) Modifier.drawBehind {
+            if (locked) Modifier.drawWithCache {
                 val w = 1.dp.toPx()
-                drawRoundRect(
-                    t.line3, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(d.radius.toPx()),
-                    style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-                )
+                val dash = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+                onDrawBehind {
+                    drawRoundRect(t.line3, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(d.radius.toPx()), style = dash)
+                }
             } else Modifier.background(fill, shape)
                 .drawBehind { drawRect(under, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
                 .border(if (st.focused) 2.dp else 1.dp, edge, shape),
@@ -98,6 +103,8 @@ fun SmField(
         color = if (locked) t.tx2 else t.tx, fontSize = d.body, fontFamily = LocalSmFonts.current.pick(mono, FontWeight.Normal),
         textAlign = align,
     )
+    var hadFocus by remember { mutableStateOf(false) }
+    val lockNote = if (locked && lockedBy != null) "Set by $lockedBy" else if (locked) "Set by the device" else null
     Box(body, propagateMinConstraints = true) {
         Row(Modifier.padding(horizontal = 10.dp), Arrangement.End, Alignment.CenterVertically) {
             if (locked) {
@@ -106,17 +113,19 @@ fun SmField(
             }
             BasicTextField(
                 value, onValueChange, Modifier.weight(1f)
-                    .onFocusChanged { if (!it.isFocused) onFocusLost?.invoke() }
+                    .then(if (lockNote != null) Modifier.semantics { stateDescription = lockNote } else Modifier)
+                    // a commit needs a real focused -> unfocused change, never the first composition
+                    .onFocusChanged { if (hadFocus && !it.isFocused && enabled && !locked) onFocusLost?.invoke(); hadFocus = it.isFocused }
                     .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && onEnter != null) { onEnter(); true } else false },
-                enabled = enabled && !locked, readOnly = locked, singleLine = true, textStyle = textStyle,
-                cursorBrush = SolidColor(t.acText), keyboardOptions = keyboardOptions, interactionSource = interactionSource,
+                enabled = enabled, readOnly = locked, singleLine = true, textStyle = textStyle,
+                cursorBrush = SolidColor(t.acText), keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, interactionSource = interactionSource,
             )
             if (unit.isNotEmpty()) {
                 Box(Modifier.width(6.dp))
                 SmText(unit, color = t.tx2, size = d.small)
             }
         }
-        SmTooltipLayer(if (locked && lockedBy != null) "Set by $lockedBy" else null)
+        SmTooltipLayer(lockNote)
     }
 }
 
@@ -138,12 +147,16 @@ fun SmNumberField(
 ) {
     var text by remember(value, decimals, signed) { mutableStateOf(formatNumber(value, decimals, signed)) }
     fun commit() {
-        val n = text.trim().replace(',', '.').replace('\u2212', '-').toDoubleOrNull()
-        if (n == null) text = formatNumber(value, decimals, signed) else if (n != value) onCommit(n)
+        if (locked || !enabled) return
+        when (val r = numberCommit(text, value, decimals, signed)) {
+            is NumberCommit.Value -> onCommit(r.value)
+            NumberCommit.Revert -> text = formatNumber(value, decimals, signed)
+            NumberCommit.None -> {}
+        }
     }
     SmField(
         text, { text = it }, modifier, unit, enabled, locked, lockedBy, onFocusLost = ::commit, onEnter = ::commit,
-        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
     )
 }
 
@@ -157,4 +170,18 @@ fun formatNumber(value: Double, decimals: Int, signed: Boolean): String {
         signed && r != 0.0 -> "+$digits"
         else -> digits
     }
+}
+
+/** What leaving a number field means: nothing (the text is as shown), a new value, or put the shown value back (the text is not a number). */
+sealed interface NumberCommit {
+    data object None : NumberCommit
+    data object Revert : NumberCommit
+    data class Value(val value: Double) : NumberCommit
+}
+
+/** The commit for [text] in a field showing [value]: only text the user changed commits, so a value that was merely rounded for display is never written back. */
+fun numberCommit(text: String, value: Double, decimals: Int, signed: Boolean): NumberCommit {
+    if (text == formatNumber(value, decimals, signed)) return NumberCommit.None
+    val n = text.trim().replace(',', '.').replace('\u2212', '-').toDoubleOrNull() ?: return NumberCommit.Revert
+    return if (n == value) NumberCommit.None else NumberCommit.Value(n)
 }

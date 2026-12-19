@@ -41,7 +41,9 @@ class ThemeRulesTest {
     @Test fun signalAsTextReachesThreeOnThePanels() = every { s, m, p ->
         assertTrue(c(p.acText, p.s1) >= 3.0, "${s.id} $m signal on panel ${c(p.acText, p.s1)}")
         assertTrue(c(p.acText, p.bg) >= 3.0, "${s.id} $m signal on window ${c(p.acText, p.bg)}")
-        if (m != SmMode.Light) assertTrue(c(p.ac, p.s1) >= 3.0, "${s.id} $m signal fill on panel ${c(p.ac, p.s1)}")
+        // whatever carries on/value state (switch track, slider fill) is outlined in a tone that reaches 3:1 on the panel, in every mode
+        assertTrue(c(p.acOutline, p.s1) >= 3.0, "${s.id} $m fill outline on panel ${c(p.acOutline, p.s1)}")
+        if (m != SmMode.Light) assertEquals(p.ac, p.acOutline, "${s.id} $m dark fills carry themselves")
     }
 
     @Test fun textOnTheSignalAndOnTheSelectedFillIsLegibleInEveryState() = every { s, m, p ->
@@ -63,6 +65,21 @@ class ThemeRulesTest {
         assertNotEquals(p.s2, p.s3, "${s.id} $m hover must differ from the control")
         assertNotEquals(p.s3, p.pressed, "${s.id} $m pressed must differ from hover")
         assertTrue(c(p.line3, p.s1) >= 1.3, "${s.id} $m strong line ${c(p.line3, p.s1)}")
+    }
+
+    @Test fun glassKeepsTextLegibleOverTheStrongestWash() = every { s, m, _ ->
+        val p = SmPalette.build(s, m, SmMaterial.Glass)
+        for (panel in p.glassPanels()) {
+            assertTrue(c(p.tx, panel) >= 4.5, "${s.id} $m glass body ${c(p.tx, panel)} on $panel")
+            assertTrue(c(p.tx2, panel) >= 4.5, "${s.id} $m glass muted ${c(p.tx2, panel)} on $panel")
+            assertTrue(c(p.acText, panel) >= 3.0, "${s.id} $m glass signal ${c(p.acText, panel)} on $panel")
+        }
+        assertTrue(p.glassFill.alpha >= (if (m == SmMode.Light) 0.62 else 0.58) && p.glassFill.alpha <= 1.0, "${s.id} $m alpha ${p.glassFill.alpha}")
+    }
+
+    @Test fun theTonalFillIsDarkerWhenPressed() = every { s, m, p ->
+        val lum = app.squigmatch.shared.ui.theme.Tonal::luminance
+        assertTrue(lum(p.acsPressed) < lum(p.acs), "${s.id} $m tonal pressed ${p.acsPressed} vs ${p.acs}")
     }
 
     @Test fun legibleMovesAWeakColourUntilItPasses() {

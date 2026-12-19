@@ -28,7 +28,11 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -56,18 +60,21 @@ fun sliderValue(fraction: Float, range: ClosedFloatingPointRange<Float>, steps: 
 fun SmSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.fillMaxWidth(),
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     enabled: Boolean = true,
     origin: Float = valueRange.start,
     ticks: List<Float> = emptyList(),
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
+    /** The spoken name of the slider ("Bass"). */
+    contentDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val st = interactionSource.smInteraction(enabled)
+    val focus = remember { FocusRequester() }
     var dragging by remember { mutableStateOf(false) }
     var width by remember { mutableStateOf(1) }
     val current by rememberUpdatedState(value)
@@ -83,13 +90,16 @@ fun SmSlider(
     }
 
     androidx.compose.foundation.layout.Box(
-        modifier.fillMaxWidth().height(d.target).alpha(if (enabled) 1f else 0.45f)
+        modifier.height(d.target).alpha(if (enabled) 1f else 0.45f)
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
             .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                if (!enabled) disabled()
                 progressBarRangeInfo = ProgressBarRangeInfo(current.coerceIn(range.start, range.endInclusive), range.start..range.endInclusive)
                 if (enabled) setProgress { v -> change(v.coerceIn(range.start, range.endInclusive)); true }
             }
             .hoverable(interactionSource, enabled)
+            .focusRequester(focus)
             .focusable(enabled, interactionSource)
             .onKeyEvent { e ->
                 if (!enabled || e.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -107,6 +117,7 @@ fun SmSlider(
                 if (!enabled) return@pointerInput
                 detectTapGestures(onPress = { p ->
                     dragging = true
+                    focus.requestFocus()
                     change(sliderValue(fractionAt(p.x, density), range, stepCount))
                     tryAwaitRelease()
                     dragging = false
@@ -136,6 +147,8 @@ fun SmSlider(
                 val b = xOf(maxOf(at0, frac))
                 val fillColour = if (enabled) t.ac else t.line3
                 drawRoundRect(fillColour, Offset(a, cy - track / 2), Size(b - a, track), CornerRadius(track / 2))
+                // light themes: the bright fill is under 3:1 on the panel, so the filled part gets a fine edge in the darker signal tone
+                if (enabled && !t.dark && b - a > 0f) drawRoundRect(t.acOutline, Offset(a, cy - track / 2), Size(b - a, track), CornerRadius(track / 2), style = Stroke(1.dp.toPx()))
                 for (tick in ticks) drawRoundRect(t.line3, Offset(xOf(sliderFraction(tick, range)) - dn, cy - 5.dp.toPx()), Size(2 * dn, 10.dp.toPx()), CornerRadius(dn))
                 val cx = xOf(frac)
                 if (st.focused) drawCircle(t.acText, r + 4.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))

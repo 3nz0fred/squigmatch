@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
@@ -42,6 +44,8 @@ fun SmSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** The spoken name of a switch that stands alone (a [SmSwitchRow] names itself). */
+    contentDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
@@ -54,13 +58,14 @@ fun SmSwitch(
     val thumbSize by animateDpAsState((if (checked) on else off) + (if (st.pressed) 2.dp else 0.dp), tween(120))
     val centre by animateDpAsState(if (checked) w - h / 2 else h / 2, tween(150))
     val track by animateColorAsState(if (checked) t.ac else t.ac.copy(alpha = 0f), tween(150))
-    val edge by animateColorAsState(if (checked) t.ac else if (st.hovered) t.tx else t.tx2, tween(120))
+    val edge by animateColorAsState(if (checked) t.acOutline else if (st.hovered) t.tx else t.tx2, tween(120))
     val thumb by animateColorAsState(if (checked) t.onAc else if (st.hovered) t.tx else t.tx2, tween(150))
     val control = if (onCheckedChange != null)
         Modifier.hoverable(interactionSource, enabled).toggleable(checked, interactionSource, null, enabled, Role.Switch, onCheckedChange)
     else Modifier
     Box(
-        modifier.width(w).height(maxOf(d.target, h)).alpha(if (enabled) 1f else 0.4f).then(control),
+        modifier.width(w).height(maxOf(d.target, h)).alpha(if (enabled) 1f else 0.4f).then(control)
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Box(
