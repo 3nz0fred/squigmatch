@@ -183,7 +183,10 @@ class MatchViewModel(
     @Volatile private var lastSettings: JsonObject? = null
     @Volatile private var lastConnected: String? = null
     private val searchJobs = HashMap<Side, Job>()
+    /** The polling of the fit now running (cancelled by a restart); each fit also keeps its own handle. */
     private var pollJob: Job? = null
+    /** Counts the fits started: a fit that was overtaken (a restart, then a new fit) must not touch the newer one's state. */
+    private var fitToken = 0
 
     // ---- what the page needs to know, derived from the engine's state
 
@@ -845,7 +848,8 @@ class MatchViewModel(
         fitting = true; fit = FitProgress(running = true, total = state?.settings?.nBands ?: 0); error = null
         refreshChart()
         val t0 = System.nanoTime()
-        pollJob = uiScope.launch {
+        val myFit = ++fitToken
+        val myPoll = uiScope.launch {
             while (isActive) {
                 try {
                     val p = withContext(io) { engine.fitProgress(kind) }
@@ -856,6 +860,7 @@ class MatchViewModel(
                 delay(200)
             }
         }
+        pollJob = myPoll
         uiScope.launch {
             var superseded = false
             try {
@@ -863,6 +868,7 @@ class MatchViewModel(
                 val startGeneration = serial { stateGeneration }
                 val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
                 serial {
+                    if (myFit != fitToken) return@serial       // overtaken by a restart and a newer fit: this result is not for the screen
                     if (stateGeneration == startGeneration) outcome.state?.let { applyState(it, chart) }
                     else superseded = true          // another call changed the state meanwhile: re-read the true combined state below
                     if (outcome.ok) {
@@ -873,9 +879,9 @@ class MatchViewModel(
                         status = error.orEmpty()
                     }
                 }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "The fit failed." }
-            finally { pollJob?.cancel(); fitting = false; refreshChart() }
-            if (superseded) try { serial { fetchState() } } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the next call shows the problem */ }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (myFit == fitToken) error = e.message ?: "The fit failed." }
+            finally { myPoll.cancel(); if (myFit == fitToken) { fitting = false; refreshChart() } }
+            if (superseded && myFit == fitToken) try { serial { fetchState() } } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the next call shows the problem */ }
         }
     }
 
