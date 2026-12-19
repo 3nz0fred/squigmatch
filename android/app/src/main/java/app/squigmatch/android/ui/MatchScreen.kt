@@ -1,101 +1,88 @@
 package app.squigmatch.android.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.RectangleShape
-import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.BarEdge
-import app.squigmatch.android.ui.theme.glassSafeTextColor
-import app.squigmatch.android.ui.theme.isGlass
-import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.DepthDefaults
-import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.SheenButton
-import app.squigmatch.android.ui.theme.glassBarColors
-import app.squigmatch.android.ui.theme.glassContainer
-import app.squigmatch.android.ui.theme.glassTint
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.squigmatch.android.KINDS
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.SOURCE
 import app.squigmatch.android.TARGET
 import app.squigmatch.android.UiState
-import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.presets.SavePresetDialog
+import app.squigmatch.shared.chart.ChartColors
+import app.squigmatch.shared.ui.components.SmBackdrop
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmDeviceChip
+import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmPhoneBar
+import app.squigmatch.shared.ui.components.SmResultFigure
+import app.squigmatch.shared.ui.components.SmSegmented
+import app.squigmatch.shared.ui.components.SmStepHeader
+import app.squigmatch.shared.ui.components.SmSwapRow
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
+import kotlinx.coroutines.launch
 
 /**
- * The Match tab: the three steps on one page. 1 Pick what you have and what you want, 2 Fit, 3 Result and what to do
- * with it. Fit sits in a bar above the tab bar, and a finished fit scrolls the page to step 3.
+ * The Match tab on the shared design system (Reference design 2, phone layout): the kind and index status, one card with
+ * 1 Source and 2 Target and the swap between them, the result and its big Fit EQ button, the chart, then 3 Fit settings
+ * and 4 Shape the target, with Next steps and Export once there is a fit. Fit also floats above the tab bar. A finished fit
+ * scrolls the page to the result.
  *
+ * The colours, the sizes and Flat or Glass come from the app's theme setting ([SmAppTheme]).
  * [onLoadFit], [onSendToDevice] and [onSavePreset] are the hand-offs to the other tabs (the app does them).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MatchScreen(
     state: UiState,
@@ -107,241 +94,171 @@ fun MatchScreen(
     onSendToDevice: () -> Unit,
     onCompare: (String) -> Unit = {},
     say: (String) -> Unit,
-) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val colors = ChartColors.fromScheme()
+) = SmAppTheme {
+    val t = LocalSmTokens.current
+    val colors = matchChartColors()
     val engine = state.engine
     val listState = rememberLazyListState()
-    var menu by remember { mutableStateOf(false) }
-    val baseline = remember(defaults) { baselineSettings(defaults) }
 
     val set = engine?.settings
     val sourceLoaded = engine?.side(SOURCE)?.loaded == true
     val targetLoaded = engine?.side(TARGET)?.loaded == true || set?.targetCurve != null
     val hasResult = state.chart != null && engine != null
     val firstRun = engine != null && !sourceLoaded && !targetLoaded && state.loading.isEmpty() && !hasResult
-    val summary = if (engine == null || set == null) null else pickSummary(
-        engine.side(SOURCE).short.takeIf { sourceLoaded }.orEmpty(),
-        (set.targetCurve?.name ?: engine.side(TARGET).short).takeIf { targetLoaded }.orEmpty(),
-    )
 
-    // The page, top to bottom: the key of each item (also tells where step 3 starts for the scroll after a fit).
+    // The page, top to bottom (the keys tell where the result starts, for the scroll after a fit).
     val keys = buildList {
         add("kind"); add("status")
         if (engine != null) {
             if (firstRun) add("guide")
-            add("step1"); add("source"); add("swap"); add("target")
-            add("step2"); add("fit")
-            if (hasResult) { add("step3"); add("result"); add("next"); add("export") }
+            add("pick"); add("summary")
+            if (hasResult) add("chart")
+            add("fit"); add("shape")
+            if (hasResult) { add("next"); add("export") }
         }
     }
     val scope = rememberCoroutineScope()
-    val stepTitles = mapOf(1 to "Pick", 2 to "Fit", 3 to "Result")
-    // The step and subsection on screen, for the pinned header (the first visible item decides).
-    val sticky by remember(keys) {
-        derivedStateOf { stickyLabel(keys, listState.firstVisibleItemIndex, stepTitles) }
-    }
     val scrollToResult: () -> Unit = {
-        val at = keys.indexOf("step3")
+        val at = keys.indexOf("summary")
         if (at >= 0) scope.launch { listState.animateScrollToItem(at) }
     }
 
     // A fit that has just finished: show its result.
     var wasFitting by remember { mutableStateOf(false) }
     LaunchedEffect(state.fitting) {
-        val resultAt = keys.indexOf("step3")
+        val resultAt = keys.indexOf("summary")
         if (wasFitting && !state.fitting && resultAt >= 0 && engine?.curves?.filters?.isNotEmpty() == true) {
             listState.animateScrollToItem(resultAt)
         }
         wasFitting = state.fitting
     }
 
-    Scaffold(
-        containerColor = glassContainer(MaterialTheme.colorScheme.background),
-        contentColor = contentColorFor(MaterialTheme.colorScheme.background),
-        modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            GlassBar {
-                LargeFlexibleTopAppBar(
-                    colors = glassBarColors(),
-                    title = { Text("Match") },
-                    subtitle = { Text("Make one sound like another") },
-                    actions = {
-                        if (thumbnailVisible(state.chart)) {
-                            GraphThumbnail(state.chart, colors, onClick = scrollToResult)
-                        }
-                        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More") }
-                            DropdownMenu(
-                                containerColor = glassTint(MenuDefaults.containerColor),
-                                expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Re-index the database") },
-                                    enabled = state.indexReady,
-                                    onClick = { menu = false; vm.reindex() },
-                                )
-                            }
-                        }
-                    },
-                    scrollBehavior = scroll,
-                )
-            }
-        },
-        bottomBar = { if (engine != null) FitBar(state, engine, vm) },
-    ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().imePadding(),  // the page ends above the keyboard
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item(key = "kind") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    KINDS.forEachIndexed { i, (key, label) ->
-                        SegmentedButton(
-                            selected = state.kind == key,
-                            onClick = { vm.setKind(key) },
-                            enabled = state.engine != null,  // not before the engine has started
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = KINDS.size),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text(label) }
-                    }
-                }
-            }
-            item(key = "status") {
-                Surface(
-                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().animateItem(),
-                ) {
-                    Row(
-                        Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AnimatedVisibility(visible = !state.indexReady) { LoadingIndicator(Modifier.size(40.dp)) }
-                        Text(state.status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-            if (engine != null) {
-                if (firstRun) item(key = "guide") { GuideCard(Modifier.animateItem()) }
-
-                stickyHeader(key = "step1") { StepHeader(1, stepTitles.getValue(1), summary, done = summary != null, sticky.subOf(1)) }
-                item(key = "source") { SideCard(SOURCE, state, engine, vm, colors.source, Modifier.animateItem(), onCompare = onCompare) }
-                item(key = "swap") { SwapButton(vm::swap, Modifier.animateItem()) }
-                item(key = "target") { SideCard(TARGET, state, engine, vm, colors.target, Modifier.animateItem(), onCompare = onCompare) }
-                // Slot for the local measurement import / stacking (step 1 extras) goes here.
-
-                stickyHeader(key = "step2") { StepHeader(2, stepTitles.getValue(2), if (summary != null) "${engine.settings.nBands} bands" else null, done = hasResult, sticky.subOf(2)) }
-                item(key = "fit") { FitCard(state, engine, vm, baseline, Modifier.animateItem()) }
-
-                if (hasResult) {
-                    stickyHeader(key = "step3") { StepHeader(3, stepTitles.getValue(3), engine.curves.errorSummary(), done = engine.curves.filters.isNotEmpty(), sticky.subOf(3)) }
-                    item(key = "result") { ResultCard(state, engine, Modifier.animateItem(), onConverterChanged = vm::refreshState) }
-                    item(key = "next") {
-                        NextSteps(
-                            enabled = engine.curves.filters.isNotEmpty() && !state.fitting,
-                            engine = engine, vm = vm, say = say,
-                            onLoadFit = onLoadFit, onSavePreset = onSavePreset, onSendToDevice = onSendToDevice,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                    item(key = "export") { ExportPanel(engine, vm, say, enabled = engine.curves.filters.isNotEmpty() && !state.fitting, Modifier.animateItem()) }
-                }
-            }
-        }
-    }
-}
-
-/** "1.20 → 0.45 dB" for the step 3 header, or null before there is an EQ. */
-private fun app.squigmatch.shared.Curves.errorSummary(): String? {
-    val before = errorFullBefore ?: return null
-    val after = errorFullAfter ?: return null
-    return "%.2f → %.2f dB".format(before, after)
-}
-
-/** A numbered step's heading: the number, the title and a one-line summary once there is something to say. */
-@Composable
-private fun StepHeader(n: Int, title: String, summary: String?, done: Boolean, sub: String?, modifier: Modifier = Modifier) {
-    // Glass: the same row on a frosted bar (blurred, or solid without live blur), since cards scroll under this sticky header.
-    if (LocalStyle.current.isGlass) {
-        GlassSurface(modifier.fillMaxWidth(), shape = RectangleShape, barEdge = BarEdge.Bottom) {
-            StepHeaderRow(n, title, summary, done, sub, Modifier.fillMaxWidth().heightIn(min = 40.dp))
-        }
-    } else {
-        StepHeaderRow(n, title, summary, done, sub, modifier.fillMaxWidth().heightIn(min = 40.dp).background(MaterialTheme.colorScheme.surface))
-    }
-}
-
-@Composable
-private fun StepHeaderRow(n: Int, title: String, summary: String?, done: Boolean, sub: String?, rowModifier: Modifier) {
-    // One line, about 40dp, on the page's own colour so the content slides under it when it is pinned.
-    Row(
-        rowModifier,
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Surface(
-            shape = CircleShape, modifier = Modifier.size(28.dp),
-            color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    "$n", style = MaterialTheme.typography.titleSmall,
-                    color = if (done) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Text(
-            buildString {
-                append(title)
-                if (sub != null) append(" · ").append(sub)
-            },
-            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (summary != null) {
-            Text(
-                summary, style = MaterialTheme.typography.bodyMedium, color = glassSafeTextColor(MaterialTheme.colorScheme.primary),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+    val barVisible = engine != null && !WindowInsets.isImeVisible
+    SmBackdrop(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            SmPhoneBar(
+                "Match", Modifier.statusBarsPadding(),
+                chip = engine?.connected?.let { name -> { SmDeviceChip(name) } },
+                actions = {
+                    if (thumbnailVisible(state.chart)) GraphThumbnail(state.chart, colors, onClick = scrollToResult)
+                    SmButton(null, onSettings, icon = Icons.Rounded.Settings, contentDescription = "Settings")
+                },
             )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),  // the page ends above the keyboard
+                // room under the last card for the floating bar
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (engine != null) 112.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "kind") {
+                    SmSegmented(
+                        KINDS.map { it.second }, KINDS.indexOfFirst { it.first == state.kind }.coerceAtLeast(0),
+                        { vm.setKind(KINDS[it].first) }, Modifier.fillMaxWidth(),
+                        enabled = state.engine != null,  // not before the engine has started
+                    )
+                }
+                item(key = "status") {
+                    SmPane(Modifier.animateItem()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AnimatedVisibility(visible = !state.indexReady) { LoadingIndicator(Modifier.size(40.dp)) }
+                            SmText(state.status, Modifier.weight(1f), maxLines = 4)
+                            // The database re-index (it was in the overflow menu; it is a plain button now)
+                            SmButton("Re-index", vm::reindex, enabled = state.indexReady)
+                        }
+                    }
+                }
+                if (engine != null) {
+                    if (firstRun) item(key = "guide") { GuideCard(Modifier.animateItem()) }
+
+                    item(key = "pick") {
+                        SmPane(Modifier.animateItem(), spacing = 12.dp) {
+                            SideBlock(SOURCE, 1, state, engine, vm, colors.source, onCompare = onCompare)
+                            SmSwapRow(vm::swap)
+                            SideBlock(TARGET, 2, state, engine, vm, colors.target, onCompare = onCompare)
+                        }
+                    }
+                    item(key = "summary") { SummaryCard(state, engine, vm, Modifier.animateItem()) }
+                    if (hasResult) item(key = "chart") { ResultCard(state, engine, Modifier.animateItem(), onConverterChanged = vm::refreshState) }
+                    item(key = "fit") { FitCard(state, engine, vm, Modifier.animateItem()) }
+                    item(key = "shape") { ShapeCard(engine, vm, Modifier.animateItem()) }
+
+                    if (hasResult) {
+                        item(key = "next") {
+                            NextSteps(
+                                enabled = engine.curves.filters.isNotEmpty() && !state.fitting,
+                                engine = engine, say = say,
+                                onLoadFit = onLoadFit, onSavePreset = onSavePreset, onSendToDevice = onSendToDevice,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                        item(key = "export") { ExportPanel(engine, vm, say, enabled = engine.curves.filters.isNotEmpty() && !state.fitting, Modifier.animateItem()) }
+                    }
+                }
+            }
+        }
+        if (engine != null) {
+            // Flat: the page fades out under the bar, as in the reference; Glass shows the cards through the glass
+            if (barVisible && !t.glass) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Transparent, t.bg))))
+            }
+            if (barVisible) FitFloatingBar(state, engine, vm, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
         }
     }
 }
 
-/** The part after " · " in the pinned label when it is for step [n] ("3 Result · Next steps" gives "Next steps"). */
-private fun String?.subOf(n: Int): String? =
-    if (this != null && startsWith("$n ") && contains(" · ")) substringAfter(" · ") else null
+/** The result at a glance and the big Fit EQ button: the error before and after, how many filters, and the Fit action. */
+@Composable
+private fun SummaryCard(state: UiState, engine: app.squigmatch.shared.EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val set = engine.settings
+    val curves = engine.curves
+    val ready = canFit(engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting)
+    SmPane(modifier, spacing = 12.dp) {
+        val after = curves.errorAfter
+        if (after != null && curves.filters.isNotEmpty()) {
+            SmResultFigure(
+                "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
+                detail = "${curves.filters.size} filters · preamp %.1f dB".format(curves.preamp),
+            )
+        } else {
+            SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
+        }
+        SmButton(
+            if (state.fitting) "Fitting…" else fitButtonLabel(set.nBands, engine.placeboBands), vm::fit,
+            Modifier.fillMaxWidth().height(56.dp), kind = SmButtonKind.Primary, enabled = ready, icon = Icons.Rounded.AutoFixHigh, textSize = 16.sp,
+        )
+    }
+}
 
 /** A ~56x28dp live miniature of the chart (target, source, result; no axes). Tapping it jumps to the result. */
 @Composable
 private fun GraphThumbnail(chart: app.squigmatch.shared.chart.ChartData?, colors: ChartColors, onClick: () -> Unit) {
     if (chart == null) return
     val keys = thumbnailKeys(chart)
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    Canvas(
-        Modifier
-            .padding(horizontal = 4.dp)
-            .size(width = 56.dp, height = 28.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
-            .clickable(role = Role.Button, onClickLabel = "Jump to the graph", onClick = onClick)
+    val outline = LocalSmTokens.current.line2
+    Box(
+        Modifier.height(LocalSmDensity.current.target).clickable(role = Role.Button, onClickLabel = "Jump to the graph", onClick = onClick)
             .semantics { contentDescription = "Jump to the graph" },
+        contentAlignment = Alignment.Center,
     ) {
-        val curves = keys.mapNotNull { chart.curve(it)?.let { v -> it to v } }
-        val finite = curves.flatMap { (_, v) -> v.filter { it.isFinite() } }
-        if (finite.isEmpty()) return@Canvas
-        val lo = finite.min()
-        val hi = finite.max()
-        drawRect(outline, style = Stroke(1f))
-        curves.forEach { (key, v) ->
-            val pts = thumbnailPoints(chart.freqs, v, lo, hi, size.width, size.height)
-            if (pts.size < 2) return@forEach
-            val path = Path().apply {
-                moveTo(pts.first().first, pts.first().second)
-                pts.drop(1).forEach { lineTo(it.first, it.second) }
+        Canvas(Modifier.padding(horizontal = 4.dp).size(width = 56.dp, height = 28.dp).clip(MaterialTheme.shapes.extraSmall)) {
+            val curves = keys.mapNotNull { chart.curve(it)?.let { v -> it to v } }
+            val finite = curves.flatMap { (_, v) -> v.filter { it.isFinite() } }
+            if (finite.isEmpty()) return@Canvas
+            val lo = finite.min()
+            val hi = finite.max()
+            drawRect(outline, style = Stroke(1f))
+            curves.forEach { (key, v) ->
+                val pts = thumbnailPoints(chart.freqs, v, lo, hi, size.width, size.height)
+                if (pts.size < 2) return@forEach
+                val path = Path().apply {
+                    moveTo(pts.first().first, pts.first().second)
+                    pts.drop(1).forEach { lineTo(it.first, it.second) }
+                }
+                drawPath(path, colors.forKey(key), style = Stroke(width = 1.5.dp.toPx()))
             }
-            drawPath(path, colors.forKey(key), style = Stroke(width = 1.5.dp.toPx()))
         }
     }
 }
@@ -351,10 +268,9 @@ private fun GraphThumbnail(chart: app.squigmatch.shared.chart.ChartData?, colors
 private fun ExportPanel(engine: app.squigmatch.shared.EngineState, vm: MainViewModel, say: (String) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     var formatKey by rememberSaveable { mutableStateOf("") }
     val formats = engine.formats.map { it.key to it.label }
-    SectionCard(
-        title = "Export", subtitle = "Take the EQ to your player", modifier = modifier,
-        container = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
+    SmPane(modifier, spacing = 12.dp) {
+        SmStepHeader("Export")
+        SmText("Take the EQ to your player", color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small)
         ExportActions(
             formats = formats,
             format = formatKey.ifBlank { formats.firstOrNull()?.first.orEmpty() },
@@ -369,19 +285,14 @@ private fun ExportPanel(engine: app.squigmatch.shared.EngineState, vm: MainViewM
 /** First launch: what the page is for, in three lines. Gone once something is chosen. */
 @Composable
 private fun GuideCard(modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = DepthDefaults.FLAT_CARD_ELEVATION),
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("How it works", style = MaterialTheme.typography.titleMedium)
-            listOf(
-                "1  Pick what you have and what you want to sound like.",
-                "2  Fit: SquigMatch builds the EQ that gets you there.",
-                "3  Send it to your DAC, or export it for your player.",
-            ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        }
+    val t = LocalSmTokens.current
+    SmPane(modifier, spacing = 6.dp) {
+        SmText("How it works", weight = FontWeight.SemiBold)
+        listOf(
+            "1  Pick what you have and what you want to sound like.",
+            "2  Fit: SquigMatch builds the EQ that gets you there.",
+            "3  Send it to your DAC, or export it for your player.",
+        ).forEach { SmText(it, color = t.tx2, maxLines = 3) }
     }
 }
 
@@ -390,7 +301,6 @@ private fun GuideCard(modifier: Modifier = Modifier) {
 private fun NextSteps(
     enabled: Boolean,
     engine: app.squigmatch.shared.EngineState,
-    vm: MainViewModel,
     say: (String) -> Unit,
     onLoadFit: () -> Unit,
     onSavePreset: (name: String, presetKind: String) -> Unit,
@@ -398,23 +308,16 @@ private fun NextSteps(
     modifier: Modifier = Modifier,
 ) {
     var saving by rememberSaveable { mutableStateOf(false) }
-    SectionCard(
-        title = "Next steps", subtitle = "Use the EQ you just made", modifier = modifier,
-        container = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        SheenButton(onClick = onSendToDevice, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Icon(Icons.Rounded.Usb, null, Modifier.size(ButtonDefaults.IconSize))
-            Text(sendLabel(engine.settings.deviceConnected), Modifier.padding(start = 8.dp))
-        }
+    SmPane(modifier, spacing = 10.dp) {
+        SmStepHeader("Next steps")
+        SmText("Use the EQ you just made", color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small)
+        SmButton(
+            sendLabel(engine.settings.deviceConnected), onSendToDevice, Modifier.fillMaxWidth().height(56.dp),
+            kind = SmButtonKind.Primary, enabled = enabled, icon = Icons.Rounded.Usb,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = onLoadFit, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                Icon(Icons.Rounded.Tune, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Edit in editor", Modifier.padding(start = 6.dp), maxLines = 1)
-            }
-            FilledTonalButton(onClick = { saving = true }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                Icon(Icons.Rounded.BookmarkAdd, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Save as preset", Modifier.padding(start = 6.dp), maxLines = 1)
-            }
+            SmButton("Edit in editor", onLoadFit, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.Tune)
+            SmButton("Save as preset", { saving = true }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.BookmarkAdd)
         }
     }
     if (saving) {

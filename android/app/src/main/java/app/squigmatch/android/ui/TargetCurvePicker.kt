@@ -39,6 +39,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.CurveEntry
 import app.squigmatch.shared.EngineState
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.ui.theme.glassSafeTextColor
@@ -55,18 +59,14 @@ fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, mo
     var open by rememberSaveable { mutableStateOf(false) }
     val current = engine.settings.targetCurve
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
-            onClick = { open = true; vm.loadTargetCurves() },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(
-                if (current != null) "◎ ${current.name}  ·  ${current.reviewer} | ${current.rig}" else "Target curve (instead of a target ${engine.noun})",
-                maxLines = 1,
-            )
-        }
-        Text(
+        SmButton(
+            if (current != null) "◎ ${current.name}  ·  ${current.reviewer} | ${current.rig}" else "Target curve (instead of a target ${engine.noun})",
+            { open = true; vm.loadTargetCurves() },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        SmText(
             "Standard references (Harman, diffuse field, Etymotic…) and reviewers' own preference curves, from the squig.link sites.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small, maxLines = 3,
         )
     }
     if (open) {

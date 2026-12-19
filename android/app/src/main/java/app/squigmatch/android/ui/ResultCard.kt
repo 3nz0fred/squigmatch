@@ -1,8 +1,18 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.ui.theme.GlassCard
-import app.squigmatch.android.ui.theme.glassSafeTextColor
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmChip
+import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmStepHeader
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,6 +68,13 @@ import app.squigmatch.shared.chart.ResponseChart
 import app.squigmatch.shared.chart.historyPoints
 import app.squigmatch.shared.RangeRow
 
+/** The chart's curve colours from the design tokens: the target in text colour, the source and error curves as the theme sets them. */
+@Composable
+fun matchChartColors(): ChartColors {
+    val t = LocalSmTokens.current
+    return ChartColors.fromScheme().copy(target = t.tx, source = t.sourceCurve, post = t.acText, eq = t.acText, error = t.errorCurve)
+}
+
 /**
  * The result card: the response chart with its legend, the error summary and the filter list.
  * The header has a Colours action (pick each curve's colour, kept across launches) and a Fullscreen action
@@ -65,6 +82,8 @@ import app.squigmatch.shared.RangeRow
  */
 @Composable
 fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier, onConverterChanged: () -> Unit = {}) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     val curves = engine.curves
     val context = LocalContext.current
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -73,18 +92,21 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overrides by remember { mutableStateOf(ChartColorStore.load(context)) }
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val colors = ChartColors.fromScheme().withOverrides(overrides)
+    val dark = t.dark
+    val colors = matchChartColors().withOverrides(overrides)
     val hiddenSet = hidden.toSet()
     val toggle: (String) -> Unit = { k -> hidden = if (k in hidden) hidden - k else hidden + k }
 
-    ResultFrame(
-        modifier = modifier,
-        actions = {
-            IconButton(onClick = { showColours = true }) { Icon(Icons.Rounded.Palette, "Curve colours") }
-            IconButton(onClick = { fullscreen = true }) { Icon(Icons.Rounded.Fullscreen, "Full screen chart") }
-        },
-    ) {
+    SmPane(modifier.fillMaxWidth(), spacing = 12.dp) {
+        SmStepHeader(
+            "Result",
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
+                    SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
+                }
+            },
+        )
         ResponseChart(state.chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
         ChartLegend(state.chart, colors, hiddenSet, onToggle = toggle)
 
@@ -95,51 +117,47 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
                 ErrorTile("Error up to 8 kHz", curves.errorBefore, curves.errorAfter, Modifier.weight(1f))
             }
         }
-        curves.notes.forEach {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        curves.notes.forEach { SmText(it, color = t.tx2, size = d.small, maxLines = 6) }
         if (curves.filters.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = {}, label = { Text("${curves.filters.size} filters") })
-                AssistChip(onClick = {}, label = { Text("Preamp %.1f dB".format(curves.preamp)) })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmChip("${curves.filters.size} filters")
+                SmChip("Preamp %.1f dB".format(curves.preamp))
             }
         }
         AnimatedVisibility(visible = curves.warn.isNotBlank()) {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(curves.warn, style = MaterialTheme.typography.bodyMedium)
-                    // Rig converter: offered when an IEM measurement is blocked by a 711 / 5128 mismatch (compare/RigConverter.kt)
-                    if (!curves.fitOk && "no compensation curve" in curves.warn) {
-                        LoadConverterButton(installed = false, onChanged = onConverterChanged)
-                    }
+            val shape = RoundedCornerShape(d.radius)
+            Column(
+                Modifier.fillMaxWidth().background(t.bad.copy(alpha = 0.16f), shape).border(1.dp, t.bad.copy(alpha = 0.5f), shape).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SmText(curves.warn, maxLines = 8)
+                // Rig converter: offered when an IEM measurement is blocked by a 711 / 5128 mismatch (compare/RigConverter.kt)
+                if (!curves.fitOk && "no compensation curve" in curves.warn) {
+                    LoadConverterButton(installed = false, onChanged = onConverterChanged)
                 }
             }
         }
         if (curves.converted.isNotBlank()) ConvertedBadge(curves.converted)
-        engine.problems.forEach {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = glassSafeTextColor(MaterialTheme.colorScheme.error))
-        }
+        engine.problems.forEach { SmText(it, color = t.bad, size = d.small, maxLines = 6) }
 
         // Error by number of bands: from the finished fit, or growing while one runs
         val history = historyPoints(if (state.fitting) state.fitProgress?.history.orEmpty() else curves.history)
         if (history.isNotEmpty()) {
-            Text("Error by number of bands: where more bands stop helping", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
             BandHistoryChart(history, engine.placeboBands)
         }
         if (curves.ranges.isNotEmpty() && curves.ranges.first().src != null) {
-            HorizontalDivider()
-            TextButton(onClick = { showRanges = !showRanges }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showRanges) "Hide frequency ranges" else "By frequency range")
-                Icon(if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-            }
+            SmButton(
+                if (showRanges) "Hide frequency ranges" else "By frequency range", { showRanges = !showRanges },
+                modifier = Modifier.fillMaxWidth(), icon = if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            )
             AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = curves.filters.isNotEmpty()) }
         }
         if (curves.filters.isNotEmpty()) {
-            HorizontalDivider()
-            TextButton(onClick = { showFilters = !showFilters }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showFilters) "Hide filters" else "Show filters")
-                Icon(if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-            }
+            SmButton(
+                if (showFilters) "Hide filters" else "Show filters", { showFilters = !showFilters },
+                modifier = Modifier.fillMaxWidth(), icon = if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            )
             AnimatedVisibility(visible = showFilters) {
                 Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
@@ -151,7 +169,6 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
         }
         // --- A/B listening (audio/AbCard.kt): plays this fit's EQ; one self-contained insertion ---
         if (curves.filters.isNotEmpty()) {
-            HorizontalDivider()
             app.squigmatch.android.audio.AbCard(
                 owner = "result",
                 bands = remember(curves.filters) {
@@ -186,35 +203,10 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
     }
 }
 
-/**
- * The card frame used by the result card: a rounded card with a title row (the title, then [actions] at its
- * right) above [content]. Matches [SectionCard], which has no room for actions.
- */
-@Composable
-private fun ResultFrame(
-    modifier: Modifier,
-    actions: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        container = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Result", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                actions()
-            }
-            content()
-        }
-    }
-}
-
 /** Tint for an error: green under 1 dB, yellow under 2, orange above (the PC app's); deeper tones on a light surface. */
 @Composable
 private fun qualityColor(q: Quality): Color {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dark = LocalSmTokens.current.dark
     return when (q) {
         Quality.GOOD -> if (dark) Color(0xFF7DDB8F) else Color(0xFF1E8A3E)
         Quality.FAIR -> if (dark) Color(0xFFF2D35E) else Color(0xFF8A6D00)
@@ -226,15 +218,14 @@ private fun qualityColor(q: Quality): Color {
 @Composable
 private fun ErrorTile(title: String, before: Double?, after: Double?, modifier: Modifier = Modifier) {
     if (before == null) return
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(
-                if (after != null) "%.2f → %.2f dB".format(before, after) else "%.2f dB".format(before),
-                style = MaterialTheme.typography.titleLarge,
-                color = if (after != null) qualityColor(errorQuality(after)) else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    val t = LocalSmTokens.current
+    val shape = RoundedCornerShape(LocalSmDensity.current.radius)
+    Column(modifier.fillMaxWidth().background(t.s2, shape).border(1.dp, t.line, shape).padding(14.dp)) {
+        SmText(
+            if (after != null) "%.2f → %.2f dB".format(before, after) else "%.2f dB".format(before),
+            color = if (after != null) qualityColor(errorQuality(after)) else t.tx, size = 18.sp, weight = FontWeight.Medium, mono = true,
+        )
+        SmText(title, color = t.tx2, size = LocalSmDensity.current.small, maxLines = 2)
     }
 }
 
