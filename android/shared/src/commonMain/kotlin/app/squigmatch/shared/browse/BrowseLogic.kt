@@ -1,6 +1,5 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.browse
 
-import app.squigmatch.android.browse
 
 import app.squigmatch.shared.Engine
 import kotlinx.serialization.SerialName

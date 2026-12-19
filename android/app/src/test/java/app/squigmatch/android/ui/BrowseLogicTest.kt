@@ -1,5 +1,12 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.browse.BrowseFilters
+import app.squigmatch.shared.browse.BrowseResult
+import app.squigmatch.shared.browse.BrowseRow
+import app.squigmatch.shared.browse.BrowseScope
+import app.squigmatch.shared.browse.browseRigs
+import app.squigmatch.shared.browse.parseBrowseResult
+
 import app.squigmatch.shared.SideState
 import app.squigmatch.shared.Engine
 import kotlinx.serialization.json.boolean

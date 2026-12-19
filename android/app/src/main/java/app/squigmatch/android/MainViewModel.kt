@@ -40,7 +40,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import app.squigmatch.android.device.CatalogueStatusDto
+import app.squigmatch.shared.device.CatalogueStatusDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -329,13 +329,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The library browser's rows (no network); null when the engine failed (the message is shown). */
-    suspend fun browse(filters: app.squigmatch.android.ui.BrowseFilters, limit: Int? = null) =
+    suspend fun browse(filters: app.squigmatch.shared.browse.BrowseFilters, limit: Int? = null) =
         io(report = false) { engine!!.browse(kind, filters, limit) }
 
     suspend fun browseBrands(scope: String): List<String> = io(report = false) { engine!!.browseBrands(kind, scope) } ?: emptyList()
 
     /** Picks a browser row for [side]: replaces the side, or adds to its stack when [stack]. */
-    fun pickRow(side: String, row: app.squigmatch.android.ui.BrowseRow, stack: Boolean) {
+    fun pickRow(side: String, row: app.squigmatch.shared.browse.BrowseRow, stack: Boolean) {
         if (row.isSaved) {
             val item = _state.value.engine?.saved?.firstOrNull { it.id == row.savedId } ?: return
             if (stack) say("Stack from the index: saved items can only replace the $side.")

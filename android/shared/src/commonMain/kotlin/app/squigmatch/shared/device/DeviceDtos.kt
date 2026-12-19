@@ -1,4 +1,4 @@
-package app.squigmatch.android.device
+package app.squigmatch.shared.device
 
 import app.squigmatch.shared.EqDocument
 import kotlinx.serialization.SerialName

@@ -1,5 +1,9 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.shared.compare.CmpCurve
+import app.squigmatch.shared.compare.CmpSeries
+import app.squigmatch.shared.compare.CmpState
+
 import app.squigmatch.android.ui.theme.GlassStatusPill
 import android.content.ClipData
 import android.content.ClipboardManager

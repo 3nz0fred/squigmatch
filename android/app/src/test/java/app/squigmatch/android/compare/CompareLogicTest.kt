@@ -1,5 +1,13 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.shared.compare.CmpNorm
+import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.parseCmpImport
+import app.squigmatch.shared.compare.parseCmpRender
+import app.squigmatch.shared.compare.parseCmpSets
+import app.squigmatch.shared.compare.parseCmpShare
+import app.squigmatch.shared.compare.parseCmpState
+
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull

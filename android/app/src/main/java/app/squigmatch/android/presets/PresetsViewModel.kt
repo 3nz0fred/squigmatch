@@ -1,11 +1,6 @@
 package app.squigmatch.android.presets
 
 import app.squigmatch.android.AndroidEngine
-import app.squigmatch.android.presetsList
-import app.squigmatch.android.presetsDuplicate
-import app.squigmatch.android.onlineSearch
-import app.squigmatch.android.onlinePreview
-import app.squigmatch.android.onlineOpen
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel

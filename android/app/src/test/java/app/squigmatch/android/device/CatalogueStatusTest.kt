@@ -1,5 +1,8 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.CatalogueStatusDto
+import app.squigmatch.shared.device.catalogueLine
+
 import app.squigmatch.shared.Engine
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull

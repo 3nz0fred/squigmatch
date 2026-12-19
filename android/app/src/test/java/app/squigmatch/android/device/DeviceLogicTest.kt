@@ -1,5 +1,9 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.HwKnownDto
+import app.squigmatch.shared.device.HwPlanDto
+import app.squigmatch.shared.device.KnownSlotDto
+
 import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.shared.Engine
 import org.junit.jupiter.api.Assertions.assertEquals

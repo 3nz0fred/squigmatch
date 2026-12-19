@@ -1,6 +1,11 @@
 package app.squigmatch.android.compare
 
-import app.squigmatch.android.browse
+import app.squigmatch.shared.compare.CmpCurve
+import app.squigmatch.shared.compare.CmpSeries
+import app.squigmatch.shared.compare.CmpSetRow
+import app.squigmatch.shared.compare.CmpShare
+import app.squigmatch.shared.compare.CmpState
+
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import app.squigmatch.android.ui.StyledSwitch
@@ -321,12 +326,13 @@ internal fun ShareSheet(share: CmpShare?, onImport: (text: String, replace: Bool
                     FilledTonalButton(onClick = { copyText(context, "SquigMatch comparison", share.code) }) { Text("Copy code") }
                     OutlinedButton(onClick = { shareText(context, share.code) }) { Text("Share code") }
                 }
-                if (share.squigLink != null) {
+                val squigLink = share.squigLink
+                if (squigLink != null) {
                     Text("squig.link address (opens in a browser)", style = MaterialTheme.typography.labelLarge)
-                    OutlinedTextField(value = share.squigLink, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth().inputTopEdge(hasLabel = false, cornerRadius = 4.dp))
+                    OutlinedTextField(value = squigLink, onValueChange = {}, readOnly = true, maxLines = 3, modifier = Modifier.fillMaxWidth().inputTopEdge(hasLabel = false, cornerRadius = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { copyText(context, "squig link", share.squigLink) }) { Text("Copy link") }
-                        OutlinedButton(onClick = { shareText(context, share.squigLink) }) { Text("Share link") }
+                        FilledTonalButton(onClick = { copyText(context, "squig link", squigLink) }) { Text("Copy link") }
+                        OutlinedButton(onClick = { shareText(context, squigLink) }) { Text("Share link") }
                     }
                 } else {
                     Text(

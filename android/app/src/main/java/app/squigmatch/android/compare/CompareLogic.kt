@@ -1,5 +1,14 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.shared.compare.COMPARE_CAP
+import app.squigmatch.shared.compare.CmpCurve
+import app.squigmatch.shared.compare.CmpNorm
+import app.squigmatch.shared.compare.CmpRender
+import app.squigmatch.shared.compare.CmpSeries
+import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.CmpTilt
+import app.squigmatch.shared.compare.REFERENCE_CAP
+
 import app.squigmatch.shared.CurveRef
 import java.util.Locale
 import kotlin.math.abs

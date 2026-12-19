@@ -1,7 +1,11 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.DacSpecDto
+import app.squigmatch.shared.device.HwPlanDto
+import app.squigmatch.shared.device.KnownSlotDto
+import app.squigmatch.shared.device.catalogueLine
+
 import app.squigmatch.android.AndroidEngine
-import app.squigmatch.android.presetsList
 import app.squigmatch.android.hwRead
 import app.squigmatch.android.hwReadAll
 import app.squigmatch.android.hwReadSlot
@@ -9,12 +13,7 @@ import app.squigmatch.android.hwWrite
 import app.squigmatch.android.hwSelect
 import app.squigmatch.android.hwEnable
 import app.squigmatch.android.hwRestore
-import app.squigmatch.android.hwPlan
-import app.squigmatch.android.hwKnown
 import app.squigmatch.android.hwSetDac
-import app.squigmatch.android.hwDacLabels
-import app.squigmatch.android.hwCatalogueStatus
-import app.squigmatch.android.hwCatalogueRefresh
 import app.squigmatch.android.hwProbe
 
 import android.app.Application

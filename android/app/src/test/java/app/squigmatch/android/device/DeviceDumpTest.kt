@@ -1,5 +1,7 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.HwProbeDto
+
 import app.squigmatch.shared.Engine
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive

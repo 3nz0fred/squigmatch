@@ -1,24 +1,13 @@
 package app.squigmatch.android.compare
 
-import app.squigmatch.android.browse
+import app.squigmatch.shared.compare.COMPARE_CAP
+import app.squigmatch.shared.compare.CmpRender
+import app.squigmatch.shared.compare.CmpSetRow
+import app.squigmatch.shared.compare.CmpShare
+import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.LAST_SET_NAME
+
 import app.squigmatch.android.AndroidEngine
-import app.squigmatch.android.cmpGet
-import app.squigmatch.android.cmpAdd
-import app.squigmatch.android.cmpAddTarget
-import app.squigmatch.android.cmpRefAddTarget
-import app.squigmatch.android.cmpRefRemove
-import app.squigmatch.android.cmpRefSet
-import app.squigmatch.android.cmpAddLocal
-import app.squigmatch.android.cmpSet
-import app.squigmatch.android.cmpRemove
-import app.squigmatch.android.cmpClear
-import app.squigmatch.android.cmpRender
-import app.squigmatch.android.cmpShare
-import app.squigmatch.android.cmpImportShare
-import app.squigmatch.android.cmpSetsList
-import app.squigmatch.android.cmpSetsSave
-import app.squigmatch.android.cmpSetsLoad
-import app.squigmatch.android.cmpSetsDelete
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -288,7 +277,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun browse(filters: app.squigmatch.android.ui.BrowseFilters, limit: Int) =
+    suspend fun browse(filters: app.squigmatch.shared.browse.BrowseFilters, limit: Int) =
         io(report = false) { engine!!.browse(_ui.value.addKind, filters, limit) }
 
     suspend fun browseBrands(scope: String): List<String> =

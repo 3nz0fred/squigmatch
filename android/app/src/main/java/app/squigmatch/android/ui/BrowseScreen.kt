@@ -1,6 +1,12 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.browse
+import app.squigmatch.shared.browse.BROWSE_SORTS
+import app.squigmatch.shared.browse.BrowseFilters
+import app.squigmatch.shared.browse.BrowseResult
+import app.squigmatch.shared.browse.BrowseRow
+import app.squigmatch.shared.browse.BrowseScope
+import app.squigmatch.shared.browse.browseRigs
+
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

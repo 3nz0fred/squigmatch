@@ -1,5 +1,10 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.shared.compare.CmpCurve
+import app.squigmatch.shared.compare.CmpSeries
+import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.REFERENCE_CAP
+
 import androidx.compose.foundation.background
 import app.squigmatch.android.ui.StyledSlider
 import androidx.compose.foundation.layout.Arrangement

@@ -1,5 +1,8 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.DacOptionDto
+import app.squigmatch.shared.device.DacSpecDto
+
 import app.squigmatch.shared.DeviceInfoDto
 import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.shared.Engine

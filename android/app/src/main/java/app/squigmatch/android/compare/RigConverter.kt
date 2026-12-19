@@ -1,9 +1,8 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.shared.compare.CmpConverter
+
 import app.squigmatch.android.AndroidEngine
-import app.squigmatch.android.rigConverter
-import app.squigmatch.android.rigConverterImport
-import app.squigmatch.android.rigConverterRemove
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts

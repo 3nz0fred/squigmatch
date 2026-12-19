@@ -1,5 +1,8 @@
 package app.squigmatch.android.presets
 
+import app.squigmatch.shared.presets.parseOnlineResults
+import app.squigmatch.shared.presets.parsePresetList
+
 import app.squigmatch.shared.presets.idArgOf
 
 import app.squigmatch.shared.EqBandDto

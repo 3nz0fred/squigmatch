@@ -90,7 +90,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
-import app.squigmatch.android.device.catalogueLine
+import app.squigmatch.shared.device.catalogueLine
 import app.squigmatch.shared.ui.theme.CUSTOM_PREFIX
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.shared.ui.theme.GlassValues

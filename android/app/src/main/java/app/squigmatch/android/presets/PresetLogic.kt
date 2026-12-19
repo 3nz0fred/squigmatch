@@ -19,21 +19,6 @@ import kotlin.math.abs
 // Pure presets logic (no Android imports): parsing the bridge's JSON, labels, chip values and the
 // "fits the editor" rules. Unit tested in src/test.
 
-private val presetJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
-
-/** `presets_list` → presets. */
-fun parsePresetList(text: String): List<PresetDto> =
-    presetJson.decodeFromString(ListSerializer(PresetDto.serializer()), text)
-
-/** One preset (`presets_save`, `online_open`, ...). */
-fun parsePreset(text: String): PresetDto = presetJson.decodeFromString(PresetDto.serializer(), text)
-
-/** `online_search` → results; each keeps its raw JSON for `online_open`. */
-fun parseOnlineResults(text: String): List<OnlineResultDto> =
-    presetJson.parseToJsonElement(text).jsonArray.map { element ->
-        presetJson.decodeFromJsonElement(OnlineResultDto.serializer(), element).copy(raw = element.toString())
-    }
-
 /** Label for a preset's source: "mine" → Mine, "autoeq" → AutoEQ, "opra" → OPRA. */
 fun sourceLabel(source: String): String = when (source) {
     "mine" -> "Mine"

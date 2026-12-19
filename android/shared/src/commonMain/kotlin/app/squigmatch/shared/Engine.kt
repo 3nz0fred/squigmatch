@@ -1,5 +1,27 @@
 package app.squigmatch.shared
 
+import app.squigmatch.shared.browse.BrowseFilters
+import app.squigmatch.shared.browse.BrowseResult
+import app.squigmatch.shared.browse.parseBrowseResult
+import app.squigmatch.shared.compare.CmpConverter
+import app.squigmatch.shared.compare.CmpImport
+import app.squigmatch.shared.compare.CmpRender
+import app.squigmatch.shared.compare.CmpSetRow
+import app.squigmatch.shared.compare.CmpShare
+import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.parseCmpImport
+import app.squigmatch.shared.compare.parseCmpRender
+import app.squigmatch.shared.compare.parseCmpSets
+import app.squigmatch.shared.compare.parseCmpShare
+import app.squigmatch.shared.compare.parseCmpState
+import app.squigmatch.shared.compare.parseConverter
+import app.squigmatch.shared.device.CatalogueStatusDto
+import app.squigmatch.shared.device.DacSpecDto
+import app.squigmatch.shared.device.HwKnownDto
+import app.squigmatch.shared.device.HwPlanDto
+import app.squigmatch.shared.presets.parseOnlineResults
+import app.squigmatch.shared.presets.parsePreset
+import app.squigmatch.shared.presets.parsePresetList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -123,6 +145,63 @@ class Engine(private val bridge: EngineBridge) {
 
 
     /** One bridge call by name; the typed methods above and the Android-only ones in :app are built on it. */
+    // ---- browse, compare, presets, online, device-EQ plan and updates: promoted from :app so every platform shares them.
+    /** The library: [filter] "all" or "favourites"; [query] matches name, author and details ("" for all). */
+    fun presetsList(filter: String, query: String): List<PresetDto> = parsePresetList(call("presets_list", filter, query))
+    fun presetsSave(name: String, eqJson: String, kind: String): PresetDto = parsePreset(call("presets_save", name, eqJson, kind))
+    fun presetsDuplicate(id: Any): PresetDto = parsePreset(call("presets_duplicate", id))
+    fun presetsImportText(name: String, text: String): PresetDto = parsePreset(call("presets_import_text", name, text))
+    /** Discover online. [source] "all", "autoeq" or "opra"; [kind] "iem", "headphone" or null for every kind. */
+    fun onlineSearch(query: String, source: String, kind: String?): List<OnlineResultDto> =
+        parseOnlineResults(call("online_search", query, source, kind))
+    /** The result's preset (curve and stats) without saving anything. Its id is not a library id. */
+    fun onlinePreview(result: String): PresetDto = parsePreset(call("online_preview", result))
+    /** Copies the result into My Library and returns it. [result] is the search result's raw JSON. */
+    fun onlineOpen(result: String): PresetDto = parsePreset(call("online_open", result))
+    /** The fit preview for [eqJson] on this device: 3 to 7 seconds when the EQ has to be re-fitted. No transport. */
+    fun hwPlan(eqJson: String, infoJson: String): HwPlanDto = json.decodeFromString(call("hw_plan", eqJson, infoJson))
+    /** What each slot of the device last held, as the engine remembers it. No transport. */
+    fun hwKnown(infoJson: String): HwKnownDto = json.decodeFromString(call("hw_known", infoJson))
+    /** The friendly name and choices of each DAC setting the desktop knows (name -> spec). Needs no transport. */
+    fun hwDacLabels(): Map<String, DacSpecDto> = json.decodeFromString(call("hw_dac_labels"))
+    /** Which device list is in use (built in or downloaded). Needs no transport or network. */
+    fun hwCatalogueStatus(): CatalogueStatusDto = json.decodeFromString(call("hw_catalogue_status"))
+    /** Downloads the newer device list if one is due (always when [force]); up to ~15 s, so not on the main thread. */
+    fun hwCatalogueRefresh(force: Boolean): CatalogueStatusDto =
+        json.decodeFromString(call("hw_catalogue_refresh", force))
+    /** The APK's hash from a release's SHA256SUMS, only if its signature is SquigMatch's; throws EngineError otherwise. */
+    fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
+        call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
+    /** The browser's rows for [filters] (see [BrowseFilters]); no network. */
+    fun browse(kind: String, filters: BrowseFilters, limit: Int? = null): BrowseResult =
+        parseBrowseResult(call("browse", kind, filters.toJson(limit).toString()))
+    fun cmpGet(cap: Int): CmpState = parseCmpState(call("cmp_get", cap))
+    /** Adds one variant of an index entry (an id from search or browse). Blocks (download). Throws at the cap. */
+    fun cmpAdd(kind: String, entryId: Int, variant: Int, cap: Int): CmpState =
+        parseCmpState(call("cmp_add", kind, """{"id":$entryId}""", variant, cap))
+    /** Adds a target curve: [targetId] is a `targetCurves` id, or a saved reference's JSON. Blocks. */
+    fun cmpAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_add_target", targetId, kind, cap))
+    // References, tilt and the rig converter (cmp_ref_*, rig_converter*): android/ENGINE_API.md
+    fun cmpRefAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_add_target", targetId, kind, cap))
+    fun cmpRefRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_remove", id, cap))
+    fun cmpRefSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_set", patchJson, cap))
+    fun rigConverter(): CmpConverter = parseConverter(call("rig_converter"))
+    fun rigConverterImport(text: String, acknowledged: Boolean): CmpConverter = parseConverter(call("rig_converter_import", text, acknowledged))
+    fun rigConverterRemove(): CmpConverter = parseConverter(call("rig_converter_remove"))
+    fun cmpAddLocal(name: String, text: String, cap: Int): CmpState = parseCmpState(call("cmp_add_local", name, text, cap))
+    fun cmpSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_set", patchJson, cap))
+    fun cmpRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_remove", id, cap))
+    fun cmpClear(keepPinned: Boolean, cap: Int): CmpState = parseCmpState(call("cmp_clear", keepPinned, cap))
+    fun cmpRender(points: Int, cap: Int): CmpRender = parseCmpRender(call("cmp_render", points, cap))
+    fun cmpShare(): CmpShare = parseCmpShare(call("cmp_share"))
+    /** Opens a share code or squig link; [mode] "replace" or "add". Blocks (downloads every curve). */
+    fun cmpImportShare(text: String, mode: String, cap: Int): CmpImport = parseCmpImport(call("cmp_import_share", text, mode, cap))
+    fun cmpSetsList(): List<CmpSetRow> = parseCmpSets(call("cmp_sets_list"))
+    fun cmpSetsSave(name: String): CmpSetRow = json.decodeFromString(call("cmp_sets_save", name))
+    fun cmpSetsLoad(setId: String, cap: Int): CmpImport = parseCmpImport(call("cmp_sets_load", setId, cap))
+    fun cmpSetsDelete(setId: String): List<CmpSetRow> = parseCmpSets(call("cmp_sets_delete", setId))
+
+
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())
 
     private fun parse(text: String): EngineState = json.decodeFromString(text)
