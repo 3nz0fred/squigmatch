@@ -1,6 +1,12 @@
 package app.squigmatch.desktop.chrome
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -82,7 +88,19 @@ val ChromeTabs = listOf(
 
 /** Below this width the tabs that are not selected shrink to their icon. */
 private val CompactBelow = 1320.dp
-private val BarHeight = 46.dp
+/** The title bar's height: overlays start below it so the bar keeps dragging the window. */
+val TitleBarHeight = 46.dp
+private val BarHeight = TitleBarHeight
+
+/**
+ * What the title bar sits on when the window is transparent over the system backdrop (Mica): the window colour at
+ * [SURFACE_ALPHA], so the bar's text keeps its contrast over any wallpaper, and the disabled labels at [DISABLED_ALPHA]
+ * of their muted colour. The legibility test composites exactly these over worst-case wallpapers.
+ */
+object TitleBarInk {
+    const val SURFACE_ALPHA = 0.85f
+    const val DISABLED_ALPHA = 0.8f
+}
 
 /** Marks a title bar part as pressable: the native window hands it the pointer instead of dragging the window by it. */
 @Composable
@@ -107,18 +125,26 @@ fun TitleBar(
     selected: Int = 0,
     onSelect: (Int) -> Unit = {},
     deviceName: String? = null,
+    /** The window is transparent over the system backdrop: the bar gets its own surface and a hairline under it. */
+    windowBacked: Boolean = false,
 ) {
     val t = LocalSmTokens.current
     val regions = chrome?.regions
     val heightPx = with(LocalDensity.current) { BarHeight.roundToPx() }
     SideEffect { regions?.titleHeight = heightPx }
-    BoxWithConstraints(modifier.fillMaxWidth().height(BarHeight)) {
+    val surface = if (windowBacked) Modifier.background(t.bg.copy(alpha = TitleBarInk.SURFACE_ALPHA)).drawBehind { drawRect(t.line, Offset(0f, size.height - 1f), Size(size.width, 1f)) } else Modifier
+    BoxWithConstraints(modifier.fillMaxWidth().height(BarHeight).then(surface)) {
         val compact = maxWidth < CompactBelow
-        Row(Modifier.fillMaxSize2(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // an inactive window mutes its title bar
+        Row(Modifier.fillMaxSize2().alpha(if (chrome?.active == false) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Brand()
             ChromeTabs.forEachIndexed { i, tab -> TabItem(tab, i == selected, compact && i != selected, regions) { onSelect(i) } }
             // the engine's status takes the free space, which is also the drag area
-            SmText(status, Modifier.weight(1f).padding(horizontal = 6.dp), color = if (statusOk) t.tx2 else t.bad, size = 12.sp, align = TextAlign.End)
+            // an error is told by a dot in the error colour; the words stay in the muted text colour, which keeps its contrast over any wallpaper
+            Row(Modifier.weight(1f).padding(horizontal = 6.dp), Arrangement.spacedBy(7.dp, Alignment.End), Alignment.CenterVertically) {
+                if (!statusOk) Box(Modifier.size(8.dp).background(t.bad, CircleShape))
+                SmText(status, Modifier.weight(1f, fill = false), color = t.tx2, size = 12.sp, align = TextAlign.End)
+            }
             SearchBox(if (compact) 200.dp else 290.dp, regions)
             DeviceChip(deviceName)
             SmButton(null, {}, Modifier.chromeClient(regions, "settings"), icon = Icons.Rounded.Settings, enabled = false, tooltip = LATER_PHASE, contentDescription = "Settings")
@@ -151,7 +177,7 @@ private fun TabItem(tab: ChromeTab, selected: Boolean, iconOnly: Boolean, region
     val source = remember { MutableInteractionSource() }
     val st = source.smInteraction(tab.enabled)
     val shape = RoundedCornerShape(8.dp)
-    val fg = if (selected) t.tx else if (!tab.enabled) t.tx2.copy(alpha = 0.6f) else if (st.hovered) t.tx else t.tx2
+    val fg = if (selected) t.tx else if (!tab.enabled) t.tx2.copy(alpha = TitleBarInk.DISABLED_ALPHA) else if (st.hovered) t.tx else t.tx2
     val fill = if (selected) t.s1 else if (st.hovered) t.s2 else Color.Transparent
     Box(
         Modifier.chromeClient(regions, tab.title)
@@ -160,7 +186,7 @@ private fun TabItem(tab: ChromeTab, selected: Boolean, iconOnly: Boolean, region
             .clip(shape).background(fill, shape)
             .then(if (selected) Modifier.drawBehind {
                 val inset = 12.dp.toPx()
-                drawRoundRect(t.ac, Offset(inset, size.height - 6.dp.toPx()), Size(size.width - 2 * inset, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
+                drawRoundRect(t.acText, Offset(inset, size.height - 6.dp.toPx()), Size(size.width - 2 * inset, 3.dp.toPx()), CornerRadius(2.dp.toPx()))
             } else Modifier)
             .hoverable(source, tab.enabled)
             .clickable(source, null, enabled = tab.enabled, role = Role.Tab, onClick = onClick)
@@ -243,7 +269,14 @@ private fun CaptionButton(glyph: Glyph, label: String, live: Boolean, modifier: 
     val fg = if (danger && over) Color.White else if (over) t.tx else t.tx2
     Box(
         modifier.width(46.dp).fillMaxHeight().background(fill)
-            .then(if (hover == null) Modifier.hoverable(source, live).clickable(source, null, enabled = live, role = Role.Button, onClick = onClick) else Modifier)
+            .smFocusRing(st.focused, 0.dp, t.acText, gap = (-3).dp)
+            .then(
+                if (hover == null) Modifier.hoverable(source, live).clickable(source, null, enabled = live, role = Role.Button, onClick = onClick)
+                // the maximise button: the native window handles the pointer, the keyboard comes here (Enter or Space)
+                else Modifier.focusable(live, source).onKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.Spacebar)) { onClick(); true } else false
+                },
+            )
             .semantics { contentDescription = label; role = Role.Button; if (hover != null) onClick { onClick(); true } }
             .drawBehind {
                 val s = 10.dp.toPx()

@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -134,6 +138,9 @@ fun MatchScreen(
     }
 
     val barVisible = engine != null && !WindowInsets.isImeVisible
+    // The floating bar's real height (with the 12 dp under it and the navigation bar when the app's own bar is hidden): the page ends 16 dp above it.
+    var barHeightPx by remember { mutableStateOf(0) }
+    val barRoom = with(LocalDensity.current) { barHeightPx.toDp() }
     SmBackdrop(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SmPhoneBar(
@@ -147,8 +154,8 @@ fun MatchScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),  // the page ends above the keyboard
-                // room under the last card for the floating bar
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (engine != null) 112.dp else 24.dp),
+                // room under the last card for the floating bar, measured (see barHeightPx)
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (barVisible) barRoom + 16.dp else if (engine != null) 24.dp else 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "kind") {
@@ -202,7 +209,11 @@ fun MatchScreen(
             if (barVisible && !t.glass) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Transparent, t.bg))))
             }
-            if (barVisible) FitFloatingBar(state, engine, vm, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+            if (barVisible) FitFloatingBar(
+                state, engine, vm,
+                Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeightPx = it.height }
+                    .windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            )
         }
     }
 }

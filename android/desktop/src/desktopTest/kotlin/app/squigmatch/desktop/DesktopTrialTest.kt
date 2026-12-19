@@ -90,8 +90,11 @@ class DesktopTrialTest {
 class MatchViewModelTest {
     private class Recording : EngineBridge {
         val calls = mutableListOf<Pair<String, List<Any?>>>()
+        /** Runs inside a call, as the real bridge does when it finds the worker dead and restarts it (on the calling thread). */
+        var during: ((String) -> Unit)? = null
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
+            during?.invoke(fn)
             return when (fn) {
                 "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> "[]"
                 "target_curves" -> """[{"id":7,"label":"Harman IE 2019","name":"Harman IE 2019"},{"id":9,"label":"Diffuse field","name":"Diffuse field"}]"""
@@ -184,5 +187,41 @@ class MatchViewModelTest {
             File("build/desktop-browse-test.png").apply { parentFile.mkdirs() }.writeBytes(png)
             assertTrue(png.size > 20_000)
         } finally { scene.close(); scope.cancel() }
+    }
+
+    private fun loadsOf(bridge: Recording) = bridge.calls.filter { it.first == "load" }.map { (it.second[1] as String) to (it.second[2] as Int) }
+
+    @Test fun anEngineThatDiesDuringAStackAddsExactlyOneMeasurement() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.pick(Side.Source, app.squigmatch.shared.SearchHit(id = 5, label = "X"))
+        var dead = true
+        bridge.calls.clear()
+        bridge.during = { fn -> if (fn == "stack_add" && dead) { dead = false; bridge.during = null; m.onEngineRestart() } }
+        m.stack(Side.Source, app.squigmatch.shared.SearchHit(id = 6, label = "Y"))
+        assertEquals(1, bridge.names().count { it == "stack_add" }, "the restart's replay does not stack it, only the call itself")
+        // and the record is right: another restart stacks it once
+        bridge.calls.clear()
+        m.onEngineRestart()
+        assertEquals(1, bridge.names().count { it == "stack_add" })
+        assertEquals(1, bridge.names().count { it == "load" })
+        scope.cancel()
+    }
+
+    @Test fun anEngineThatDiesDuringASwapLeavesTheSidesSwappedExactlyOnce() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.pick(Side.Source, app.squigmatch.shared.SearchHit(id = 5, label = "A"))
+        m.pick(Side.Target, app.squigmatch.shared.SearchHit(id = 6, label = "B"))
+        bridge.calls.clear()
+        bridge.during = { fn -> if (fn == "swap") { bridge.during = null; m.onEngineRestart() } }
+        m.swap()
+        // the restart reloaded the sides as they were; the swap itself then ran once
+        assertEquals(listOf("source" to 5, "target" to 6), loadsOf(bridge))
+        assertEquals(1, bridge.names().count { it == "swap" })
+        bridge.calls.clear()
+        m.onEngineRestart()   // the record now says swapped
+        assertEquals(listOf("source" to 6, "target" to 5), loadsOf(bridge))
+        scope.cancel()
     }
 }

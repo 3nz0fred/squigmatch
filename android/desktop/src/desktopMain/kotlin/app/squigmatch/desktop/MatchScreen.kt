@@ -72,6 +72,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.TitleBar
+import app.squigmatch.desktop.chrome.TitleBarHeight
 import app.squigmatch.shared.CurveEntry
 import app.squigmatch.shared.Curves
 import app.squigmatch.shared.Filter
@@ -100,6 +101,7 @@ import app.squigmatch.shared.ui.components.SmTooltipLayer
 import app.squigmatch.shared.ui.tokens.LocalSmFonts
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import app.squigmatch.shared.ui.tokens.SmDensity
+import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmTheme
 import java.util.Locale
 
@@ -118,7 +120,7 @@ fun MatchApp(model: MatchViewModel, appearance: Appearance = Appearance.fromProp
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val compact = maxWidth < CompactBelow
                 Column(Modifier.fillMaxSize()) {
-                    TitleBar(model.status, model.error == null, chrome, deviceName = null)
+                    TitleBar(model.status, model.error == null, chrome, deviceName = null, windowBacked = mica && appearance.material == SmMaterial.Glass)
                     Column(Modifier.weight(1f).padding(start = ColumnGap, end = ColumnGap, bottom = ColumnGap), verticalArrangement = Arrangement.spacedBy(ColumnGap)) {
                         Hero(model, compact)
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(ColumnGap)) {
@@ -129,7 +131,7 @@ fun MatchApp(model: MatchViewModel, appearance: Appearance = Appearance.fromProp
                         OutputBar(model)
                     }
                 }
-                if (model.browsing != null) BrowseOverlay(model)
+                if (model.browsing != null) Box(Modifier.fillMaxSize().padding(top = TitleBarHeight)) { BrowseOverlay(model) }
             }
         }
     }
@@ -143,7 +145,7 @@ private fun Hero(m: MatchViewModel, compact: Boolean) {
         Row(Modifier.fillMaxWidth().height(146.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SidePanel(m, Side.Source, compact, Modifier.weight(1f).fillMaxHeight())
             Box(Modifier.fillMaxHeight().width(44.dp), contentAlignment = Alignment.Center) {
-                SmButton(null, { m.swap() }, Modifier.size(40.dp), icon = Icons.Rounded.SwapHoriz, tooltip = "Swap source and target", contentDescription = "Swap source and target")
+                SmButton(null, { m.swap() }, Modifier.size(40.dp), enabled = !m.fitting, icon = Icons.Rounded.SwapHoriz, tooltip = "Swap source and target", contentDescription = "Swap source and target")
             }
             SidePanel(m, Side.Target, compact, Modifier.weight(1f).fillMaxHeight())
             ResultBlock(m, Modifier.width(if (compact) 250.dp else 300.dp).fillMaxHeight())
@@ -188,15 +190,15 @@ private fun SidePanel(m: MatchViewModel, side: Side, compact: Boolean, modifier:
         Row(Modifier.height(32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             SideSearch(m, side, Modifier.weight(1f))
             if (!asCurve) {
-                SmButton(if (compact) null else "Browse", { m.openBrowse(side) }, icon = Icons.Rounded.TravelExplore, tooltip = "Browse the library", contentDescription = "Browse the library for the ${side.key}")
+                SmButton(if (compact) null else "Browse", { m.openBrowse(side) }, enabled = !m.fitting, icon = Icons.Rounded.TravelExplore, tooltip = "Browse the library", contentDescription = "Browse the library for the ${side.key}")
                 val armed = side in m.stackArmed
                 SmButton(
                     if (compact) null else "Stack", { m.toggleStackMode(side) }, icon = Icons.Rounded.Add,
-                    kind = if (armed) SmButtonKind.Tonal else SmButtonKind.Plain, enabled = loaded,
+                    kind = if (armed) SmButtonKind.Tonal else SmButtonKind.Plain, enabled = loaded && !m.fitting,
                     tooltip = if (armed) "The next pick is added to the stack" else "Add another measurement to the stack",
                     contentDescription = "Stack: the next pick is added to this side",
                 )
-                SmButton(if (compact) null else "Stack all", { m.stackAll(side) }, enabled = loaded, tooltip = "Every reviewer's measurement of this model", contentDescription = "Stack every reviewer's measurement")
+                SmButton(if (compact) null else "Stack all", { m.stackAll(side) }, enabled = loaded && !m.fitting, tooltip = "Every reviewer's measurement of this model", contentDescription = "Stack every reviewer's measurement")
             }
         }
     }
@@ -219,11 +221,12 @@ private fun SideSearch(m: MatchViewModel, side: Side, modifier: Modifier) {
     var width by remember { mutableStateOf(0) }
     val density = LocalDensity.current
     val hint = when {
+        m.fitting -> "Fitting\u2026"
         curveMode -> if (m.curvesLoading) "Loading the target curves\u2026" else "Search target curves\u2026"
         m.indexReady -> "Search IEMs\u2026"
         else -> "Loading the index\u2026"
     }
-    val ready = if (curveMode) !m.curvesLoading else m.indexReady
+    val ready = !m.fitting && (if (curveMode) !m.curvesLoading else m.indexReady)
     Box(
         modifier.onSizeChanged { width = it.width }.onFocusChanged { focused = it.hasFocus }
             .onPreviewKeyEvent { e ->

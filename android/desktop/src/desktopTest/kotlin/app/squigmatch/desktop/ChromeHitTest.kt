@@ -18,6 +18,11 @@ class ChromeHitTest {
         assertEquals(Hit.TOPLEFT, hit(3, 12)); assertEquals(Hit.BOTTOMRIGHT, hit(1437, 886))
     }
 
+    @Test fun theTopEdgeIsThinnerThanTheSides() {
+        assertEquals(Hit.CAPTION, hit(700, 5)); assertEquals(Hit.TOP, hit(700, 3)); assertEquals(Hit.LEFT, hit(3, 400))
+        assertEquals(Hit.CLIENT, hit(1360, 5), "the top of Close stays a button")
+    }
+
     @Test fun titleBarDragsExceptOverControls() {
         assertEquals(Hit.CAPTION, hit(700, 20))
         assertEquals(Hit.CLIENT, hit(200, 20))

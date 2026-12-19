@@ -117,9 +117,17 @@ class MatchViewModel(
     /** The curves as chart arrays, converted once per engine state (not on every fit-progress tick). */
     private var baseChart: ChartData? = null
 
+    private var shownBase: ChartData? = null
+    private var shownEq: List<Float?>? = null
+    private var shownFitting = false
+
     private fun refreshChart() {
         val base = baseChart
-        chartData = if (base != null && fitting) base.withPreviewEq(fit.eq) else base
+        val eq = if (fitting) fit.eq else null
+        // nothing to rebuild when the curves, the live EQ and the fitting flag are the ones already shown
+        if (base === shownBase && eq == shownEq && fitting == shownFitting) return
+        shownBase = base; shownEq = eq; shownFitting = fitting
+        chartData = if (base != null && fitting) base.withPreviewEq(eq) else base
     }
 
     /** Loads the index (first run downloads it: about a minute), then the state. */
@@ -129,7 +137,8 @@ class MatchViewModel(
             val poll = launch { pollStatus() }
             try {
                 withContext(io) { engine.loadIndex(kind, force) }
-                applyState(withContext(io) { engine.state(kind) })
+                val (first, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }
+                applyState(first, chart)
                 indexReady = true
                 status = "${state?.indexCount ?: 0} ${state?.nounPlural ?: "IEMs"}"
             } catch (e: Exception) {
@@ -150,9 +159,10 @@ class MatchViewModel(
         }
     }
 
-    private fun applyState(s: EngineState) {
+    /** [chart] is the state's curves as chart arrays, made off the UI thread by the caller when it can. */
+    private fun applyState(s: EngineState, chart: ChartData? = s.curves.toChartData()) {
         state = s
-        baseChart = s.curves.toChartData()
+        baseChart = chart
         refreshChart()
         // a loaded target curve means the target is a curve, an IEM there means it is not
         val ref = s.settings.targetCurve
@@ -195,43 +205,45 @@ class MatchViewModel(
     }
 
     private fun loadIndexEntry(side: Side, id: Int, variant: Int, label: String) {
+        if (fitting) return
         setHits(side, emptyList()); clearQuery(side)
-        steps[side] = listOf(SideStep.Load(id, variant))
         if (side == Side.Target) targetMode = TargetMode.Iem
-        run("Loading $label\u2026") { engine.load(kind, side.key, id, variant, false) }
+        run("Loading $label\u2026", { steps[side] = listOf(SideStep.Load(id, variant)) }) { engine.load(kind, side.key, id, variant, false) }
     }
 
     private fun clearQuery(side: Side) { if (side == Side.Source) sourceQuery = "" else targetQuery = "" }
 
     /** Another variant of what the side loaded (Default, Alt...): loads the same entry again. */
     fun setVariant(side: Side, variant: Int) {
+        if (fitting) return
         val first = steps[side]?.firstOrNull() as? SideStep.Load ?: return
-        steps[side] = listOf(first.copy(variant = variant))
-        run("Loading\u2026") { engine.load(kind, side.key, first.id, variant, false) }
+        run("Loading\u2026", { steps[side] = listOf(first.copy(variant = variant)) }) { engine.load(kind, side.key, first.id, variant, false) }
     }
 
     /** Adds an index entry to what the side already holds (the measurements are averaged). */
     fun stack(side: Side, hit: SearchHit, variant: Int = 0) = stackEntry(side, hit.id, variant, hit.label)
 
     private fun stackEntry(side: Side, id: Int, variant: Int, label: String) {
+        if (fitting) return
         setHits(side, emptyList()); clearQuery(side)
         if (steps[side].isNullOrEmpty()) { loadIndexEntry(side, id, variant, label); return }
-        steps[side] = steps[side].orEmpty() + SideStep.Stack(id, variant)
-        run("Adding $label\u2026") { engine.stackAdd(kind, side.key, id, variant) }
+        run("Adding $label\u2026", { steps[side] = steps[side].orEmpty() + SideStep.Stack(id, variant) }) { engine.stackAdd(kind, side.key, id, variant) }
     }
 
     /** Replaces the side with every reviewer's measurement of the model it holds. */
     fun stackAll(side: Side) {
-        if (steps[side].isNullOrEmpty()) return
-        steps[side] = steps[side].orEmpty() + SideStep.StackAll
-        run("Loading every reviewer\u2026") { engine.stackAll(kind, side.key) }
+        if (fitting || steps[side].isNullOrEmpty()) return
+        run("Loading every reviewer\u2026", { steps[side] = steps[side].orEmpty() + SideStep.StackAll }) { engine.stackAll(kind, side.key) }
     }
 
     fun swap() {
-        val s = steps[Side.Source]; val t = steps[Side.Target]
-        if (s != null) steps[Side.Target] = s else steps.remove(Side.Target)
-        if (t != null) steps[Side.Source] = t else steps.remove(Side.Source)
-        run("Swapping\u2026") { engine.swap(kind) }
+        if (fitting) return
+        // the steps swap only once the engine has: a restart during the call replays them in the old order, then the swap itself runs
+        run("Swapping\u2026", {
+            val s = steps[Side.Source]; val t = steps[Side.Target]
+            if (s != null) steps[Side.Target] = s else steps.remove(Side.Target)
+            if (t != null) steps[Side.Source] = t else steps.remove(Side.Source)
+        }) { engine.swap(kind) }
     }
 
     // ---- the target curve list
@@ -256,15 +268,15 @@ class MatchViewModel(
     }
 
     fun pickCurve(entry: CurveEntry) {
+        if (fitting) return
         targetQuery = ""
-        steps[Side.Target] = listOf(SideStep.Curve(entry.id))
         uiScope.launch {
             status = "Loading ${entry.label}\u2026"
             try {
-                val fresh = withContext(io) { engine.loadCurve(kind, entry.id) }
+                val (fresh, chart) = withContext(io) { engine.loadCurve(kind, entry.id).let { it to it.curves.toChartData() } }
                 // from now on the curve is remembered by what it is, not by its place in the list
-                fresh.settings.targetCurve?.let { steps[Side.Target] = listOf(SideStep.Ref(it)) }
-                applyState(fresh); error = null
+                steps[Side.Target] = listOf(fresh.settings.targetCurve?.let { SideStep.Ref(it) } ?: SideStep.Curve(entry.id))
+                applyState(fresh, chart); error = null
                 status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
             } catch (e: Exception) { error = e.message ?: "Could not load the curve." }
         }
@@ -304,8 +316,8 @@ class MatchViewModel(
         if (row.isSaved) {
             if (stack) return
             closeBrowse()
-            steps[side] = listOf(SideStep.Saved(row.savedId))
-            run("Loading ${row.label}\u2026") { engine.loadSaved(kind, side.key, row.savedId) }
+            if (fitting) return
+            run("Loading ${row.label}\u2026", { steps[side] = listOf(SideStep.Saved(row.savedId)) }) { engine.loadSaved(kind, side.key, row.savedId) }
             return
         }
         if (row.id < 0) return
@@ -338,12 +350,14 @@ class MatchViewModel(
         put("prefs", buildJsonObject { put("tilt", 0.0); put("bass", 0.0); put("treble", 0.0); put("eargain", 0.0) })
     })
 
-    private fun run(busy: String?, block: () -> EngineState) {
+    /** Runs an engine call that returns the new state. [commit] records what it did (the side's steps) and runs only after the call succeeded, so a restart in the middle of the call replays the old steps and the call itself is not done twice. */
+    private fun run(busy: String?, commit: () -> Unit = {}, block: () -> EngineState) {
         uiScope.launch {
             if (busy != null) status = busy
             try {
-                val fresh = withContext(io) { block() }
-                applyState(fresh)
+                val (fresh, chart) = withContext(io) { block().let { it to it.curves.toChartData() } }
+                commit()
+                applyState(fresh, chart)
                 error = null
                 status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
             } catch (e: Exception) { error = e.message ?: "The engine reported an error." }
@@ -366,9 +380,9 @@ class MatchViewModel(
         }
         uiScope.launch {
             try {
-                val outcome = withContext(io) { engine.fit(kind) }
+                val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
                 if (outcome.ok) {
-                    outcome.state?.let { applyState(it) }
+                    outcome.state?.let { applyState(it, chart) }
                     fitSeconds = (System.nanoTime() - t0) / 1e9
                     status = state?.summary?.lineSequence()?.firstOrNull().orEmpty()
                 } else error = outcome.message.ifBlank { "Nothing could be fitted." }

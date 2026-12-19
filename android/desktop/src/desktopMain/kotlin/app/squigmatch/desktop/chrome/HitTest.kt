@@ -32,13 +32,15 @@ fun chromeHit(
     border: Int, titleHeight: Int, maximized: Boolean,
     maxButton: PxRect?, clients: List<PxRect>,
     resizable: Boolean = true,
+    /** The top edge is thinner than the others (half the border: 4 px at 100%), so it does not eat the top of the title bar's buttons and tabs, as in Windows. */
+    topBand: Int = (border / 2).coerceAtLeast(1),
 ): Int {
     if (x < 0 || y < 0 || x >= width || y >= height) return Hit.CLIENT
     if (!maximized && resizable) {
         val corner = border * 2
         val l = x < border
         val r = x >= width - border
-        val t = y < border
+        val t = y < topBand
         val b = y >= height - border
         if (t || b) {
             val left = x < corner

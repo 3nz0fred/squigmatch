@@ -1,6 +1,13 @@
 package app.squigmatch.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,8 +75,13 @@ import kotlin.math.sin
 class PhoneLayoutRenderTest {
     private val ocean = galleryThemes().first { it.id == "ocean" }
 
-    @Composable private fun Frame(bar: @Composable () -> Unit, content: @Composable () -> Unit) {
+    /** The same rule as the Android screen: the bar is measured, the page ends 16 dp above it ([toEnd] scrolls the page to its end to show that the last item clears the bar). */
+    @Composable private fun Frame(toEnd: Boolean = false, bar: @Composable () -> Unit, content: @Composable () -> Unit) {
         val t = LocalSmTokens.current
+        var barHeightPx by remember { mutableStateOf(0) }
+        val barRoom = with(androidx.compose.ui.platform.LocalDensity.current) { barHeightPx.toDp() }
+        val scroll = rememberScrollState()
+        androidx.compose.runtime.LaunchedEffect(scroll.maxValue, toEnd) { if (toEnd) scroll.scrollTo(scroll.maxValue) }
         SmBackdrop(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.height(24.dp))   // the status bar's room
@@ -77,10 +89,10 @@ class PhoneLayoutRenderTest {
                     "Match", chip = { SmDeviceChip("KA15") },
                     actions = { SmButton(null, {}, icon = Icons.Rounded.Settings, contentDescription = "Settings") },
                 )
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp)) { content() }
+                Column(Modifier.weight(1f).verticalScroll(scroll).padding(start = 12.dp, end = 12.dp, bottom = barRoom + 16.dp), Arrangement.spacedBy(10.dp)) { content() }
                 Box(Modifier.height(80.dp).fillMaxWidth())   // the tab bar's room
             }
-            Box(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 92.dp)) { bar() }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp).onSizeChanged { barHeightPx = it.height }.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { bar() }
         }
     }
 
@@ -104,8 +116,8 @@ class PhoneLayoutRenderTest {
         }
     }
 
-    @Composable private fun Top() = Frame(
-        bar = {
+    @Composable private fun Top(toEnd: Boolean = false) = Frame(
+        toEnd = toEnd, bar = {
             SmFloatingBar {
                 Column(Modifier.weight(1f)) { SmText("Output", weight = FontWeight.SemiBold, size = 13.sp); SmText("APO · Wavelet · device", color = LocalSmTokens.current.tx2, size = 12.sp) }
                 SmButton("Send to KA15", {}, kind = SmButtonKind.Tonal)
@@ -134,7 +146,7 @@ class PhoneLayoutRenderTest {
     }
 
     @Composable private fun Fit() = Frame(
-        bar = {
+        toEnd = true, bar = {
             SmFloatingBar {
                 Column(Modifier.weight(1f)) { SmText("0.42 dB", color = LocalSmTokens.current.acText, weight = FontWeight.SemiBold, mono = true); SmText("error · 10 filters", color = LocalSmTokens.current.tx2, size = 12.sp) }
                 SmButton("Fit EQ", {}, kind = SmButtonKind.Primary, icon = Icons.Rounded.AutoFixHigh, modifier = Modifier.height(44.dp))
@@ -170,7 +182,7 @@ class PhoneLayoutRenderTest {
         val jobs = listOf(
             Triple("dark-glass", SmMode.Dark, SmMaterial.Glass), Triple("light-flat", SmMode.Light, SmMaterial.Flat), Triple("black", SmMode.Black, SmMaterial.Flat),
         )
-        for ((name, mode, material) in jobs) for ((part, screen) in listOf<Pair<String, @Composable () -> Unit>>("top" to { Top() }, "fit" to { Fit() })) {
+        for ((name, mode, material) in jobs) for ((part, screen) in listOf<Pair<String, @Composable () -> Unit>>("top" to { Top() }, "top-end" to { Top(toEnd = true) }, "fit" to { Fit() })) {
             val png = renderPng(390, 844) { SmTheme(ocean, mode, material, density = SmDensity.Phone, fonts = DesktopFonts) { screen() } }
             File(out, "android-$name-$part.png").writeBytes(png)
             val bmp = pixels(png)

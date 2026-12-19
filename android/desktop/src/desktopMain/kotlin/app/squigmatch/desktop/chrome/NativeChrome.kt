@@ -61,6 +61,8 @@ private const val WM_SIZE = 0x5
 private const val WM_GETMINMAXINFO = 0x24
 private const val WM_NCCALCSIZE = 0x83
 private const val WM_NCHITTEST = 0x84
+private const val WM_NCACTIVATE = 0x86
+private const val WM_MOUSEMOVE = 0x200
 private const val WM_NCMOUSEMOVE = 0xA0
 private const val WM_NCLBUTTONDOWN = 0xA1
 private const val WM_NCLBUTTONUP = 0xA2
@@ -80,6 +82,9 @@ private const val TME_LEAVE_NONCLIENT = 0x12     // TME_LEAVE | TME_NONCLIENT
 private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
 private const val DWMWA_SYSTEMBACKDROP_TYPE = 38
+
+/** The size of TRACKMOUSEEVENT: cbSize, dwFlags, a handle, dwHoverTime, padded to the pointer size (24 on x64, 16 on x86). */
+internal fun trackMouseEventSize(pointerSize: Int): Int = (8 + pointerSize + 4 + pointerSize - 1) / pointerSize * pointerSize
 
 /** Whether the window now has a native handle other than the one the chrome was installed on (0 or null: no peer at the moment). */
 internal fun handleChanged(installed: Long?, current: Long?): Boolean = current != null && current != 0L && current != installed
@@ -143,7 +148,7 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
         // the peer was made or destroyed: after a new one the chrome has to go onto the new window handle
         if (e.changeFlags and java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L) {
             if (window.isDisplayable) javax.swing.SwingUtilities.invokeLater { watcher.check() }
-            else { previous.clear(); top = null }
+            else top = null   // the old procedure entries stay until their window is destroyed (WM_NCDESTROY)
         }
     }
 
@@ -185,7 +190,6 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
     /** The window got a new native handle: put the subclass, the frame styles, the dark title and the backdrop on it again. */
     private fun reinstall() {
         System.err.println("[desktop] window handle changed: installing the native chrome again")
-        previous.clear()
         if (install(sheetOfGlass)) {
             darkTitle?.let { setDarkTitle(it) }
             backdropType?.let { setBackdrop(it) }
@@ -216,8 +220,9 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
         val u = user32 ?: return
         val key = Pointer.nativeValue(h)
         if (previous.containsKey(key)) return
-        val old = u.SetWindowLongPtrW(h, GWLP_WNDPROC, proc) ?: return
-        previous[key] = old
+        // the old procedure is known before ours is in place: a message that arrives in between is still forwarded
+        previous[key] = u.GetWindowLongPtrW(h, GWLP_WNDPROC)
+        if (u.SetWindowLongPtrW(h, GWLP_WNDPROC, proc) == null) previous.remove(key)
     }
 
     private fun handle(h: Pointer, msg: Int, wParam: Long, lParam: Long): Long {
@@ -251,7 +256,7 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
                 WM_SIZE -> if (isTop) when (wParam.toInt()) { 2 -> maximized = true; 0 -> maximized = false }
                 WM_NCMOUSEMOVE -> if (isTop) {
                     val over = wParam.toInt() == Hit.MAXBUTTON
-                    if (over && !maxHover) { scratch.setInt(0, 16); scratch.setInt(4, TME_LEAVE_NONCLIENT); scratch.setPointer(8, h); scratch.setInt(16, 0); u.TrackMouseEvent(scratch) }
+                    if (over && !maxHover) { scratch.setInt(0, trackMouseEventSize(Native.POINTER_SIZE)); scratch.setInt(4, TME_LEAVE_NONCLIENT); scratch.setPointer(8, h); scratch.setInt((8 + Native.POINTER_SIZE).toLong(), 0); u.TrackMouseEvent(scratch) }
                     maxHover = over
                     if (!over) maxPressed = false
                 }
@@ -259,7 +264,15 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
                 WM_NCLBUTTONDOWN -> if (isTop && wParam.toInt() == Hit.MAXBUTTON) { maxPressed = true; return 0 }
                 WM_NCLBUTTONUP -> if (isTop && wParam.toInt() == Hit.MAXBUTTON) { maxPressed = false; toggleMaximize(); return 0 }
                 WM_NCLBUTTONDBLCLK -> if (isTop && wParam.toInt() == Hit.MAXBUTTON) return 0
-                WM_NCDESTROY -> previous.remove(Pointer.nativeValue(h))
+                // the pointer is over the window's content: the maximise button cannot still be hovered or held
+                WM_MOUSEMOVE -> { maxHover = false; maxPressed = false }
+                WM_NCACTIVATE -> if (isTop) active = wParam != 0L
+                WM_NCDESTROY -> {
+                    // forward first, then forget: the old procedure has to see the message that destroys the window
+                    val result = u.CallWindowProcW(old, h, msg, wParam, lParam)
+                    previous.remove(Pointer.nativeValue(h))
+                    return result
+                }
                 WM_DPICHANGED -> if (isTop) javax.swing.SwingUtilities.invokeLater { afterDpiChange() }
             }
         } catch (e: Throwable) {

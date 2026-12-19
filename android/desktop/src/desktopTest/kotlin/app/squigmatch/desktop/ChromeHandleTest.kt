@@ -2,6 +2,7 @@ package app.squigmatch.desktop
 
 import app.squigmatch.desktop.chrome.HandleWatcher
 import app.squigmatch.desktop.chrome.handleChanged
+import app.squigmatch.desktop.chrome.trackMouseEventSize
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -30,5 +31,10 @@ class ChromeHandleTest {
         assertFalse(w.check(), "the same new handle does not install twice")
         handle = 400L                                  // and it can happen again (a second monitor change)
         assertTrue(w.check()); assertEquals(listOf(300L, 400L), installs)
+    }
+
+    @Test fun trackMouseEventIsTheRightSizeForThePointerSize() {
+        assertEquals(24, trackMouseEventSize(8), "x64")
+        assertEquals(16, trackMouseEventSize(4), "x86")
     }
 }

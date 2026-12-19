@@ -21,6 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
+/** DWM system backdrop behind the transparent window: 4 is Mica Alt (the default: a flatter, more neutral base under the panels), 2 is Mica (`-Dsquigmatch.backdrop=2` to compare). */
+val MICA_BACKDROP: Int = System.getProperty("squigmatch.backdrop")?.toIntOrNull() ?: 4
+
 /** The data folder of the desktop trial window: not the user's real ~/.squigmatch. */
 fun trialHome(): String = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "SquigMatch-desktop-trial").also { it.mkdirs() }.path
 
@@ -42,7 +45,7 @@ fun main() {
             val chrome = remember { NativeChrome(window, ChromeRegions()) }
             LaunchedEffect(Unit) {
                 withFrameNanos { }
-                if (chrome.install(micaTry)) { chrome.setDarkTitle(true); if (micaTry) chrome.setBackdrop(2).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
+                if (chrome.install(micaTry)) { chrome.setDarkTitle(!appearance.mode.isLight); if (micaTry) chrome.setBackdrop(MICA_BACKDROP).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
             }
             remember {
                 model.start()
