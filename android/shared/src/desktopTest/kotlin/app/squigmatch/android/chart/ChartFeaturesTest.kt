@@ -1,7 +1,7 @@
 package app.squigmatch.android.chart
 
+import app.squigmatch.android.EngineJson
 import app.squigmatch.android.Curves
-import app.squigmatch.android.Engine
 import app.squigmatch.android.FitProgress
 import app.squigmatch.android.SpreadBand
 import app.squigmatch.android.toChartData
@@ -105,10 +105,10 @@ class ChartFeaturesTest {
     fun theFitProgressTheBridgeSendsDecodes() {
         val text = """{"running":true,"bands":3,"total":10,"rmse":1.2,"elapsed":0.5,"stage":"band 3/10",
             "eq":[0.0,1.5,null],"history":[[0,3.0],[1,2.1]],"extra":1}"""
-        val p = Engine.json.decodeFromString(FitProgress.serializer(), text)
+        val p = EngineJson.json.decodeFromString(FitProgress.serializer(), text)
         assertEquals(3, p.eq!!.size)
         assertNull(p.eq!![2])
         assertEquals(listOf(listOf(0.0, 3.0), listOf(1.0, 2.1)), p.history)
-        assertNull(Engine.json.decodeFromString(FitProgress.serializer(), """{"running":false}""").eq)   // an old reply
+        assertNull(EngineJson.json.decodeFromString(FitProgress.serializer(), """{"running":false}""").eq)   // an old reply
     }
 }

@@ -236,11 +236,8 @@ class Engine private constructor(private val bridge: PyObject) {
     private fun obj(text: String): JsonObject = json.parseToJsonElement(text).jsonObject
 
     companion object {
-        /**
-         * The engine's JSON. encodeDefaults: Python needs every field, and kotlinx leaves out values equal to the
-         * default (a "PK" band was sent without "type": the fit import's "type" error, 9.0.0).
-         */
-        val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
+        /** The engine's JSON (shared; see EngineJson). */
+        val json = EngineJson.json
 
         @Volatile private var instance: Engine? = null
 

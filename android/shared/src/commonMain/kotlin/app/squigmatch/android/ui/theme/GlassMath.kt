@@ -28,7 +28,7 @@ fun contrastRatio(fg: Int, bg: Int): Double {
 }
 
 /** Python's round(x, 2): the exact binary value, half to even (not x * 100, which rounds a second time). */
-internal fun round2(x: Double): Double = BigDecimal(x).setScale(2, RoundingMode.HALF_EVEN).toDouble()
+fun round2(x: Double): Double = BigDecimal(x).setScale(2, RoundingMode.HALF_EVEN).toDouble()
 
 /** `top` at `alpha` over opaque `under`; each channel rounds half to even, as Python's round() does. */
 fun composite(top: Int, alpha: Double, under: Int): Int {

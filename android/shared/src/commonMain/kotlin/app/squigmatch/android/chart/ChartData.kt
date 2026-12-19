@@ -339,7 +339,7 @@ class PlotFrame(
 // ---- sample data (previews and tests)
 
 /** A synthetic response with a few EQ filters, for previews. */
-internal fun sampleChartData(points: Int = 200, withEq: Boolean = true): ChartData {
+fun sampleChartData(points: Int = 200, withEq: Boolean = true): ChartData {
     val ratio = FREQ_MAX / FREQ_MIN
     val freqs = FloatArray(points) { FREQ_MIN * ratio.pow(it / (points - 1f)) }
     val filters = floatArrayOf(60f, 250f, 1000f, 3500f, 9000f)

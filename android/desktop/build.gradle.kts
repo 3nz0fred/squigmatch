@@ -5,11 +5,22 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val repoRoot: File = rootProject.projectDir.parentFile
+
+// The colour presets and style values are shared with the PC app and Android: one copy in squigmatch/data, copied
+// into the classpath at build time (read back by readBundledText).
+val bundledData = layout.buildDirectory.dir("generated/bundled-data")
+val syncBundledData = tasks.register<Sync>("syncBundledData") {
+    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"))
+    into(bundledData)
+}
+
 kotlin {
     jvm("desktop")
 
     sourceSets {
         val desktopMain by getting {
+            resources.srcDir(bundledData)
             dependencies {
                 implementation(project(":shared"))
                 implementation(compose.desktop.currentOs)
@@ -24,3 +35,5 @@ compose.desktop {
         mainClass = "app.squigmatch.desktop.MainKt"
     }
 }
+
+tasks.named("desktopProcessResources") { dependsOn(syncBundledData) }

@@ -34,9 +34,6 @@ fun parseOnlineResults(text: String): List<OnlineResultDto> =
         presetJson.decodeFromJsonElement(OnlineResultDto.serializer(), element).copy(raw = element.toString())
     }
 
-/** The id as the bridge takes it back: a number stays a number, anything else goes as text. */
-fun idArgOf(id: JsonPrimitive): Any = if (id.isString) id.content else id.longOrNull ?: id.content
-
 /** Label for a preset's source: "mine" → Mine, "autoeq" → AutoEQ, "opra" → OPRA. */
 fun sourceLabel(source: String): String = when (source) {
     "mine" -> "Mine"

@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 private val DOT_SIZE = 10.dp
@@ -70,17 +69,3 @@ private fun ColorDot(color: androidx.compose.ui.graphics.Color) {
     Box(Modifier.size(DOT_SIZE).background(color, CircleShape))
 }
 
-@Preview(showBackground = true, widthDp = 380)
-@Composable
-private fun ChartLegendPreview() {
-    MaterialTheme {
-        var hidden by remember { mutableStateOf(setOf(SeriesKey.ERROR)) }
-        ChartLegend(
-            data = sampleChartData(),
-            colors = ChartColors.fromScheme(),
-            hidden = hidden,
-            onToggle = { key -> hidden = if (key in hidden) hidden - key else hidden + key },
-            modifier = Modifier.padding(8.dp),
-        )
-    }
-}

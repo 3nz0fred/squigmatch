@@ -45,7 +45,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -55,14 +54,14 @@ import kotlin.math.sqrt
 
 // ---- layout and style constants
 
-internal val CORNER_RADIUS = 20.dp
+val CORNER_RADIUS = 20.dp
 private const val RESPONSE_SHARE = 0.68f
-internal val MARGIN_LEFT = 34.dp
-internal val MARGIN_RIGHT = 18.dp  // room for the centred "20k" label
-internal val MARGIN_TOP = 10.dp
-internal val CHART_GAP = 6.dp
-internal val LABEL_BAND = 16.dp
-internal val Y_LABEL_GAP = 4.dp
+val MARGIN_LEFT = 34.dp
+val MARGIN_RIGHT = 18.dp  // room for the centred "20k" label
+val MARGIN_TOP = 10.dp
+val CHART_GAP = 6.dp
+val LABEL_BAND = 16.dp
+val Y_LABEL_GAP = 4.dp
 
 private const val SPREAD_ALPHA = 0.16f   // the reviewers' spread band
 private const val DIM_ALPHA = 0.6f         // how much of the chart outside the matched range is covered
@@ -70,7 +69,7 @@ private const val BAND_ALPHA = 0.25f
 private const val AREA_ALPHA = 0.18f
 private const val ZERO_LINE_ALPHA = 0.8f
 private const val DIVIDER_ALPHA = 0.5f  // share of the grid colour used for sound-region dividers
-internal val GRID_WIDTH = 1.dp
+val GRID_WIDTH = 1.dp
 private val TARGET_BAND_WIDTH = 8.dp
 private val TARGET_CORE_WIDTH = 1.5.dp
 private val SOURCE_WIDTH = 2.dp
@@ -78,16 +77,16 @@ private val POST_WIDTH = 2.5.dp
 private val EQ_WIDTH = 2.dp
 private val ERROR_WIDTH = 1.2.dp
 private val RAW_TARGET_WIDTH = 1.2.dp
-internal val DASH_LENGTH = 5.dp
-internal val NODE_RADIUS = 4.dp
-internal val CURSOR_DOT_RADIUS = 4.dp
-internal val DOT_RING = 2.dp
-internal val PIXELS_PER_POINT = 2.dp
+val DASH_LENGTH = 5.dp
+val NODE_RADIUS = 4.dp
+val CURSOR_DOT_RADIUS = 4.dp
+val DOT_RING = 2.dp
+val PIXELS_PER_POINT = 2.dp
 
-internal val CHIP_PADDING_X = 10.dp
-internal val CHIP_PADDING_Y = 5.dp
-internal val CHIP_MARGIN = 6.dp
-internal val CHIP_CORNER = 12.dp
+val CHIP_PADDING_X = 10.dp
+val CHIP_PADDING_Y = 5.dp
+val CHIP_MARGIN = 6.dp
+val CHIP_CORNER = 12.dp
 
 // Material 3 Expressive "emphasized" easing at a short, snappy duration.
 private const val TRANSITION_MS = 300
@@ -178,7 +177,7 @@ private fun rememberChartTransition(data: ChartData?): ChartTransition {
 // ---- touch
 
 /** Pointer state shared by the reading cursor and the pinch gesture: whether two fingers are down, and the chart width. */
-internal class TouchState {
+class TouchState {
     var multi = false
     var width = 1f
 }
@@ -188,7 +187,7 @@ internal class TouchState {
  * two fingers are down, so a pinch does not leave a cursor behind. Vertical swipes are left alone, so the page
  * still scrolls when a finger lands on the chart. A double tap calls [doubleTap].
  */
-internal fun Modifier.cursorGestures(
+fun Modifier.cursorGestures(
     cursor: MutableState<Float?>,
     touch: TouchState,
     doubleTap: State<(() -> Unit)?>,
@@ -219,7 +218,7 @@ internal fun Modifier.cursorGestures(
  * Two-finger pinch and pan: reports the zoom about the midpoint between the fingers, and the midpoint's
  * movement, to [handler]. Consumes the two-finger movement so nothing else scrolls under it.
  */
-internal fun Modifier.pinchGestures(touch: TouchState, handler: State<((Float, Float, Float) -> Unit)?>): Modifier =
+fun Modifier.pinchGestures(touch: TouchState, handler: State<((Float, Float, Float) -> Unit)?>): Modifier =
     pointerInput(Unit) {
         val marginLeft = MARGIN_LEFT.toPx()
         val marginRight = MARGIN_RIGHT.toPx()
@@ -261,7 +260,7 @@ private class ChartFrames(val response: PlotFrame, val lower: PlotFrame?) {
     val bottomMost: PlotFrame get() = lower ?: response
 }
 
-internal class ChartPainter(
+class ChartPainter(
     private val colors: ChartColors,
     private val measurer: TextMeasurer,
     private val labelStyle: TextStyle,
@@ -505,18 +504,18 @@ internal class ChartPainter(
 }
 
 /** Slack, as a share of the window, before a frequency label is treated as off the chart. */
-internal const val EDGE_SLACK = 1e-4f
+const val EDGE_SLACK = 1e-4f
 
 // ---- curve geometry helpers
 
-internal fun lineStyle(width: Float, pathEffect: PathEffect? = null) =
+fun lineStyle(width: Float, pathEffect: PathEffect? = null) =
     Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pathEffect)
 
 /**
  * Pixel points of a curve within the frame's window, thinned to about one point per [PIXELS_PER_POINT];
  * non-finite values are skipped. One sample either side of the window is kept so the line runs to the edge.
  */
-internal fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: FloatArray): List<Offset> {
+fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: FloatArray): List<Offset> {
     val n = min(freqs.size, values.size)
     if (n == 0) return emptyList()
     var first = 0
@@ -535,12 +534,12 @@ internal fun DrawScope.curvePoints(frame: PlotFrame, freqs: FloatArray, values: 
     return points
 }
 
-internal fun pathOf(points: List<Offset>): Path = Path().apply {
+fun pathOf(points: List<Offset>): Path = Path().apply {
     points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
 }
 
 /** The curve closed down (or up) to the horizontal line at [baselineY]. */
-internal fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().apply {
+fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().apply {
     if (points.size < 2) return@apply
     moveTo(points.first().x, baselineY)
     points.forEach { lineTo(it.x, it.y) }
@@ -548,38 +547,16 @@ internal fun areaPath(points: List<Offset>, baselineY: Float): Path = Path().app
     close()
 }
 
-internal fun DrawScope.curvePath(frame: PlotFrame, freqs: FloatArray, values: FloatArray): Path =
+fun DrawScope.curvePath(frame: PlotFrame, freqs: FloatArray, values: FloatArray): Path =
     pathOf(curvePoints(frame, freqs, values))
 
 // ---- formatting
 
-internal const val KILO = 1000f
+const val KILO = 1000f
 
-internal fun formatFrequency(freq: Float): String =
+fun formatFrequency(freq: Float): String =
     if (freq >= KILO) String.format(Locale.US, "%.2f kHz", freq / KILO) else String.format(Locale.US, "%.0f Hz", freq)
 
-internal fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
+fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
 
-// ---- preview
 
-@Preview(showBackground = true, widthDp = 380, heightDp = 340)
-@Composable
-private fun ResponseChartPreview() {
-    MaterialTheme {
-        ResponseChart(
-            data = sampleChartData(),
-            modifier = Modifier.fillMaxWidth().height(320.dp).padding(8.dp),
-        )
-    }
-}
-
-@Preview(showBackground = true, widthDp = 380, heightDp = 240)
-@Composable
-private fun ResponseChartNoEqPreview() {
-    MaterialTheme {
-        ResponseChart(
-            data = sampleChartData(withEq = false),
-            modifier = Modifier.fillMaxWidth().height(220.dp).padding(8.dp),
-        )
-    }
-}

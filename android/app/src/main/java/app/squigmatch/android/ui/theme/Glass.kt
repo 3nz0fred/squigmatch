@@ -60,6 +60,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.squigmatch.android.initBundledAssets
+import app.squigmatch.android.readBundledText
 import app.squigmatch.android.ui.schemeFor
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -84,7 +86,8 @@ object StyleAssets {
     private const val TAG = "SquigMatch"
 
     fun load(app: Application): GlassValues? = try {
-        val values = StyleSpecs.parse(app.assets.open(StyleSpecs.FILE).bufferedReader().use { it.readText() })
+        initBundledAssets(app)
+        val values = StyleSpecs.parse(readBundledText(StyleSpecs.FILE))
         if (values == null) Log.w(TAG, "${StyleSpecs.FILE} is not valid; the Glass style is unavailable")
         values
     } catch (e: Exception) {

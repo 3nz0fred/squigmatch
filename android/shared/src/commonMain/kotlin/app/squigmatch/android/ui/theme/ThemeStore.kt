@@ -1,9 +1,5 @@
 package app.squigmatch.android.ui.theme
 
-import android.app.Application
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -104,34 +100,4 @@ data class ThemeState(val presets: List<ThemeSpec> = emptyList(), val custom: Li
     fun find(id: String): ThemeSpec? =
         if (id.startsWith(CUSTOM_PREFIX)) custom.firstOrNull { it.name == id.removePrefix(CUSTOM_PREFIX) }
         else presets.firstOrNull { it.id == id }
-}
-
-/** Holds [ThemeState] and saves changes. Presets come from the shared themes.json packed into the app's assets. */
-class ThemeController(app: Application) {
-    private val store = ThemeStore(File(app.filesDir, "themes.json"))
-    private val _state: MutableStateFlow<ThemeState>
-    val state: StateFlow<ThemeState> get() = _state.asStateFlow()
-
-    init {
-        val presets = try {
-            ThemeSpecs.presets(app.assets.open("themes.json").bufferedReader().use { it.readText() })
-        } catch (e: Exception) {
-            emptyList()
-        }
-        val stored = store.load()
-        _state = MutableStateFlow(ThemeState(presets, stored.themes, stored.message))
-    }
-
-    /** Applies [change] to the user's themes and saves them; false when it was refused or the disk failed. */
-    fun update(change: (List<ThemeSpec>) -> List<ThemeSpec>?): Boolean {
-        val next = change(_state.value.custom) ?: return false
-        if (!store.save(next)) {
-            _state.value = _state.value.copy(message = "The theme could not be saved.")
-            return false
-        }
-        _state.value = _state.value.copy(custom = next, message = null)
-        return true
-    }
-
-    fun dismissMessage() { _state.value = _state.value.copy(message = null) }
 }
