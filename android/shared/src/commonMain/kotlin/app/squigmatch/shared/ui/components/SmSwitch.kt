@@ -96,7 +96,7 @@ fun SmSwitchRow(
     ) {
         Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.5f).padding(vertical = 4.dp)) {
             SmText(label, maxLines = 2)
-            if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = 2)
+            if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = 4)
         }
         SmSwitch(checked, null, enabled = enabled, interactionSource = src)
     }

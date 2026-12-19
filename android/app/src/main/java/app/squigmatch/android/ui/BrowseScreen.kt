@@ -59,32 +59,29 @@ private const val ROW_LIMIT = 300
 /**
  * "Browse library" for the Compare tab (Match has its own on the shared design system): every IEM / headphone of the index (or just My IEMs / Favourites) with the PC library window's
  * filters (brand, text, tips, nozzle, rig, only models with variants), sorting and Clear filters. Picking a row
- * loads it into [side] (or adds it to the side's average when [stacking]), then closes. Back closes it.
- * Opens as a full-screen dialog from the side card, so the app's navigation is untouched.
+ * hands it to [onPick], then closes. Back closes it. Opens as a full-screen dialog, so the app's navigation is untouched.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowseScreen(
-    side: String,
     kind: String,
     noun: String,
     nounPlural: String,
-    stacking: Boolean,
     onDismiss: () -> Unit,
     // Compare: the browser as a plain picker (no Match side): rows go to [onPick], data comes from these two.
-    onPick: ((BrowseRow) -> Unit)? = null,
-    subtitle: String? = null,
-    loadRows: (suspend (BrowseFilters, Int) -> BrowseResult?)? = null,
-    loadBrands: (suspend (String) -> List<String>)? = null,
+    onPick: (BrowseRow) -> Unit,
+    loadRows: suspend (BrowseFilters, Int) -> BrowseResult?,
+    loadBrands: suspend (String) -> List<String>,
+    subtitle: String = "Pick one to add to the comparison",
 ) {
     var filters by remember { mutableStateOf(BrowseFilters()) }
     var result by remember { mutableStateOf<BrowseResult?>(null) }
     var brands by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    LaunchedEffect(filters.scope) { brands = loadBrands?.invoke(filters.scope) ?: emptyList() }
+    LaunchedEffect(filters.scope) { brands = loadBrands(filters.scope) }
     LaunchedEffect(filters) {
         delay(180)   // wait for typing to pause
-        result = loadRows?.invoke(filters, ROW_LIMIT) ?: result
+        result = loadRows(filters, ROW_LIMIT) ?: result
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -95,7 +92,7 @@ fun BrowseScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Browse $nounPlural", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            subtitle ?: if (stacking) "Pick one to add to the ${side}'s average" else "Pick one to use as the $side",
+                            subtitle,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -172,7 +169,7 @@ fun BrowseScreen(
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     items(result?.rows ?: emptyList()) { row ->
                         BrowseRowItem(row) {
-                            onPick?.invoke(row)
+                            onPick(row)
                             onDismiss()
                         }
                     }

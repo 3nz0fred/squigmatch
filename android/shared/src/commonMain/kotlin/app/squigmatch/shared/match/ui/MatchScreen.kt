@@ -224,7 +224,11 @@ private fun MatchPage(
         if (engine != null) {
             // Flat: the page fades out under the bar, as in the reference; Glass shows the cards through the glass
             if (barVisible && !t.glass) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Transparent, t.bg))))
+                // solid page colour from the bar's top edge down, a short fade above it: no page text shows around or under the bar
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().height(40.dp).background(Brush.verticalGradient(listOf(Color.Transparent, t.bg))))
+                    Box(Modifier.fillMaxWidth().height(barRoom).background(t.bg))
+                }
             }
             if (barVisible) FitFloatingBar(
                 vm, engine,
@@ -296,10 +300,9 @@ private fun GraphThumbnail(chart: app.squigmatch.shared.chart.ChartData?, colors
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportPanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
     val ready = vm.canUseFit && vm.exportFormats.isNotEmpty()
-    // Save, Share and Copy are the view model's: it asks the engine for the file, then uses the platform's picker, share
-    // sheet or clipboard, and says what happened. The page has no sheet to close, so the result is not needed here.
+    // Save, Share and Copy run in the view model's scope: it asks the engine for the file, then uses the platform's picker, share
+    // sheet or clipboard, and says what happened, even if the screen is rotated meanwhile. The page has no sheet to close.
     SmPane(modifier, spacing = 12.dp) {
         SmStepHeader("Export")
         SmText("Take the EQ to your player", color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small)
@@ -307,9 +310,9 @@ private fun ExportPanel(vm: MatchViewModel, engine: app.squigmatch.shared.Engine
             vm.exportFormats.forEach { f -> SmChip(f.label, selected = vm.exportFormat == f.key, onClick = { vm.chooseExportFormat(f.key) }) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmButton("Save", { scope.launch { vm.saveExport() } }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Primary, enabled = ready, icon = Icons.Rounded.Save)
-            SmButton("Share", { scope.launch { vm.shareExport() } }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.Share)
-            SmButton("Copy", { scope.launch { vm.copyExport() } }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.ContentCopy)
+            SmButton("Save", { vm.save() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Primary, enabled = ready, icon = Icons.Rounded.Save)
+            SmButton("Share", { vm.share() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.Share)
+            SmButton("Copy", { vm.copy() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.ContentCopy)
         }
     }
 }

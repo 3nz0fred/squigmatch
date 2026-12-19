@@ -31,6 +31,7 @@ import app.squigmatch.shared.withPreviewEq
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -249,7 +250,15 @@ class MatchViewModel(
     /** Writes any saved setting still waiting for the writer (the view model is going away). */
     fun flushSettings() { settings.flush() }
 
-    override fun onCleared() { settings.flush() }
+    /**
+     * The view model is going away: the settings are written first, then everything that could still be waiting is released
+     * (the connected-device waiters of a view model that never started, a call in flight), so nothing runs or calls the engine after.
+     */
+    override fun onCleared() {
+        settings.flush()
+        startupDone.cancel()
+        uiScope.cancel()
+    }
 
     // ---- start-up
 
@@ -942,6 +951,15 @@ class MatchViewModel(
             ShareOutcome.Failed -> { say("Could not share ${f.name}."); false }
         }
     }
+
+    /**
+     * [saveExport], [shareExport] and [copyExport] started in this view model's own scope, so a rotation in the middle of a
+     * save does not abandon it: the file is still written and the message still shown. [onDone] gets the result (true: the
+     * sheet that asked can close).
+     */
+    fun save(format: String = exportFormat, onDone: (Boolean) -> Unit = {}) { uiScope.launch { onDone(saveExport(format)) } }
+    fun share(format: String = exportFormat, onDone: (Boolean) -> Unit = {}) { uiScope.launch { onDone(shareExport(format)) } }
+    fun copy(format: String = exportFormat, onDone: (Boolean) -> Unit = {}) { uiScope.launch { onDone(copyExport(format)) } }
 
     // ---- restart recovery
 

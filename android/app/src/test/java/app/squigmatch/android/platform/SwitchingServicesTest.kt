@@ -4,6 +4,7 @@ import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.platform.PickedText
 import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.inMemoryPlatformServices
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -49,3 +50,37 @@ class SwitchingServicesTest {
 
 private fun app.squigmatch.shared.platform.PlatformServices.copy2(files: app.squigmatch.shared.platform.FilePicker) =
     app.squigmatch.shared.platform.PlatformServices(settings, files, clipboard, sharer, urls)
+
+class PendingResultTest {
+    @Test
+    fun aResultThatArrivesAtANewActivitysBridgeResumesTheOriginalRequest() = runBlocking {
+        val pending = PendingResult()
+        val result = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pending.request { /* the old Activity launched it */ } }
+        assertTrue(pending.isWaiting())
+        // the Activity was recreated; its re-registered launcher's callback delivers to the same holder
+        pending.finish("content://picked")
+        assertEquals("content://picked", result.await())
+        assertEquals(false, pending.isWaiting())
+    }
+
+    @Test
+    fun finishingForGoodResolvesAWaitingRequestAsCancelled() = runBlocking {
+        val sw = SwitchingServices(inMemoryPlatformServices().settings, inMemoryPlatformServices().clipboard, inMemoryPlatformServices().sharer, inMemoryPlatformServices().urls)
+        val real = inMemoryPlatformServices()
+        sw.attach(real)
+        val result = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { sw.pending.request { } }
+        sw.detach(real)                     // onDestroy with isFinishing and not a configuration change
+        assertEquals(null, result.await())
+        assertTrue(sw.services.files.openText("x") is OpenResult.Failed)   // and the old Activity is no longer held
+    }
+
+    @Test
+    fun aSecondRequestCancelsTheFirst() = runBlocking {
+        val pending = PendingResult()
+        val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pending.request { } }
+        val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pending.request { } }
+        assertEquals(null, first.await())
+        pending.finish("b")
+        assertEquals("b", second.await())
+    }
+}

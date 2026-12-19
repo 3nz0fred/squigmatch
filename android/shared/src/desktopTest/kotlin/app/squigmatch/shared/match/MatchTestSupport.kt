@@ -35,7 +35,7 @@ import kotlinx.serialization.json.jsonObject
 
 /** An engine that records every call and answers from [state]; a function named in [failing] throws like the real bridge does. */
 internal open class FakeBridge : EngineBridge {
-    val calls: MutableList<Pair<String, List<Any?>>> = java.util.Collections.synchronizedList(mutableListOf())
+    val calls: MutableList<Pair<String, List<Any?>>> = java.util.concurrent.CopyOnWriteArrayList()
     var state = EngineState(indexCount = 100, formats = listOf(Format("apo", "Equalizer APO"), Format("wavelet", "Wavelet")))
     val failing = mutableSetOf<String>()
     var curves = listOf(CurveEntry(7, "Harman IE 2019", "Harman IE 2019"), CurveEntry(9, "Diffuse field", "Diffuse field"))
@@ -103,7 +103,7 @@ internal class Rig(
     val clipboard: FakeClipboard = FakeClipboard(),
     val sharer: FakeSharer = FakeSharer(),
     kind: String = "iem",
-    uiDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+    val uiDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
     io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
     val repo: SettingsRepository = SettingsRepository(store),
     collectMessages: Boolean = true,
@@ -115,7 +115,9 @@ internal class Rig(
     )
     val vm = MatchViewModel(Engine(bridge), scope, io, kind, replay, services, repo, now = { 1234L })
     val messages = mutableListOf<String>().also { list -> if (collectMessages) scope.launch { vm.messages.collect { list += it } } }
-    fun started() = apply { vm.start() }
+    fun started() = apply { on { start() } }
+    /** Runs [block] on the view model like the UI does (its dispatcher), so a threaded test never touches its state from the JUnit thread. */
+    fun <T> on(block: MatchViewModel.() -> T): T = kotlinx.coroutines.runBlocking(uiDispatcher) { vm.block() }
     fun close() = scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
 }
 

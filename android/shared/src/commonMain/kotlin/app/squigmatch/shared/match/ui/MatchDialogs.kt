@@ -7,7 +7,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,8 +44,8 @@ import app.squigmatch.shared.ui.components.SmText
 fun MatchDialog(title: String, onDismiss: () -> Unit, buttons: @Composable () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            SmPane(Modifier.fillMaxWidth(), contentPadding = 20.dp, spacing = 14.dp) {
-                SmText(title, size = 20.sp, weight = FontWeight.SemiBold, maxLines = 3)
+            SmPane(Modifier.fillMaxWidth().semantics { paneTitle = title }, contentPadding = 20.dp, spacing = 14.dp) {
+                SmText(title, Modifier.semantics { heading() }, size = 20.sp, weight = FontWeight.SemiBold, maxLines = 3)
                 content()
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) { buttons() }
             }
@@ -70,15 +79,25 @@ private val SAVE_KINDS = listOf("" to "Not set", "iem" to "IEM", "headphone" to 
 fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("My preset") }
     var kind by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val save = { if (name.isNotBlank()) onSave(name.trim(), kind) }
     MatchDialog(
         title = "Save as preset", onDismiss = onDismiss,
         buttons = {
             SmButton("Cancel", onDismiss)
-            SmButton("Save", { onSave(name.trim(), kind) }, kind = SmButtonKind.Primary, enabled = name.isNotBlank())
+            SmButton("Save", save, kind = SmButtonKind.Primary, enabled = name.isNotBlank())
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SmLabelled("Name") { SmField(name, { name = it }, Modifier.fillMaxWidth(), mono = false, align = TextAlign.Start) }
+            SmLabelled("Name") {
+                SmField(
+                    name, { name = it }, Modifier.fillMaxWidth(), mono = false, align = TextAlign.Start,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }), onEnter = save,
+                    label = "Name", focusRequester = focus,
+                )
+            }
             SmLabelled("Kind") {
                 FlowRow(Modifier.padding(0.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) {
                     SAVE_KINDS.forEach { (key, label) -> SmChip(label, selected = kind == key, onClick = { kind = key }) }

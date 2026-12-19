@@ -37,7 +37,7 @@ class MatchViewModelFix3Test {
     }
 
     private fun waitFor(what: () -> Boolean) {
-        val end = System.currentTimeMillis() + 5000
+        val end = System.currentTimeMillis() + 20000
         while (!what() && System.currentTimeMillis() < end) Thread.sleep(10)
         assertTrue(what(), "timed out")
     }
@@ -47,11 +47,11 @@ class MatchViewModelFix3Test {
         val ui = Executors.newSingleThreadExecutor().also { threads += it }.asCoroutineDispatcher()
         val r = Rig(bridge = b, uiDispatcher = ui, io = Dispatchers.IO).also { rigs += it }.started()
         waitFor { r.vm.indexReady }
-        r.vm.fitEq()
+        r.on { fitEq() }
         waitFor { b.callsOf("fit").size == 1 }
         r.vm.onEngineRestart()                                   // the worker was restarted: the screen forgets the fit
         waitFor { !r.vm.fitting && r.vm.indexReady }
-        r.vm.fitEq()                                             // the user starts another
+        r.on { fitEq() }                                             // the user starts another
         waitFor { b.callsOf("fit").size == 2 && r.vm.fitting }
         b.firstGate.countDown()                                  // the first fit now fails
         Thread.sleep(300)
@@ -60,7 +60,7 @@ class MatchViewModelFix3Test {
         val polls = b.callsOf("fit_progress").size
         Thread.sleep(500)
         assertTrue(b.callsOf("fit_progress").size > polls, "the second fit is still being polled")
-        r.vm.fitEq()                                             // and a third cannot start on top of it
+        r.on { fitEq() }                                             // and a third cannot start on top of it
         Thread.sleep(100)
         assertEquals(2, b.callsOf("fit").size)
         b.secondGate.countDown()

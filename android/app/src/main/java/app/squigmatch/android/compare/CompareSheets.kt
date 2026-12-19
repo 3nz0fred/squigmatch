@@ -286,7 +286,7 @@ internal fun AddSheet(vm: CompareViewModel, ui: CompareUi, onDismiss: () -> Unit
 
     if (browsing) {
         BrowseScreen(
-            side = "compare", kind = ui.addKind, noun = noun, nounPlural = nounPlural, stacking = false,
+            kind = ui.addKind, noun = noun, nounPlural = nounPlural,
             onDismiss = { browsing = false },
             onPick = { row ->
                 browsing = false

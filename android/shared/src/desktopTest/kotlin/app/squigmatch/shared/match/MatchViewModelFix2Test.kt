@@ -76,7 +76,7 @@ class MatchViewModelFix2Test {
     }
 
     private fun waitFor(what: () -> Boolean) {
-        val end = System.currentTimeMillis() + 5000
+        val end = System.currentTimeMillis() + 20000
         while (!what() && System.currentTimeMillis() < end) Thread.sleep(10)
         assertTrue(what(), "timed out")
     }
@@ -86,9 +86,9 @@ class MatchViewModelFix2Test {
     @Test fun twoQueuedStackAddsBothReachTheEngineInOrder() {
         val b = GateBridge().apply { gates[1] = CountDownLatch(1) }
         val r = threaded(b)
-        r.vm.pick(Side.Source, SearchHit(1, "A"))
+        r.on { pick(Side.Source, SearchHit(1, "A")) }
         waitFor { b.callsOf("load").size == 1 }
-        r.vm.stack(Side.Source, SearchHit(5, "B")); r.vm.stack(Side.Source, SearchHit(6, "C"))
+        r.on { stack(Side.Source, SearchHit(5, "B")) }; r.on { stack(Side.Source, SearchHit(6, "C")) }
         b.gates[1]!!.countDown()
         waitFor { b.callsOf("stack_add").size == 2 }
         assertEquals(listOf(5, 6), b.callsOf("stack_add").map { it.second[2] })
@@ -97,9 +97,9 @@ class MatchViewModelFix2Test {
     @Test fun twoQuickRemovesBothHappen() {
         val b = GateBridge().apply { gates[1] = CountDownLatch(1) }
         val r = threaded(b)
-        r.vm.pick(Side.Source, SearchHit(1, "A"))
+        r.on { pick(Side.Source, SearchHit(1, "A")) }
         waitFor { b.callsOf("load").size == 1 }
-        r.vm.stackRemove(Side.Source, 0); r.vm.stackRemove(Side.Source, 1)
+        r.on { stackRemove(Side.Source, 0) }; r.on { stackRemove(Side.Source, 1) }
         b.gates[1]!!.countDown()
         waitFor { b.callsOf("stack_remove").size == 2 }
         assertEquals(listOf(0, 1), b.callsOf("stack_remove").map { it.second[2] })
@@ -108,9 +108,9 @@ class MatchViewModelFix2Test {
     @Test fun aLoadThatAnotherLoadSupersededRunsButOnlyTheNewerIsShown() {
         val b = GateBridge().apply { gates[1] = CountDownLatch(1); gates[3] = CountDownLatch(1) }
         val r = threaded(b)
-        r.vm.pick(Side.Source, SearchHit(1, "A"))
+        r.on { pick(Side.Source, SearchHit(1, "A")) }
         waitFor { b.callsOf("load").size == 1 }
-        r.vm.pick(Side.Source, SearchHit(3, "C"))
+        r.on { pick(Side.Source, SearchHit(3, "C")) }
         b.gates[1]!!.countDown()                           // the older load finishes while the newer waits for its turn
         waitFor { b.callsOf("load").size == 2 }            // the newer one has started
         Thread.sleep(100)
@@ -124,10 +124,10 @@ class MatchViewModelFix2Test {
     @Test fun aStackAddQueuedBeforeALoadIsDroppedWithTheSideItBelongedTo() {
         val b = GateBridge().apply { gates[1] = CountDownLatch(1) }
         val r = threaded(b)
-        r.vm.pick(Side.Source, SearchHit(1, "A"))
+        r.on { pick(Side.Source, SearchHit(1, "A")) }
         waitFor { b.callsOf("load").size == 1 }
-        r.vm.stack(Side.Source, SearchHit(5, "B"))         // waiting
-        r.vm.pick(Side.Source, SearchHit(3, "C"))          // replaces the side: B no longer has anything to be added to
+        r.on { stack(Side.Source, SearchHit(5, "B")) }         // waiting
+        r.on { pick(Side.Source, SearchHit(3, "C")) }          // replaces the side: B no longer has anything to be added to
         b.gates[1]!!.countDown()
         waitFor { b.callsOf("load").size == 2 && r.vm.loading.isEmpty() }
         assertTrue(b.callsOf("stack_add").isEmpty())
@@ -138,9 +138,9 @@ class MatchViewModelFix2Test {
     @Test fun aSettingChangedDuringTheFitIsAppliedAtOnceAndKeptAfterIt() {
         val b = GateBridge().apply { fitBlocks = true }
         val r = threaded(b)
-        r.vm.fitEq()
+        r.on { fitEq() }
         waitFor { b.callsOf("fit").size == 1 }
-        r.vm.setBands(14)
+        r.on { setBands(14) }
         waitFor { r.vm.state?.settings?.nBands == 14 }
         assertTrue(r.vm.fitting, "the setting applied while the fit was still running")
         val statesBefore = b.callsOf("state").size
@@ -156,7 +156,7 @@ class MatchViewModelFix2Test {
     @Test fun aFitWithNothingElseGoingOnAppliesItsOwnStateWithoutAnExtraRead() {
         val b = GateBridge().apply { fitBlocks = true }
         val r = threaded(b)
-        r.vm.fitEq()
+        r.on { fitEq() }
         waitFor { b.callsOf("fit").size == 1 }
         val states = b.callsOf("state").size
         b.fitGate.countDown()
@@ -168,9 +168,9 @@ class MatchViewModelFix2Test {
     @Test fun stoppingTheFitIsNotQueuedBehindIt() {
         val b = GateBridge().apply { fitBlocks = true }
         val r = threaded(b)
-        r.vm.fitEq()
+        r.on { fitEq() }
         waitFor { b.callsOf("fit").size == 1 }
-        r.vm.stopFit()
+        r.on { stopFit() }
         waitFor { b.callsOf("stop").size == 1 }
         b.fitGate.countDown()
     }

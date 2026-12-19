@@ -69,7 +69,6 @@ import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.ui.MatchScreen
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.merge
 import app.squigmatch.android.compare.CompareScreen
 import app.squigmatch.android.compare.CompareViewModel
 import app.squigmatch.android.device.DeviceScreen
@@ -172,8 +171,8 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
     }
 
     // A Match view model's error shows once as a snackbar, then is cleared.
-    for (m in listOf(models.iem, models.headphones)) {
-        LaunchedEffect(m) {
+    LaunchedEffect(models) {
+        for (m in listOf(models.iem, models.headphones)) launch {
             snapshotFlow { m.error }.filterNotNull().collect { e ->
                 snackbar.showSnackbar(e)
                 m.errorShown()
@@ -183,7 +182,8 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
     // The Match messages ("Saved profile X.", "Copied ... to the clipboard.") show here, whichever tab is open. Each view
     // model's messages are collected in this one place only.
     LaunchedEffect(models) {
-        merge(models.iem.messages, models.headphones.messages).collect { snackbar.showSnackbar(it) }
+        launch { models.iem.messages.collect { snackbar.showSnackbar(it) } }
+        launch { models.headphones.messages.collect { snackbar.showSnackbar(it) } }
     }
 
     LaunchedEffect(state.startupUpdate) {
@@ -245,7 +245,8 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
         }
     }
     LaunchedEffect(models) {
-        merge(models.iem.events, models.headphones.events).collect { onMatchEvent(it) }
+        launch { models.iem.events.collect { onMatchEvent(it) } }
+        launch { models.headphones.events.collect { onMatchEvent(it) } }
     }
     val matchSlots = remember { androidMatchSlots() }
 

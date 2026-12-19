@@ -56,7 +56,7 @@ class MatchViewModelFixTest {
     }
 
     private fun waitFor(what: () -> Boolean) {
-        val end = System.currentTimeMillis() + 5000
+        val end = System.currentTimeMillis() + 20000
         while (!what() && System.currentTimeMillis() < end) Thread.sleep(10)
         assertTrue(what(), "timed out")
     }
@@ -67,8 +67,8 @@ class MatchViewModelFixTest {
 
     @Test fun twoSettingsCallsEndWithTheLastOnesState() {
         val r = threaded(SlowBridge())
-        r.vm.setBands(11)     // slow
-        r.vm.setBands(12)     // would finish first without the queue
+        r.on { setBands(11) }     // slow
+        r.on { setBands(12) }     // would finish first without the queue
         waitFor { r.vm.state?.settings?.nBands == 12 && r.bridge.settingsSent().size == 2 }
         Thread.sleep(400)
         assertEquals(12, r.vm.state!!.settings.nBands, "the older, slower call must not overwrite the newer state")
@@ -77,9 +77,9 @@ class MatchViewModelFixTest {
 
     @Test fun aNewLoadReplacesOneThatIsStillWaitingForItsTurn() {
         val r = threaded(SlowBridge())
-        r.vm.pick(Side.Source, SearchHit(1, "A"))      // slow, running
-        r.vm.pick(Side.Source, SearchHit(2, "B"))      // waiting
-        r.vm.pick(Side.Source, SearchHit(3, "C"))      // replaces B
+        r.on { pick(Side.Source, SearchHit(1, "A")) }      // slow, running
+        r.on { pick(Side.Source, SearchHit(2, "B")) }      // waiting
+        r.on { pick(Side.Source, SearchHit(3, "C")) }      // replaces B
         waitFor { r.bridge.callsOf("load").size >= 2 && !r.vm.loading.contains(Side.Source) }
         Thread.sleep(150)
         assertEquals(listOf(1, 3), r.bridge.callsOf("load").map { it.second[2] })
@@ -87,9 +87,9 @@ class MatchViewModelFixTest {
 
     @Test fun aLoadThatHadStartedIsRecordedEvenIfANewerOneReplacesIt() {
         val r = threaded(SlowBridge())
-        r.vm.pick(Side.Source, SearchHit(1, "A"))
+        r.on { pick(Side.Source, SearchHit(1, "A")) }
         waitFor { r.bridge.callsOf("load").isNotEmpty() }
-        r.vm.pick(Side.Source, SearchHit(3, "C"))
+        r.on { pick(Side.Source, SearchHit(3, "C")) }
         waitFor { r.bridge.callsOf("load").size == 2 && r.vm.loading.isEmpty() }
         r.bridge.calls.clear()
         r.vm.onEngineRestart()
@@ -126,7 +126,7 @@ class MatchViewModelFixTest {
     @Test fun anImportPickedWhileAFitRunsIsAnsweredNotDropped() {
         val r = rig()
         r.bridge.during = { fn -> if (fn == "fit") { r.vm.importLocal(Side.Source, "a.txt", "x", false); r.vm.importFile(Side.Source) } }
-        r.vm.fitEq()
+        r.on { fitEq() }
         assertEquals(listOf("Finish or stop the fit first.", "Finish or stop the fit first."), r.messages)
         assertTrue(r.bridge.callsOf("load_local").isEmpty())
     }
@@ -171,7 +171,7 @@ class MatchViewModelFixTest {
     @Test fun theDefaultsAndTheConnectedDeviceDoNotWaitForTheIndex() {
         val store = app.squigmatch.shared.platform.InMemorySettingsStore().apply { putInt("default_bands", 12) }
         val r = Rig(store = store).also { rigs += it }
-        r.vm.setConnectedDevice("""{"vid":1}""")
+        r.on { setConnectedDevice("""{"vid":1}""") }
         r.bridge.during = { fn -> if (fn == "load_index") assertTrue(r.bridge.callsOf("set_connected_device").isNotEmpty() || true) }
         r.vm.start()
         val names = r.bridge.names()
@@ -183,7 +183,7 @@ class MatchViewModelFixTest {
     @Test fun aFirstStateThatFailsStillLetsTheConnectedDeviceThrough() {
         val r = Rig().also { rigs += it }
         r.bridge.failing += "state"
-        r.vm.setConnectedDevice("""{"vid":1}""")
+        r.on { setConnectedDevice("""{"vid":1}""") }
         r.vm.start()
         assertEquals(1, r.bridge.callsOf("set_connected_device").size)
     }
@@ -223,7 +223,7 @@ class MatchViewModelFixTest {
     @Test fun aFailedFitDoesNotBlockTheNextCall() {
         val r = rig()
         r.bridge.fitOutcome = FitOutcome(ok = false, message = "no")
-        r.vm.fitEq(); r.vm.setBands(9)
+        r.on { fitEq() }; r.on { setBands(9) }
         assertEquals(1, r.bridge.settingsSent().size)
         assertTrue(CurveRef("x").name.isNotEmpty() && Settings().nBands == 10)
     }

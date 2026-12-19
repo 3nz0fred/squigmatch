@@ -20,6 +20,7 @@ import app.squigmatch.android.match.MatchModels
 import app.squigmatch.android.platform.SwitchingServices
 import app.squigmatch.android.platform.androidPlatformServices
 import app.squigmatch.shared.platform.LocalPlatformServices
+import app.squigmatch.shared.platform.PlatformServices
 import app.squigmatch.android.ui.SquigMatchApp
 import app.squigmatch.android.ui.SquigMatchTheme
 import app.squigmatch.shared.ui.theme.ThemeSpecs
@@ -33,8 +34,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The file picker's launchers must be registered before the Activity starts; the Match view models (which outlive a
         // rotation) reach them through SwitchingServices.
-        val services = androidPlatformServices(this)
-        SwitchingServices.of(application).attach(services)
+        val switching = SwitchingServices.of(application)
+        val services = androidPlatformServices(this, switching.pending)
+        platformServices = services
+        switching.attach(services)
         val models = MatchModels.of(this, application)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -49,6 +52,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var platformServices: PlatformServices? = null
+
+    override fun onDestroy() {
+        // Finishing for good (not a rotation): answer a waiting pick as cancelled and let go of this Activity.
+        if (isFinishing && !isChangingConfigurations) platformServices?.let { SwitchingServices.of(application).detach(it) }
+        platformServices = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -26,6 +26,8 @@ object AndroidEngine {
     @Volatile private var instance: Engine? = null
     @Volatile private var lazyInstance: Engine? = null
     @Volatile private var bridgeInstance: ChaquopyBridge? = null
+    /** Its own lock: handing out the lazy engine (on the main thread) must never wait for Python.start, which holds [this]. */
+    private val lazyLock = Any()
 
     /** Starts Python once (blocks the first time) and points the engine's data folder at the app's private files. */
     private fun bridgeOf(context: Context): ChaquopyBridge = bridgeInstance ?: synchronized(this) {
@@ -48,7 +50,7 @@ object AndroidEngine {
      * An engine to hand out at once: Python is started by its first call, which every caller makes off the main thread (the
      * Match view models do all their engine calls on an IO dispatcher). A failed start is reported by that call, in words.
      */
-    fun lazy(context: Context): Engine = lazyInstance ?: synchronized(this) {
+    fun lazy(context: Context): Engine = lazyInstance ?: synchronized(lazyLock) {
         lazyInstance ?: Engine(object : EngineBridge {
             override fun call(fn: String, args: List<Any?>): String {
                 val bridge = try { bridgeOf(context) } catch (e: Exception) { throw Engine.EngineError("The engine couldn't start. Restart the app.") }

@@ -125,32 +125,47 @@ class ContentResolverIo(private val context: Context) : DocumentIo {
 }
 
 /**
- * Registers the open and create launchers once (build it in Activity.onCreate, before the Activity starts) and turns
- * each result into a resumed continuation. One request at a time; a second one cancels the first with a null result.
+ * The one document request waiting for the system's answer. It belongs to the process (owned by [SwitchingServices]), not to an
+ * Activity: when the Activity is recreated (a rotation) in the middle of a pick, the new Activity's launchers (registered with
+ * the same keys in the same order) deliver the result here and the original caller resumes. One request at a time; a second
+ * one resumes the first with null (Cancelled).
  */
-class ActivityResultBridge(activity: ComponentActivity) : DocumentLauncher {
+class PendingResult {
     private var pending: CancellableContinuation<String?>? = null
 
-    private val opener: ActivityResultLauncher<Array<String>> =
-        activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { finish(it) }
-    private val creator: ActivityResultLauncher<Pair<String, String>> =
-        activity.registerForActivityResult(CreateAnyDocument()) { finish(it) }
-
-    private fun finish(uri: Uri?) {
-        pending?.takeIf { it.isActive }?.resume(uri?.toString())
+    /** The system's answer ([uri] null: backed out). Resumes the waiting caller, if any. */
+    @Synchronized fun finish(uri: String?) {
+        val p = pending
         pending = null
+        if (p != null && p.isActive) p.resume(uri)
     }
 
-    private suspend fun request(launch: () -> Unit): String? = suspendCancellableCoroutine { cont ->
-        pending?.takeIf { it.isActive }?.resume(null)
-        pending = cont
-        cont.invokeOnCancellation { if (pending === cont) pending = null }
+    /** True while a request waits. */
+    @Synchronized fun isWaiting(): Boolean = pending?.isActive == true
+
+    suspend fun request(launch: () -> Unit): String? = suspendCancellableCoroutine { cont ->
+        synchronized(this) {
+            pending?.takeIf { it.isActive }?.resume(null)
+            pending = cont
+        }
+        cont.invokeOnCancellation { synchronized(this) { if (pending === cont) pending = null } }
         launch()
     }
+}
 
-    override suspend fun pickToOpen(mimeTypes: List<String>): String? = request { opener.launch(mimeTypes.toTypedArray()) }
+/**
+ * Registers the open and create launchers once (build it in Activity.onCreate, before the Activity starts). The request that
+ * waits for the answer is [pending], kept outside the Activity, so a new Activity's bridge can deliver the old one's result.
+ */
+class ActivityResultBridge(activity: ComponentActivity, private val pending: PendingResult = PendingResult()) : DocumentLauncher {
+    private val opener: ActivityResultLauncher<Array<String>> =
+        activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { pending.finish(it?.toString()) }
+    private val creator: ActivityResultLauncher<Pair<String, String>> =
+        activity.registerForActivityResult(CreateAnyDocument()) { pending.finish(it?.toString()) }
+
+    override suspend fun pickToOpen(mimeTypes: List<String>): String? = pending.request { opener.launch(mimeTypes.toTypedArray()) }
     override suspend fun pickToCreate(mimeType: String, suggestedName: String): String? =
-        request { creator.launch(mimeType to suggestedName) }
+        pending.request { creator.launch(mimeType to suggestedName) }
 
     /** Create-document with the MIME type chosen per call: the input is (mime type, suggested name). */
     private class CreateAnyDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
@@ -239,11 +254,11 @@ class AndroidUrlOpener(private val context: Context) : UrlOpener {
 }
 
 /** Build in Activity.onCreate (the launchers must be registered before the Activity starts). */
-fun androidPlatformServices(activity: ComponentActivity): PlatformServices {
+fun androidPlatformServices(activity: ComponentActivity, pending: PendingResult = PendingResult()): PlatformServices {
     val app = activity.applicationContext
     return PlatformServices(
         settings = AndroidSettingsFiles.of(app),
-        files = AndroidFilePicker(ActivityResultBridge(activity), ContentResolverIo(activity)),
+        files = AndroidFilePicker(ActivityResultBridge(activity, pending), ContentResolverIo(activity)),
         clipboard = AndroidClipboard(app),
         sharer = AndroidSharer(app),
         urls = AndroidUrlOpener(app),
@@ -253,8 +268,9 @@ fun androidPlatformServices(activity: ComponentActivity): PlatformServices {
 /**
  * The services the Match view models hold. The view models live across a screen rotation but the file-picker launchers belong
  * to one Activity, so the view models get these stable ones, which pass every call to the services of the Activity that is
- * showing now ([attach], from onCreate). With no Activity (it is gone and the picker cannot open) a pick says so and a save
- * fails, instead of waiting for a screen that will not answer. Settings, the clipboard and the URL opener do not need an
+ * showing now ([attach], from onCreate). Between an Activity finishing and the next one starting a pick says so and a save
+ * fails, instead of waiting for a screen that will not answer; a rotation is not that case (the new Activity attaches at once and the
+ * request waiting is kept, see [pending]). Settings, the clipboard and the URL opener do not need an
  * Activity and are the process's own.
  */
 class SwitchingServices(
@@ -262,10 +278,22 @@ class SwitchingServices(
 ) {
     @Volatile private var current: PlatformServices? = null
 
+    /** The document request that is waiting for the system (see [PendingResult]); every Activity's launchers deliver to it. */
+    val pending = PendingResult()
+
     /** The Activity now on screen: its services take over from the last one's. */
     fun attach(services: PlatformServices) { current = services }
 
-    private val noScreen = "The app is not on screen."
+    /**
+     * The Activity is going away for good (finishing, not a rotation): a request still waiting is answered as cancelled, and
+     * its services are dropped so the old Activity is not held.
+     */
+    fun detach(services: PlatformServices) {
+        if (current === services) current = null
+        pending.finish(null)
+    }
+
+    private val noScreen = "The app has no screen to ask on (it is closing)."
 
     val services: PlatformServices = PlatformServices(
         settings = settings,

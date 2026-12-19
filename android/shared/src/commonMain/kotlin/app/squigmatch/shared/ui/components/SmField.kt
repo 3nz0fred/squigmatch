@@ -31,9 +31,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -75,6 +77,10 @@ fun SmField(
     onEnter: (() -> Unit)? = null,
     keyboardActions: KeyboardActions = KeyboardActions(onDone = { onEnter?.invoke() }),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    /** What a screen reader calls the field (its visible caption sits outside it). */
+    label: String? = null,
+    /** Asks for the focus (a dialog's first field). */
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -113,6 +119,8 @@ fun SmField(
             }
             BasicTextField(
                 value, onValueChange, Modifier.weight(1f)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
                     .then(if (lockNote != null) Modifier.semantics { stateDescription = lockNote } else Modifier)
                     // a commit needs a real focused -> unfocused change, never the first composition
                     .onFocusChanged { if (hadFocus && !it.isFocused && enabled && !locked) onFocusLost?.invoke(); hadFocus = it.isFocused }
