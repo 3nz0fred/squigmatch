@@ -1,28 +1,105 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-17. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.1.0 stable, released 2026-12-15).
-`beta` = local, ahead of `origin/beta` (`f411da2`) by the Fit EQ connected-device commits below, not pushed.
+Last updated: 2026-12-19 ~04:30. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.1.0 stable).
+`origin/beta` = `0ee67fd` (**9.2.0-beta.1, released 2026-12-17**). Local `beta` is ahead by 7 commits, **not pushed**:
+`e857485`, `92a31b8`, `6ff0eae`, `693aca0`, `d71a523`, `02c6348`, `4b0bafb` (see below).
 
-## IN FLIGHT (2026-12-16/17, resume here)
+## PICK UP HERE (2026-12-19)
 
-### Fit EQ: connected USB/Bluetooth device (on beta, not pushed, not released)
-- Spec: `docs/superpowers/specs/2026-12-16-fit-connected-device-design.md`.
-- Commits: `20bd284` (build), `e71f8c2` (Opus review fixes), `329a7dc` (re-review fixes: same-device check before write,
-  start-up scan retry). Then a notes commit.
-- What it does: a supported, writable device from Device EQ shows at the top of Fit EQ's Device list as
-  "<name> (connected)" with its exact limits; Send to device rescans, refuses if the device changed or went, then writes
-  via the usual preview. One quiet scan at start-up; no polling while Device EQ is hidden.
-- Tests set `SQUIGMATCH_NO_DEVICE_SCAN` (tests/__init__.py) so a plugged-in device can't change results.
-- Verified by the lead: full suite `1197 passed, 79 skipped`; single-file `834 tests OK (skipped=108)`.
-- Left alone on purpose: the Bands value is not restored after a few-band device is unplugged.
-- Android parity done: `b7c7ef6`, `9149b0f` (Opus review fixes: plain saved names, repeat push keeps the user's
-  choice, startup defaults before the push, shelves wish), `d6a22db` (startup gate try/finally, ENGINE_API.md).
-  Bridge `set_connected_device`; Kotlin helpers in `ui/ConnectedFit.kt`. Android has no rescan before Send (its
-  device list is live); an `autoWriteKey` guard refuses a write to a different device.
-- Verified by the lead after the Android fixes: full Python `1197 passed, 88 skipped`; Android 363 tests, 0 failures
-  (uncached, fresh XML); single-file 843 run, 1 failure = the known flaky test below.
-- Builds in `dist/new` (2026-12-17): exe/cli/py from `329a7dc` (Android commits don't touch `squigmatch/`), APK from
-  `d6a22db`. `--builds` backup: `SquigMatch Backups\2026-12-17_0115_beta-d6a22db`.
+Do these in order:
+1. **Finish verifying the Fit EQ fixes** (the commits listed under "Fit EQ: live devices and device lock" below). The session ended before all checks finished.
+   - Full Python suite on `d71a523`: `2 failed, 1211 passed, 91 skipped`.
+     - Failure 1: the known flaky Qt test (see "Known flaky test").
+     - Failure 2: `test_hwpeq_transport.py::test_list_all_desktop_tags_usb_present_on_combo_bt`. Its stubs took no arguments. Fixed in `4b0bafb`; that file now has 8 passing.
+   - **Still to run:** `packaging/test_single_file.py`, and the Android uncached unit tests
+     (`--no-build-cache cleanTestDebugUnitTest testDebugUnitTest`, then check the XML timestamps).
+     The worker's last Gradle run was 371 tests with 0 failures, but the lead has not confirmed it.
+   - After that, try it on real hardware:
+     - With the BTR17 switched off, Fit EQ must not show it as connected.
+     - Plug in the KA15: Fit EQ offers it, bands above 10 grey out, and Max boost, Max cut and Max Q are locked.
+     - Pick a different device: your own values come back.
+2. **Back up, then ask the user** whether to push beta or cut `9.2.0-beta.2`.
+   Use `packaging/release.py cut 9.2.0-beta.2 --push --skip-tests` after the tests pass, and only on the user's say-so.
+3. **The UI overhaul.**
+   - **Visual target:** Reference design 1 is approved (see "UI overhaul" below).
+   - **Next decision (roadmap T1.1), which is the user's:** the technology. My recommendation is Compose Multiplatform for Windows plus Android,
+     with Mica on Windows; WinUI 3 is the alternative.
+   - The user had not answered the last question ("start the Compose trial build, or refine the mockups first?").
+
+## IN FLIGHT
+
+### Fit EQ: live devices and device lock (2026-12-19, on beta, not pushed)
+**What the user asked for:**
+- The Fit EQ device list must show only the device that is active right now. Before this, a powered-off BTR17 still showed as "(connected)".
+- Picking a USB, Bluetooth or DAC device must grey out the settings it controls and set them to suit it. Leaving the device must restore the user's previous values.
+
+**What was built** (Sonnet worker, then an Opus review and a Sonnet re-review, two fix rounds):
+- `92a31b8`: only a device present right now is offered.
+  - A Bluetooth device counts only if Windows reports it connected (`params["connected"]`).
+  - A quiet refresh runs every 5 s while Device EQ is hidden. It uses `discovery.list_presence_desktop()`: HID enumeration only, plus a fresh WinRT status read. It never opens a device.
+  - Android adds `BtPresence` (asks the profile proxies which devices are connected).
+- `6ff0eae`: the device lock, applied as one rule to every Device entry.
+  - Each fixed setting (bands, boost and cut, Q, frequency range, shelves) is set to the device's value and greyed, with the tooltip "Set by <device>".
+  - A value that already fits stays editable, with a narrower range.
+  - The user's own value (the "wish") is stored. Profiles, snapshots and defaults save the wish, never the forced value.
+  - The bridge state has `locked` and `wish`.
+- `693aca0` (review fixes):
+  - A band change made while capped replaces the wish.
+  - A failed Android query means "unknown", not off, and the last good answer is kept.
+  - A WinRT failure keeps the previous cache.
+  - A switched-off Bluetooth selection moves to a connected device, with no read.
+  - The Android background poll never auto-reads; `onTabShown()` does the read.
+  - `_shut` guard. The hidden refresh is skipped while minimised. The Bluetooth cache is 5 s.
+- `d71a523` (re-review fixes):
+  - A deliberate user pick is kept (a "user picked" flag, cleared when devices come or go).
+  - The Android proxy leak is closed.
+  - A "connected" state kept only because status reads failed ages out after 30 s.
+- The CHANGELOG `[Unreleased]` has Fixed and Changed lines for both features.
+
+**Known limits:**
+- Android connection detection has not been tried on hardware.
+- A newly plugged device clears a deliberate pick of an offline Bluetooth device. This is by design.
+- A value outside the device's range is shown greyed at the device limit. This was the lead's ruling, and the user has not objected.
+
+### UI overhaul: mockups and Reference design 1 (2026-12-19)
+**Where things are:**
+- All mockups are in `.design/overhaul/` (git-ignored, but included in local backups). To view them, run the `design-mockups` server in
+  `.claude/launch.json` (py http.server on port 8765, serving `.design/`) and open `http://localhost:8765/overhaul/`.
+- The full notes for every round are in `.design/overhaul/README.md`.
+- The mockups use real data: an engine fit, an engine similarity ranking, and the user's own KA15 slots, plus the real theme generator (`themes.js` from
+  `squigmatch/ui/themes.py` `generate_roles`).
+
+**The rounds:**
+- **Round 1** (`index.html`): A = Fluent/WinUI 3, B = Material 3 Expressive, C = Instrument.
+- **Round 1b** (`themes.html`): the theme engine on A and C. Dark, Black and Light; the 7 gallery themes plus Amber; Flat or Glass. It includes the legibility readout,
+  the light-mode signal split, and curve-colour collision rules.
+- **Round 2** (`hybrid.html`): the A+C hybrid. The user approved it: "hell yeah brother, this is it". It is **frozen as Reference design 1** in
+  `.design/overhaul/reference-1/` (self-contained; do not edit). `hybrid.html` is the working copy, with live controls, a graph readout and a fit animation.
+- **Round 3** (`compare.html`): Compare + Find similar. 75 IEMs were ranked against the Blessing 2 (level-matched RMS from 20 Hz to 10 kHz, treble counting half),
+  with real 8-band EQs for the top 25 (`similar.js`, made by the scratchpad script `similar_data.py`).
+- **Round 4** (`device.html`): Device EQ, on the user's real KA15 slot memory (`device.js`).
+- **Round 5** (`phone.html`): the Android phone layout. Four screens with a glass action bar and a five-tab bottom bar.
+- **Round 6** (`editor.html`): the EQ editor. Live biquad maths, draggable bands, working Knobs/Faders/Table views, menu items as buttons.
+
+**What the user liked and disliked** (also in memory `reference-design-1`):
+- They want matching first, every setting visible, controls that look pressable, lifted dark surfaces, and Glass with colour.
+- They don't want: the "military" look, web UIs, iOS icons on Android or Windows, or Antigravity's generic AI-dashboard look.
+- They like Material 3 with glass on Android.
+
+**The roadmap** is `docs/plans/roadmap.md`: tiers T0–T4. It merges the Antigravity plans with ours, and T1.4 is Reference design 1.
+The Antigravity material is described in memory `antigravity-plans`: copies in `.design/antigravity/`.
+
+### Released earlier: Fit EQ connected device (9.2.0-beta.1, 2026-12-17)
+- The spec is `docs/superpowers/specs/2026-12-16-fit-connected-device-design.md`. The Windows commits are `20bd284`, `e71f8c2` and `329a7dc`; the Android commits are `b7c7ef6`, `9149b0f` and `d6a22db`.
+- Tests set `SQUIGMATCH_NO_DEVICE_SCAN` (`tests/__init__.py`), so a device plugged into the PC can't change test results.
+
+### Other open items from the user (2026-12-19)
+- **Compare "find similar":** the feature is designed in the round 3 mockup. Not built (roadmap T2.1).
+- **Android theme tidy-up:** the Save/backup page has square, unthemed blocks. The user said "later" (T1.6).
+- **TWS datasheet:** the user is building one (Mirage, U.C.T.S., Space Travel, Sparks…).
+  - Its spec columns can become Fit-only profiles straight away.
+  - Writing EQ to the earbuds needs a protocol driver for each chip family.
+- **Moondrop Mirage:** see below. Still waiting on whether the MOONDROP app gives the Mirage custom PEQ.
 
 ### Known flaky test (pre-existing, not from this work)
 - `tests/test_appearance.py::GalleryTests::test_make_your_own_opens_no_stray_windows` crashes at Qt shutdown
