@@ -47,16 +47,29 @@ class MatchModel(
     var sourceQuery by mutableStateOf("")
     var targetQuery by mutableStateOf("")
 
-    private val picks = HashMap<String, Pair<SearchHit, Int>>()
-    private var lastSettings: JsonObject? = null
+    private val picks = java.util.concurrent.ConcurrentHashMap<String, Pair<SearchHit, Int>>()
+    @Volatile private var lastSettings: JsonObject? = null
     private var searchJobs = HashMap<String, Job>()
     private var pollJob: Job? = null
 
-    /** What the chart draws: the engine's curves, with the fit's live EQ while it runs. */
+    private var cachedCurves: Any? = null
+    private var cachedEq: Any? = null
+    private var cachedFitting = false
+    private var cachedChart: ChartData? = null
+
+    /**
+     * What the chart draws: the engine's curves, with the fit's live EQ while it runs. Rebuilt only when the curves, the live EQ
+     * or the fitting flag change (by identity), not on every recomposition.
+     */
     val chartData: ChartData?
         get() {
-            val base = state?.curves?.toChartData() ?: return null
-            return if (fitting) base.withPreviewEq(fit.eq) else base
+            val curves = state?.curves
+            val eq = if (fitting) fit.eq else null
+            if (curves === cachedCurves && eq === cachedEq && fitting == cachedFitting) return cachedChart
+            val base = curves?.toChartData()
+            cachedChart = if (base != null && fitting) base.withPreviewEq(eq) else base
+            cachedCurves = curves; cachedEq = eq; cachedFitting = fitting
+            return cachedChart
         }
 
     /** Loads the index (first run downloads it: about a minute), then the state. */
@@ -76,7 +89,7 @@ class MatchModel(
     }
 
     /** For a demo or a screenshot run (`-Dsquigmatch.demo=true`): picks the first hit of two searches, then fits. */
-    fun demo(source: String, target: String) {
+    fun demo(source: String, target: String, fits: Int = 1) {
         uiScope.launch {
             while (!indexReady && isActive) delay(200)
             for ((side, text) in listOf("source" to source, "target" to target)) {
@@ -84,7 +97,13 @@ class MatchModel(
                 pick(side, hit)
                 delay(1500)
             }
-            fitEq()
+            repeat(fits) { k ->
+                fitEq()
+                delay(300)
+                while (fitting && isActive) delay(200)
+                System.gc()                                   // memory runs: a forced GC between fits
+                System.err.println("[demo] fit ${k + 1} of $fits done")
+            }
         }
     }
 
@@ -176,26 +195,28 @@ class MatchModel(
     fun stopFit() { uiScope.launch { try { withContext(io) { engine.stop(kind) } } catch (_: Exception) {} } }
 
     /**
-     * The worker was restarted (it had died or hung): it has lost its index, models and fit. Clear what the screen showed and
-     * load the index, both sides and the settings again.
+     * The worker was restarted (it had died or hung): it has lost its index, models and fit. Called by the bridge on the thread of
+     * the call that found it dead, and BLOCKS: that call only goes on once this has returned. Clears what the screen showed, then
+     * loads the index, both sides and the settings again (these calls go straight through the bridge).
      */
     fun onEngineRestart() {
+        pollJob?.cancel()
         uiScope.launch {
-            notice = "Engine restarted, reloading your IEMs…"
-            fitting = false; pollJob?.cancel(); fit = FitProgress()
+            notice = "Engine restarted, reloading your IEMs\u2026"
+            fitting = false; fit = FitProgress()
             sourceHits = emptyList(); targetHits = emptyList(); state = null; indexReady = false
-            try {
-                withContext(io) {
-                    engine.loadIndex(kind)
-                    picks.forEach { (side, p) -> engine.load(kind, side, p.first.id, p.second, false) }
-                    lastSettings?.let { engine.setSettings(kind, it) }
-                }
-                state = withContext(io) { engine.state(kind) }
-                indexReady = true
+        }
+        try {
+            engine.loadIndex(kind)
+            picks.forEach { (side, p) -> engine.load(kind, side, p.first.id, p.second, false) }
+            lastSettings?.let { engine.setSettings(kind, it) }
+            val fresh = engine.state(kind)
+            uiScope.launch {
+                state = fresh; indexReady = true
                 notice = "Engine restarted. Your IEMs and settings were reloaded; press Fit EQ again."
-            } catch (e: Exception) {
-                notice = "Engine restarted, reload your IEMs (${e.message})"
             }
+        } catch (e: Exception) {
+            uiScope.launch { notice = "Engine restarted, reload your IEMs (${e.message})" }
         }
     }
 }

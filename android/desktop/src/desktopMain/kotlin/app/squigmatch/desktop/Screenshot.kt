@@ -39,7 +39,7 @@ fun renderMatchPng(stateJson: String, width: Int = 1440, height: Int = 900, fitt
 /** `renderScreenshot <state.json> <out.png>`: for the design review picture. */
 object ScreenshotMain {
     @JvmStatic fun main(args: Array<String>) {
-        val png = renderMatchPng(File(args[0]).readText(Charsets.UTF_8))
+        val png = renderMatchPng(File(args[0]).readText(Charsets.UTF_8), height = args.getOrNull(2)?.toInt() ?: 900)
         File(args[1]).apply { parentFile.mkdirs() }.writeBytes(png)
         println("wrote ${args[1]} (${png.size} bytes)")
     }

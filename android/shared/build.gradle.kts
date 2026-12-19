@@ -7,6 +7,16 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val repoRoot: File = rootProject.projectDir.parentFile
+
+// The colour presets and style values are shared with the PC app and Android: one copy in squigmatch/data, copied into the
+// desktop classpath at build time (read back by readBundledText; Android reads them from its assets instead).
+val bundledData = layout.buildDirectory.dir("generated/bundled-data")
+val syncBundledData = tasks.register<Sync>("syncBundledData") {
+    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"))
+    into(bundledData)
+}
+
 kotlin {
     android {
         namespace = "app.squigmatch.shared"
@@ -19,11 +29,15 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(libs.kotlinx.serialization.json)
-            implementation(libs.kotlinx.coroutines.core)
+            // their types appear in this module's public API
+            api(compose.runtime)
+            api(compose.foundation)
+            api(compose.material3)
+            api(libs.kotlinx.serialization.json)
+            api(libs.kotlinx.coroutines.core)
+        }
+        val desktopMain by getting {
+            resources.srcDir(bundledData)
         }
         val desktopTest by getting {
             dependencies {
@@ -35,3 +49,5 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+tasks.named("desktopProcessResources") { dependsOn(syncBundledData) }

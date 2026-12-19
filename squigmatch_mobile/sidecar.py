@@ -5,7 +5,7 @@ stdin: one JSON object per line, {"id": 1, "fn": "search", "args": ["iem", "Bles
 stdout: one JSON line per request, {"id": 1, "ok": true, "result": "<the bridge's text>"} or {"id": 1, "ok": false, "error": "..."}.
 `result` is always a string: the text the bridge function returned (JSON text for most, plain text for a few; a bool, int or
 None is sent as its JSON text), exactly what Chaquopy hands to the Android app. Everything is UTF-8. Anything the engine
-prints or logs goes to stderr: stdout carries protocol lines only. Calls run concurrently (a fit can be polled by
+prints or logs goes to stderr: stdout carries protocol lines only. Calls run concurrently on a pool of 32 threads (a fit can be polled by
 fit_progress meanwhile), replies come in any order and are matched by id. Only public bridge functions can be called.
 """
 from __future__ import annotations

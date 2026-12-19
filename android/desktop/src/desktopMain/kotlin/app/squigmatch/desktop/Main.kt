@@ -34,7 +34,7 @@ fun main() {
         Window(onCloseRequest = { bridge.close(); exitApplication() }, state = state, title = "SquigMatch") {
             remember {
                 model.start()
-                if (System.getProperty("squigmatch.demo") == "true") model.demo("Blessing 2 Adri", "Monarch MkIV Bass Audio")
+                if (System.getProperty("squigmatch.demo") == "true") model.demo("Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
                 System.err.println("[desktop] first composition ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
             LaunchedEffect(Unit) {

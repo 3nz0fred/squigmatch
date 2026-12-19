@@ -83,7 +83,7 @@ fun Btn(
     val t = LocalTokens.current
     val src = remember { MutableInteractionSource() }
     val hover by src.collectIsHoveredAsState()
-    val (fill, hoverFill, fg, border) = when (kind) {
+    val (fill, hoverFill, fg, border) = when (if (enabled) kind else BtnKind.Normal) {   // a disabled primary or tonal button is muted, no accent
         BtnKind.Normal -> listOf(t.s2, t.s3, t.tx, t.line2)
         BtnKind.Primary -> listOf(t.ac, t.acHover, t.onAc, Color.Transparent)
         BtnKind.Tonal -> listOf(t.acs, t.acs.copy(alpha = 0.85f).compositeOver(t.s3), t.onAcs, Color.Transparent)
@@ -93,7 +93,7 @@ fun Btn(
         Row(
             modifier
                 .height(30.dp).then(if (text == null) Modifier.width(30.dp) else if (width != null) Modifier.width(width.dp) else Modifier)
-                .alpha(if (enabled) 1f else 0.4f)
+                .alpha(if (enabled) 1f else 0.55f)
                 .clip(shape)
                 .background(if (hover && enabled) hoverFill else fill, shape)
                 .border(BorderStroke(1.dp, border), shape)
@@ -103,8 +103,8 @@ fun Btn(
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            glyph?.let { UiText(it, color = fg, size = 14f) }
-            text?.let { UiText(it, color = fg, size = 12.5f, weight = FontWeight.Medium) }
+            glyph?.let { UiText(it, color = if (enabled) fg else t.tx2, size = 14f) }
+            text?.let { UiText(it, color = if (enabled) fg else t.tx2, size = 12.5f, weight = FontWeight.Medium) }
         }
     }
     if (tooltip != null) TooltipArea(tooltip = { Tip(tooltip) }) { body() } else body()
@@ -177,7 +177,7 @@ fun Switch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifi
 @Composable
 fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit, hint: String? = null, enabled: Boolean = true) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
             UiText(label, size = 13f, maxLines = 2)
             hint?.let { UiText(it, color = t.tx2, size = 11.5f, maxLines = 2) }

@@ -7,20 +7,11 @@ plugins {
 
 val repoRoot: File = rootProject.projectDir.parentFile
 
-// The colour presets and style values are shared with the PC app and Android: one copy in squigmatch/data, copied
-// into the classpath at build time (read back by readBundledText).
-val bundledData = layout.buildDirectory.dir("generated/bundled-data")
-val syncBundledData = tasks.register<Sync>("syncBundledData") {
-    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"))
-    into(bundledData)
-}
-
 kotlin {
     jvm("desktop")
 
     sourceSets {
         val desktopMain by getting {
-            resources.srcDir(bundledData)
             dependencies {
                 implementation(project(":shared"))
                 implementation(compose.desktop.currentOs)
@@ -42,10 +33,11 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "app.squigmatch.desktop.MainKt"
+        // a bounded heap that gives memory back: the chart and the engine's JSON are the big allocators
+        jvmArgs += listOf("-Xmx512m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=15000")
     }
 }
 
-tasks.named("desktopProcessResources") { dependsOn(syncBundledData) }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
@@ -58,5 +50,5 @@ fun javaExecOn(name: String, main: String, argsList: () -> List<String>) = tasks
     workingDir = repoRoot
     doFirst { args(argsList()) }
 }
-javaExecOn("renderScreenshot", "app.squigmatch.desktop.ScreenshotMain") { listOf(property("inState").toString(), property("outPng").toString()) }
+javaExecOn("renderScreenshot", "app.squigmatch.desktop.ScreenshotMain") { listOfNotNull(property("inState").toString(), property("outPng").toString(), findProperty("heightPx")?.toString()) }
 javaExecOn("bench", "app.squigmatch.desktop.BenchMain") { listOfNotNull(findProperty("benchState")?.toString(), findProperty("benchHome")?.toString()) }

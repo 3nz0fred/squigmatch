@@ -122,11 +122,13 @@ fun ResponseChart(
     onZoomGesture: ((anchor: Float, pan: Float, zoom: Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
     dbZoom: Float = 1f,
+    regionFontFamily: androidx.compose.ui.text.font.FontFamily? = null,
 ) {
     val painter = ChartPainter(
         colors = colors,
         measurer = rememberTextMeasurer(),
         labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label),
+        regionStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label, fontFamily = regionFontFamily ?: MaterialTheme.typography.labelSmall.fontFamily),
     )
     val transition = rememberChartTransition(data)
     val cursor = remember { mutableStateOf<Float?>(null) }
@@ -264,6 +266,8 @@ class ChartPainter(
     private val colors: ChartColors,
     private val measurer: TextMeasurer,
     private val labelStyle: TextStyle,
+    /** The sound-region names (words, not numbers); the axis numbers use [labelStyle]. */
+    private val regionStyle: TextStyle = labelStyle,
 ) {
     fun DrawScope.drawChart(full: ChartData, hidden: Set<String>, cursorX: Float?, window: FreqWindow, dbZoom: Float) {
         val visible = full.without(hidden)
@@ -383,7 +387,7 @@ class ChartPainter(
             val right = min(frame.x(region.hi), frame.plotRight)
             val centre = frame.x(sqrt(region.lo * region.hi))
             if (right <= left || centre < left || centre > right) continue
-            val label = measurer.measure(region.name, labelStyle)
+            val label = measurer.measure(region.name, regionStyle)
             if (label.size.width + 2 * pad > right - left) continue
             val x = (centre - label.size.width / 2f).coerceIn(left, right - label.size.width)
             drawText(label, topLeft = Offset(x, frame.plotTop + pad))

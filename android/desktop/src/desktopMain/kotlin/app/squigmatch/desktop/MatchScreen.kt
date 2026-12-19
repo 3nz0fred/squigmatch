@@ -277,14 +277,14 @@ private fun FitColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
         Box(
             Modifier.fillMaxWidth().height(48.dp)
                 .then(if (ready) Modifier.shadow(8.dp, RoundedCornerShape(10.dp), ambientColor = t.acGlow, spotColor = t.acGlow) else Modifier)
-                .alpha(if (ready || m.fitting) 1f else 0.45f)
-                .background(if (hover && ready) t.acHover else t.ac, RoundedCornerShape(10.dp)).hoverable(src)
+                .background(if (m.fitting) t.ac else if (!ready) t.s2 else if (hover) t.acHover else t.ac, RoundedCornerShape(10.dp))
+                .then(if (!ready && !m.fitting) Modifier.border(1.dp, t.line2, RoundedCornerShape(10.dp)) else Modifier).hoverable(src)
                 .clickable(enabled = ready) { m.fitEq() },
             contentAlignment = Alignment.Center,
         ) {
             UiText(
                 if (m.fitting) "Fitting\u2026 band ${m.fit.bands} of ${m.fit.total.takeIf { it > 0 } ?: s?.settings?.nBands ?: 0}" else "Fit EQ",
-                color = t.onAc, size = if (m.fitting) 13f else 16f, weight = FontWeight.Bold,
+                color = if (ready || m.fitting) t.onAc else t.tx2, size = if (m.fitting) 13f else 16f, weight = FontWeight.Bold,
             )
         }
         if (m.fitting) {
@@ -383,7 +383,7 @@ private fun CenterColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
                         color = t.tx2, size = 14f,
                     )
                 }
-            } else ResponseChart(data, Modifier.fillMaxSize(), colors = colors, hidden = hidden)
+            } else ResponseChart(data, Modifier.fillMaxSize(), colors = colors, hidden = hidden, regionFontFamily = Fonts.text)
         }
         FilterGrid(m.state?.curves?.filters.orEmpty(), t)
     }
@@ -406,7 +406,10 @@ private fun FilterGrid(filters: List<Filter>, t: Tokens) {
                             UiText("$n", color = t.onAc, size = 10.5f, weight = FontWeight.Bold)
                         }
                         Column {
-                            UiText("${f.type} ${f.fc.toInt()} Hz", mono = true, size = 11f)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                UiText(f.type, size = 11f, weight = FontWeight.SemiBold)
+                                UiText("${f.fc.toInt()} Hz", mono = true, size = 11f)
+                            }
                             UiText(String.format(Locale.US, "%+.1f dB \u00B7 Q %.1f", f.gain, f.q), mono = true, size = 10.5f, color = t.tx2)
                         }
                     }
@@ -422,7 +425,7 @@ private fun FilterGrid(filters: List<Filter>, t: Tokens) {
 private fun RightColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
     val st = m.state?.settings
     val lim = st?.effectiveLimits
-    Column(modifier.pane(t).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.pane(t).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column {
             SectionHead(5, "Fit settings")
             Column(Modifier.fillMaxWidth().background(t.acs, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -454,7 +457,7 @@ private fun RightColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
             Box(Modifier.height(6.dp))
             SwitchRow("Max out", st?.maxOut ?: false, { m.setSetting("max_out", it) }, hint = "follow the target as closely as allowed")
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val lock = st?.locked.orEmpty()
             fun note(k: String) = lock[k]?.let { "Set by $it" }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -482,7 +485,7 @@ private fun RightColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
 
 @Composable
 private fun LimitField(label: String, value: Double, unit: String, decimals: Int, locked: Boolean, note: String?, modifier: Modifier, onCommit: (Double) -> Unit) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         UiText(label, color = LocalTokens.current.tx2, size = 12f)
         NumField(value, onCommit, Modifier.fillMaxWidth(), unit = unit, decimals = decimals, locked = locked, lockNote = note)
     }

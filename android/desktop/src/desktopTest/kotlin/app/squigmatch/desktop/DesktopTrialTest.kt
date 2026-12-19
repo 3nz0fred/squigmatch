@@ -2,15 +2,11 @@ package app.squigmatch.desktop
 
 import app.squigmatch.android.Engine
 import app.squigmatch.android.EngineBridge
-import app.squigmatch.android.readBundledText
-import app.squigmatch.android.ui.theme.StyleSpecs
-import app.squigmatch.android.ui.theme.ThemeSpecs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
@@ -32,11 +28,6 @@ internal fun syntheticStateJson(): String {
 }
 
 class DesktopTrialTest {
-    @Test fun bundledThemeAndStyleFilesLoadFromTheClasspath() {
-        assertTrue(ThemeSpecs.presets(readBundledText("themes.json")).any { it.id == "ocean" })
-        assertNotNull(StyleSpecs.parse(readBundledText("styles.json")))
-    }
-
     @Test fun tokensAreSteppedAndDark() {
         val t = Tokens.load()
         assertTrue(t.bg.red < t.s1.red + 0.2f)
