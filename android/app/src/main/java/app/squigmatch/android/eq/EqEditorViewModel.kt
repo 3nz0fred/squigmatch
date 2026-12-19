@@ -1,5 +1,8 @@
 package app.squigmatch.android.eq
 
+import app.squigmatch.android.AndroidEngine
+import app.squigmatch.android.presetsSave
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -342,7 +345,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Runs an engine call on the IO dispatcher; failures become a message and null. */
     private suspend fun <T> bridge(block: (Engine) -> T): T? = withContext(Dispatchers.IO) {
         try {
-            block(Engine.get(getApplication()))
+            block(AndroidEngine.get(getApplication()))
         } catch (e: Engine.EngineError) {
             say(e.message ?: "Something went wrong.")
             null

@@ -1,5 +1,12 @@
 package app.squigmatch.android.presets
 
+import app.squigmatch.android.AndroidEngine
+import app.squigmatch.android.presetsList
+import app.squigmatch.android.presetsDuplicate
+import app.squigmatch.android.onlineSearch
+import app.squigmatch.android.onlinePreview
+import app.squigmatch.android.onlineOpen
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -299,7 +306,7 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
     /** Runs an engine call on the IO dispatcher; a failure becomes the message (unless [report] is false). */
     private suspend fun <T> io(report: Boolean = true, block: (Engine) -> T): T? = withContext(Dispatchers.IO) {
         try {
-            block(Engine.get(getApplication()))
+            block(AndroidEngine.get(getApplication()))
         } catch (e: Exception) {
             if (report) say(e.message ?: "Something went wrong.")
             null

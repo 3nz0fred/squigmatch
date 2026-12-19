@@ -1,5 +1,10 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.AndroidEngine
+import app.squigmatch.android.rigConverter
+import app.squigmatch.android.rigConverterImport
+import app.squigmatch.android.rigConverterRemove
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +62,7 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
             val text = withContext(Dispatchers.IO) { runCatching { readPickedFile(context, uri).second }.getOrNull() }
             if (text == null) { error = "Could not read that file."; return@launch }
             // Validate first (without the acknowledgement): a broken file is explained, a good one asks for the OK.
-            val outcome = withContext(Dispatchers.IO) { runCatching { Engine.get(context).rigConverterImport(text, false) } }
+            val outcome = withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverterImport(text, false) } }
             outcome.onSuccess { error = "That converter was not accepted." }
                 .onFailure { if (needsAcknowledgement(it.message)) waiting = text else error = it.message ?: "That is not a converter file." }
         }
@@ -75,7 +80,7 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
                 TextButton(onClick = {
                     waiting = null
                     scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { Engine.get(context).rigConverterImport(text, true) } }
+                        val r = withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverterImport(text, true) } }
                         r.onSuccess { onChanged() }.onFailure { error = it.message ?: "The converter could not be installed." }
                     }
                 }) { Text(CONVERTER_ACK_BUTTON) }
@@ -122,7 +127,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
     var info by remember { mutableStateOf<CmpConverter?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     suspend fun reload() {
-        info = withContext(Dispatchers.IO) { runCatching { Engine.get(context).rigConverter() }.getOrNull() }
+        info = withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverter() }.getOrNull() }
     }
     LaunchedEffect(Unit) { reload() }
 
@@ -155,7 +160,7 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
                 TextButton(onClick = {
                     confirmRemove = false
                     scope.launch {
-                        withContext(Dispatchers.IO) { runCatching { Engine.get(context).rigConverterRemove() } }
+                        withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverterRemove() } }
                         reload(); onChanged()
                     }
                 }) { Text("Remove") }

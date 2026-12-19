@@ -1,5 +1,25 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.browse
+import app.squigmatch.android.AndroidEngine
+import app.squigmatch.android.cmpGet
+import app.squigmatch.android.cmpAdd
+import app.squigmatch.android.cmpAddTarget
+import app.squigmatch.android.cmpRefAddTarget
+import app.squigmatch.android.cmpRefRemove
+import app.squigmatch.android.cmpRefSet
+import app.squigmatch.android.cmpAddLocal
+import app.squigmatch.android.cmpSet
+import app.squigmatch.android.cmpRemove
+import app.squigmatch.android.cmpClear
+import app.squigmatch.android.cmpRender
+import app.squigmatch.android.cmpShare
+import app.squigmatch.android.cmpImportShare
+import app.squigmatch.android.cmpSetsList
+import app.squigmatch.android.cmpSetsSave
+import app.squigmatch.android.cmpSetsLoad
+import app.squigmatch.android.cmpSetsDelete
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -66,7 +86,7 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            engine = io(report = false) { Engine.get(getApplication()) }
+            engine = io(report = false) { AndroidEngine.get(getApplication()) }
             restoreLast()
         }
     }

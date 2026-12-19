@@ -117,7 +117,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = repo.settings.value
         if (resolveFallback(current) != current) repo.update(::resolveFallback)
         viewModelScope.launch {
-            val e = io { Engine.get(getApplication()) }
+            val e = io { AndroidEngine.get(getApplication()) }
             if (e == null) {
                 _state.update { it.copy(status = "The engine couldn't start. Restart the app.", indexReady = false) }
                 return@launch
@@ -560,7 +560,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var refused: String? = null
             val apk = withContext(Dispatchers.IO) {
                 try {
-                    Updater.download(app, release, { sums, sig, name -> Engine.get(app).updateExpectedSha256(sums, sig, name) }) { p ->
+                    Updater.download(app, release, { sums, sig, name -> AndroidEngine.get(app).updateExpectedSha256(sums, sig, name) }) { p ->
                         _state.update { it.copy(downloadProgress = p) }
                     }
                 } catch (e: UpdateVerificationException) {

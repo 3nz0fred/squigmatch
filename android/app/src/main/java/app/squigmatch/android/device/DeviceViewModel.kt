@@ -1,5 +1,22 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.android.AndroidEngine
+import app.squigmatch.android.presetsList
+import app.squigmatch.android.hwRead
+import app.squigmatch.android.hwReadAll
+import app.squigmatch.android.hwReadSlot
+import app.squigmatch.android.hwWrite
+import app.squigmatch.android.hwSelect
+import app.squigmatch.android.hwEnable
+import app.squigmatch.android.hwRestore
+import app.squigmatch.android.hwPlan
+import app.squigmatch.android.hwKnown
+import app.squigmatch.android.hwSetDac
+import app.squigmatch.android.hwDacLabels
+import app.squigmatch.android.hwCatalogueStatus
+import app.squigmatch.android.hwCatalogueRefresh
+import app.squigmatch.android.hwProbe
+
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -200,7 +217,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val changed = withContext(Dispatchers.IO) {
                 try {
-                    val engine = Engine.get(getApplication())
+                    val engine = AndroidEngine.get(getApplication())
                     val before = engine.hwCatalogueStatus().version
                     engine.hwCatalogueRefresh(false).version != before
                 } catch (_: Exception) { false }
@@ -226,7 +243,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
                 try {
-                    val engine = Engine.get(getApplication())
+                    val engine = AndroidEngine.get(getApplication())
                     usb.deviceList.values.filter { UsbHidTransport.hasHid(it) }.sortedBy { it.deviceName }
                         .map { describe(engine, it) } + bondedBluetooth(engine)
                 } catch (e: Exception) {
@@ -455,7 +472,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshQuickLoad() {
         viewModelScope.launch {
             val (presets, history) = withContext(Dispatchers.IO) {
-                val engine = runCatching { Engine.get(getApplication()) }.getOrNull() ?: return@withContext emptyList<PresetDto>() to emptyList<EqHistoryEntryDto>()
+                val engine = runCatching { AndroidEngine.get(getApplication()) }.getOrNull() ?: return@withContext emptyList<PresetDto>() to emptyList<EqHistoryEntryDto>()
                 val p = runCatching { engine.presetsList("all", "") }
                     .getOrDefault(emptyList())
                     .sortedWith(compareBy<PresetDto> { !it.favourite }.thenBy { it.name.lowercase(Locale.ROOT) })
@@ -472,7 +489,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearHistory() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { Engine.get(getApplication()).eqHistoryClear() } }
+            withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(getApplication()).eqHistoryClear() } }
             _ui.update { it.copy(recentHistory = emptyList()) }
         }
     }
@@ -509,13 +526,13 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads the active slot and its EQ (and the DAC settings, if the device has any). */
     fun read(): Unit = operate("Reading…", retry = { read() }) { d, t ->
-        val r = Engine.get(getApplication()).hwRead(t, d.raw)
+        val r = AndroidEngine.get(getApplication()).hwRead(t, d.raw)
         applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot)
     }
 
     /** Lazily reads a single slot without permanently changing the playing slot. */
     fun readSlot(slotId: Int): Unit = operate("Reading slot…", retry = { readSlot(slotId) }) { d, t ->
-        val r = Engine.get(getApplication()).hwReadSlot(t, d.raw, slotId)
+        val r = AndroidEngine.get(getApplication()).hwReadSlot(t, d.raw, slotId)
         if (slotId in r.missing) {
             say("Slot $slotId isn't on this unit and has been hidden.")
         }
@@ -524,7 +541,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads every slot (each is selected in turn, then the playing one again) and hides slots the unit lacks. */
     fun readAll(): Unit = operate("Reading every slot…", retry = { readAll() }) { d, t ->
-        val r = Engine.get(getApplication()).hwReadAll(t, d.raw)
+        val r = AndroidEngine.get(getApplication()).hwReadAll(t, d.raw)
         val resolvedSlots = r.slots.ifEmpty { d.info.slots }
         val hidden = r.missing.count { mid -> resolvedSlots.any { it.id == mid } }
         val gone = if (hidden == 0) "" else " $hidden listed slot(s) aren't on this unit and are hidden."
@@ -537,7 +554,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         operate("Switching…", retry = { activate(slot, record, onSuccess) }, onSuccess = onSuccess) { d, t ->
             val prev = _ui.value.activeSlot
             val info = d.info
-            val r = Engine.get(getApplication()).hwSelect(t, d.raw, slot)
+            val r = AndroidEngine.get(getApplication()).hwSelect(t, d.raw, slot)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slot)
             if (record && prev != null && prev != slot) {
                 pushUndo(d, backToText(prev, r.disabledSlot ?: info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
@@ -553,7 +570,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         ) { d, t ->
             val prev = _ui.value.activeSlot
             val info = d.info
-            val r = Engine.get(getApplication()).hwEnable(t, d.raw, on)
+            val r = AndroidEngine.get(getApplication()).hwEnable(t, d.raw, on)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.slot)
             if (record) {
                 val off = r.disabledSlot ?: info.disabledSlot
@@ -593,7 +610,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         detail: String? = null,
         onSuccess: (() -> Unit)? = null,
     ) = operate(label, onSuccess = onSuccess) { d, t ->
-        val r: HwRestoreDto = Engine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
+        val r: HwRestoreDto = AndroidEngine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
         val name = slotName(d.info, r.slot)
         _ui.update { u ->
             if (u.selected != d.name || u.device?.info?.key != d.info.key) u
@@ -611,7 +628,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val what = _ui.value.dacSpecs[name]?.label ?: name
         operate("Changing $what…", onSuccess = onSuccess) { d, t ->
             val old = _ui.value.dac[name]
-            val dac = Engine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
+            val dac = AndroidEngine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
             _ui.update { u ->
                 if (u.selected != d.name || u.device?.info?.key != d.info.key) u else u.copy(dac = dac)
             }
@@ -667,7 +684,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                         val t = UsbHidTransport(usb, usbDevice)
                         try {
                             val descriptor = t.reportDescriptor()?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }.orEmpty()
-                            Engine.get(getApplication()).hwProbe(t, info, descriptor)
+                            AndroidEngine.get(getApplication()).hwProbe(t, info, descriptor)
                         } finally {
                             runCatching { t.close() }
                         }
@@ -763,7 +780,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         operate("Writing to $slotName…") { d, t ->
             val prevActive = _ui.value.activeSlot
             val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
-            val w: HwWriteDto = Engine.get(getApplication()).hwWrite(t, d.raw, json, slot, label)
+            val w: HwWriteDto = AndroidEngine.get(getApplication()).hwWrite(t, d.raw, json, slot, label)
             val displayLabel = if (label == "Reset to flat") "A flat EQ" else label
             _ui.update { u ->
                 if (u.selected != d.name || u.device?.info?.key != d.info.key) u
@@ -809,7 +826,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         show: Int? = null,
         missing: Collection<Int> = emptyList(),
     ) {
-        val engine = Engine.get(getApplication())
+        val engine = AndroidEngine.get(getApplication())
         val known = try { engine.hwKnown(d.raw) } catch (_: Exception) { null }
         val effectiveMissing = if (missing.isNotEmpty()) missing else known?.missing.orEmpty()
         val at = SimpleDateFormat("HH:mm", Locale.US).format(Date())
@@ -877,7 +894,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun <T> io(block: (Engine) -> T): T? = withContext(Dispatchers.IO) {
         try {
-            block(Engine.get(getApplication()))
+            block(AndroidEngine.get(getApplication()))
         } catch (e: Exception) {
             say(e.message ?: "Something went wrong.")
             null

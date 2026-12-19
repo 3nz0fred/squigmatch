@@ -265,3 +265,17 @@ only bonded devices are used, nothing is scanned). Open one per operation, close
 | Function | Returns | Notes |
 |---|---|---|
 | `update_expected_sha256(sums_b64, signature, asset_name)` | `str` | The sha256 hex the release's `SHA256SUMS` (base64) gives for `asset_name`, only if `signature` (the `.sig` text) is SquigMatch's release key. Raises with a message for people otherwise. Kotlin hashes the download and compares. |
+
+## The desktop worker process (`squigmatch_mobile/sidecar.py`)
+
+The Windows desktop app calls the same `bridge.py` functions through a Python worker process:
+`py -3.10 -m squigmatch_mobile.sidecar --home <dir>` (run from the repo root). `--home` is the engine's data folder (it calls `bridge.start(home)`).
+
+- stdin, one JSON object per line: `{"id": 1, "fn": "search", "args": ["iem", "Blessing 2"]}`.
+- stdout, one JSON line per request: `{"id": 1, "ok": true, "result": "<text>"}` or `{"id": 1, "ok": false, "error": "message"}`.
+- `result` is always a **string**: the text the bridge function returned (JSON text for most functions, plain text for a few such as `progress`;
+  a bool, int or None is sent as its JSON text). It is the same string Chaquopy gives the Android app, so one set of parsers serves both.
+- UTF-8 both ways. stdout carries protocol lines only; the engine's prints and logs go to stderr.
+- Requests run concurrently (so `progress`/`fit_progress` can be polled during a fit); replies may come in any order and are matched by `id`.
+- Names starting with `_`, and anything that is not a function defined in `bridge.py`, answer `unknown function`. Transport-taking calls (`hw_read`, `hw_write`, ...) are Android-only.
+- Kotlin side: `EngineBridge` (commonMain) is implemented by `ChaquopyBridge` (:app) and `SidecarBridge` (desktopMain); `Engine(bridge)` is the typed API.

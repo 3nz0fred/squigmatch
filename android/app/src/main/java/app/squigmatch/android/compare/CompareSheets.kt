@@ -1,5 +1,7 @@
 package app.squigmatch.android.compare
 
+import app.squigmatch.android.browse
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import app.squigmatch.android.ui.StyledSwitch
 import app.squigmatch.android.ui.StyledSlider

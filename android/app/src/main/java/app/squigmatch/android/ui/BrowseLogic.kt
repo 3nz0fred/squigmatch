@@ -1,5 +1,7 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.android.browse
+
 import app.squigmatch.android.Engine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
