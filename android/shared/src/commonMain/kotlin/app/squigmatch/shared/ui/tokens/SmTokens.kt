@@ -1,0 +1,162 @@
+package app.squigmatch.shared.ui.tokens
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.ui.theme.ThemeSpec
+
+private fun c(hex: String) = Color(0xFF000000.toInt() or hex.removePrefix("#").toInt(16))
+private fun SmAlpha.colour() = c(hex).copy(alpha = alpha.toFloat())
+
+/** The Reference design 2 tokens as Compose colours (see [SmPalette] for what each one means). */
+@Immutable
+class SmTokens(val palette: SmPalette) {
+    val mode: SmMode get() = palette.mode
+    val material: SmMaterial get() = palette.material
+    val dark: Boolean get() = !palette.mode.isLight
+    val glass: Boolean get() = palette.material == SmMaterial.Glass
+
+    val bg = c(palette.bg)
+    val s1 = c(palette.s1)
+    val s2 = c(palette.s2)
+    val s3 = c(palette.s3)
+    /** A control held down: one step past hover. */
+    val s4 = c(palette.pressed)
+    val tx = c(palette.tx)
+    val tx2 = c(palette.tx2)
+    val line = c(palette.line)
+    val line2 = c(palette.line2)
+    val line3 = c(palette.line3)
+    val track = c(palette.track)
+    val thumb = c(palette.thumb)
+    val ac = c(palette.ac)
+    val onAc = c(palette.onAc)
+    val acHover = c(palette.acHover)
+    val acPressed = c(palette.acPressed)
+    val acs = c(palette.acs)
+    val onAcs = c(palette.onAcs)
+    val acsHover = c(palette.acsHover)
+    val acsPressed = c(palette.acsPressed)
+    /** The signal as text, curves and the keyboard focus ring. */
+    val acText = c(palette.acText)
+    val acGlow = palette.acGlow.colour()
+    val ok = c(palette.ok)
+    val okGlow = palette.okGlow.colour()
+    val warn = c(palette.warn)
+    val bad = c(palette.bad)
+    val shadow = palette.shadow.colour()
+    val washA = palette.washA.colour()
+    val washB = palette.washB.colour()
+    val washC = palette.washC.colour()
+    val glassFill = palette.glassFill.colour()
+    val glassLine = palette.glassLine.colour()
+    val errorCurve = c(palette.errorCurve)
+    val sourceCurve = c(palette.sourceCurve)
+
+    /** Material 3 roles for the few Material pieces the design system leans on (text, icons, tooltips). */
+    val scheme: ColorScheme by lazy {
+        if (dark) darkColorScheme(
+            primary = ac, onPrimary = onAc, secondaryContainer = acs, onSecondaryContainer = onAcs,
+            background = bg, onBackground = tx, surface = s1, onSurface = tx, onSurfaceVariant = tx2,
+            surfaceVariant = s2, surfaceContainer = s2, surfaceContainerHigh = s3, surfaceContainerHighest = s3,
+            outline = line3, outlineVariant = line2, error = bad,
+        ) else lightColorScheme(
+            primary = ac, onPrimary = onAc, secondaryContainer = acs, onSecondaryContainer = onAcs,
+            background = bg, onBackground = tx, surface = s1, onSurface = tx, onSurfaceVariant = tx2,
+            surfaceVariant = s2, surfaceContainer = s2, surfaceContainerHigh = s3, surfaceContainerHighest = s3,
+            outline = line3, outlineVariant = line2, error = bad,
+        )
+    }
+
+    companion object {
+        fun of(spec: ThemeSpec, mode: SmMode, material: SmMaterial) = SmTokens(SmPalette.build(spec, mode, material))
+    }
+}
+
+/** Sizes by window-size class: desktop controls are 32 dp, phone hit targets 48 dp. */
+@Immutable
+class SmDensity(
+    val name: String,
+    /** The smallest pressable area (the hit target). */
+    val target: Dp,
+    /** The height of a button or a field. */
+    val control: Dp,
+    val radius: Dp,
+    val body: TextUnit,
+    val small: TextUnit,
+    val icon: Dp,
+    val switchWidth: Dp, val switchHeight: Dp,
+    val sliderThumb: Dp,
+    val knob: Dp,
+) {
+    companion object {
+        val Desktop = SmDensity(
+            "Desktop", target = 32.dp, control = 32.dp, radius = 7.dp, body = 12.5.sp, small = 11.5.sp, icon = 18.dp,
+            switchWidth = 40.dp, switchHeight = 22.dp, sliderThumb = 20.dp, knob = 72.dp,
+        )
+        val Phone = SmDensity(
+            "Phone", target = 48.dp, control = 48.dp, radius = 12.dp, body = 15.sp, small = 13.sp, icon = 22.dp,
+            switchWidth = 52.dp, switchHeight = 32.dp, sliderThumb = 24.dp, knob = 96.dp,
+        )
+
+        /** Phone sizing below 600 dp wide (the Material compact class), desktop sizing otherwise. */
+        fun forWidth(width: Dp): SmDensity = if (width < 600.dp) Phone else Desktop
+    }
+}
+
+/** The fonts: text for words, mono for numbers only. The default is the platform's; the desktop app supplies Segoe UI and Cascadia. */
+@Immutable
+class SmFonts(val pick: (mono: Boolean, weight: FontWeight) -> FontFamily = { mono, _ -> if (mono) FontFamily.Monospace else FontFamily.Default })
+
+val LocalSmTokens = staticCompositionLocalOf<SmTokens> { error("No SmTheme: wrap the content in SmTheme(spec, mode, material)") }
+val LocalSmDensity = staticCompositionLocalOf { SmDensity.Desktop }
+val LocalSmFonts = staticCompositionLocalOf { SmFonts() }
+
+/**
+ * Provides the design tokens, the sizing and the fonts to [content], and a Material colour scheme from the tokens (so
+ * the Material pieces it uses, such as text and tooltips, match). [mode] is Dark, Black or Light; [material] is Flat or Glass.
+ */
+@Composable
+fun SmTheme(
+    spec: ThemeSpec,
+    mode: SmMode = SmMode.Dark,
+    material: SmMaterial = SmMaterial.Flat,
+    density: SmDensity = SmDensity.Desktop,
+    fonts: SmFonts = SmFonts(),
+    content: @Composable () -> Unit,
+) {
+    val tokens = remember(spec, mode, material) { SmTokens.of(spec, mode, material) }
+    SmTheme(tokens, density, fonts, content)
+}
+
+@Composable
+fun SmTheme(tokens: SmTokens, density: SmDensity = SmDensity.Desktop, fonts: SmFonts = SmFonts(), content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = tokens.scheme) {
+        CompositionLocalProvider(
+            LocalSmTokens provides tokens, LocalSmDensity provides density, LocalSmFonts provides fonts,
+            LocalContentColor provides tokens.tx,
+            content = content,
+        )
+    }
+}
+
+/** A forced interaction state, for the design gallery and previews: the components draw hover, pressed or focus without a pointer. [only] limits it to one segment of a segmented control. */
+@Immutable
+data class SmForcedState(val hover: Boolean = false, val pressed: Boolean = false, val focused: Boolean = false, val only: Int? = null)
+
+val LocalSmForcedState = compositionLocalOf<SmForcedState?> { null }

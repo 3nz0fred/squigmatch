@@ -1,4 +1,4 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color

@@ -37,6 +37,9 @@ kotlin {
             api(compose.materialIconsExtended)
             api(libs.kotlinx.serialization.json)
             api(libs.kotlinx.coroutines.core)
+            // the glass material (a blurred, tinted pane over a coloured backdrop) is the same on Android and desktop
+            api(libs.haze)
+            api(libs.haze.blur)
         }
         val desktopMain by getting {
             resources.srcDir(bundledData)

@@ -1,0 +1,160 @@
+package app.squigmatch.shared.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmFonts
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
+import androidx.compose.ui.text.font.FontWeight
+
+/**
+ * A boxed field with an underline, for a number and its unit ("12.0 dB"). [locked] is a value set by a device: dashed,
+ * read-only, with a lock icon, and the tooltip "Set by [lockedBy]". Numbers use the mono font unless [mono] is false.
+ */
+@Composable
+fun SmField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    unit: String = "",
+    enabled: Boolean = true,
+    locked: Boolean = false,
+    lockedBy: String? = null,
+    mono: Boolean = true,
+    align: TextAlign = TextAlign.End,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onFocusLost: (() -> Unit)? = null,
+    onEnter: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val st = interactionSource.smInteraction(enabled && !locked)
+    val shape = RoundedCornerShape(d.radius)
+    val fill by animateColorAsState(if (locked) Color.Transparent else if (st.focused || st.hovered) t.s3 else t.s2, tween(110))
+    val edge = if (st.focused) t.acText else t.line2
+    val under = if (st.focused) t.acText else t.line3
+    val body = modifier
+        .height(d.control).defaultMinSize(minWidth = 64.dp)
+        .alpha(if (enabled) 1f else 0.45f)
+        .clip(shape)
+        .then(
+            if (locked) Modifier.drawBehind {
+                val w = 1.dp.toPx()
+                drawRoundRect(
+                    t.line3, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(d.radius.toPx()),
+                    style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                )
+            } else Modifier.background(fill, shape)
+                .drawBehind { drawRect(under, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
+                .border(if (st.focused) 2.dp else 1.dp, edge, shape),
+        )
+        .hoverable(interactionSource, enabled && !locked)
+    val textStyle = TextStyle(
+        color = if (locked) t.tx2 else t.tx, fontSize = d.body, fontFamily = LocalSmFonts.current.pick(mono, FontWeight.Normal),
+        textAlign = align,
+    )
+    Box(body, propagateMinConstraints = true) {
+        Row(Modifier.padding(horizontal = 10.dp), Arrangement.End, Alignment.CenterVertically) {
+            if (locked) {
+                Icon(Icons.Rounded.Lock, "Locked", Modifier.size(15.dp), tint = t.tx2)
+                Box(Modifier.width(5.dp))
+            }
+            BasicTextField(
+                value, onValueChange, Modifier.weight(1f)
+                    .onFocusChanged { if (!it.isFocused) onFocusLost?.invoke() }
+                    .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && onEnter != null) { onEnter(); true } else false },
+                enabled = enabled && !locked, readOnly = locked, singleLine = true, textStyle = textStyle,
+                cursorBrush = SolidColor(t.acText), keyboardOptions = keyboardOptions, interactionSource = interactionSource,
+            )
+            if (unit.isNotEmpty()) {
+                Box(Modifier.width(6.dp))
+                SmText(unit, color = t.tx2, size = d.small)
+            }
+        }
+        SmTooltipLayer(if (locked && lockedBy != null) "Set by $lockedBy" else null)
+    }
+}
+
+/**
+ * A number in a [SmField] that commits on Enter or when it loses focus (a value that is not a number reverts). [decimals]
+ * and [signed] set how it is shown ("+1.5").
+ */
+@Composable
+fun SmNumberField(
+    value: Double,
+    onCommit: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+    unit: String = "",
+    decimals: Int = 1,
+    signed: Boolean = false,
+    enabled: Boolean = true,
+    locked: Boolean = false,
+    lockedBy: String? = null,
+) {
+    var text by remember(value, decimals, signed) { mutableStateOf(formatNumber(value, decimals, signed)) }
+    fun commit() {
+        val n = text.trim().replace(',', '.').replace('\u2212', '-').toDoubleOrNull()
+        if (n == null) text = formatNumber(value, decimals, signed) else if (n != value) onCommit(n)
+    }
+    SmField(
+        text, { text = it }, modifier, unit, enabled, locked, lockedBy, onFocusLost = ::commit, onEnter = ::commit,
+        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+    )
+}
+
+/** [value] to [decimals] places, with a "+" for positives when [signed] (and a real minus sign for negatives). */
+fun formatNumber(value: Double, decimals: Int, signed: Boolean): String {
+    val scale = Math.pow(10.0, decimals.toDouble())
+    val r = Math.round(Math.abs(value) * scale) / scale
+    val digits = if (decimals == 0) r.toLong().toString() else "%.${decimals}f".format(java.util.Locale.US, r)
+    return when {
+        value < 0 && r != 0.0 -> "\u2212$digits"
+        signed && r != 0.0 -> "+$digits"
+        else -> digits
+    }
+}

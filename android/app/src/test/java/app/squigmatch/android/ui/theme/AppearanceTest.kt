@@ -13,8 +13,16 @@ import app.squigmatch.shared.ui.theme.contrastRatio
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import app.squigmatch.android.ui.AppSettings
-import app.squigmatch.android.ui.Dark
-import app.squigmatch.android.ui.schemeFor
+import app.squigmatch.shared.ui.theme.LegacyDarkScheme as Dark
+import app.squigmatch.shared.ui.theme.schemeFor
+import app.squigmatch.shared.ui.theme.glassBackdropPeak
+import app.squigmatch.shared.ui.theme.glassBackdrops
+import app.squigmatch.shared.ui.theme.glassSafeTextColor
+import app.squigmatch.shared.ui.theme.glassPanelAlpha
+import app.squigmatch.shared.ui.theme.themeUnreadable
+import app.squigmatch.shared.ui.theme.isThemeReadable
+import app.squigmatch.shared.ui.theme.visibleGallery
+import app.squigmatch.shared.ui.theme.fallbackThemeIdIfUnreadable
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

@@ -41,7 +41,7 @@ compose.desktop {
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
-// Dev helpers: ./gradlew :desktop:renderScreenshot -PinState=<state.json> -PoutPng=<png> (paths relative to the repo root), and :desktop:bench (timings through the real sidecar).
+// Dev helpers: ./gradlew :desktop:renderGallery [-PoutDir=<dir>] (the design-system gallery PNGs) and :desktop:galleryWindow (it live); ./gradlew :desktop:renderScreenshot -PinState=<state.json> -PoutPng=<png> (paths relative to the repo root), and :desktop:bench (timings through the real sidecar).
 fun javaExecOn(name: String, main: String, argsList: () -> List<String>) = tasks.register<JavaExec>(name) {
     val comp = kotlin.targets.getByName("desktop").compilations.getByName("main")
     dependsOn("desktopMainClasses")
@@ -51,4 +51,6 @@ fun javaExecOn(name: String, main: String, argsList: () -> List<String>) = tasks
     doFirst { args(argsList()) }
 }
 javaExecOn("renderScreenshot", "app.squigmatch.desktop.ScreenshotMain") { listOfNotNull(property("inState").toString(), property("outPng").toString(), findProperty("heightPx")?.toString()) }
+javaExecOn("renderGallery", "app.squigmatch.desktop.GalleryMain") { listOfNotNull(findProperty("outDir")?.toString() ?: ".design/overhaul/phase2") }
+javaExecOn("galleryWindow", "app.squigmatch.desktop.GalleryWindowMain") { emptyList() }
 javaExecOn("bench", "app.squigmatch.desktop.BenchMain") { listOfNotNull(findProperty("benchState")?.toString(), findProperty("benchHome")?.toString()) }

@@ -1,5 +1,9 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.ui.theme.glassBackdropPeak
+import app.squigmatch.shared.ui.theme.glassPanelAlpha
+import app.squigmatch.shared.ui.theme.visibleGallery
+import app.squigmatch.shared.ui.theme.schemeFor
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -99,15 +103,12 @@ import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.shared.ui.theme.StyleSpecs
 import app.squigmatch.shared.ui.theme.ThemeSpec
 import app.squigmatch.shared.ui.theme.ThemeSpecs
-import app.squigmatch.android.ui.theme.glassBackdropPeak
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
-import app.squigmatch.android.ui.theme.glassPanelAlpha
 import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
-import app.squigmatch.android.ui.theme.visibleGallery
 import app.squigmatch.shared.update.UpdateCheck
 import app.squigmatch.android.update.Updater
 import kotlin.math.max

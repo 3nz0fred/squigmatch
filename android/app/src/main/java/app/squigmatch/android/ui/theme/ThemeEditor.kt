@@ -60,7 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.squigmatch.android.ui.schemeFor
+import app.squigmatch.shared.ui.theme.schemeFor
 
 private val SWATCHES = listOf(
     "#0B79C4", "#1D4ED8", "#6D3FE0", "#A83FD1", "#E8467C", "#E03E52",

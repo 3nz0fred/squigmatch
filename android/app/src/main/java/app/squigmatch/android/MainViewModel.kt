@@ -1,5 +1,6 @@
 package app.squigmatch.android
 
+import app.squigmatch.shared.ui.theme.fallbackThemeIdIfUnreadable
 import app.squigmatch.shared.CurveEntry
 import app.squigmatch.shared.toChartData
 import app.squigmatch.shared.withPreviewEq
@@ -25,7 +26,6 @@ import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.ui.theme.StyleAssets
 import app.squigmatch.shared.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.ThemeController
-import app.squigmatch.android.ui.theme.fallbackThemeIdIfUnreadable
 import app.squigmatch.android.ui.profileFrom
 import app.squigmatch.android.ui.profileSettings
 import app.squigmatch.android.ui.startupDefaultChanges

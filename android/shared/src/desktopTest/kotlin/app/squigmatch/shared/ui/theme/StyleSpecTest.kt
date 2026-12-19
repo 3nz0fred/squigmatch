@@ -1,14 +1,5 @@
-package app.squigmatch.android.ui.theme
+package app.squigmatch.shared.ui.theme
 
-import app.squigmatch.shared.ui.theme.StyleSpecs
-import app.squigmatch.shared.ui.theme.ThemeSpecs
-import app.squigmatch.shared.ui.theme.backdropPeakAlpha
-import app.squigmatch.shared.ui.theme.composite
-import app.squigmatch.shared.ui.theme.contrastRatio
-import app.squigmatch.shared.ui.theme.round2
-import app.squigmatch.shared.ui.theme.safePanelAlpha
-import app.squigmatch.shared.ui.theme.statusPillAlpha
-import app.squigmatch.shared.ui.theme.stripAlpha
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -146,7 +137,7 @@ class StyleSpecTest {
             val spec = if ("@" in name) presets.first { it.id == name.substringBefore("@") } else null
             if (spec?.legacy == true) { n++; continue }      // the original scheme: its vectors are the built-in 'dark' / 'light'
             val dark = family != "light"
-            val scheme = app.squigmatch.android.ui.schemeFor(spec, dark, family == "black")
+            val scheme = schemeFor(spec, dark, family == "black")
             val texts = glassPanelTexts(scheme, dark)
             val want = listOf("text", "text2", "text3", "accent_text", "tertiary_text", "error_text").map { hex(o[it]!!.jsonPrimitive.content) }
             assertEquals(want.map { "%06X".format(it and 0xFFFFFF) }, texts.map { "%06X".format(it and 0xFFFFFF) }, "$name texts")

@@ -1,0 +1,106 @@
+package app.squigmatch.shared.ui.tokens
+
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.Tonal
+
+/** A colour that is not opaque: "#RRGGBB" and an alpha. */
+data class SmAlpha(val hex: String, val alpha: Double)
+
+/**
+ * The Reference design 2 tokens of one theme in one mode, as "#RRGGBB" strings (SmTokens turns them into Compose
+ * colours). Derived from the generated roles the way reference-2/match.html's tokens() does it (the hybrid mapping),
+ * with ThemeRules' legibility floors applied on top. The names follow the prototype: bg, s1, s2, s3 (window, panel,
+ * control, hover), line, line2, line3, track, thumb, ac (the signal fill), actx (the signal as text and curves).
+ */
+data class SmPalette(
+    val mode: SmMode,
+    val material: SmMaterial,
+    val bg: String, val s1: String, val s2: String, val s3: String,
+    val pressed: String,
+    val tx: String, val tx2: String,
+    val line: String, val line2: String, val line3: String,
+    val track: String, val thumb: String,
+    val ac: String, val onAc: String, val acHover: String, val acPressed: String,
+    val acs: String, val onAcs: String, val acsHover: String, val acsPressed: String,
+    /** The signal as text, curves and the focus ring (darker than [ac] in light mode). */
+    val acText: String,
+    val ok: String, val okGlow: SmAlpha, val warn: String, val bad: String,
+    val shadow: SmAlpha, val acGlow: SmAlpha,
+    val washA: SmAlpha, val washB: SmAlpha, val washC: SmAlpha,
+    val glassFill: SmAlpha, val glassLine: SmAlpha,
+    val errorCurve: String, val sourceCurve: String,
+) {
+    companion object {
+        private fun mix(a: String, b: String, t: Double) = Tonal.mix(a, b, t)
+
+        fun build(spec: ThemeSpec, mode: SmMode, material: SmMaterial = SmMaterial.Flat): SmPalette {
+            val r = ThemeRules.roles(spec, mode)
+            val light = mode.isLight
+            val black = mode == SmMode.Black
+            fun role(k: String) = r.getValue(k)
+            val ink = if (light) "#000000" else "#FFFFFF"
+
+            // lifted surfaces: clear steps between window, panel, control and hover
+            val bg = if (light) role("surfaceContainerHigh") else if (black) "#000000" else role("surfaceContainerLow")
+            val s1 = if (light) role("surfaceContainerLowest") else if (black) role("surfaceContainer") else role("surfaceContainerHigh")
+            val s2 = if (light) role("surfaceContainerLow") else role("surfaceContainerHighest")
+            val s3 = if (light) role("surfaceContainerHigh") else mix(s2, role("onSurface"), 0.09)
+            val pressed = mix(s3, role("onSurface"), 0.07)
+            val surfaces = listOf(bg, s1, s2, s3, pressed)
+
+            val tx = ThemeRules.legible(role("onSurface"), surfaces, ThemeRules.MIN_TEXT_CONTRAST, ink)
+            val tx2 = ThemeRules.legible(role("onSurfaceVariant"), surfaces, ThemeRules.MIN_TEXT_CONTRAST, ink)
+
+            // the signal: text and curves keep the legible tone; fills and LEDs use the brighter one in light mode
+            val panels = listOf(bg, s1)
+            val acText = ThemeRules.legible(ThemeRules.signal(spec, mode, r), panels, ThemeRules.MIN_SIGNAL_CONTRAST, ink)
+            val ac = ThemeRules.signalFill(spec, mode, acText)
+            val onAc = ThemeRules.onColour(ac)
+            // hover and pressed move the fill by a fixed amount, less where that would cost the text on it its legibility
+            fun state(base: String, towards: String, amount: Double, fg: String): String {
+                var a = amount
+                while (a > 0.0 && ThemeRules.contrast(fg, mix(base, towards, a)) < ThemeRules.MIN_TEXT_CONTRAST) a -= 0.01
+                return mix(base, towards, a.coerceAtLeast(0.0))
+            }
+            val acHover = state(ac, if (light) "#000000" else "#FFFFFF", 0.12, onAc)
+            val acPressed = state(ac, "#000000", if (light) 0.22 else 0.12, onAc)
+
+            val acs = if (light) role("secondaryContainer") else mix(role("secondaryContainer"), ac, 0.18)
+            val onAcsBase = if (ThemeRules.onColour(acs) == "#FFFFFF") mix(role("onSecondaryContainer"), "#FFFFFF", 0.1) else role("onSecondaryContainer")
+            val onAcs = ThemeRules.legible(onAcsBase, listOf(acs), ThemeRules.MIN_TEXT_CONTRAST, if (ThemeRules.onColour(acs) == "#FFFFFF") "#FFFFFF" else "#000000")
+            // hover and pressed move the selected fill towards its text; less far where that would cost legibility
+            val acsHover = state(acs, onAcs, 0.10, onAcs)
+            // pressed moves away from the text colour, which only adds contrast
+            val acsPressed = state(acs, if (ThemeRules.onColour(onAcs) == "#FFFFFF") "#FFFFFF" else "#000000", 0.14, onAcs)
+
+            val ok = if (light) "#2E7D32" else "#7DDB7F"
+            val warn = if (light) "#9A6700" else "#F2C14E"
+            val bad = ThemeRules.legible(role("error"), panels, ThemeRules.MIN_SIGNAL_CONTRAST, ink)
+            val data = ThemeRules.dataColours(spec, mode, r, acText)
+
+            return SmPalette(
+                mode = mode, material = material,
+                bg = bg, s1 = s1, s2 = s2, s3 = s3, pressed = pressed,
+                tx = tx, tx2 = tx2,
+                line = mix(s1, role("onSurface"), if (light) 0.10 else 0.08),
+                line2 = mix(s1, role("onSurface"), if (light) 0.16 else 0.14),
+                line3 = mix(s1, role("onSurface"), if (light) 0.30 else 0.26),
+                track = mix(s1, role("onSurface"), if (light) 0.22 else 0.28),
+                thumb = if (light) "#FFFFFF" else mix(s2, role("onSurface"), 0.12),
+                ac = ac, onAc = onAc, acHover = acHover, acPressed = acPressed,
+                acs = acs, onAcs = onAcs, acsHover = acsHover, acsPressed = acsPressed,
+                acText = acText,
+                ok = ok, okGlow = if (light) SmAlpha("#2E7D32", 0.18) else SmAlpha("#7DDB7F", 0.20), warn = warn, bad = bad,
+                shadow = SmAlpha("#000000", if (light) 0.12 else 0.45),
+                acGlow = SmAlpha(ac, if (light) 0.25 else 0.35),
+                // richer glass: two coloured fields behind translucent panels
+                washA = SmAlpha(ac, if (light) 0.40 else 0.42),
+                washB = SmAlpha(role("tertiary"), if (light) 0.34 else 0.38),
+                washC = SmAlpha(role("secondary"), if (light) 0.18 else 0.16),
+                glassFill = SmAlpha(s1, if (light) 0.62 else 0.58),
+                glassLine = SmAlpha(if (light) "#FFFFFF" else role("onSurface"), if (light) 0.70 else 0.10),
+                errorCurve = data.error, sourceCurve = data.source,
+            )
+        }
+    }
+}
