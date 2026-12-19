@@ -80,7 +80,6 @@ fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String)
     var name by rememberSaveable { mutableStateOf("My preset") }
     var kind by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     val save = { if (name.isNotBlank()) onSave(name.trim(), kind) }
     MatchDialog(
         title = "Save as preset", onDismiss = onDismiss,
@@ -89,6 +88,8 @@ fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String)
             SmButton("Save", save, kind = SmButtonKind.Primary, enabled = name.isNotBlank())
         },
     ) {
+        // inside the dialog's own content, where the field is composed (the window exists by then)
+        LaunchedEffect(Unit) { focus.requestFocus() }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SmLabelled("Name") {
                 SmField(

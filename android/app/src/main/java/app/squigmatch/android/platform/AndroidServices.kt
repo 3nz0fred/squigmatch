@@ -258,7 +258,7 @@ fun androidPlatformServices(activity: ComponentActivity, pending: PendingResult 
     val app = activity.applicationContext
     return PlatformServices(
         settings = AndroidSettingsFiles.of(app),
-        files = AndroidFilePicker(ActivityResultBridge(activity, pending), ContentResolverIo(activity)),
+        files = AndroidFilePicker(ActivityResultBridge(activity, pending), ContentResolverIo(app)),
         clipboard = AndroidClipboard(app),
         sharer = AndroidSharer(app),
         urls = AndroidUrlOpener(app),
@@ -289,7 +289,9 @@ class SwitchingServices(
      * its services are dropped so the old Activity is not held.
      */
     fun detach(services: PlatformServices) {
-        if (current === services) current = null
+        // only the Activity on screen may cancel the pick: a second instance finishing must not cancel the live one's
+        if (current !== services) return
+        current = null
         pending.finish(null)
     }
 

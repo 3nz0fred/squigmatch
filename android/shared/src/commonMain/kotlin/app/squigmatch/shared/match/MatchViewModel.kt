@@ -87,7 +87,7 @@ private sealed interface Loaded {
 
 /**
  * The Match screen's state (IEM or headphone session [kind]), with everything Android's Match screen does: Compose state
- * read by the UI, engine calls made on [io] (a hung Python call never blocks the UI thread). [uiScope] launches work and
+ * read by the UI, engine calls made on [io] (a hung Python call never blocks the UI thread). [uiScope] (dedicated to this view model: clearing it cancels the scope) launches work and
  * applies results; it is the ViewModel's own scope, so it is cancelled when the ViewModel is cleared. Tests pass a
  * single-threaded scope.
  *
@@ -253,6 +253,7 @@ class MatchViewModel(
     /**
      * The view model is going away: the settings are written first, then everything that could still be waiting is released
      * (the connected-device waiters of a view model that never started, a call in flight), so nothing runs or calls the engine after.
+     * This cancels [uiScope], so the scope must belong to this view model alone (one per kind, never shared).
      */
     override fun onCleared() {
         settings.flush()

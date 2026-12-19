@@ -83,4 +83,18 @@ class PendingResultTest {
         pending.finish("b")
         assertEquals("b", second.await())
     }
+
+    @Test
+    fun aServicesThatIsNotTheCurrentOneCannotCancelThePendingPick() = runBlocking {
+        val base = inMemoryPlatformServices()
+        val sw = SwitchingServices(base.settings, base.clipboard, base.sharer, base.urls)
+        val live = inMemoryPlatformServices()
+        val other = inMemoryPlatformServices()      // a second Activity instance, finishing
+        sw.attach(live)
+        val result = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { sw.pending.request { } }
+        sw.detach(other)
+        assertTrue(sw.pending.isWaiting())
+        sw.pending.finish("content://x")
+        assertEquals("content://x", result.await())
+    }
 }
