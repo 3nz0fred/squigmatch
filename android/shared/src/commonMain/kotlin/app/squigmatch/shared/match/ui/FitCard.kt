@@ -1,13 +1,11 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match.ui
 
 import app.squigmatch.shared.match.bandBoxMax
 import app.squigmatch.shared.match.valueOf
 import app.squigmatch.shared.match.FitRanges
 import app.squigmatch.shared.match.LimitField
 import app.squigmatch.shared.match.bandChipEnabled
-import app.squigmatch.shared.match.canFit
 import app.squigmatch.shared.match.deviceLabel
-import app.squigmatch.shared.match.deviceName
 import app.squigmatch.shared.match.deviceOptions
 import app.squigmatch.shared.match.fitButtonLabel
 import app.squigmatch.shared.match.limitRange
@@ -38,10 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.squigmatch.android.MainViewModel
-import app.squigmatch.android.SOURCE
-import app.squigmatch.android.TARGET
-import app.squigmatch.android.UiState
+import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.Side
+import app.squigmatch.shared.ui.components.SmRangeField
 import app.squigmatch.shared.EngineState
 import app.squigmatch.shared.ui.components.SmBandPicker
 import app.squigmatch.shared.ui.components.SmButton
@@ -65,7 +62,7 @@ private val LEVEL_MATCH = listOf("average" to "Average 300 Hz – 3 kHz", "frequ
  * rig compensation. See [ShapeCard] for the preferences on top of the target.
  */
 @Composable
-fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+fun FitCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
@@ -82,7 +79,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mo
         }
         SmDropdown(
             value = deviceLabel(set.device, engine.connected), options = deviceOptions(engine.devices, engine.connected),
-            optionLabel = { it }, onSelect = { vm.setDevice(deviceName(it)) }, label = "Device", modifier = Modifier.fillMaxWidth(),
+            optionLabel = { it }, onSelect = { vm.setDevice(it) }, label = "Device", modifier = Modifier.fillMaxWidth(),
         )
 
         // Bands: the number, a box to type one (1 to 100), and the presets
@@ -134,7 +131,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mo
                 label = "Level match at", unit = "Hz", modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (state.kind == "iem") {
+        if (vm.kind == "iem") {
             SmSwitchRow("711 ↔ 5128 compensation", set.rigComp, vm::setRigComp, hint = "Correct for the difference between the two IEM measurement rigs (approximate).")
         }
     }
@@ -145,7 +142,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Mo
  * extra filters or fitted into the target.
  */
 @Composable
-fun ShapeCard(engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+fun ShapeCard(engine: EngineState, vm: MatchViewModel, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
     val set = engine.settings
     SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
@@ -170,29 +167,27 @@ fun ShapeCard(engine: EngineState, vm: MainViewModel, modifier: Modifier = Modif
  * so far, and while a fit runs its progress and Stop.
  */
 @Composable
-fun FitFloatingBar(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
+fun FitFloatingBar(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
-    val ready = canFit(
-        engine.side(SOURCE).loaded, engine.side(TARGET).loaded, set.targetCurve != null, state.indexReady, state.fitting,
-    )
+    val ready = vm.canFit
     SmFloatingBar(modifier) {
-        if (state.fitting) {
-            val p = state.fitProgress
-            val total = p?.total ?: 0
+        if (vm.fitting) {
+            val p = vm.fit
+            val total = p.total
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 SmText("Fitting…", weight = FontWeight.SemiBold)
-                if (p != null && total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
+                else LinearProgressIndicator(Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
             }
-            SmButton("Stop", vm::stop, icon = Icons.Rounded.Stop)
+            SmButton("Stop", vm::stopFit, icon = Icons.Rounded.Stop)
         } else {
             val curves = engine.curves
             val after = curves.errorFullAfter
             Column(Modifier.weight(1f)) {
                 when {
-                    !state.indexReady -> SmText("Waiting for the database…", color = t.tx2, size = d.small, maxLines = 2)
+                    !vm.indexReady -> SmText("Waiting for the database…", color = t.tx2, size = d.small, maxLines = 2)
                     !ready -> SmText("Pick a source and a target above to fit.", color = t.tx2, size = d.small, maxLines = 2)
                     after != null && curves.filters.isNotEmpty() -> {
                         SmText("%.2f dB".format(after), color = t.acText, weight = FontWeight.SemiBold, mono = true)
@@ -202,7 +197,7 @@ fun FitFloatingBar(state: UiState, engine: EngineState, vm: MainViewModel, modif
                 }
             }
             SmButton(
-                fitButtonLabel(set.nBands, engine.placeboBands), vm::fit, enabled = ready, kind = SmButtonKind.Primary,
+                fitButtonLabel(set.nBands, engine.placeboBands), vm::fitEq, enabled = ready, kind = SmButtonKind.Primary,
                 icon = Icons.Rounded.AutoFixHigh, textSize = 15.sp, modifier = Modifier.height(44.dp),
             )
         }
@@ -211,7 +206,7 @@ fun FitFloatingBar(state: UiState, engine: EngineState, vm: MainViewModel, modif
 
 /** The seven limits in pairs, as in the PC app. With Max out on they show what the fit really uses and can't be edited. */
 @Composable
-private fun AdvancedLimits(engine: EngineState, vm: MainViewModel) {
+private fun AdvancedLimits(engine: EngineState, vm: MatchViewModel) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings

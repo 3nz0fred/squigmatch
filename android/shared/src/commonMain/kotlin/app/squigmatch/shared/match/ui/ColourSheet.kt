@@ -1,4 +1,4 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,25 +14,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.chart.CHART_SERIES
 import app.squigmatch.shared.chart.ChartColors
-import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.random.Random
 
 /** Ten preset curve colours: Material-style hues, in colour-wheel order. */
@@ -42,6 +43,7 @@ private val PRESET_COLOURS: List<Color> = listOf(
 ).map { Color(it) }
 
 private val SWATCH_SIZE = 32.dp
+private val HIT_SIZE = 48.dp
 private val DOT_SIZE = 12.dp
 
 /**
@@ -82,9 +84,10 @@ fun CurveColourSheet(
     onDismiss: () -> Unit,
 ) {
     // Opens at full height, so Random and Reset (in the header) are always in view.
+    val t = LocalSmTokens.current
     ModalBottomSheet(
-        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
-        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+        containerColor = t.s1,
+        contentColor = t.tx,
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)
@@ -92,9 +95,9 @@ fun CurveColourSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Curve colours", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                FilledTonalButton(onClick = { onChange(randomCurveColours(dark)) }) { Text("Random") }
-                TextButton(onClick = { onChange(emptyMap()) }) { Text("Reset") }
+                SmText("Curve colours", Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold)
+                SmButton("Random", { onChange(randomCurveColours(dark)) }, kind = SmButtonKind.Tonal)
+                SmButton("Reset", { onChange(emptyMap()) })
             }
             for (series in CHART_SERIES) {
                 val current = colors.forKey(series.key)
@@ -102,7 +105,7 @@ fun CurveColourSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(DOT_SIZE).background(current, CircleShape))
                         Spacer(Modifier.size(8.dp))
-                        Text(series.label, style = MaterialTheme.typography.labelLarge)
+                        SmText(series.label, weight = FontWeight.Medium)
                     }
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -122,16 +125,14 @@ fun CurveColourSheet(
     }
 }
 
-/** A round preset swatch; the chosen one gets a ring in the surface's content colour. */
+/** A round preset swatch (32 dp) in a 48 dp hit area; the chosen one gets a ring in the text colour. */
 @Composable
 private fun Swatch(colour: Color, selected: Boolean, onClick: () -> Unit) {
-    val ring = if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier
+    val ring = if (selected) Modifier.border(2.dp, LocalSmTokens.current.tx, CircleShape) else Modifier
     Box(
-        Modifier
-            .size(SWATCH_SIZE)
-            .clip(CircleShape)
-            .background(colour)
-            .then(ring)
-            .clickable(onClick = onClick),
-    )
+        Modifier.size(HIT_SIZE).clickable(role = Role.RadioButton, onClickLabel = "Use this colour", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(SWATCH_SIZE).clip(CircleShape).background(colour).then(ring))
+    }
 }

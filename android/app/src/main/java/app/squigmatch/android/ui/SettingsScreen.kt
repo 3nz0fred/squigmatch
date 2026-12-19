@@ -79,6 +79,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +105,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
+import app.squigmatch.shared.match.MatchViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.shared.device.catalogueLine
 import app.squigmatch.shared.ui.theme.CUSTOM_PREFIX
@@ -135,13 +138,17 @@ fun SettingsScreen(
     state: UiState,
     settings: AppSettings,
     vm: MainViewModel,
+    match: MatchViewModel,
+    onConverterChanged: () -> Unit,
     snackbar: SnackbarHostState,
     jumpToAbout: Boolean,
     onAboutShown: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val engine = state.engine
+    // Profiles and start-up defaults act on the kind the Match tab shows (the same repository either way).
+    val engine = match.state
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var saving by remember { mutableStateOf(false) }
@@ -195,34 +202,34 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "appearance") { AppearanceCard(settings, vm) }
-            item(key = "defaults") { DefaultsCard(settings, engine, vm) }
+            item(key = "defaults") { DefaultsCard(settings, engine, match) }
             item(key = "profiles") {
                 ProfilesCard(
                     profiles = settings.profiles,
                     canSave = engine != null,
-                    onLoad = vm::loadProfile,
+                    onLoad = match::loadProfile,
                     onSave = { saving = true },
                     onRename = { renaming = it },
                     onDelete = { deleting = it },
                 )
             }
             // Rig converter (compare/RigConverter.kt): load or remove the 711 <-> 5128 conversion
-            item(key = "converter") { app.squigmatch.android.compare.ConverterSettingsCard(onChanged = vm::refreshState) }
-            item(key = "about") { AboutCard(settings, state, vm) }
+            item(key = "converter") { app.squigmatch.android.compare.ConverterSettingsCard(onChanged = onConverterChanged) }
+            item(key = "about") { AboutCard(settings, state, vm, say = { text -> scope.launch { snackbar.showSnackbar(text) } }) }
         }
     }
 
     if (saving) {
         NameDialog(
             title = "Save profile", initial = "", confirm = "Save",
-            onConfirm = { vm.saveProfile(it); saving = false },
+            onConfirm = { match.saveProfile(it); saving = false },
             onDismiss = { saving = false },
         )
     }
     renaming?.let { profile ->
         NameDialog(
             title = "Rename profile", initial = profile.name, confirm = "Rename",
-            onConfirm = { vm.renameProfile(profile.id, it); renaming = null },
+            onConfirm = { match.renameProfile(profile.id, it); renaming = null },
             onDismiss = { renaming = null },
         )
     }
@@ -233,7 +240,7 @@ fun SettingsScreen(
             title = { Text("Delete \"${profile.name}\"?") },
             text = { Text("This can't be undone.") },
             confirmButton = {
-                TextButton(onClick = { vm.deleteProfile(profile.id); deleting = null }) { Text("Delete") }
+                TextButton(onClick = { match.deleteProfile(profile.id); deleting = null }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -546,7 +553,7 @@ private fun SchemeSwatches() {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainViewModel) {
+private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MatchViewModel) {
     val d = settings.defaults
     val current = engine?.settings
     val bands = d.bands ?: current?.wish?.nBands ?: 10
@@ -649,14 +656,14 @@ private fun ProfilesCard(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel) {
+private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel, say: (String) -> Unit) {
     val context = LocalContext.current
     val installed = remember { Updater.installedVersion(context) }
     fun openUrl(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: ActivityNotFoundException) {
-            vm.say("No app here can open $url.")
+            say("No app here can open $url.")
         }
     }
 

@@ -1,6 +1,8 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,11 +16,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.TextButton
 import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.shared.chart.ChartData
 import app.squigmatch.shared.chart.ChartLegend
 import app.squigmatch.shared.chart.FreqWindow
 import app.squigmatch.shared.chart.ResponseChart
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** Zoom step of the + and - buttons. */
 private const val BUTTON_ZOOM = 2f
@@ -72,7 +73,7 @@ fun FullscreenChart(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Box(Modifier.fillMaxSize().background(LocalSmTokens.current.bg)) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -80,24 +81,17 @@ fun FullscreenChart(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Close") }
-                    Text(
-                        "%.1f×".format(view.zoom),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close")
+                    SmText(
+                        "%.1f\u00d7".format(view.zoom), Modifier.weight(1f).padding(start = 4.dp),
+                        size = 16.sp, weight = FontWeight.Medium, mono = true,
                     )
-                    IconButton(onClick = { view = view.transformed(BUTTON_ZOOM, anchor = 0.5f) }) {
-                        Icon(Icons.Rounded.ZoomIn, "Zoom in")
-                    }
-                    IconButton(onClick = { view = view.transformed(1f / BUTTON_ZOOM, anchor = 0.5f) }) {
-                        Icon(Icons.Rounded.ZoomOut, "Zoom out")
-                    }
-                    TextButton(onClick = { dbZoom = (dbZoom * DB_ZOOM_STEP).coerceAtMost(MAX_DB_ZOOM) }) { Text("dB +") }
-                    TextButton(onClick = { dbZoom = (dbZoom / DB_ZOOM_STEP).coerceAtLeast(1f) }) { Text("dB −") }
-                    IconButton(onClick = { view = FreqWindow.FULL; dbZoom = 1f }) {
-                        Icon(Icons.Rounded.RestartAlt, "Reset zoom")
-                    }
+                    SmButton(null, { view = view.transformed(BUTTON_ZOOM, anchor = 0.5f) }, icon = Icons.Rounded.ZoomIn, contentDescription = "Zoom in")
+                    SmButton(null, { view = view.transformed(1f / BUTTON_ZOOM, anchor = 0.5f) }, icon = Icons.Rounded.ZoomOut, contentDescription = "Zoom out")
+                    SmButton("dB +", { dbZoom = (dbZoom * DB_ZOOM_STEP).coerceAtMost(MAX_DB_ZOOM) }, horizontalPadding = 8.dp)
+                    SmButton("dB \u2212", { dbZoom = (dbZoom / DB_ZOOM_STEP).coerceAtLeast(1f) }, horizontalPadding = 8.dp)
+                    SmButton(null, { view = FreqWindow.FULL; dbZoom = 1f }, icon = Icons.Rounded.RestartAlt, contentDescription = "Reset zoom")
                 }
                 ResponseChart(
                     data = data,

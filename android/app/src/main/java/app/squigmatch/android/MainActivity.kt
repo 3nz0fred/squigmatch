@@ -15,6 +15,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.CompositionLocalProvider
+import app.squigmatch.android.match.MatchModels
+import app.squigmatch.android.platform.SwitchingServices
+import app.squigmatch.android.platform.androidPlatformServices
+import app.squigmatch.shared.platform.LocalPlatformServices
 import app.squigmatch.android.ui.SquigMatchApp
 import app.squigmatch.android.ui.SquigMatchTheme
 import app.squigmatch.shared.ui.theme.ThemeSpecs
@@ -26,6 +31,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The file picker's launchers must be registered before the Activity starts; the Match view models (which outlive a
+        // rotation) reach them through SwitchingServices.
+        val services = androidPlatformServices(this)
+        SwitchingServices.of(application).attach(services)
+        val models = MatchModels.of(this, application)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val themes by viewModel.themes.state.collectAsStateWithLifecycle()
@@ -34,7 +44,9 @@ class MainActivity : ComponentActivity() {
             SystemBarIcons(ThemeSpecs.resolveDark(spec, settings.theme, isSystemInDarkTheme()))
             SquigMatchTheme(theme = settings.theme, dynamicColour = settings.dynamicColour, spec = spec,
                 style = settings.style, glass = viewModel.glassValues) {
-                SquigMatchApp(viewModel, usbAttachedEvent = usbAttached)
+                CompositionLocalProvider(LocalPlatformServices provides services) {
+                    SquigMatchApp(viewModel, models, usbAttachedEvent = usbAttached)
+                }
             }
         }
     }

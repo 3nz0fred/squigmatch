@@ -286,6 +286,9 @@ class MatchViewModel(
         }
     }
 
+    /** Starts the view model the first time and does nothing after (the app calls this whenever the page is shown, on every recomposition's effect). */
+    fun ensureStarted() { if (!started) start() }
+
     /** Reads the engine's state and shows it (the chart arrays are made off the UI thread). Call inside [serial]. */
     private suspend fun fetchState(): EngineState {
         val (fresh, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }

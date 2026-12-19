@@ -12,28 +12,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,48 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.CurveEntry
-import app.squigmatch.shared.EngineState
-import app.squigmatch.shared.ui.components.SmButton
-import app.squigmatch.shared.ui.components.SmText
-import app.squigmatch.shared.ui.tokens.LocalSmDensity
-import app.squigmatch.shared.ui.tokens.LocalSmTokens
-import app.squigmatch.android.MainViewModel
-import app.squigmatch.android.UiState
 import app.squigmatch.android.ui.theme.glassSafeTextColor
-import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 
-/**
- * "Use a target curve instead of a target IEM": one button that names the current curve, and a sheet with the
- * list (starred first, then the standard targets, then reviewers' own), searchable by any words of its name.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun TargetCurvePicker(state: UiState, engine: EngineState, vm: MainViewModel, modifier: Modifier = Modifier) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val current = engine.settings.targetCurve
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SmButton(
-            if (current != null) "◎ ${current.name}  ·  ${current.reviewer} | ${current.rig}" else "Target curve (instead of a target ${engine.noun})",
-            { open = true; vm.loadTargetCurves() },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        SmText(
-            "Standard references (Harman, diffuse field, Etymotic…) and reviewers' own preference curves, from the squig.link sites.",
-            color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small, maxLines = 3,
-        )
-    }
-    if (open) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            containerColor = glassTint(BottomSheetDefaults.ContainerColor),
-            contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
-            onDismissRequest = { open = false }, sheetState = sheet) {
-            CurveList(state.targetCurves, state.curvesLoading, onRetry = { vm.loadTargetCurves(force = true) }, onPick = { vm.pickCurve(it); open = false })
-        }
-    }
-}
-
+/** The searchable target-curve list in Material, for the Compare tab's pickers (Match has its own on the shared design system). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CurveList(all: List<CurveEntry>?, loading: Boolean, onRetry: () -> Unit, onPick: (CurveEntry) -> Unit) {

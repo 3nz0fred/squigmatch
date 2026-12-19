@@ -1,4 +1,4 @@
-package app.squigmatch.android.ui
+package app.squigmatch.shared.match.ui
 
 import app.squigmatch.shared.match.Quality
 import app.squigmatch.shared.match.errorQuality
@@ -21,33 +21,15 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,15 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.EngineState
-import app.squigmatch.android.UiState
-import app.squigmatch.android.compare.ConvertedBadge
-import app.squigmatch.android.compare.LoadConverterButton
-import app.squigmatch.android.chart.ChartColorStore
+import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.chart.ChartColorStore
+import app.squigmatch.shared.platform.LocalPlatformServices
+import androidx.compose.foundation.layout.padding
 import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.shared.chart.BandHistoryChart
 import app.squigmatch.shared.chart.ChartLegend
@@ -81,22 +60,38 @@ fun matchChartColors(): ChartColors {
 }
 
 /**
+ * What only the platform can add to the result card: the A/B listening card (Android), the rig-converter loader that the
+ * "no compensation curve" warning offers (Android), and the badge for a converted target. A null slot is left out (the badge
+ * falls back to a plain chip).
+ */
+class MatchResultSlots(
+    /** A/B listening for this fit's EQ: the filters and the preamp. */
+    val abCard: (@Composable (filters: List<app.squigmatch.shared.Filter>, preamp: Double) -> Unit)? = null,
+    /** The "Load converter..." button; [onChanged] runs after a converter was installed. */
+    val loadConverter: (@Composable (onChanged: () -> Unit) -> Unit)? = null,
+    /** The persistent badge for a converted measurement ("converted 711→5128"). */
+    val convertedBadge: (@Composable (text: String) -> Unit)? = null,
+)
+
+/**
  * The result card: the response chart with its legend, the error summary and the filter list.
  * The header has a Colours action (pick each curve's colour, kept across launches) and a Fullscreen action
  * (the chart full screen, zoomable).
  */
 @Composable
-fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifier, onConverterChanged: () -> Unit = {}) {
+fun ResultCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier, slots: MatchResultSlots = MatchResultSlots()) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val curves = engine.curves
-    val context = LocalContext.current
+    val files = LocalPlatformServices.current.settings
+    val colourStore = remember(files) { ChartColorStore(files.open(ChartColorStore.FILE)) }
+    val chart = vm.chartData
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showRanges by rememberSaveable { mutableStateOf(false) }
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
-    var overrides by remember { mutableStateOf(ChartColorStore.load(context)) }
+    var overrides by remember { mutableStateOf(colourStore.load()) }
     val dark = t.dark
     val colors = matchChartColors().withOverrides(overrides)
     val hiddenSet = hidden.toSet()
@@ -112,8 +107,8 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
                 }
             },
         )
-        ResponseChart(state.chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
-        ChartLegend(state.chart, colors, hiddenSet, onToggle = toggle)
+        ResponseChart(chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
+        ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
 
         // The two error tiles: over the matched range, and up to 8 kHz where the measurements are most trustworthy
         if (curves.errorBefore != null) {
@@ -138,15 +133,15 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
                 SmText(curves.warn, maxLines = 8)
                 // Rig converter: offered when an IEM measurement is blocked by a 711 / 5128 mismatch (compare/RigConverter.kt)
                 if (!curves.fitOk && "no compensation curve" in curves.warn) {
-                    LoadConverterButton(installed = false, onChanged = onConverterChanged)
+                    slots.loadConverter?.invoke(vm::refreshState)
                 }
             }
         }
-        if (curves.converted.isNotBlank()) ConvertedBadge(curves.converted)
+        if (curves.converted.isNotBlank()) slots.convertedBadge?.invoke(curves.converted) ?: SmChip(curves.converted)
         engine.problems.forEach { SmText(it, color = t.bad, size = d.small, maxLines = 6) }
 
         // Error by number of bands: from the finished fit, or growing while one runs
-        val history = historyPoints(if (state.fitting) state.fitProgress?.history.orEmpty() else curves.history)
+        val history = historyPoints(if (vm.fitting) vm.fit.history else curves.history)
         if (history.isNotEmpty()) {
             SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
             BandHistoryChart(history, engine.placeboBands)
@@ -172,17 +167,8 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
                 }
             }
         }
-        // --- A/B listening (audio/AbCard.kt): plays this fit's EQ; one self-contained insertion ---
-        if (curves.filters.isNotEmpty()) {
-            app.squigmatch.android.audio.AbCard(
-                owner = "result",
-                bands = remember(curves.filters) {
-                    curves.filters.map { app.squigmatch.android.eq.EqBand(it.type, it.fc, it.gain, it.q) }
-                },
-                preamp = curves.preamp,
-                framed = false,
-            )
-        }
+        // A/B listening (Android's own card): plays this fit's EQ
+        if (curves.filters.isNotEmpty()) slots.abCard?.invoke(curves.filters, curves.preamp)
     }
 
     if (showColours) {
@@ -192,14 +178,14 @@ fun ResultCard(state: UiState, engine: EngineState, modifier: Modifier = Modifie
             dark = dark,
             onChange = {
                 overrides = it
-                ChartColorStore.save(context, it)
+                colourStore.save(it)
             },
             onDismiss = { showColours = false },
         )
     }
     if (fullscreen) {
         FullscreenChart(
-            data = state.chart,
+            data = chart,
             colors = colors,
             hidden = hiddenSet,
             onToggle = toggle,
@@ -237,41 +223,42 @@ private fun ErrorTile(title: String, before: Double?, after: Double?, modifier: 
 /** The average level of both curves per sound region, what the source needs, and the error left after the EQ. */
 @Composable
 private fun RangeTable(rows: List<RangeRow>, hasEq: Boolean) {
-    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    val t = LocalSmTokens.current
     Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        RangeLine(listOf("RANGE", "HZ", "SOURCE", "TARGET", "NEEDED", "ERROR AFTER EQ"), mono, MaterialTheme.colorScheme.onSurfaceVariant)
+        RangeLine(listOf("RANGE", "HZ", "SOURCE", "TARGET", "NEEDED", "ERROR AFTER EQ"), t.tx2)
         rows.forEach { r ->
             val err = r.err
-            val errColor = if (err != null && hasEq) qualityColor(errorQuality(err)) else MaterialTheme.colorScheme.onSurface
+            val errColor = if (err != null && hasEq) qualityColor(errorQuality(err)) else t.tx
             RangeLine(
                 listOf(
-                    r.name, "${hzLabel(r.lo)}–${hzLabel(r.hi)}", r.src.dbOrDash(), r.tgt.dbOrDash(),
-                    r.needed.dbOrDash(), err?.let { "%.2f dB".format(it) } ?: "–",
+                    r.name, "${hzLabel(r.lo)}\u2013${hzLabel(r.hi)}", r.src.dbOrDash(), r.tgt.dbOrDash(),
+                    r.needed.dbOrDash(), err?.let { "%.2f dB".format(it) } ?: "\u2013",
                 ),
-                mono, MaterialTheme.colorScheme.onSurface, errColor,
+                t.tx, errColor,
             )
         }
     }
 }
 
-private fun Double?.dbOrDash(): String = this?.let { "%+.1f dB".format(it) } ?: "–"
+private fun Double?.dbOrDash(): String = this?.let { "%+.1f dB".format(it) } ?: "\u2013"
 
 @Composable
-private fun RangeLine(cells: List<String>, style: androidx.compose.ui.text.TextStyle, color: Color, lastColor: Color = color) {
+private fun RangeLine(cells: List<String>, color: Color, lastColor: Color = color) {
+    val d = LocalSmDensity.current
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf(9, 9, 9, 9, 9, 14).forEachIndexed { i, w ->
-            Text(cells[i].padEnd(w), style = style, color = if (i == cells.lastIndex) lastColor else color, maxLines = 1)
+            SmText(cells[i].padEnd(w), color = if (i == cells.lastIndex) lastColor else color, size = d.small, mono = true, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun FilterRow(n: String, type: String, hz: String, gain: String, q: String, role: String, header: Boolean = false) {
-    val style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-    val color = if (header) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    val t = LocalSmTokens.current
+    val color = if (header) t.tx2 else t.tx
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(n to 3, type to 4, hz to 7, gain to 7, q to 6, role to 11).forEach { (t, w) ->
-            Text(t.padEnd(w), style = style, color = color, maxLines = 1)
+        listOf(n to 3, type to 4, hz to 7, gain to 7, q to 6, role to 11).forEach { (text, w) ->
+            SmText(text.padEnd(w), color = color, mono = true, maxLines = 1)
         }
     }
 }

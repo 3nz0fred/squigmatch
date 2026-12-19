@@ -61,6 +61,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
+import app.squigmatch.android.match.MatchModels
+import app.squigmatch.android.match.androidMatchSlots
+import app.squigmatch.android.match.toCompareAdd
+import app.squigmatch.shared.match.MatchEvent
+import app.squigmatch.shared.match.Side
+import app.squigmatch.shared.match.ui.MatchScreen
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.merge
 import app.squigmatch.android.compare.CompareScreen
 import app.squigmatch.android.compare.CompareViewModel
 import app.squigmatch.android.device.DeviceScreen
@@ -94,10 +103,15 @@ private fun iconOf(tab: Route): ImageVector = when (tab) {
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
+fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int = 0) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val fitKinds by vm.fitKinds.collectAsStateWithLifecycle()
+    // The kind the Match tab shows (IEMs or Headphones), first the one the saved start-up default names. Settings and the Editor follow it.
+    var kind by rememberSaveable { mutableStateOf(settings.defaults.tab ?: "iem") }
+    val match = models.of(kind)
+    LaunchedEffect(kind) { match.ensureStarted() }
+    // The kinds that have a fitted EQ right now (the Device screen offers their "last fit" as a source to write).
+    val fitKinds = buildSet { if (models.iem.hasFit) add("iem"); if (models.headphones.hasFit) add("headphone") }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var nav by rememberSaveable(stateSaver = NavSaver) { mutableStateOf(NavStack()) }
@@ -122,8 +136,10 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     // Only a change of (key, writable) is sent; the engine puts back the previous choice when it goes.
     val deviceUi by deviceVm.ui.collectAsStateWithLifecycle()
     val offer = connectedOffer(deviceUi.device)
-    LaunchedEffect(offer, state.engine != null) {
-        if (state.engine != null) vm.setConnectedDevice(offer?.raw)
+    // Each Match view model waits for its own start-up defaults before it pushes (the device wins over them).
+    LaunchedEffect(offer) {
+        models.iem.setConnectedDevice(offer?.raw)
+        models.headphones.setConnectedDevice(offer?.raw)
     }
     // A Bluetooth device switched off drops out of Fit's list within a few seconds, whichever tab is open: the connect and
     // disconnect broadcasts already look again, and this slow look (only while the app is on screen) catches a late one.
@@ -153,6 +169,21 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
         val e = state.error ?: return@LaunchedEffect
         snackbar.showSnackbar(e)
         vm.errorShown()
+    }
+
+    // A Match view model's error shows once as a snackbar, then is cleared.
+    for (m in listOf(models.iem, models.headphones)) {
+        LaunchedEffect(m) {
+            snapshotFlow { m.error }.filterNotNull().collect { e ->
+                snackbar.showSnackbar(e)
+                m.errorShown()
+            }
+        }
+    }
+    // The Match messages ("Saved profile X.", "Copied ... to the clipboard.") show here, whichever tab is open. Each view
+    // model's messages are collected in this one place only.
+    LaunchedEffect(models) {
+        merge(models.iem.messages, models.headphones.messages).collect { snackbar.showSnackbar(it) }
     }
 
     LaunchedEffect(state.startupUpdate) {
@@ -193,6 +224,30 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
         autoWriteKey = null
         nav = nav.go(Route.Device)
     }
+
+    // The hand-offs Match asks for (each view model's events are collected here and nowhere else).
+    val onMatchEvent by rememberUpdatedState<(MatchEvent) -> Unit> { event ->
+        when (event) {
+            // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
+            is MatchEvent.OpenCompare -> {
+                compareVm.add(event.request.toCompareAdd(), event.title)
+                nav = nav.go(Route.Compare)
+            }
+            is MatchEvent.EditFit -> {
+                eqVm.loadFromFit(event.kind)
+                nav = nav.go(Route.Editor)
+            }
+            is MatchEvent.SavePreset -> eqVm.saveFitAsPreset(event.kind, event.name, event.presetKind)
+            is MatchEvent.SendToDevice -> {
+                toDevice(fitSourceOf(event.kind), true)
+                if (event.toConnected) autoWriteKey = offer?.key ?: NO_DEVICE
+            }
+        }
+    }
+    LaunchedEffect(models) {
+        merge(models.iem.events, models.headphones.events).collect { onMatchEvent(it) }
+    }
+    val matchSlots = remember { androidMatchSlots() }
 
     val holder = rememberSaveableStateHolder()
     val imeVisible = WindowInsets.isImeVisible
@@ -235,42 +290,24 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
         Box(Modifier.padding(bottom = bottom).consumeWindowInsets(PaddingValues(bottom = bottom))) {
             holder.SaveableStateProvider(nav.current.name) {
                 when (nav.current) {
-                    Route.Match -> MatchScreen(
-                        state = state, vm = vm, defaults = settings.defaults,
-                        onSettings = { nav = nav.go(Route.Settings) },
-                        onLoadFit = {
-                            eqVm.loadFromFit(state.kind)
-                            nav = nav.go(Route.Editor)
-                        },
-                        onSavePreset = { name, presetKind -> eqVm.saveFitAsPreset(state.kind, name, presetKind) },
-                        onSendToDevice = {
-                            toDevice(fitSourceOf(state.kind), true)
-                            if (state.engine?.settings?.deviceConnected == true) autoWriteKey = offer?.key ?: NO_DEVICE
-                        },
-                        say = { text -> scope.launch { snackbar.showSnackbar(text) } },
-                        // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
-                        onCompare = { side ->
-                            val request = vm.compareRequest(side)
-                            if (request == null) {
-                                scope.launch { snackbar.showSnackbar("Pick this from search or Browse to compare it.") }
-                            } else {
-                                compareVm.add(request, state.engine?.side(side)?.short.orEmpty())
-                                nav = nav.go(Route.Compare)
-                            }
-                        },
-                    )
+                    Route.Match -> SmAppTheme {
+                        MatchScreen(
+                            iem = models.iem, headphones = models.headphones, kind = kind, onKind = { kind = it },
+                            onSettings = { nav = nav.go(Route.Settings) }, slots = matchSlots,
+                        )
+                    }
                     Route.Compare -> CompareScreen(
                         vm = compareVm,
                         onSettings = { nav = nav.go(Route.Settings) },
                         // Use as source / target: load it into Match and go there (Back returns to Compare).
                         onUse = { curveId, side ->
-                            vm.useCompareCurve(curveId, side)
+                            match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
                             nav = nav.go(Route.Match)
                         },
                         onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
                     )
                     Route.Editor -> EqEditorScreen(
-                        vm = eqVm, kind = state.kind, chart = state.chart,
+                        vm = eqVm, kind = kind, chart = match.chartData,
                         onPresets = { nav = nav.go(Route.Presets) },
                         onSendToDevice = { toDevice(WriteSource.EditorEq, false) },
                     )
@@ -301,7 +338,8 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
                         },
                     )
                     Route.Settings -> SettingsScreen(
-                        state = state, settings = settings, vm = vm, snackbar = snackbar,
+                        state = state, settings = settings, vm = vm, match = match,
+                        onConverterChanged = { models.iem.refreshState(); models.headphones.refreshState() }, snackbar = snackbar,
                         jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
                         onBack = { nav.pop()?.let { nav = it } },
                     )

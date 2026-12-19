@@ -249,3 +249,50 @@ fun androidPlatformServices(activity: ComponentActivity): PlatformServices {
         urls = AndroidUrlOpener(app),
     )
 }
+
+/**
+ * The services the Match view models hold. The view models live across a screen rotation but the file-picker launchers belong
+ * to one Activity, so the view models get these stable ones, which pass every call to the services of the Activity that is
+ * showing now ([attach], from onCreate). With no Activity (it is gone and the picker cannot open) a pick says so and a save
+ * fails, instead of waiting for a screen that will not answer. Settings, the clipboard and the URL opener do not need an
+ * Activity and are the process's own.
+ */
+class SwitchingServices(
+    settings: SettingsFiles, clipboard: Clipboard, sharer: Sharer, urls: UrlOpener,
+) {
+    @Volatile private var current: PlatformServices? = null
+
+    /** The Activity now on screen: its services take over from the last one's. */
+    fun attach(services: PlatformServices) { current = services }
+
+    private val noScreen = "The app is not on screen."
+
+    val services: PlatformServices = PlatformServices(
+        settings = settings,
+        files = object : FilePicker {
+            override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> =
+                current?.files?.openText(title, extensions) ?: OpenResult.Failed(noScreen)
+            override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> =
+                current?.files?.openBytes(title, extensions) ?: OpenResult.Failed(noScreen)
+            override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult =
+                current?.files?.saveText(suggestedName, text, extensions) ?: SaveResult.Failed(noScreen)
+            override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult =
+                current?.files?.saveBytes(suggestedName, bytes, extensions) ?: SaveResult.Failed(noScreen)
+        },
+        clipboard = clipboard,
+        sharer = sharer,
+        urls = urls,
+    )
+
+    companion object {
+        @Volatile private var process: SwitchingServices? = null
+
+        /** The one of this process. */
+        fun of(context: Context): SwitchingServices =
+            process ?: synchronized(this) {
+                process ?: context.applicationContext.let { app ->
+                    SwitchingServices(AndroidSettingsFiles.of(app), AndroidClipboard(app), AndroidSharer(app), AndroidUrlOpener(app))
+                }.also { process = it }
+            }
+    }
+}

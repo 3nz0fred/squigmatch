@@ -52,13 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.squigmatch.android.ui.theme.inputTopEdge
-import app.squigmatch.android.MainViewModel
 import kotlinx.coroutines.delay
 
 private const val ROW_LIMIT = 300
 
 /**
- * "Browse library": every IEM / headphone of the index (or just My IEMs / Favourites) with the PC library window's
+ * "Browse library" for the Compare tab (Match has its own on the shared design system): every IEM / headphone of the index (or just My IEMs / Favourites) with the PC library window's
  * filters (brand, text, tips, nozzle, rig, only models with variants), sorting and Clear filters. Picking a row
  * loads it into [side] (or adds it to the side's average when [stacking]), then closes. Back closes it.
  * Opens as a full-screen dialog from the side card, so the app's navigation is untouched.
@@ -71,7 +70,6 @@ fun BrowseScreen(
     noun: String,
     nounPlural: String,
     stacking: Boolean,
-    vm: MainViewModel?,
     onDismiss: () -> Unit,
     // Compare: the browser as a plain picker (no Match side): rows go to [onPick], data comes from these two.
     onPick: ((BrowseRow) -> Unit)? = null,
@@ -83,10 +81,10 @@ fun BrowseScreen(
     var result by remember { mutableStateOf<BrowseResult?>(null) }
     var brands by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    LaunchedEffect(filters.scope) { brands = loadBrands?.invoke(filters.scope) ?: vm?.browseBrands(filters.scope) ?: emptyList() }
+    LaunchedEffect(filters.scope) { brands = loadBrands?.invoke(filters.scope) ?: emptyList() }
     LaunchedEffect(filters) {
         delay(180)   // wait for typing to pause
-        result = (loadRows?.invoke(filters, ROW_LIMIT) ?: vm?.browse(filters, ROW_LIMIT)) ?: result
+        result = loadRows?.invoke(filters, ROW_LIMIT) ?: result
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -174,7 +172,7 @@ fun BrowseScreen(
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     items(result?.rows ?: emptyList()) { row ->
                         BrowseRowItem(row) {
-                            if (onPick != null) onPick(row) else vm?.pickRow(side, row, stacking)
+                            onPick?.invoke(row)
                             onDismiss()
                         }
                     }
