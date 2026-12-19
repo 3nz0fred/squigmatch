@@ -23,6 +23,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** Bisecting a memory problem: `-Dsquigmatch.debug.no<part>=true` (wash, chart, preview) switches that part off. Off by default. */
+internal fun debugOff(part: String): Boolean = System.getProperty("squigmatch.debug.no$part") == "true"
+
 /**
  * The Match screen's state, as a plain Kotlin holder (no Android ViewModel): Compose state read by the UI, engine calls made
  * on [io] (a hung Python call never blocks the UI thread). One IEM session ("iem"). [uiScope] launches work; results are applied
@@ -102,10 +105,17 @@ class MatchModel(
                 delay(300)
                 while (fitting && isActive) delay(200)
                 System.gc()                                   // memory runs: a forced GC between fits
-                System.err.println("[demo] fit ${k + 1} of $fits done")
+                System.err.println("[demo] fit ${k + 1} of $fits done, RSS ${residentMb()}")
             }
         }
     }
+
+    /** This process's working set and private bytes in MB (memory runs only). */
+    private fun residentMb(): String = try {
+        val pid = ProcessHandle.current().pid()
+        val cmd = "\$p = Get-Process -Id $pid; '{0} / {1}' -f [int](\$p.WorkingSet64 / 1MB), [int](\$p.PrivateMemorySize64 / 1MB)"
+        ProcessBuilder("powershell", "-NoProfile", "-Command", cmd).redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim() + " (working set / private)"
+    } catch (e: Exception) { "?" }
 
     private suspend fun pollStatus() {
         while (uiScope.isActive) {
@@ -178,7 +188,7 @@ class MatchModel(
         fitting = true; fit = FitProgress(running = true, total = state?.settings?.nBands ?: 0); error = null
         pollJob = uiScope.launch {
             while (isActive) {
-                try { fit = withContext(io) { engine.fitProgress(kind) } } catch (_: Exception) {}
+                try { withContext(io) { engine.fitProgress(kind) }.let { if (!debugOff("preview")) fit = it } } catch (_: Exception) {}
                 delay(200)
             }
         }

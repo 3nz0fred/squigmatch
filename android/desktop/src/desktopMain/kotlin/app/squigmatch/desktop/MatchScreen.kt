@@ -88,6 +88,7 @@ fun MatchApp(model: MatchModel, tokens: Tokens, mica: Boolean = false) {
 
 private fun Modifier.wash(t: Tokens, mica: Boolean): Modifier =
     this.then(if (mica) Modifier else Modifier.background(t.bg)).drawBehind {
+        if (debugOff("wash")) return@drawBehind
         val w = size.width
         val h = size.height
         fun blob(cx: Float, cy: Float, r: Float, c: Color) = drawRect(Brush.radialGradient(listOf(c, Color.Transparent), Offset(cx, cy), r))
@@ -376,7 +377,7 @@ private fun CenterColumn(m: MatchModel, t: Tokens, modifier: Modifier) {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) {
-            if (data == null) {
+            if (data == null || debugOff("chart")) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     UiText(
                         if (m.indexReady) "Pick a source and a target to see the curves." else "Loading the IEM index (the first run takes about a minute)\u2026",

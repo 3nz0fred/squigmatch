@@ -37,6 +37,7 @@ fun main() {
                 if (System.getProperty("squigmatch.demo") == "true") model.demo("Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
                 System.err.println("[desktop] first composition ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
+            LaunchedEffect(Unit) { capGpuCache(window) }
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
