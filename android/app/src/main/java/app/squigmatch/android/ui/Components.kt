@@ -128,6 +128,7 @@ fun NumberField(
     decimals: Int = 0,
     unit: String = "",
     enabled: Boolean = true,
+    supporting: String? = null,
 ) {
     var text by remember(value, decimals) { mutableStateOf(formatEntry(value, decimals)) }
     var focused by remember { mutableStateOf(false) }
@@ -144,6 +145,7 @@ fun NumberField(
         suffix = if (unit.isNotBlank()) ({ Text(unit.trim()) }) else null,
         singleLine = true,
         enabled = enabled,
+        supportingText = supporting?.let { { Text(it) } },
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (decimals > 0 || range.start < 0) KeyboardType.Decimal else KeyboardType.Number,

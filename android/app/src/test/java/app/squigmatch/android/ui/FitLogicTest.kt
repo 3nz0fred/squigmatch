@@ -15,6 +15,29 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FitLogicTest {
+    private val engineJson = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun aDeviceLocksTheSettingsItFixesAndTheWishKeepsTheUsersValues() {
+        val set = engineJson.decodeFromString(app.squigmatch.android.Settings.serializer(), """{
+            "n_bands": 5, "band_cap": 5, "locked": {"boost": "Fake DAC", "q": "Fake DAC"},
+            "limits": {"min": 20, "max": 16000, "boost": 6.0, "cut": -18.0, "q": 4.0, "rolloff": 8000, "cap": 6.0},
+            "wish": {"n_bands": 10, "limits": {"min": 20, "max": 16000, "boost": 20.0, "cut": -18.0, "q": 10.0, "rolloff": 8000, "cap": 6.0}}
+        }""")
+        assertEquals("Fake DAC", lockedBy(set, LimitField.BOOST))
+        assertEquals("Fake DAC", lockedBy(set, LimitField.Q))
+        assertNull(lockedBy(set, LimitField.CUT))
+        assertNull(lockedBy(set, LimitField.MIN))
+        assertEquals("Set by Fake DAC", lockedHint("Fake DAC"))
+        assertEquals(10, set.wish.nBands)
+        assertEquals(20.0, set.wish.limits.boost)
+        assertEquals(6.0, set.limits.boost)
+        assertEquals(listOf(5, 8, 10, 15).map { bandChipEnabled(it, set.bandCap) }, listOf(true, false, false, false))
+        assertEquals(5, bandBoxMax(100, set.bandCap))
+        assertEquals(100, bandBoxMax(100, 100))
+        assertEquals(1, bandBoxMax(100, 0))
+    }
+
     @Test
     fun preferenceRangesAreTheWindowsOnes() {
         assertEquals(-3.0..3.0, FitRanges.TILT)

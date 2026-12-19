@@ -6,6 +6,7 @@ runs them on a worker thread.
 """
 from __future__ import annotations
 
+import math
 import urllib.parse
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
@@ -47,14 +48,36 @@ CURVE_KEYS = ("name", "reviewer", "rig", "base_url", "url")
 PREF_RANGES = {"tilt": (-3.0, 3.0), "bass": (-12.0, 12.0), "treble": (-12.0, 12.0), "eargain": (-8.0, 8.0)}
 
 
-def limit_bounds(device) -> dict:
-    """(low, high) of every limit: the PC app's spin-box ranges, the high ends narrowed to the device's."""
-    return {"min": (20, 1000), "max": (2000, 20000), "boost": (1.0, max(1.0, device.gain_max)),
-            "cut": (min(-1.0, device.gain_min), -1.0), "q": (1.0, max(1.0, device.q_max)),
-            "rolloff": (4000, 20000), "cap": (0.0, optimizer.MAX_OUT_GAIN_DB)}
+STATIC_LIMIT_BOUNDS = {"min": (20, 1000), "max": (2000, 20000), "boost": (1.0, optimizer.MAX_OUT_GAIN_DB),
+                       "cut": (-optimizer.MAX_OUT_GAIN_DB, -1.0), "q": (1.0, optimizer.MAX_OUT_Q),
+                       "rolloff": (4000, 20000), "cap": (0.0, optimizer.MAX_OUT_GAIN_DB)}
+DEVICE_LIMIT_KEYS = ("min", "max", "boost", "cut", "q")     # the limits a device can narrow (plus the band count)
 
 
-def clamp_limit(key: str, value, device):
+def limit_bounds(device=None) -> dict:
+    """(low, high) of every limit: the PC app's spin-box ranges, narrowed to the device's when one is given."""
+    if device is None:
+        return dict(STATIC_LIMIT_BOUNDS)
+    fc_lo, fc_hi = math.ceil(device.fc_min), math.floor(device.fc_max)
+
+    def inside(key, lo, hi):
+        slo, shi = STATIC_LIMIT_BOUNDS[key]
+        lo, hi = max(slo, lo), min(shi, hi)
+        return (lo, hi) if lo <= hi else (hi, hi)
+
+    out = dict(STATIC_LIMIT_BOUNDS)
+    out.update({"min": inside("min", fc_lo, fc_hi), "max": inside("max", fc_lo, fc_hi),
+                "boost": inside("boost", 1.0, device.gain_max), "cut": inside("cut", device.gain_min, -1.0),
+                "q": inside("q", 1.0, device.q_max)})
+    return out
+
+
+def band_cap(device) -> int:
+    """The most bands the device takes (and the app allows)."""
+    return max(1, min(MAX_BANDS, device.max_bands))
+
+
+def clamp_limit(key: str, value, device=None):
     lo, hi = limit_bounds(device)[key]
     v = max(lo, min(float(value), hi))
     return int(round(v)) if key in INT_LIMITS else v
@@ -117,6 +140,7 @@ class Session:
         self.use_shelves = True
         self.max_out = False      # fit as closely as the device allows (optimizer.max_out)
         self.limits = dict(LIMIT_DEFAULTS)   # the Advanced limits (shown but not used while max_out is on)
+        self.wish: dict = {}      # the user's own value of each setting the device overrides ("bands" or a limit key)
         self.smoothing = True     # fit a smoothed difference
         self.agreement = True     # weight by reviewer agreement
         self.norm_mode = NORM_AVERAGE         # how the curves are level-matched
@@ -468,14 +492,53 @@ class Session:
         return self.max_limits() if self.max_out else dict(self.limits)
 
     def set_limit(self, key: str, value) -> None:
+        """The user asks for a limit: kept as asked (inside the app's ranges); a device that can't do it overrides it."""
         if key not in LIMIT_DEFAULTS:
             raise ValueError(f"unknown limit {key!r}")
-        self.limits[key] = clamp_limit(key, value, self.device)
+        self.release_locks()
+        self.limits[key] = clamp_limit(key, value)
+        self.clamp_to_device()
+
+    def set_bands(self, n) -> None:
+        self.release_locks()
+        self.n_bands = max(1, min(int(n), MAX_BANDS))
+        self.clamp_to_device()
+
+    def release_locks(self) -> None:
+        """Give the user's own values back (undo what the device overrode)."""
+        for key, value in self.wish.items():
+            if key == "bands":
+                self.n_bands = value
+            else:
+                self.limits[key] = value
+        self.wish.clear()
 
     def clamp_to_device(self) -> None:
-        """After the device changed: bring the limits inside what it can do (the fit itself caps the bands)."""
-        for key in LIMIT_DEFAULTS:
-            self.limits[key] = clamp_limit(key, self.limits[key], self.device)
+        """After the device changed: a value inside what it can do stays; one outside is replaced by the nearest the
+        device has and the user's own value is remembered (self.wish) until a device that allows it is chosen."""
+        self.release_locks()
+        bounds = limit_bounds(self.device)
+        for key in DEVICE_LIMIT_KEYS:
+            lo, hi = bounds[key]
+            asked = self.limits[key]
+            v = max(lo, min(float(asked), hi))
+            v = int(round(v)) if key in INT_LIMITS else v
+            if v != asked:
+                self.wish[key] = asked
+                self.limits[key] = v
+        cap = band_cap(self.device)
+        if self.n_bands > cap:
+            self.wish["bands"] = self.n_bands
+            self.n_bands = cap
+
+    def locked_limits(self) -> dict:
+        """{limit key: device name} for the limits the device fixes (shown greyed out). Bands are bounded, not locked."""
+        return {k: self.device.name for k in self.wish if k != "bands"}
+
+    def wish_settings(self) -> dict:
+        """The settings as the user asked for them (what a profile or a start-up default keeps)."""
+        return {"n_bands": self.wish.get("bands", self.n_bands),
+                "limits": {k: self.wish.get(k, v) for k, v in self.limits.items()}}
 
     def display_offset(self, spl, valid) -> float:
         """The level each curve is shifted by so they line up (Level match)."""

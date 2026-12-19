@@ -126,7 +126,9 @@ class BridgeTests(unittest.TestCase):
              "prefs": {"bass": 3.5, "tilt": 0.2}})))
         s = st["settings"]
         self.assertEqual((s["n_bands"], s["max_out"], s["use_shelves"], s["layer_prefs"], s["device"]),
-                         (20, True, False, False, dev))
+                         (s["band_cap"], True, False, False, dev))      # a 10-band device: 20 asked, 10 shown
+        self.assertEqual((s["n_bands"], s["wish"]["n_bands"]), (10, 20))
+        self.bridge.set_settings("iem", json.dumps({"device": json.loads(self.bridge.state("iem"))["devices"][0]}))
         self.assertEqual(s["prefs"], {"tilt": 0.2, "bass": 3.5, "treble": 0.0, "eargain": 0.0})
         self.assertIn("Placebo", json.loads(self.bridge.set_settings("iem", '{"n_bands": 31}'))["placebo"])
         self.assertEqual(json.loads(self.bridge.set_settings("iem", '{"n_bands": 999}'))["settings"]["n_bands"], 100)
@@ -861,7 +863,8 @@ class BridgeDeviceTests(unittest.TestCase):
         other = self._fit()["devices"][1]
         self.bridge.set_settings("iem", json.dumps({"device": other}))
         st = json.loads(self.bridge.set_settings("iem", json.dumps({"device": saved, "n_bands": 14, "max_out": True})))["settings"]
-        self.assertEqual((st["device"], st["n_bands"], st["max_out"]), (other, 14, True))
+        self.assertEqual((st["device"], st["n_bands"], st["max_out"]), (other, min(14, st["band_cap"]), True))
+        self.assertEqual(st["wish"]["n_bands"], 14)
         self.bridge.set_settings("iem", json.dumps({"max_out": False}))
 
     def test_a_default_naming_the_device_before_the_push_ends_up_on_the_connected_entry(self):
@@ -922,6 +925,42 @@ class BridgeDeviceTests(unittest.TestCase):
         self.bridge.set_connected_device(json.dumps({**raw, "connected": False}))          # and off again: it goes
         self.assertEqual(self._fit()["devices"], plain)
         self.assertIsNone(self._fit()["connected"])
+
+    def test_a_device_fixes_settings_and_leaving_it_gives_the_users_values_back(self):
+        from dataclasses import replace
+        apo = next(d for d in self._fit()["devices"] if "Equalizer APO" in d)
+        self.bridge.set_settings("iem", json.dumps({"device": apo, "n_bands": 10,
+                                                    "limits": {"boost": 20.0, "cut": -8.0, "q": 10.0, "min": 20, "max": 16000}}))
+        before = self._fit()["settings"]
+        self.assertEqual(before["locked"], {})
+        _name, info = self._connected(types=("PK", "LSC", "HSC"))
+        small = replace(info.profile, max_bands=5, gain_min=-6.0, gain_max=6.0, q_max=4.0)
+        info = replace(info, profile=small)
+        with mock.patch.object(self.bridge, "_hw_info", return_value=info):
+            self.bridge.set_connected_device(self.info)
+        st = self._fit()["settings"]
+        self.assertEqual((st["n_bands"], st["band_cap"]), (5, 5))
+        self.assertEqual((st["limits"]["boost"], st["limits"]["cut"], st["limits"]["q"]), (6.0, -6.0, 4.0))
+        self.assertEqual(set(st["locked"]), {"boost", "q", "cut"})                  # min/max: not fixed by this device
+        self.assertEqual(set(st["locked"].values()), {small.name})
+        self.assertEqual(st["wish"]["n_bands"], 10)                                # a profile keeps the user's values
+        self.assertEqual((st["wish"]["limits"]["boost"], st["wish"]["limits"]["q"]), (20.0, 10.0))
+        self.assertEqual(st["wish"]["limits"]["cut"], -8.0)
+        self.bridge.set_settings("iem", json.dumps({"limits": {"boost": 3.0}}))   # asked while locked: remembered, then inside
+        st = self._fit()["settings"]
+        self.assertEqual((st["limits"]["boost"], "boost" in st["locked"]), (3.0, False))
+        self.bridge.set_settings("iem", json.dumps({"limits": {"boost": 20.0}}))
+        self.bridge.set_connected_device(None)                                     # gone: the user's values are back
+        st = self._fit()["settings"]
+        self.assertEqual((st["n_bands"], st["limits"]["boost"], st["limits"]["cut"], st["limits"]["q"]), (10, 20.0, -8.0, 10.0))
+        self.assertEqual((st["locked"], st["device"]), ({}, before["device"]))
+
+    def test_a_value_inside_the_devices_range_is_kept(self):
+        apo = next(d for d in self._fit()["devices"] if "Equalizer APO" in d)
+        self.bridge.set_settings("iem", json.dumps({"device": apo, "n_bands": 4, "limits": {"boost": 3.0}}))
+        self._connected(types=("PK", "LSC", "HSC"))
+        st = self._fit()["settings"]
+        self.assertEqual((st["n_bands"], st["limits"]["boost"], "boost" in st["locked"]), (4, 3.0, False))
 
     def test_unsupported_or_read_only_devices_never_appear(self):
         plain = self._fit()["devices"]

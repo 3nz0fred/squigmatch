@@ -39,6 +39,18 @@ enum class LimitField(val key: String, val label: String, val unit: String, val 
     CAP("cap", "Treble boost cap", " dB", false, 1.0),
 }
 
+/** The device that fixes [field] (the control shows its value, greyed out), or null when the user may set it. */
+fun lockedBy(set: app.squigmatch.android.Settings, field: LimitField): String? = set.locked[field.key]
+
+/** "Set by <device>": the hint under a greyed-out control. */
+fun lockedHint(device: String): String = "Set by $device"
+
+/** Whether the band count [n] can be picked: not above what the device takes. */
+fun bandChipEnabled(n: Int, bandCap: Int): Boolean = n <= bandCap
+
+/** The most the Bands box takes: the app's own top, or the device's if lower. */
+fun bandBoxMax(maxBands: Int, bandCap: Int): Int = minOf(maxBands, bandCap).coerceAtLeast(FitRanges.MIN_BANDS)
+
 fun Limits.valueOf(field: LimitField): Double = when (field) {
     LimitField.MIN -> min
     LimitField.MAX -> max

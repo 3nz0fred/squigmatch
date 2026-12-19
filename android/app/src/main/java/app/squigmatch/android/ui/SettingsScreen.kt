@@ -538,7 +538,7 @@ private fun SchemeSwatches() {
 private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MainViewModel) {
     val d = settings.defaults
     val current = engine?.settings
-    val bands = d.bands ?: current?.nBands ?: 10
+    val bands = d.bands ?: current?.wish?.nBands ?: 10
     val device = d.device ?: current?.device.orEmpty()
     val tab = d.tab ?: "iem"
     SectionCard(title = "Defaults", container = MaterialTheme.colorScheme.surfaceContainer) {

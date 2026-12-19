@@ -302,7 +302,7 @@ def set_settings(kind: str, settings: str) -> str:
     s, sm = k.session, _ctx["sm"]
     with k.lock:
         if "n_bands" in new:
-            s.n_bands = max(1, min(int(_num(new["n_bands"])), sm.MAX_BANDS))
+            s.set_bands(_num(new["n_bands"]))      # kept as asked; a device that takes fewer overrides it
         if "device" in new:
             found = _find_device(new["device"])        # a name that isn't there (a device no longer plugged in): keep the current one
             if found is not None:
@@ -903,6 +903,11 @@ def _state(k: _Kind) -> dict:
                      "device_connected": _ctx["connected"] is not None and s.device is _ctx["connected"]["profile"],
                      "shelves_wish": s.use_shelves if k.shelves_saved is None else k.shelves_saved,
                      "shelves_locked": _shelves_locked(s),
+                     # What the chosen device fixes (greyed out: the value shown is the device's) and the user's own values
+                     # (what a profile or default keeps) for every setting it overrides. Bands are capped, not locked.
+                     "locked": {**s.locked_limits(), **({"shelves": s.device.name} if _shelves_locked(s) else {})},
+                     "wish": {**s.wish_settings(), "use_shelves": s.use_shelves if k.shelves_saved is None else k.shelves_saved},
+                     "band_cap": sm.band_cap(s.device),
                      "prefs": {"tilt": s.prefs.tilt_db_oct, "bass": s.prefs.bass_db, "treble": s.prefs.treble_db,
                                "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS,
                      "smoothing": s.smoothing, "agreement": s.agreement, "rig_comp": s.rig_comp,

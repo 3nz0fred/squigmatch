@@ -68,7 +68,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
     val placebo = set.nBands > engine.placeboBands
     var advanced by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
-    val changed = changedMoreOptions(set.copy(useShelves = set.shelvesWish), baseline)
+    val changed = changedMoreOptions(set.copy(useShelves = set.shelvesWish, limits = set.wish.limits), baseline)
     SectionCard(title = "Fit", subtitle = "How the EQ is built", modifier = modifier, container = MaterialTheme.colorScheme.surfaceContainer) {
         // Bands: a big number, a box to type one (1 to 100), and the presets
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -78,7 +78,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
             )
             Text("bands", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp).weight(1f))
             NumberField(
-                "Bands", set.nBands.toDouble(), FitRanges.MIN_BANDS.toDouble()..set.maxBands.toDouble(),
+                "Bands", set.nBands.toDouble(), FitRanges.MIN_BANDS.toDouble()..bandBoxMax(set.maxBands, set.bandCap).toDouble(),
                 onCommit = { vm.setBands(it.toInt()) }, modifier = Modifier.width(112.dp),
             )
         }
@@ -88,6 +88,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
                 ToggleButton(
                     checked = set.nBands == n,
                     onCheckedChange = { vm.setBands(n) },
+                    enabled = bandChipEnabled(n, set.bandCap),
                     colors = if (isPlacebo) ToggleButtonDefaults.colors(checkedContainerColor = MaterialTheme.colorScheme.tertiary, checkedContentColor = MaterialTheme.colorScheme.onTertiary, containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) else ToggleButtonDefaults.colors(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("$n") }
@@ -141,7 +142,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SwitchRow(
                     "Shelf filters",
-                    if (set.shelvesLocked) "This device doesn't have both low and high shelves." else "Use low and high shelves where they help.",
+                    if (set.shelvesLocked) "${lockedHint(set.locked["shelves"] ?: set.device)}: it doesn't have both low and high shelves." else "Use low and high shelves where they help.",
                     set.useShelves, vm::setShelves, enabled = !set.shelvesLocked,
                 )
                 SwitchRow("Smooth first", "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).", set.smoothing, vm::setSmoothing)
@@ -256,9 +257,11 @@ private fun AdvancedLimits(engine: EngineState, vm: MainViewModel) {
         LimitField.entries.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { f ->
+                    val by = lockedBy(set, f)
                     NumberField(
                         f.label, shown.valueOf(f), limitRange(f, set.limitBounds), onCommit = { vm.setLimit(f, it) },
-                        decimals = if (f.integer) 0 else 1, unit = f.unit, enabled = !set.maxOut, modifier = Modifier.weight(1f),
+                        decimals = if (f.integer) 0 else 1, unit = f.unit, enabled = !set.maxOut && by == null,
+                        supporting = by?.takeIf { !set.maxOut }?.let(::lockedHint), modifier = Modifier.weight(1f),
                     )
                 }
                 if (pair.size == 1) Column(Modifier.weight(1f)) {}

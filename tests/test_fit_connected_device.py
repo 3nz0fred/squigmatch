@@ -121,6 +121,60 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert ws.shelves_chk.isChecked()
         """)
 
+    def test_a_device_greys_out_what_it_fixes_and_leaving_restores_the_users_values(self):
+        self._check("""
+            w = MainWindow(); ws = ws_of(w)
+            ws.apply_snapshot({"device": ws.device_combo.itemText(ws.device_combo.count() - 1).rstrip(" *"),
+                               "bands": 10, "limits": {"boost": 20.0, "cut": -8.0, "q": 10.0}})
+            ws.set_connected_device(fake(bands=5, gain=6.0))
+            assert ws.bands_spin.value() == 5 and ws.bands_spin.maximum() == 5
+            chips = ws.bands_seg.buttons
+            from squigmatch.ui.workspace import BAND_PRESETS
+            assert [b.isEnabled() for b in chips] == [n <= 5 for n in BAND_PRESETS]
+            assert "Fake DAC" in chips[-1].toolTip()
+            assert ws.boost_spin.value() == 6.0 and not ws.boost_spin.isEnabled()      # 20 dB asked, the device has 6
+            assert ws.boost_spin.toolTip() == "Set by Fake DAC"
+            assert ws.cut_spin.value() == -6.0 and not ws.cut_spin.isEnabled()
+            assert ws.q_spin.value() == 4.0 and not ws.q_spin.isEnabled()
+            assert ws.min_spin.isEnabled() and ws.max_spin.isEnabled()                  # the device doesn't fix these
+            snap = ws.settings_snapshot()                                                # a profile keeps the wish
+            assert snap["bands"] == 10 and snap["limits"]["boost"] == 20.0 and snap["limits"]["q"] == 10.0, snap
+            assert snap["limits"]["cut"] == -8.0
+            assert ws._config().n_bands == 5 and ws._config().max_boost_db == 6.0
+            ws.device_combo.setCurrentIndex(ws._device_index("Equalizer APO / Peace (PC)"))
+            assert ws.bands_spin.value() == 10 and all(b.isEnabled() for b in chips)
+            assert ws.boost_spin.value() == 20.0 and ws.boost_spin.isEnabled() and ws.boost_spin.toolTip() == ""
+            assert ws.cut_spin.value() == -8.0 and ws.q_spin.value() == 10.0
+            assert ws.settings_snapshot()["bands"] == 10
+        """)
+
+    def test_a_value_inside_the_devices_range_is_kept_and_only_the_range_narrows(self):
+        self._check("""
+            w = MainWindow(); ws = ws_of(w)
+            ws.apply_snapshot({"device": "Equalizer APO / Peace (PC)", "bands": 4, "limits": {"boost": 3.0}})
+            ws.set_connected_device(fake(bands=5, gain=12.0))
+            assert ws.bands_spin.value() == 4 and ws.boost_spin.value() == 3.0
+            assert ws.boost_spin.isEnabled() and ws.boost_spin.maximum() == 12.0
+            ws.boost_spin.setValue(9.0)                                       # the user's own change sticks
+            ws.set_connected_device(None)
+            assert ws.boost_spin.value() == 9.0 and ws.bands_spin.value() == 4
+        """)
+
+    def test_a_profile_loaded_on_a_device_keeps_its_wish_and_max_out_gives_the_limits_back(self):
+        self._check("""
+            w = MainWindow(); ws = ws_of(w)
+            ws.set_connected_device(fake(bands=5, gain=6.0))
+            ws.apply_snapshot({"device": "Fake DAC", "bands": 30, "limits": {"boost": 15.0}})
+            assert ws.bands_spin.value() == 5 and ws.boost_spin.value() == 6.0
+            assert ws.settings_snapshot()["bands"] == 30 and ws.settings_snapshot()["limits"]["boost"] == 15.0
+            ws.max_out_chk.setChecked(True)
+            ws.max_out_chk.setChecked(False)
+            assert ws.boost_spin.value() == 6.0 and not ws.boost_spin.isEnabled()
+            assert ws.settings_snapshot()["limits"]["boost"] == 15.0
+            ws.set_connected_device(None)
+            assert ws.bands_spin.value() == 30 and ws.boost_spin.value() == 15.0
+        """)
+
     def test_startup_scan_finds_the_device(self):
         self._check("""
             from squigmatch.hwpeq import discovery

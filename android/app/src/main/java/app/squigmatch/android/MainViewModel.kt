@@ -424,7 +424,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val d = repo.settings.value.defaults
         val current = _state.value.engine?.settings ?: return
         val changes = buildJsonObject {
-            d.bands?.takeIf { it != current.nBands }?.let { put("n_bands", it) }
+            d.bands?.takeIf { it != current.wish.nBands }?.let { put("n_bands", it) }
             d.device?.takeIf { it != current.device }?.let { put("device", it) }
             d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
             d.shelves?.takeIf { it != current.useShelves }?.let { put("use_shelves", it) }
@@ -477,9 +477,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveProfile(name: String) {
         val s = _state.value.engine?.settings ?: return
         val profile = Profile(
-            id = System.currentTimeMillis(), name = name.trim(), bands = s.nBands, device = s.device,
+            id = System.currentTimeMillis(), name = name.trim(), bands = s.wish.nBands, device = s.device,
             maxOut = s.maxOut, shelves = s.shelvesWish, layer = s.layerPrefs, prefs = s.prefs,
-            limits = s.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
+            limits = s.wish.limits, smoothing = s.smoothing, agreement = s.agreement, normMode = s.normMode,
             normHz = s.normHz, rigComp = s.rigComp, targetCurve = s.targetCurve,
         )
         repo.update { cur -> cur.copy(profiles = cur.profiles + profile) }

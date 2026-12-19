@@ -426,18 +426,20 @@ class Workspace(QWidget):
         if idx is not None:
             self.device_combo.setCurrentIndex(idx)      # runs _on_device_changed (band and gain limits)
         self.max_out_chk.setChecked(bool(d.get("max_out", False)))
+        self._release_locks()                           # a default is the user's wish, whatever the device does with it
         self.bands_spin.setValue(int(d.get("bands", 10)))
         self.shelves_chk.setChecked(bool(d.get("shelves", True)))
         self._hold_shelves(bool(d.get("shelves", True)))
+        self._apply_device_locks()
         self.smooth_chk.setChecked(bool(d.get("smooth", True)))
 
     def settings_snapshot(self) -> dict:
         """The fit settings and target preferences as a plain dict (what a profile stores)."""
         return {
             "device": self._device().name,
-            "bands": self.bands_spin.value(),
+            "bands": self._wish_value("bands"),
             "max_out": self.max_out_chk.isChecked(),
-            "limits": {k: s.value() for k, s in self._limit_spins().items()},
+            "limits": {k: self._wish_value(k) for k in self._limit_spins()},
             "switches": {"shelves": self._shelves_wish(), "smooth": self.smooth_chk.isChecked(),
                          "agree": self.agree_chk.isChecked()},
             "prefs": {k: s.value() for k, s in self.pref_spins.items()},
@@ -465,6 +467,7 @@ class Workspace(QWidget):
         max_out = bool(snap.get("max_out", False))
         if self.max_out_chk.isChecked() != max_out:
             self.max_out_chk.setChecked(max_out)        # runs _on_max_out, which may restore saved limits
+        self._release_locks()                           # the profile's values go in as they are; the device limits them after
         limits = snap.get("limits") or {}
         if not max_out:
             for key, spin in self._limit_spins().items():
@@ -483,6 +486,7 @@ class Workspace(QWidget):
         if "layered" in snap:
             quietly(self.layer_chk, lambda: self.layer_chk.setChecked(bool(snap["layered"])))
         self._hold_shelves(wish)
+        self._apply_device_locks()
         self._update_send_btn()
         self._on_prefs_changed()                        # also refreshes the graph and the metrics
         self._refresh()
@@ -816,6 +820,9 @@ class Workspace(QWidget):
         self._connected_info = None          # the connected USB/Bluetooth EQ device, shown as combo entry 0
         self._after_connected = None         # name of the entry selected before it arrived
         self._shelves_saved = None           # the shelves switch as the user had it, while a no-shelf device is chosen
+        self._seg_tips: list = []            # the band chips' own tooltips, to put back
+        self._wish: dict = {}                # the user's own value of each setting the chosen device overrides (key -> value)
+        self._lock_tips: dict = {}           # the tooltips of the controls the device greyed out, to put back
         self.send_to_device = None           # callback(kind), given by the main window
         g = QGridLayout()
         g.setHorizontalSpacing(10)
@@ -881,6 +888,9 @@ class Workspace(QWidget):
         self.cap_spin = spin(0.0, optimizer.MAX_OUT_GAIN_DB, 6.0, 1.0, " dB")
         for s in (self.min_spin, self.max_spin):
             s.valueChanged.connect(lambda _v: self._refresh())
+        self._static_ranges = {key: (sp.minimum(), sp.maximum()) for key, sp in
+                               (("bands", self.bands_spin), ("min", self.min_spin), ("max", self.max_spin),
+                                ("boost", self.boost_spin), ("cut", self.cut_spin), ("q", self.q_spin))}
         self.limits_box = QWidget()
         lg = QGridLayout(self.limits_box)
         lg.setContentsMargins(0, 0, 0, 0)
@@ -1827,10 +1837,7 @@ class Workspace(QWidget):
 
     def _on_device_changed(self, *_):
         d = self._device()
-        self.bands_spin.setMaximum(min(MAX_BANDS, d.max_bands))
-        self.boost_spin.setMaximum(max(1.0, d.gain_max))
-        self.cut_spin.setMinimum(min(-1.0, d.gain_min))
-        self.q_spin.setMaximum(max(1.0, d.q_max))
+        self._relock()
         if self._shelves_blocked():
             if self._shelves_saved is None:
                 self._shelves_saved = self.shelves_chk.isChecked()
@@ -1846,6 +1853,101 @@ class Workspace(QWidget):
             self._show_max_limits()
         from .. import devices as _devices
         self.device_combo.setToolTip(d.note + f"\n\n* = limits unverified. Add/edit devices in {_devices.user_devices_path()}")
+
+    # ---- what the chosen device fixes: the control shows the device's value and is greyed out; the user's own value is
+    # remembered (self._wish) and comes back when a device that constrains less is chosen
+    def _lock_spin(self, key):
+        return self.bands_spin if key == "bands" else self._limit_spins()[key]
+
+    def _device_bounds(self, d) -> dict:
+        """(lowest, highest) the device allows for each setting it can constrain, inside the control's own range."""
+        import math
+
+        def inside(key, lo, hi):
+            slo, shi = self._static_ranges[key]
+            lo, hi = max(slo, lo), min(shi, hi)
+            return (lo, hi) if lo <= hi else (hi, hi)
+
+        return {"bands": inside("bands", 1, d.max_bands),
+                "min": inside("min", math.ceil(d.fc_min), math.floor(d.fc_max)),
+                "max": inside("max", math.ceil(d.fc_min), math.floor(d.fc_max)),
+                "boost": inside("boost", 1.0, d.gain_max),
+                "cut": inside("cut", d.gain_min, -1.0),
+                "q": inside("q", 1.0, d.q_max)}
+
+    def _wish_value(self, key):
+        """A setting as the user asked for it: while a device overrides it, the remembered value, not the forced one."""
+        if key in self._wish:
+            return self._wish[key]
+        spin = self._lock_spin(key) if key in self._static_ranges else self._limit_spins()[key]
+        return spin.value()
+
+    def locked_settings(self) -> dict:
+        """{key: the device's name} for every setting the chosen device overrides (shown greyed out)."""
+        name = self._device().name
+        return {k: name for k in self._wish if k != "bands"}
+
+    def _release_locks(self) -> None:
+        """Give the controls back to the user: wide ranges, enabled, with the remembered values."""
+        for key, (lo, hi) in self._static_ranges.items():
+            spin = self._lock_spin(key)
+            spin.blockSignals(True)
+            spin.setRange(lo, hi)
+            if key in self._wish:
+                spin.setValue(type(spin.value())(self._wish[key]))
+            spin.blockSignals(False)
+            spin.setEnabled(True)
+            if key in self._lock_tips:
+                spin.setToolTip(self._lock_tips.pop(key))
+        self._wish.clear()
+        for b, tip in zip(self.bands_seg.buttons, self._seg_tips):
+            b.setEnabled(True)
+            b.setToolTip(tip)
+
+    def _relock(self) -> None:
+        """The device or Max out changed: put the user's values back, then fit them to the device again."""
+        old = {k: self._lock_spin(k).value() for k in self._static_ranges}
+        self._release_locks()
+        self._apply_device_locks()
+        for key, was in old.items():
+            spin = self._lock_spin(key)
+            if spin.value() != was:
+                spin.valueChanged.emit(spin.value())
+
+    def _apply_device_locks(self) -> None:
+        """Fit the controls to the chosen device (call after _release_locks): a value inside the device's range stays
+        and the control's range narrows; a value outside it is replaced by the nearest one the device has, the control
+        is greyed out and the user's value is remembered. Bands: the value is clamped, the chips above it are greyed."""
+        d = self._device()
+        max_out = self.max_out_chk.isChecked()
+        before = {k: self._lock_spin(k).value() for k in self._static_ranges}
+        for key, (lo, hi) in self._device_bounds(d).items():
+            spin = self._lock_spin(key)
+            wish = spin.value()
+            clamped = min(max(wish, lo), hi)
+            spin.blockSignals(True)
+            spin.setRange(type(wish)(lo), type(wish)(hi))
+            spin.setValue(type(wish)(clamped))
+            spin.blockSignals(False)
+            if max_out and key != "bands":
+                continue                              # Max out shows the device's limits itself and greys the box
+            if clamped != wish:
+                self._wish[key] = wish
+                if key != "bands":
+                    self._lock_tips[key] = spin.toolTip()
+                    spin.setEnabled(False)
+                    spin.setToolTip(f"Set by {d.name}")
+        top = self._device_bounds(d)["bands"][1]
+        if not self._seg_tips:
+            self._seg_tips = [b.toolTip() for b in self.bands_seg.buttons]
+        for n, b in zip(BAND_PRESETS, self.bands_seg.buttons):
+            if n > top:
+                b.setEnabled(False)
+                b.setToolTip(f"Set by {d.name}: up to {top} bands")
+        for key, old in before.items():                # what the old setMaximum did: tell the rest of the window
+            spin = self._lock_spin(key)
+            if spin.value() != old:
+                spin.valueChanged.emit(spin.value())
 
     def _limit_spins(self):
         return {"min": self.min_spin, "max": self.max_spin, "boost": self.boost_spin, "cut": self.cut_spin,
@@ -1863,6 +1965,7 @@ class Workspace(QWidget):
             spin.blockSignals(False)
 
     def _on_max_out(self, on):
+        self._release_locks()                           # the user's own limits are what Max out saves and gives back
         if on:
             self._saved_limits = {k: s.value() for k, s in self._limit_spins().items()}
             self._show_max_limits()
@@ -1871,6 +1974,7 @@ class Workspace(QWidget):
                 spin.blockSignals(True)
                 spin.setValue(self._saved_limits[key])
                 spin.blockSignals(False)
+        self._apply_device_locks()
         self.limits_box.setEnabled(not on)
         self._refresh()
 

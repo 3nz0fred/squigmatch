@@ -76,6 +76,14 @@ data class CurveRef(
     val url: String = "",
 )
 
+/** The settings as the user asked for them: a device that can't do a value overrides what is shown, never this. */
+@Serializable
+data class WishSettings(
+    @SerialName("n_bands") val nBands: Int = 10,
+    val limits: Limits = Limits(),
+    @SerialName("use_shelves") val useShelves: Boolean = true,
+)
+
 @Serializable
 data class Settings(
     @SerialName("n_bands") val nBands: Int = 10,
@@ -103,6 +111,12 @@ data class Settings(
     /** Low and high end of every limit for the chosen device, keyed like [Limits]'s fields. */
     @SerialName("limit_bounds") val limitBounds: Map<String, List<Double>> = emptyMap(),
     @SerialName("target_curve") val targetCurve: CurveRef? = null,
+    /** The settings the chosen device fixes (greyed out, showing the device's value), keyed "boost", "cut", "q", "min", "max", "shelves", to the device's name. */
+    val locked: Map<String, String> = emptyMap(),
+    /** The user's own values (what a profile or default keeps) for settings a device overrides. */
+    val wish: WishSettings = WishSettings(),
+    /** The most bands the chosen device takes (chips above it are greyed). */
+    @SerialName("band_cap") val bandCap: Int = 100,
 )
 
 /** One entry of the target-curve list. */
