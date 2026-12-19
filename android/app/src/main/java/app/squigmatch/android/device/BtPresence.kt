@@ -86,7 +86,7 @@ object BtPresence {
         for (profile in wanted) {
             val listener = object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
-                    proxies[p] = proxy
+                    proxies.put(p, proxy)?.let { old -> if (old !== proxy) runCatching { adapter.closeProfileProxy(p, old) } }
                     latch.countDown()
                 }
 

@@ -520,6 +520,7 @@ class DeviceTab(QWidget):
         self._dac: dict = {}      # the DAC settings as last read (an undo needs the old value)
         self._populating = False
         self._scanned = False
+        self._user_picked = False        # the user chose the selected entry (an automatic move must not undo it)
         self._shut = False               # shutdown() ran: no timer may start again
         self._needs_read = False         # a device was picked while the tab was hidden: read it when it is shown
         self._hidden = 0                 # devices left out of the list as not audio
@@ -601,6 +602,7 @@ class DeviceTab(QWidget):
         self.device_combo.setMinimumContentsLength(10)   # 230 px wide, as before; long names elide
         self.device_combo.setMinimumHeight(24)
         self.device_combo.currentIndexChanged.connect(self._select)
+        self.device_combo.activated.connect(lambda _i: setattr(self, "_user_picked", True))   # a click, not code
         self.conn_lbl = label("", "connPill")
         self.connect_read_btn = button("Connect", self.read, "primary",
                                        "Connect to this Bluetooth device and read its active slot")
@@ -1247,6 +1249,8 @@ class DeviceTab(QWidget):
             self._update_empty()
             return False
         prev = self.info().key if self.info() else None
+        if {i.key for _c, i in entries} != {i.key for _c, i in self.entries}:
+            self._user_picked = False           # devices came or went: the next real choice is the user's again
         self.entries = list(entries)
         self._populating = True
         self.device_combo.clear()
@@ -1266,7 +1270,7 @@ class DeviceTab(QWidget):
         keys = [i.key for _c, i in self.entries]
         if prev in keys:
             row = keys.index(prev)
-            if not self._present(self.entries[row][1]):
+            if not self._present(self.entries[row][1]) and not self._user_picked:
                 # The selected Bluetooth device is switched off: move to a device that is here, so Fit EQ is offered it.
                 alive = next((n for n, (_c, i) in enumerate(self.entries) if i.supported and self._present(i)), None)
                 if alive is not None:

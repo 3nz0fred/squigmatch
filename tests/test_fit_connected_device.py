@@ -207,6 +207,30 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert opened == [] and sim.log == [] and tab._needs_read, (opened, sim.log)
         """)
 
+    def test_a_deliberate_selection_of_an_offline_bluetooth_entry_is_not_taken_away(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows
+            def bt(connected):
+                info = bluetooth.identify_bluetooth("FIIO BTR17", "AA:BB:CC:DD:EE:01", connected=connected)
+                return (bt_windows.candidate(info), info)
+            state = {"bt": bt(True)}
+            def full(): return [entry(KA15), state["bt"]]
+            w = MainWindow(); ws = ws_of(w)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=full, discover_presence=full,
+                            open_transport=lambda cand: FakeTransport(sim), poll_ms=0, hidden_poll_ms=0)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); wait_for(lambda: tab.device_combo.count() == 2); idle(tab)
+            row = next(n for n, (c, i) in enumerate(tab.entries) if "BTR17" in i.model.upper() or i.key.startswith("bt:"))
+            tab.device_combo.setCurrentIndex(row); tab.device_combo.activated.emit(row)     # the user picks the BTR17
+            idle(tab)
+            state["bt"] = bt(False)                                # ... and it is switched off
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is None); idle(tab)
+            assert tab.device_combo.currentIndex() == row and tab.info().key.startswith("bt:"), tab.info().key
+            tab._poll_hidden(); idle(tab)
+            assert tab.device_combo.currentIndex() == row and ws._connected_info is None     # Fit just has nothing to offer
+        """)
+
     def test_a_winrt_failure_during_the_hidden_refresh_keeps_the_entry_and_the_offer(self):
         self._check("""
             from squigmatch.hwpeq import bluetooth, bt_windows, discovery

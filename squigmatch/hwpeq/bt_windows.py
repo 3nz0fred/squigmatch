@@ -20,6 +20,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import replace
 from queue import Empty, Queue
 from typing import Callable
 
@@ -534,6 +535,10 @@ class SppGaiaTransport(PacketLog):
 _ADDRESS_AT_END = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})$")
 _cache: tuple[float, list] | None = None
 CACHE_S = 5.0
+UNKNOWN_MAX_S = 30.0          # a "connected" kept only because the status couldn't be read lasts this long
+_clock = time.monotonic       # a test replaces it
+_unknown_since: dict = {}     # address -> when its status first couldn't be read (in a row)
+_fail_since: float | None = None   # when Windows first couldn't be asked at all (in a row)
 
 
 async def _paired_async() -> list[dict]:
@@ -605,23 +610,34 @@ def candidate(info) -> UsbCandidate:
 
 def list_bluetooth(force: bool = False) -> list:
     """[(UsbCandidate, DeviceInfo)] for every paired FiiO device (cached for a few seconds: the tab polls)."""
-    global _cache
-    now = time.monotonic()
+    global _cache, _fail_since
+    now = _clock()
     if not force and _cache is not None and now - _cache[0] < CACHE_S:
         return list(_cache[1])
     out = []
     states = _paired_states()
     if states is None:                      # Windows couldn't be asked: keep the last answer, ask again next time
-        return list(_cache[1]) if _cache is not None else []
+        if _cache is None:
+            return []
+        if _fail_since is None:
+            _fail_since = now
+        kept = list(_cache[1])
+        if now - _fail_since >= UNKNOWN_MAX_S:     # but not for ever: after that nothing is claimed to be connected
+            kept = [(c, replace(i, params={**i.params, "connected": False})) for c, i in kept]
+        return kept
+    _fail_since = None
     for entry in states:
         if isinstance(entry, dict):
             name = entry["name"]
             address = entry["address"]
             connected = bool(entry.get("classic_connected") or entry.get("le_connected"))
-            if entry.get("unknown") and not connected:      # a status that couldn't be read keeps what was known
+            if entry.get("unknown") and not connected:      # a status that couldn't be read keeps what was known ...
                 was = {i.params.get("address"): i.params.get("connected") for _c, i in (_cache[1] if _cache else [])}
-                if was.get(address) is True:
+                since = _unknown_since.setdefault(address, now)
+                if was.get(address) is True and now - since < UNKNOWN_MAX_S:     # ... for a while
                     connected = True
+            else:
+                _unknown_since.pop(address, None)
             le_paired = bool(entry.get("le_paired"))
             info = bluetooth.identify_bluetooth(
                 name, address, connected=connected, le_paired=le_paired, bt_name=name,

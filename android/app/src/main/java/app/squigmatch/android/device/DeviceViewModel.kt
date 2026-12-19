@@ -102,6 +102,8 @@ data class DeviceUi(
     /** Bonded Bluetooth devices are listed: the user opened them and, when Android asks, the permission is held. */
     val bluetooth: Boolean = false,
     val selected: String? = null,
+    /** The user chose [selected] themselves: a scan doesn't move off it (an automatic choice may be moved). */
+    val userPicked: Boolean = false,
     val scanned: Boolean = false,
     /** A USB conversation is running (its label). Only user actions set this; a background scan never does. */
     val busy: String? = null,
@@ -253,16 +255,17 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                 val shown = if (old.showAll) merged else merged.filter { it.audio }
                 val kept = old.selected?.takeIf { s -> shown.any { it.name == s } }
                     ?: shown.singleOrNull { it.permitted && it.info.supported }?.name
+                val picked = userPickStands(old.userPicked, old.devices.map { it.name }.toSet(), merged.map { it.name }.toSet())
                 val keep = moveOffOfflineBluetooth(kept, shown.map {
                     SelCandidate(it.name, it.permitted && it.info.supported, it.isBluetooth && it.connected == false)
-                })
+                }, userPicked = picked)
                 val nextDev = shown.firstOrNull { it.name == keep }
                 val identityChanged = keep != old.selected ||
                     old.device?.info?.key != nextDev?.info?.key ||
                     old.device?.permitted != nextDev?.permitted ||
                     old.device?.info?.supported != nextDev?.info?.supported
                 detachedOrSwitched = identityChanged
-                val next = old.copy(devices = merged, selected = keep, scanned = true)
+                val next = old.copy(devices = merged, selected = keep, userPicked = picked, scanned = true)
                 if (identityChanged) next.forgetDevice() else next
             }
             if (detachedOrSwitched || wantReread) autoRead = null
@@ -421,7 +424,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun select(device: AttachedDevice) {
         if (_ui.value.selected == device.name) return
         autoRead = null
-        _ui.update { it.copy(selected = device.name).forgetDevice() }
+        _ui.update { it.copy(selected = device.name, userPicked = true).forgetDevice() }
         onDeviceSelected()
     }
 

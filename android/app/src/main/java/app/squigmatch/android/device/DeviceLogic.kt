@@ -107,11 +107,15 @@ data class SelCandidate(val name: String, val usable: Boolean, val offlineBlueto
  * The selected device after a scan: a Bluetooth device that is paired but switched off gives way to a usable device
  * that is here (so Fit offers it). Anything else keeps its selection.
  */
-fun moveOffOfflineBluetooth(keep: String?, list: List<SelCandidate>): String? {
+fun moveOffOfflineBluetooth(keep: String?, list: List<SelCandidate>, userPicked: Boolean = false): String? {
+    if (userPicked) return keep                       // the user chose it (to look at its cached slots, say): leave it
     val current = list.firstOrNull { it.name == keep } ?: return keep
     if (!current.offlineBluetooth) return keep
     return list.firstOrNull { it.usable && !it.offlineBluetooth }?.name ?: keep
 }
+
+/** Whether the user's own pick still stands after a scan: it ends when devices appeared or disappeared. */
+fun userPickStands(userPicked: Boolean, before: Set<String>, after: Set<String>): Boolean = userPicked && before == after
 
 /** True when a scan found nothing new: a background scan must then leave the UI state alone (no blinking). */
 fun sameDevices(a: List<DeviceSig>, b: List<DeviceSig>): Boolean = a == b

@@ -41,3 +41,40 @@ def test_a_failure_with_nothing_known_is_an_empty_list(monkeypatch):
     monkeypatch.setattr(bt_windows, "_paired_states", lambda: None)
     assert bt_windows.list_bluetooth(force=True) == []
     assert bt_windows.paired_devices() == []
+
+
+def test_a_connected_state_kept_only_because_the_status_failed_ages_out(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(bt_windows, "_clock", lambda: now[0])
+    monkeypatch.setattr(bt_windows, "_cache", None)
+    monkeypatch.setattr(bt_windows, "_fail_since", None)
+    monkeypatch.setattr(bt_windows, "_unknown_since", {})
+    answers = [[_state("AA:BB:CC:DD:EE:01", True)]]
+    monkeypatch.setattr(bt_windows, "_paired_states", lambda: answers[0])
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is True
+    answers[0] = None                                          # Windows cannot be asked any more
+    now[0] += 10
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is True
+    now[0] += 31                                               # over 30 s of failing in a row
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is False
+    answers[0] = [_state("AA:BB:CC:DD:EE:01", True)]           # asked again: the real status
+    now[0] += 1
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is True
+
+
+def test_a_device_whose_own_status_cannot_be_read_ages_out_too(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(bt_windows, "_clock", lambda: now[0])
+    monkeypatch.setattr(bt_windows, "_cache", None)
+    monkeypatch.setattr(bt_windows, "_fail_since", None)
+    monkeypatch.setattr(bt_windows, "_unknown_since", {})
+    good = _state("AA:BB:CC:DD:EE:01", True)
+    bad = {**_state("AA:BB:CC:DD:EE:01", False), "unknown": True}
+    answers = [[good]]
+    monkeypatch.setattr(bt_windows, "_paired_states", lambda: answers[0])
+    bt_windows.list_bluetooth(force=True)
+    answers[0] = [bad]
+    now[0] += 10
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is True
+    now[0] += 31
+    assert bt_windows.list_bluetooth(force=True)[0][1].params["connected"] is False

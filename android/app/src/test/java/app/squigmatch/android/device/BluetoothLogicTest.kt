@@ -45,6 +45,15 @@ class BluetoothLogicTest {
         assertEquals("bt:aa", moveOffOfflineBluetooth("bt:aa", listOf(off, usb.copy(usable = false))))
         assertEquals("/dev/1", moveOffOfflineBluetooth("/dev/1", listOf(off, usb)))               // a present choice stays
         assertNull(moveOffOfflineBluetooth(null, listOf(off, usb)))
+        assertEquals("bt:aa", moveOffOfflineBluetooth("bt:aa", listOf(off, usb), userPicked = true))   // chosen on purpose
+    }
+
+    @Test
+    fun aUserPickEndsWhenDevicesAppearOrDisappear() {
+        assertTrue(userPickStands(true, setOf("a", "bt"), setOf("a", "bt")))
+        assertFalse(userPickStands(true, setOf("bt"), setOf("bt", "usb")))
+        assertFalse(userPickStands(true, setOf("a", "bt"), setOf("bt")))
+        assertFalse(userPickStands(false, setOf("a"), setOf("a")))
     }
 
     @Test
