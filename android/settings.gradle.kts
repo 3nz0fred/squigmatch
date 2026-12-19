@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "squigmatch-android"
 include(":app")
+include(":shared")
+include(":desktop")
