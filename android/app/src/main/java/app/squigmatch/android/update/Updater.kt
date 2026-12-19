@@ -1,5 +1,10 @@
 package app.squigmatch.android.update
 
+import app.squigmatch.shared.update.GitHubRelease
+import app.squigmatch.shared.update.Release
+import app.squigmatch.shared.update.hex
+import app.squigmatch.shared.update.parseReleases
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager

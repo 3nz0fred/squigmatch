@@ -1,8 +1,8 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.Limits
-import app.squigmatch.android.Prefs
-import app.squigmatch.android.Settings
+import app.squigmatch.shared.Limits
+import app.squigmatch.shared.Prefs
+import app.squigmatch.shared.Settings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull

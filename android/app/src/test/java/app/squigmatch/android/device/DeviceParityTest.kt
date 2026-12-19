@@ -1,14 +1,14 @@
 package app.squigmatch.android.device
 
-import app.squigmatch.android.DeviceInfoDto
-import app.squigmatch.android.DeviceSlotDto
-import app.squigmatch.android.Engine
-import app.squigmatch.android.EqHistoryEntryDto
-import app.squigmatch.android.HwEnableDto
-import app.squigmatch.android.HwReadDto
-import app.squigmatch.android.HwRestoreDto
-import app.squigmatch.android.HwSlotDto
-import app.squigmatch.android.HwWriteDto
+import app.squigmatch.shared.DeviceInfoDto
+import app.squigmatch.shared.DeviceSlotDto
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EqHistoryEntryDto
+import app.squigmatch.shared.HwEnableDto
+import app.squigmatch.shared.HwReadDto
+import app.squigmatch.shared.HwRestoreDto
+import app.squigmatch.shared.HwSlotDto
+import app.squigmatch.shared.HwWriteDto
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals

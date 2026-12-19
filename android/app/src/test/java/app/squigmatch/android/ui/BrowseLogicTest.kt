@@ -1,7 +1,7 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.SideState
-import app.squigmatch.android.Engine
+import app.squigmatch.shared.SideState
+import app.squigmatch.shared.Engine
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive

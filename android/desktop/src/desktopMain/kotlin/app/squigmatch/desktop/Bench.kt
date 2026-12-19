@@ -1,8 +1,8 @@
 package app.squigmatch.desktop
 
-import app.squigmatch.android.Engine
-import app.squigmatch.android.SearchHit
-import app.squigmatch.android.SidecarBridge
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.SearchHit
+import app.squigmatch.shared.SidecarBridge
 import java.io.File
 import java.lang.management.ManagementFactory
 

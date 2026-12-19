@@ -1,6 +1,6 @@
 package app.squigmatch.android.device
 
-import app.squigmatch.android.EqDocument
+import app.squigmatch.shared.EqDocument
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

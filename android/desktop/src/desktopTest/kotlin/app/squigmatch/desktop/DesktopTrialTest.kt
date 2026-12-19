@@ -1,7 +1,7 @@
 package app.squigmatch.desktop
 
-import app.squigmatch.android.Engine
-import app.squigmatch.android.EngineBridge
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

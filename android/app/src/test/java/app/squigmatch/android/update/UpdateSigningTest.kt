@@ -1,5 +1,12 @@
 package app.squigmatch.android.update
 
+import app.squigmatch.shared.update.GitHubAsset
+import app.squigmatch.shared.update.GitHubRelease
+import app.squigmatch.shared.update.SIG_NAME
+import app.squigmatch.shared.update.SUMS_NAME
+import app.squigmatch.shared.update.hex
+import app.squigmatch.shared.update.toRelease
+
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

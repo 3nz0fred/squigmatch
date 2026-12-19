@@ -87,18 +87,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import app.squigmatch.android.EngineState
+import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.device.catalogueLine
-import app.squigmatch.android.ui.theme.CUSTOM_PREFIX
+import app.squigmatch.shared.ui.theme.CUSTOM_PREFIX
 import app.squigmatch.android.ui.theme.GlassBar
-import app.squigmatch.android.ui.theme.GlassValues
+import app.squigmatch.shared.ui.theme.GlassValues
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.SheenButton
-import app.squigmatch.android.ui.theme.StyleSpecs
-import app.squigmatch.android.ui.theme.ThemeSpec
-import app.squigmatch.android.ui.theme.ThemeSpecs
+import app.squigmatch.shared.ui.theme.StyleSpecs
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.ThemeSpecs
 import app.squigmatch.android.ui.theme.glassBackdropPeak
 import app.squigmatch.android.ui.theme.glassBarColors
 import app.squigmatch.android.ui.theme.glassContainer
@@ -108,7 +108,7 @@ import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.ui.theme.visibleGallery
-import app.squigmatch.android.update.UpdateCheck
+import app.squigmatch.shared.update.UpdateCheck
 import app.squigmatch.android.update.Updater
 import kotlin.math.max
 

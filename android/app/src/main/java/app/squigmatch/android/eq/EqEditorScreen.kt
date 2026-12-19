@@ -99,8 +99,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
-import app.squigmatch.android.chart.ChartData
-import app.squigmatch.android.ExportedFile
+import app.squigmatch.shared.chart.ChartData
+import app.squigmatch.shared.ExportedFile
 import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.inputTopEdge
 import app.squigmatch.android.ui.theme.isGlass

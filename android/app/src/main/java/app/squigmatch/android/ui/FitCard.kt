@@ -48,10 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.EngineState
+import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.SOURCE
-import app.squigmatch.android.Settings
+import app.squigmatch.shared.Settings
 import app.squigmatch.android.TARGET
 import app.squigmatch.android.UiState
 
@@ -180,7 +180,7 @@ fun FitCard(state: UiState, engine: EngineState, vm: MainViewModel, baseline: Se
                         Text("Your preferences", style = MaterialTheme.typography.titleMedium)
                         Text("On top of the target.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = vm::resetPrefs, enabled = set.prefs != app.squigmatch.android.Prefs()) { Text("Reset") }
+                    TextButton(onClick = vm::resetPrefs, enabled = set.prefs != app.squigmatch.shared.Prefs()) { Text("Reset") }
                 }
                 PrefSlider("Tilt", "dB/oct", set.prefs.tilt, FitRanges.TILT, 0.1, 2, "Pivots around 1 kHz") { vm.setPref("tilt", it) }
                 PrefSlider("Bass", "dB", set.prefs.bass, FitRanges.BASS, 0.5, 1, "Low shelf at 105 Hz") { vm.setPref("bass", it) }

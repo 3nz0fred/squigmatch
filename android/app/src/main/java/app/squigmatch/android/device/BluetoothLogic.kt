@@ -1,6 +1,6 @@
 package app.squigmatch.android.device
 
-import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.shared.DeviceInfoDto
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ScheduledExecutorService

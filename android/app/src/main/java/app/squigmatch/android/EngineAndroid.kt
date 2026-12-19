@@ -1,5 +1,15 @@
 package app.squigmatch.android
 
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineState
+import app.squigmatch.shared.HwEnableDto
+import app.squigmatch.shared.HwReadDto
+import app.squigmatch.shared.HwRestoreDto
+import app.squigmatch.shared.HwSlotDto
+import app.squigmatch.shared.HwWriteDto
+import app.squigmatch.shared.OnlineResultDto
+import app.squigmatch.shared.PresetDto
+
 import app.squigmatch.android.compare.CmpConverter
 import app.squigmatch.android.compare.CmpImport
 import app.squigmatch.android.compare.CmpRender

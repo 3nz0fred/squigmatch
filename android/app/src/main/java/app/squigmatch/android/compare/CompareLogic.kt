@@ -1,6 +1,6 @@
 package app.squigmatch.android.compare
 
-import app.squigmatch.android.CurveRef
+import app.squigmatch.shared.CurveRef
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max

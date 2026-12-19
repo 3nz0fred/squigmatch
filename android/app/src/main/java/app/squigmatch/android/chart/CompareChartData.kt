@@ -1,5 +1,10 @@
 package app.squigmatch.android.chart
 
+import app.squigmatch.shared.chart.ChartSeries
+import app.squigmatch.shared.chart.DbRange
+import app.squigmatch.shared.chart.MIN_DB_SPAN
+import app.squigmatch.shared.chart.niceRange
+
 import app.squigmatch.android.compare.CmpRender
 import app.squigmatch.android.compare.colourForSurface
 import app.squigmatch.android.compare.parseHexColour

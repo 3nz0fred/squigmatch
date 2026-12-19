@@ -1,9 +1,9 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.CurveEntry
-import app.squigmatch.android.CurveRef
-import app.squigmatch.android.Limits
-import app.squigmatch.android.Prefs
+import app.squigmatch.shared.CurveEntry
+import app.squigmatch.shared.CurveRef
+import app.squigmatch.shared.Limits
+import app.squigmatch.shared.Prefs
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -19,7 +19,7 @@ class FitLogicTest {
 
     @Test
     fun aProfileAndTheStartupDefaultsUseTheUsersValuesNotTheForcedOnes() {
-        val set = engineJson.decodeFromString(app.squigmatch.android.Settings.serializer(), """{
+        val set = engineJson.decodeFromString(app.squigmatch.shared.Settings.serializer(), """{
             "n_bands": 5, "band_cap": 5, "device": "Fake DAC", "locked": {"boost": "Fake DAC"},
             "limits": {"boost": 6.0}, "wish": {"n_bands": 10, "limits": {"boost": 20.0}}
         }""")
@@ -34,7 +34,7 @@ class FitLogicTest {
 
     @Test
     fun aDeviceLocksTheSettingsItFixesAndTheWishKeepsTheUsersValues() {
-        val set = engineJson.decodeFromString(app.squigmatch.android.Settings.serializer(), """{
+        val set = engineJson.decodeFromString(app.squigmatch.shared.Settings.serializer(), """{
             "n_bands": 5, "band_cap": 5, "locked": {"boost": "Fake DAC", "q": "Fake DAC"},
             "limits": {"min": 20, "max": 16000, "boost": 6.0, "cut": -18.0, "q": 4.0, "rolloff": 8000, "cap": 6.0},
             "wish": {"n_bands": 10, "limits": {"min": 20, "max": 16000, "boost": 20.0, "cut": -18.0, "q": 10.0, "rolloff": 8000, "cap": 6.0}}

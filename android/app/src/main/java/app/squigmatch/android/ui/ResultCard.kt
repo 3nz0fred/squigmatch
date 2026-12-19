@@ -46,17 +46,17 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.EngineState
+import app.squigmatch.shared.EngineState
 import app.squigmatch.android.UiState
 import app.squigmatch.android.compare.ConvertedBadge
 import app.squigmatch.android.compare.LoadConverterButton
 import app.squigmatch.android.chart.ChartColorStore
-import app.squigmatch.android.chart.ChartColors
-import app.squigmatch.android.chart.BandHistoryChart
-import app.squigmatch.android.chart.ChartLegend
-import app.squigmatch.android.chart.ResponseChart
-import app.squigmatch.android.chart.historyPoints
-import app.squigmatch.android.RangeRow
+import app.squigmatch.shared.chart.ChartColors
+import app.squigmatch.shared.chart.BandHistoryChart
+import app.squigmatch.shared.chart.ChartLegend
+import app.squigmatch.shared.chart.ResponseChart
+import app.squigmatch.shared.chart.historyPoints
+import app.squigmatch.shared.RangeRow
 
 /**
  * The result card: the response chart with its legend, the error summary and the filter list.

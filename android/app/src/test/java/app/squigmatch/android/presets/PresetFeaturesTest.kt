@@ -1,9 +1,9 @@
 package app.squigmatch.android.presets
 
-import app.squigmatch.android.ImportResult
-import app.squigmatch.android.ImportTextResult
-import app.squigmatch.android.PresetDto
-import app.squigmatch.android.Engine
+import app.squigmatch.shared.ImportResult
+import app.squigmatch.shared.ImportTextResult
+import app.squigmatch.shared.PresetDto
+import app.squigmatch.shared.Engine
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull

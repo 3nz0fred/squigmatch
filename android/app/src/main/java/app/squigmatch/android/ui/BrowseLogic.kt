@@ -2,7 +2,7 @@ package app.squigmatch.android.ui
 
 import app.squigmatch.android.browse
 
-import app.squigmatch.android.Engine
+import app.squigmatch.shared.Engine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject

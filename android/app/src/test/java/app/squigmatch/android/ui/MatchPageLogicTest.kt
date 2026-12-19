@@ -1,7 +1,7 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.chart.ChartData
-import app.squigmatch.android.chart.SeriesKey
+import app.squigmatch.shared.chart.ChartData
+import app.squigmatch.shared.chart.SeriesKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull

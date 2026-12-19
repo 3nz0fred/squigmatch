@@ -80,9 +80,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.squigmatch.android.ExportedFile
-import app.squigmatch.android.OnlineResultDto
-import app.squigmatch.android.PresetDto
+import app.squigmatch.shared.ExportedFile
+import app.squigmatch.shared.OnlineResultDto
+import app.squigmatch.shared.PresetDto
 import app.squigmatch.android.ui.theme.GlassBar
 import app.squigmatch.android.ui.theme.GlassClickSurface
 import app.squigmatch.android.ui.theme.GlassStrip

@@ -1,5 +1,12 @@
 package app.squigmatch.android.ui.theme
 
+import app.squigmatch.shared.ui.theme.ThemeLibrary
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.ThemeSpecs
+import app.squigmatch.shared.ui.theme.ThemeState
+import app.squigmatch.shared.ui.theme.ThemeStore
+import app.squigmatch.shared.ui.theme.Tonal
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

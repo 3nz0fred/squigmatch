@@ -30,8 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.chart.CHART_SERIES
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.shared.chart.CHART_SERIES
+import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.ui.theme.glassTint
 import kotlin.random.Random
 
@@ -49,7 +49,7 @@ private val DOT_SIZE = 12.dp
  * Lightness suits the surface: lighter tones on a dark surface, deeper ones on a light surface.
  *
  * @param dark true when the surface is dark.
- * @return curve colours keyed by [app.squigmatch.android.chart.SeriesKey].
+ * @return curve colours keyed by [app.squigmatch.shared.chart.SeriesKey].
  */
 fun randomCurveColours(dark: Boolean): Map<String, Color> {
     val start = Random.nextFloat() * 360f
@@ -67,7 +67,7 @@ private const val SATURATION = 0.7f
  * "Random" picks five evenly spaced hues, "Reset" goes back to the defaults.
  *
  * @param colors the colours in use now, with the overrides applied.
- * @param overrides the chosen colours, keyed by [app.squigmatch.android.chart.SeriesKey]; absent keys use defaults.
+ * @param overrides the chosen colours, keyed by [app.squigmatch.shared.chart.SeriesKey]; absent keys use defaults.
  * @param dark true on a dark surface, which [randomCurveColours] needs.
  * @param onChange called with the new overrides after any choice.
  * @param onDismiss called when the sheet is closed.

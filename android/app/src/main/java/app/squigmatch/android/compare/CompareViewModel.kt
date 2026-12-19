@@ -23,10 +23,10 @@ import app.squigmatch.android.cmpSetsDelete
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.squigmatch.android.CurveEntry
-import app.squigmatch.android.Engine
-import app.squigmatch.android.ExportedFile
-import app.squigmatch.android.SearchHit
+import app.squigmatch.shared.CurveEntry
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.ExportedFile
+import app.squigmatch.shared.SearchHit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -241,8 +241,8 @@ class CompareViewModel(app: Application) : AndroidViewModel(app) {
         addPending(curve.name.ifBlank { curve.label }) { it.cmpAddTarget(curve.id, kind, COMPARE_CAP) }
 
     /** A target curve by its saved reference (the Match hand-off when the target there is a curve). */
-    fun addTargetRef(kind: String, ref: app.squigmatch.android.CurveRef) =
-        addPending(ref.name) { it.cmpAddTarget(Engine.json.encodeToString(app.squigmatch.android.CurveRef.serializer(), ref), kind, COMPARE_CAP) }
+    fun addTargetRef(kind: String, ref: app.squigmatch.shared.CurveRef) =
+        addPending(ref.name) { it.cmpAddTarget(Engine.json.encodeToString(app.squigmatch.shared.CurveRef.serializer(), ref), kind, COMPARE_CAP) }
 
     fun addLocal(name: String, text: String) = addPending(name) { it.cmpAddLocal(name, text, COMPARE_CAP) }
 

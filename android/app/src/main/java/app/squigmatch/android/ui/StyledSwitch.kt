@@ -18,12 +18,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.ui.theme.GlassControlConstants
+import app.squigmatch.shared.ui.theme.GlassControlConstants
 import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.drawGlassThumb
-import app.squigmatch.android.ui.theme.glassEdge
-import app.squigmatch.android.ui.theme.glassSwitchAlphas
-import app.squigmatch.android.ui.theme.glassThumbBrush
+import app.squigmatch.shared.ui.theme.drawGlassThumb
+import app.squigmatch.shared.ui.theme.glassEdge
+import app.squigmatch.shared.ui.theme.glassSwitchAlphas
+import app.squigmatch.shared.ui.theme.glassThumbBrush
 import app.squigmatch.android.ui.theme.isGlass
 
 private val OUT_CUBIC = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)

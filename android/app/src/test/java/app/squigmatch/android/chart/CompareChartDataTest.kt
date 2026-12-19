@@ -1,5 +1,9 @@
 package app.squigmatch.android.chart
 
+import app.squigmatch.shared.chart.DbRange
+import app.squigmatch.shared.chart.PlotFrame
+import app.squigmatch.shared.chart.nearestIndex
+
 import app.squigmatch.android.compare.CmpRender
 import app.squigmatch.android.compare.CmpSeries
 import org.junit.jupiter.api.Assertions.assertEquals

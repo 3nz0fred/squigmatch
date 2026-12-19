@@ -69,9 +69,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.chart.CompareChart
-import app.squigmatch.android.chart.FreqWindow
+import app.squigmatch.shared.chart.FreqWindow
 import app.squigmatch.android.chart.toChartData
 import app.squigmatch.android.ui.NumberField
 import app.squigmatch.android.ui.theme.GlassBar

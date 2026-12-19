@@ -1,9 +1,9 @@
 package app.squigmatch.android.presets
 
-import app.squigmatch.android.EqBandDto
-import app.squigmatch.android.EqDocument
-import app.squigmatch.android.OnlineResultDto
-import app.squigmatch.android.PresetDto
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.OnlineResultDto
+import app.squigmatch.shared.PresetDto
 import app.squigmatch.android.eq.EqBand
 import app.squigmatch.android.eq.EqState
 import app.squigmatch.android.eq.MAX_BANDS

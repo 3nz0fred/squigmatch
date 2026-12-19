@@ -1,5 +1,8 @@
 package app.squigmatch.android
 
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
+
 import android.content.Context
 import com.chaquo.python.PyException
 import com.chaquo.python.PyObject

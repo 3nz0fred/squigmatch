@@ -1,9 +1,9 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.CurveEntry
-import app.squigmatch.android.CurveRef
-import app.squigmatch.android.Limits
-import app.squigmatch.android.Settings
+import app.squigmatch.shared.CurveEntry
+import app.squigmatch.shared.CurveRef
+import app.squigmatch.shared.Limits
+import app.squigmatch.shared.Settings
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject

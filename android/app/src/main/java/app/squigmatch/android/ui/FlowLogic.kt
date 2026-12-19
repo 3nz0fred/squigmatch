@@ -1,6 +1,6 @@
 package app.squigmatch.android.ui
 
-import app.squigmatch.android.Settings
+import app.squigmatch.shared.Settings
 
 // Pure Kotlin (no Android imports) so the app's navigation and hand-off rules can be unit-tested on the JVM.
 
@@ -160,16 +160,16 @@ fun stickyLabel(keys: List<String>, index: Int, titles: Map<Int, String>): Strin
 }
 
 /** The tiny chart beside the gear is worth showing only when there is a source, a target or a result to draw. */
-fun thumbnailVisible(chart: app.squigmatch.android.chart.ChartData?): Boolean =
+fun thumbnailVisible(chart: app.squigmatch.shared.chart.ChartData?): Boolean =
     chart != null && (chart.src != null || chart.tgt != null || chart.post != null)
 
 /** The curves the thumbnail draws, in drawing order: target, source, then the result if there is one. */
-fun thumbnailKeys(chart: app.squigmatch.android.chart.ChartData?): List<String> {
+fun thumbnailKeys(chart: app.squigmatch.shared.chart.ChartData?): List<String> {
     if (chart == null) return emptyList()
     return buildList {
-        if (chart.tgt != null) add(app.squigmatch.android.chart.SeriesKey.TARGET)
-        if (chart.src != null) add(app.squigmatch.android.chart.SeriesKey.SOURCE)
-        if (chart.post != null) add(app.squigmatch.android.chart.SeriesKey.POST)
+        if (chart.tgt != null) add(app.squigmatch.shared.chart.SeriesKey.TARGET)
+        if (chart.src != null) add(app.squigmatch.shared.chart.SeriesKey.SOURCE)
+        if (chart.post != null) add(app.squigmatch.shared.chart.SeriesKey.POST)
     }
 }
 
@@ -181,8 +181,8 @@ fun thumbnailPoints(freqs: FloatArray, values: FloatArray, lo: Float, hi: Float,
     val n = minOf(freqs.size, values.size)
     if (n == 0) return emptyList()
     val step = maxOf(1, n / maxPoints)
-    val logLo = kotlin.math.log10(app.squigmatch.android.chart.FREQ_MIN)
-    val logHi = kotlin.math.log10(app.squigmatch.android.chart.FREQ_MAX)
+    val logLo = kotlin.math.log10(app.squigmatch.shared.chart.FREQ_MIN)
+    val logHi = kotlin.math.log10(app.squigmatch.shared.chart.FREQ_MAX)
     val span = if (hi > lo) hi - lo else 1f
     return (0 until n step step).mapNotNull { i ->
         val v = values[i]

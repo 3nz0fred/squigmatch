@@ -29,7 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.Engine
+import app.squigmatch.shared.Engine
 import app.squigmatch.android.ui.readPickedFile
 import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.SheenButton

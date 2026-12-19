@@ -71,10 +71,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.EngineState
+import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
-import app.squigmatch.android.SavedItem
-import app.squigmatch.android.SearchHit
+import app.squigmatch.shared.SavedItem
+import app.squigmatch.shared.SearchHit
 import app.squigmatch.android.UiState
 
 /** One of the two cards: pick what you have (source) or what you want (target). */

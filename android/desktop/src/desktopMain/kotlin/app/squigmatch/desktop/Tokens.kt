@@ -3,10 +3,10 @@ package app.squigmatch.desktop
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
-import app.squigmatch.android.readBundledText
-import app.squigmatch.android.ui.theme.Tonal
-import app.squigmatch.android.ui.theme.ThemeSpec
-import app.squigmatch.android.ui.theme.ThemeSpecs
+import app.squigmatch.shared.readBundledText
+import app.squigmatch.shared.ui.theme.Tonal
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.ThemeSpecs
 
 private fun c(hex: String) = Color(0xFF000000.toInt() or hex.removePrefix("#").toInt(16))
 

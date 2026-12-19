@@ -1,14 +1,14 @@
 package app.squigmatch.android.eq
 
 import androidx.compose.ui.graphics.Color
-import app.squigmatch.android.ui.theme.GlassKnobGeometry
-import app.squigmatch.android.ui.theme.KnobValues
-import app.squigmatch.android.ui.theme.StyleSpecs
-import app.squigmatch.android.ui.theme.glassEdge
-import app.squigmatch.android.ui.theme.glassKnobTrackAlpha
-import app.squigmatch.android.ui.theme.knobArcSweep
-import app.squigmatch.android.ui.theme.knobPointerAngle
-import app.squigmatch.android.ui.theme.knobStartAngle
+import app.squigmatch.shared.ui.theme.GlassKnobGeometry
+import app.squigmatch.shared.ui.theme.KnobValues
+import app.squigmatch.shared.ui.theme.StyleSpecs
+import app.squigmatch.shared.ui.theme.glassEdge
+import app.squigmatch.shared.ui.theme.glassKnobTrackAlpha
+import app.squigmatch.shared.ui.theme.knobArcSweep
+import app.squigmatch.shared.ui.theme.knobPointerAngle
+import app.squigmatch.shared.ui.theme.knobStartAngle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.io.File

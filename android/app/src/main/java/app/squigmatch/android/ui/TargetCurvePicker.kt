@@ -37,8 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.CurveEntry
-import app.squigmatch.android.EngineState
+import app.squigmatch.shared.CurveEntry
+import app.squigmatch.shared.EngineState
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.ui.theme.glassSafeTextColor

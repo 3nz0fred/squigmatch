@@ -1,5 +1,22 @@
 package app.squigmatch.android.ui.theme
 
+import app.squigmatch.shared.ui.theme.stripAlpha
+
+import app.squigmatch.shared.ui.theme.CUSTOM_PREFIX
+import app.squigmatch.shared.ui.theme.GLASS_MIN_CONTRAST
+import app.squigmatch.shared.ui.theme.GlassValues
+import app.squigmatch.shared.ui.theme.StyleSpecs
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.ThemeSpecs
+import app.squigmatch.shared.ui.theme.ThemeState
+import app.squigmatch.shared.ui.theme.backdropPeakAlpha
+import app.squigmatch.shared.ui.theme.composite
+import app.squigmatch.shared.ui.theme.contrastRatio
+import app.squigmatch.shared.ui.theme.mixColours
+import app.squigmatch.shared.ui.theme.round2
+import app.squigmatch.shared.ui.theme.statusPillAlpha
+import app.squigmatch.shared.ui.theme.textSafe
+
 import android.app.Application
 import android.os.Build
 import android.util.Log
@@ -60,8 +77,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.initBundledAssets
-import app.squigmatch.android.readBundledText
+import app.squigmatch.shared.initBundledAssets
+import app.squigmatch.shared.readBundledText
 import app.squigmatch.android.ui.schemeFor
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState

@@ -2,8 +2,8 @@ package app.squigmatch.desktop
 
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
-import app.squigmatch.android.Engine
-import app.squigmatch.android.EngineBridge
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

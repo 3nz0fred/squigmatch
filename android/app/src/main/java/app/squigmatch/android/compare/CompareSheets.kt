@@ -64,7 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.ui.BrowseScreen
 import app.squigmatch.android.ui.CurveList
 import app.squigmatch.android.ui.fileStem

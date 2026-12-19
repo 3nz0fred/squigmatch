@@ -1,7 +1,9 @@
 package app.squigmatch.android.presets
 
-import app.squigmatch.android.EqBandDto
-import app.squigmatch.android.EqDocument
+import app.squigmatch.shared.presets.idArgOf
+
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

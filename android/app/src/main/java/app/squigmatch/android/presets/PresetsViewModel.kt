@@ -10,11 +10,11 @@ import app.squigmatch.android.onlineOpen
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.squigmatch.android.Engine
-import app.squigmatch.android.EqDocument
-import app.squigmatch.android.ExportedFile
-import app.squigmatch.android.OnlineResultDto
-import app.squigmatch.android.PresetDto
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.ExportedFile
+import app.squigmatch.shared.OnlineResultDto
+import app.squigmatch.shared.PresetDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

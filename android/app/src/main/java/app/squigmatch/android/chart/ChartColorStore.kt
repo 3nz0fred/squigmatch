@@ -1,5 +1,8 @@
 package app.squigmatch.android.chart
 
+import app.squigmatch.shared.chart.CHART_SERIES
+import app.squigmatch.shared.chart.SeriesKey
+
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb

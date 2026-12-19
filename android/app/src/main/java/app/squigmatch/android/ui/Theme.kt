@@ -12,14 +12,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import app.squigmatch.android.ui.theme.GlassValues
+import app.squigmatch.shared.ui.theme.GlassValues
 import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.StyleSpecs
+import app.squigmatch.shared.ui.theme.StyleSpecs
 import app.squigmatch.android.ui.theme.StyleState
-import app.squigmatch.android.ui.theme.ThemeSpec
-import app.squigmatch.android.ui.theme.ThemeSpecs
-import app.squigmatch.android.ui.theme.Tonal
-import app.squigmatch.android.ui.theme.argb
+import app.squigmatch.shared.ui.theme.ThemeSpec
+import app.squigmatch.shared.ui.theme.ThemeSpecs
+import app.squigmatch.shared.ui.theme.Tonal
+import app.squigmatch.shared.ui.theme.argb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 

@@ -1,7 +1,7 @@
 package app.squigmatch.android.device
 
-import app.squigmatch.android.DeviceInfoDto
-import app.squigmatch.android.DeviceSlotDto
+import app.squigmatch.shared.DeviceInfoDto
+import app.squigmatch.shared.DeviceSlotDto
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,7 +57,7 @@ fun planSummary(rmsDb: Double, maxDb: Double, maxAtHz: Double): String =
     else String.format(Locale.US, "Within %.1f dB on average, worst %.1f dB at %s", rmsDb, maxDb, hzText(maxAtHz))
 
 /** "01", "02"… for the writable slots, in order; "" for a built-in preset. */
-fun slotNumber(slots: List<app.squigmatch.android.DeviceSlotDto>, id: Int): String {
+fun slotNumber(slots: List<app.squigmatch.shared.DeviceSlotDto>, id: Int): String {
     val users = slots.filter { it.writable }
     val i = users.indexOfFirst { it.id == id }
     return if (i < 0) "" else String.format(Locale.US, "%02d", i + 1)

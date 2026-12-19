@@ -30,11 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.TextButton
-import app.squigmatch.android.chart.ChartColors
-import app.squigmatch.android.chart.ChartData
-import app.squigmatch.android.chart.ChartLegend
-import app.squigmatch.android.chart.FreqWindow
-import app.squigmatch.android.chart.ResponseChart
+import app.squigmatch.shared.chart.ChartColors
+import app.squigmatch.shared.chart.ChartData
+import app.squigmatch.shared.chart.ChartLegend
+import app.squigmatch.shared.chart.FreqWindow
+import app.squigmatch.shared.chart.ResponseChart
 
 /** Zoom step of the + and - buttons. */
 private const val BUTTON_ZOOM = 2f
@@ -54,7 +54,7 @@ private const val MAX_DB_ZOOM = 40f
  *
  * @param data the chart data, or null for an empty surface.
  * @param colors the curve colours in use (overrides applied).
- * @param hidden keys ([app.squigmatch.android.chart.SeriesKey]) of the hidden curves.
+ * @param hidden keys ([app.squigmatch.shared.chart.SeriesKey]) of the hidden curves.
  * @param onToggle called with a curve's key when its legend chip is tapped.
  * @param onDismiss called when the dialog is closed.
  */

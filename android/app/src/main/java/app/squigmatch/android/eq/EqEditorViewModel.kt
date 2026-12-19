@@ -6,10 +6,10 @@ import app.squigmatch.android.presetsSave
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.squigmatch.android.Engine
-import app.squigmatch.android.EqBandDto
-import app.squigmatch.android.EqDocument
-import app.squigmatch.android.ExportedFile
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.ExportedFile
 import app.squigmatch.android.presets.keepStrongest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

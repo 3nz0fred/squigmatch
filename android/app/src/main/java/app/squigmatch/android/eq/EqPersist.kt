@@ -1,7 +1,7 @@
 package app.squigmatch.android.eq
 
-import app.squigmatch.android.EqBandDto
-import app.squigmatch.android.EqDocument
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.math.BigDecimal

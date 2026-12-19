@@ -1,6 +1,6 @@
 package app.squigmatch.android.compare
 
-import app.squigmatch.android.Engine
+import app.squigmatch.shared.Engine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 

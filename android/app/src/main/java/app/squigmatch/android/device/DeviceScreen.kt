@@ -86,11 +86,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.squigmatch.android.DeviceInfoDto
-import app.squigmatch.android.DeviceSlotDto
-import app.squigmatch.android.EqDocument
-import app.squigmatch.android.EqHistoryEntryDto
-import app.squigmatch.android.PresetDto
+import app.squigmatch.shared.DeviceInfoDto
+import app.squigmatch.shared.DeviceSlotDto
+import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.EqHistoryEntryDto
+import app.squigmatch.shared.PresetDto
 import app.squigmatch.android.ui.WriteSource
 import app.squigmatch.android.ui.availableSources
 import app.squigmatch.android.ui.sameDevice

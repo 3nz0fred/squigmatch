@@ -44,7 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.squigmatch.android.ui.theme.SheenButton
 import androidx.compose.ui.unit.dp
-import app.squigmatch.android.ExportedFile
+import app.squigmatch.shared.ExportedFile
 import app.squigmatch.android.ui.theme.glassTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

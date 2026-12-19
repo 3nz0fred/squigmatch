@@ -86,7 +86,7 @@ import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.SOURCE
 import app.squigmatch.android.TARGET
 import app.squigmatch.android.UiState
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.android.presets.SavePresetDialog
 
 /**
@@ -257,7 +257,7 @@ fun MatchScreen(
 }
 
 /** "1.20 → 0.45 dB" for the step 3 header, or null before there is an EQ. */
-private fun app.squigmatch.android.Curves.errorSummary(): String? {
+private fun app.squigmatch.shared.Curves.errorSummary(): String? {
     val before = errorFullBefore ?: return null
     val after = errorFullAfter ?: return null
     return "%.2f → %.2f dB".format(before, after)
@@ -316,7 +316,7 @@ private fun String?.subOf(n: Int): String? =
 
 /** A ~56x28dp live miniature of the chart (target, source, result; no axes). Tapping it jumps to the result. */
 @Composable
-private fun GraphThumbnail(chart: app.squigmatch.android.chart.ChartData?, colors: ChartColors, onClick: () -> Unit) {
+private fun GraphThumbnail(chart: app.squigmatch.shared.chart.ChartData?, colors: ChartColors, onClick: () -> Unit) {
     if (chart == null) return
     val keys = thumbnailKeys(chart)
     val outline = MaterialTheme.colorScheme.outlineVariant
@@ -348,7 +348,7 @@ private fun GraphThumbnail(chart: app.squigmatch.android.chart.ChartData?, color
 
 /** Export formats, all visible: Wavelet, Wavelet clone, ParametricEQ, Device PEQ, then Save / Share / Copy. */
 @Composable
-private fun ExportPanel(engine: app.squigmatch.android.EngineState, vm: MainViewModel, say: (String) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+private fun ExportPanel(engine: app.squigmatch.shared.EngineState, vm: MainViewModel, say: (String) -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     var formatKey by rememberSaveable { mutableStateOf("") }
     val formats = engine.formats.map { it.key to it.label }
     SectionCard(
@@ -389,7 +389,7 @@ private fun GuideCard(modifier: Modifier = Modifier) {
 @Composable
 private fun NextSteps(
     enabled: Boolean,
-    engine: app.squigmatch.android.EngineState,
+    engine: app.squigmatch.shared.EngineState,
     vm: MainViewModel,
     say: (String) -> Unit,
     onLoadFit: () -> Unit,

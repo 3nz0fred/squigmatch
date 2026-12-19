@@ -1,6 +1,6 @@
 package app.squigmatch.android.device
 
-import app.squigmatch.android.DeviceInfoDto
+import app.squigmatch.shared.DeviceInfoDto
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

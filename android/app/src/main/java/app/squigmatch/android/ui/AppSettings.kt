@@ -2,10 +2,10 @@ package app.squigmatch.android.ui
 
 import android.content.Context
 import android.content.SharedPreferences
-import app.squigmatch.android.CurveRef
-import app.squigmatch.android.Limits
-import app.squigmatch.android.Prefs
-import app.squigmatch.android.ui.theme.StyleSpecs
+import app.squigmatch.shared.CurveRef
+import app.squigmatch.shared.Limits
+import app.squigmatch.shared.Prefs
+import app.squigmatch.shared.ui.theme.StyleSpecs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,7 +68,7 @@ data class AppSettings(
 }
 
 /** Whether the Glass choice can be picked: only when its values were read. */
-fun styleChoiceEnabled(values: app.squigmatch.android.ui.theme.GlassValues?): Boolean = values != null
+fun styleChoiceEnabled(values: app.squigmatch.shared.ui.theme.GlassValues?): Boolean = values != null
 
 /**
  * App settings in SharedPreferences "squigmatch_settings". Every read and write is guarded: a damaged

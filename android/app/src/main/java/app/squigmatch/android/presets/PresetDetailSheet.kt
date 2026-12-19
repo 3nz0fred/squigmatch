@@ -52,7 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassSafeTextColor
-import app.squigmatch.android.PresetDto
+import app.squigmatch.shared.PresetDto
 import app.squigmatch.android.eq.BandBadge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.Save

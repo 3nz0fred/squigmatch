@@ -3,7 +3,7 @@ package app.squigmatch.android.ui
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import app.squigmatch.android.chart.ChartColors
+import app.squigmatch.shared.chart.ChartColors
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -53,7 +53,7 @@ private fun curves(c: ChartColors): Map<String, String> = linkedMapOf(
 
 /** The light curve set is private to ChartColors.kt (LIGHT_CURVES); read it as the app does. */
 private fun lightCurves(): ChartColors {
-    val f = Class.forName("app.squigmatch.android.chart.ChartColorsKt").getDeclaredField("LIGHT_CURVES")
+    val f = Class.forName("app.squigmatch.shared.chart.ChartColorsKt").getDeclaredField("LIGHT_CURVES")
     f.isAccessible = true
     return f.get(null) as ChartColors
 }

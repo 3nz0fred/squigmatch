@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.ui.SquigMatchApp
 import app.squigmatch.android.ui.SquigMatchTheme
-import app.squigmatch.android.ui.theme.ThemeSpecs
+import app.squigmatch.shared.ui.theme.ThemeSpecs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
