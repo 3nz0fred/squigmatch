@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -17,6 +19,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +40,7 @@ import app.squigmatch.shared.ui.components.SmField
 import app.squigmatch.shared.ui.components.SmLabelled
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 
 /** A small modal question on the design system's panel: a [title], the [content], and [buttons] in a wrapping row under it. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -44,7 +48,7 @@ import app.squigmatch.shared.ui.components.SmText
 fun MatchDialog(title: String, onDismiss: () -> Unit, buttons: @Composable () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            SmPane(Modifier.fillMaxWidth().semantics { paneTitle = title }, contentPadding = 20.dp, spacing = 14.dp) {
+            SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth().semantics { paneTitle = title }, contentPadding = 20.dp, spacing = 14.dp) {
                 SmText(title, Modifier.semantics { heading() }, size = 20.sp, weight = FontWeight.SemiBold, maxLines = 3)
                 content()
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) { buttons() }
@@ -102,6 +106,54 @@ fun SavePresetDialog(onDismiss: () -> Unit, onSave: (name: String, kind: String)
             SmLabelled("Kind") {
                 FlowRow(Modifier.padding(0.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) {
                     SAVE_KINDS.forEach { (key, label) -> SmChip(label, selected = kind == key, onClick = { kind = key }) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Profiles: saved fit setups (the bands, the device, the limits, the target curve...). Load one, rename or delete it, or save the
+ * current settings as a new one. Shared with Android's settings; the desktop shows it from the Match page's tools card.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProfilesDialog(vm: MatchViewModel, onDismiss: () -> Unit) {
+    val app by vm.appSettings.collectAsState()
+    var name by rememberSaveable { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<Long?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    val profiles = app.profiles
+    val tokens = LocalSmTokens.current
+    val canSave = name.isNotBlank() && vm.state != null
+    val save = { if (canSave) { vm.saveProfile(name.trim()); name = "" } }
+    MatchDialog(
+        title = "Profiles", onDismiss = onDismiss,
+        buttons = { SmButton("Done", onDismiss, kind = SmButtonKind.Primary) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (profiles.isEmpty()) SmText("No profiles yet. A profile keeps the fit settings and the target curve so you can come back to them.", color = tokens.tx2, maxLines = 4)
+            profiles.forEach { p ->
+                if (renaming == p.id) {
+                    val done = { if (renameText.isNotBlank()) vm.renameProfile(p.id, renameText); renaming = null }
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        SmField(renameText, { renameText = it }, Modifier.weight(1f), mono = false, align = TextAlign.Start, onEnter = done, label = "Profile name")
+                        SmButton("Rename", done, kind = SmButtonKind.Primary, enabled = renameText.isNotBlank())
+                        SmButton("Cancel", { renaming = null })
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        SmText(p.name, Modifier.weight(1f), maxLines = 2)
+                        SmButton("Load", { vm.loadProfile(p); onDismiss() }, enabled = !vm.fitting && vm.state != null)
+                        SmButton("Rename", { renaming = p.id; renameText = p.name })
+                        SmButton("Delete", { vm.deleteProfile(p.id) }, contentDescription = "Delete ${p.name}")
+                    }
+                }
+            }
+            SmLabelled("Save the current settings as") {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    SmField(name, { name = it }, Modifier.weight(1f), mono = false, align = TextAlign.Start, onEnter = save, label = "New profile name")
+                    SmButton("Save", save, enabled = canSave)
                 }
             }
         }

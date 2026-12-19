@@ -43,6 +43,9 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(Thread { settings.flush() })
     bridge.onRestart = { model.onEngineRestart(); headphones.onEngineRestart() }   // both kinds lose their models; one that never started does nothing
     val appearance = Appearance.fromProperties()
+    // the tab the window opens on: the saved start-up default, or `-Dsquigmatch.kind=headphone` (dev)
+    val initialKind = (System.getProperty("squigmatch.kind") ?: model.defaults.tab).let { if (it == "headphone") "headphone" else "iem" }
+    val shown = if (initialKind == "headphone") headphones else model
     val micaTry = micaSupported()
     application {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
@@ -56,8 +59,11 @@ fun main() {
                 if (chrome.install(micaTry)) { chrome.setDarkTitle(!appearance.mode.isLight); if (micaTry) chrome.setBackdrop(MICA_BACKDROP).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
             }
             remember {
-                model.start()
-                if (System.getProperty("squigmatch.demo") == "true") runDemo(scope, engine, model, "Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
+                shown.start()   // the other kind starts when its tab is first shown
+                if (System.getProperty("squigmatch.demo") == "true") {
+                    val (a, b) = if (shown.kind == "headphone") "HD 650" to "HD 800" else "Blessing 2 Adri" to "Monarch MkIV Bass Audio"
+                    runDemo(scope, engine, shown, a, b, System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
+                }
                 System.err.println("[desktop] first composition ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
             LaunchedEffect(Unit) { capGpuCache(window) }
@@ -65,7 +71,7 @@ fun main() {
                 withFrameNanos { }
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
-            MatchApp(model, appearance, mica = micaTry, chrome = chrome)
+            MatchApp(model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind)
         }
     }
 }

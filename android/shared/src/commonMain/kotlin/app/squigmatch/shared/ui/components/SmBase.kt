@@ -95,6 +95,8 @@ fun SmText(
 ) = Text(
     text, modifier, color = color, fontSize = size, fontWeight = weight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     fontFamily = LocalSmFonts.current.pick(mono, weight), textAlign = align,
+    // with desktop sizing the text's lines sit close (Material's default would space 11.5 sp text 24 sp apart); the phone keeps Material's
+    lineHeight = if (LocalSmDensity.current.target < 48.dp) size * 1.4f else TextUnit.Unspecified,
 )
 
 /** The bubble of a tooltip: a raised panel with a border. */

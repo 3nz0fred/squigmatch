@@ -316,12 +316,13 @@ class ChartPainter(
     }
 
     private fun DrawScope.drawAxes(frames: ChartFrames) {
-        drawGrid(frames.response, yTicks(frames.response.range))
+        drawGrid(frames.response, yTicks(frames.response.range), edgeLabelFree = frames.lower != null)
         frames.lower?.let { drawGrid(it, compactTicks(it.range)) }
         drawFrequencyLabels(frames.bottomMost)
     }
 
-    fun DrawScope.drawGrid(frame: PlotFrame, ticks: List<Float>) {
+    /** [edgeLabelFree]: leave out the label of a tick on the plot's bottom edge (the plot below starts right there with its own). */
+    fun DrawScope.drawGrid(frame: PlotFrame, ticks: List<Float>, edgeLabelFree: Boolean = false) {
         val gridColor = colors.grid
         val width = GRID_WIDTH.toPx()
         inPlot(frame) {
@@ -336,6 +337,7 @@ class ChartPainter(
         }
         for (db in ticks) {
             val y = frame.y(db)
+            if (edgeLabelFree && y > frame.plotBottom - 1f) continue
             val label = measurer.measure(formatTick(db), labelStyle)
             val topLeft = Offset(
                 frame.plotLeft - Y_LABEL_GAP.toPx() - label.size.width,

@@ -177,12 +177,12 @@ class MatchViewModelTest {
         scope.cancel()
     }
 
-    @Test fun theBrowserOverlayAndTheCurveSegmentRender() {
+    @Test fun theLibraryPanelAndTheCurveSegmentRender() {
         val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val m = model(bridge, scope)
         m.chooseTargetMode(TargetMode.Curve)
         m.openBrowse(Side.Source)
-        val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, Appearance.fromProperties()) }
+        val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, m, Engine(bridge), inMemoryPlatformServices(), Appearance.fromProperties()) }
         try {
             var t = 0L
             repeat(10) { scene.render(t); t += 50_000_000L }

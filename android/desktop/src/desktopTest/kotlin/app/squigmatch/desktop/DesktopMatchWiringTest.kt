@@ -1,0 +1,231 @@
+package app.squigmatch.desktop
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.EngineJson
+import app.squigmatch.shared.EngineState
+import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.ReplayPolicy
+import app.squigmatch.shared.match.Side
+import app.squigmatch.shared.match.ui.MatchLayout
+import app.squigmatch.shared.match.ui.matchLayoutFor
+import app.squigmatch.shared.platform.Clipboard
+import app.squigmatch.shared.platform.FilePicker
+import app.squigmatch.shared.platform.OpenResult
+import app.squigmatch.shared.platform.PickedBytes
+import app.squigmatch.shared.platform.PickedText
+import app.squigmatch.shared.platform.PlatformServices
+import app.squigmatch.shared.platform.SaveResult
+import app.squigmatch.shared.platform.ShareOutcome
+import app.squigmatch.shared.platform.Sharer
+import app.squigmatch.shared.platform.inMemoryPlatformServices
+import app.squigmatch.shared.settings.appSettings
+import app.squigmatch.shared.ui.tokens.SmDensity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * The desktop window over the REAL shared Match screen (wide layout) with two real view models and a recording engine: the
+ * Headphones tab is driven by its own view model, the placeholders are disabled, the device chip makes no device call, and the
+ * gap-closing features (Library, Profiles, Import file, Load converter) are on the page and reach the view model or the engine.
+ */
+class DesktopMatchWiringTest {
+    private class Recording(var state: String) : EngineBridge {
+        val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<Any?>>>()
+        override fun call(fn: String, args: List<Any?>): String {
+            calls += fn to args
+            return when (fn) {
+                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> "[]"; "browse_brands" -> "[]"
+                "browse" -> """{"total":0,"matched":0,"rows":[]}"""
+                else -> state
+            }
+        }
+        fun kindsOf(fn: String) = calls.filter { it.first == fn }.map { it.second.first() }
+    }
+
+    private class Picker(var text: PickedText? = null) : FilePicker {
+        val opened = mutableListOf<String>()
+        override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> { opened += title; return text?.let { OpenResult.Picked(it) } ?: OpenResult.Cancelled }
+        override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = OpenResult.Cancelled
+        override suspend fun saveText(suggestedName: String, text: String, extensions: List<String>): SaveResult = SaveResult.Cancelled
+        override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
+    }
+
+    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem") {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val base = inMemoryPlatformServices()
+        val services = PlatformServices(base.settings, picker, base.clipboard, base.sharer, base.urls)
+        val settings = services.settings.appSettings()
+        val engine = Engine(bridge)
+        private fun vm(k: String) = MatchViewModel(engine, scope, Dispatchers.Unconfined, k, ReplayPolicy.Replay, services, settings)
+        val iem = vm("iem")
+        val headphones = vm("headphone")
+        val scene = ImageComposeScene(1440, 900, Density(1f)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind) }
+        var t = 0L
+
+        fun settle(frames: Int = 12) { repeat(frames) { scene.render(t); t += 50_000_000L } }
+        fun close() { scene.close(); scope.cancel() }
+        fun shoot(name: String) {
+            val dir = java.io.File("../../.design/overhaul/phase3").apply { mkdirs() }
+            java.io.File(dir, "$name.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        }
+        fun nodes(): List<SemanticsNode> = scene.semanticsOwners.flatMap { o -> o.rootSemanticsNode.walk().toList() }
+        private fun SemanticsNode.walk(): Sequence<SemanticsNode> = sequence { yield(this@walk); children.forEach { yieldAll(it.walk()) } }
+
+        fun labelled(label: String): SemanticsNode? = nodes().firstOrNull { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+                n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        }
+        fun button(label: String): SemanticsNode = labelled(label) ?: error("no \"$label\" on the page")
+        fun enabled(label: String) = SemanticsProperties.Disabled !in button(label).config
+        fun click(label: String) {
+            val action = button(label).config.getOrNull(SemanticsActions.OnClick)?.action ?: error("\"$label\" cannot be clicked")
+            action(); settle()
+        }
+    }
+
+    private fun fitted(kind: String) = EngineJson.json.encodeToString(EngineState.serializer(), fittedState(connected = null, kind = kind))
+
+    @Test fun theWindowOpensOnTheIemTabAndTheHeadphoneViewModelStaysIdleUntilItsTab() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertEquals(listOf<Any?>("iem"), bridge.kindsOf("load_index"), "only the IEM view model started")
+            assertNotNull(w.iem.state); assertNull(w.headphones.state)
+            bridge.state = fitted("headphone")
+            w.click("Headphones")
+            assertEquals(listOf<Any?>("iem", "headphone"), bridge.kindsOf("load_index"))
+            assertNotNull(w.headphones.state, "the Headphones tab shows its own view model's state")
+            assertEquals("headphone", w.headphones.state!!.kind)
+        } finally { w.close() }
+    }
+
+    @Test fun theHeadphonesViewModelDrivesItsTabAndFitsOnItsOwnKind() {
+        val bridge = Recording(fitted("headphone")); val w = Window(bridge, Picker(), initialKind = "headphone")
+        try {
+            w.settle()
+            assertEquals(listOf<Any?>("headphone"), bridge.kindsOf("load_index"))
+            assertNull(w.iem.state, "the IEM view model never started")
+            assertNotNull(w.labelled("Search headphone or brand"), "the headphone page says headphone")
+            w.click("Fit EQ")
+            assertEquals(listOf<Any?>("headphone"), bridge.kindsOf("fit"), "the fit is for the kind on screen")
+        } finally { w.close() }
+    }
+
+    @Test fun anEngineRestartFansOutToBothKindsAndOnlyTheStartedOneReloads() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            bridge.calls.clear()
+            w.iem.onEngineRestart(); w.headphones.onEngineRestart()
+            assertEquals(listOf<Any?>("iem"), bridge.kindsOf("load_index"), "the kind that never started does nothing")
+        } finally { w.close() }
+    }
+
+    @Test fun applyingSendingAndListeningArePhase7PlaceholdersThatAreDisabled() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            for (label in listOf("Push to Equalizer APO", "Send to device", "Listen to the EQ")) {
+                assertFalse(w.enabled(label), "$label is disabled")
+            }
+            assertEquals("Phase 7", app.squigmatch.shared.match.ui.PHASE7, "the tooltip every placeholder carries")
+            // the engine's long format names are short on the switch
+            for (name in listOf("Wavelet", "Wavelet clone", "ParametricEQ", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
+            // export is real
+            assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
+        } finally { w.close() }
+    }
+
+    @Test fun theDeviceChipSaysNoDeviceAndNothingTalksToADevice() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertNotNull(w.labelled("No device"))
+            val names = bridge.calls.map { it.first }
+            assertTrue(names.none { it.startsWith("hw_") || it == "set_connected_device" }, "no device call at all: $names")
+        } finally { w.close() }
+    }
+
+    @Test fun theWidePageHasTheSameCardsAsThePhoneAndTheToolsThatClosedTheGaps() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            for (text in listOf("Source: what you have", "Target: what you want", "Fit settings", "Shape the target", "Result", "Library and profiles", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
+                assertNotNull(w.labelled(text), "\"$text\" is on the page")
+            }
+        } finally { w.close() }
+    }
+
+    @Test fun libraryOpensTheBrowserWithItsSavedListsAndTheBrandFilter() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Library")
+            assertEquals(Side.Source, w.iem.browsing)
+            for (text in listOf("All IEMs", "My IEMs", "Favourites", "Brand")) assertNotNull(w.labelled(text), "the library shows \"$text\"")
+            assertTrue(bridge.calls.any { it.first == "browse_brands" }, "the brand list is asked for")
+        } finally { w.close() }
+    }
+
+    @Test fun profilesOpenAndSaveTheCurrentSettings() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Profiles\u2026")
+            assertNotNull(w.labelled("Save the current settings as"))
+            w.iem.saveProfile("Night")
+            w.settle()
+            assertEquals(listOf("Night"), w.settings.settings.value.profiles.map { it.name })
+            assertNotNull(w.labelled("Night"), "the saved profile is listed")
+        } finally { w.close() }
+    }
+
+    @Test fun importFileAsksThePlatformPickerAndLoadConverterIsOnTheIemPageOnly() {
+        val bridge = Recording(fitted("iem")); val picker = Picker(); val w = Window(bridge, picker)
+        try {
+            w.settle()
+            w.click("Import file\u2026")
+            assertEquals(1, picker.opened.size, "the desktop file picker was asked")
+            w.click("Load converter\u2026")
+            assertEquals(2, picker.opened.size, "the converter loader uses the same picker")
+        } finally { w.close() }
+        val hp = Window(Recording(fitted("headphone")), Picker(), "headphone")
+        try { hp.settle(); assertNull(hp.labelled("Load converter\u2026"), "the rig converter is for IEMs only") } finally { hp.close() }
+    }
+
+    @Test fun desktopSizingGetsTheWideLayoutAndPhoneSizingTheNarrowOne() {
+        var wide: MatchLayout? = null; var narrow: MatchLayout? = null
+        val scene = ImageComposeScene(200, 200, Density(1f)) {
+            wide = matchLayoutFor(SmDensity.Desktop); narrow = matchLayoutFor(SmDensity.Phone)
+        }
+        try { scene.render(0L) } finally { scene.close() }
+        assertEquals(MatchLayout.Wide, wide); assertEquals(MatchLayout.Narrow, narrow)
+    }
+
+    @Test fun theOverlaysRenderOnTheDesktopWindow() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.iem.saveProfile("Night"); w.iem.saveProfile("Bass boost")
+            w.click("Library"); w.settle(30); w.shoot("desktop-overlay-library"); w.iem.closeBrowse(); w.settle()
+            w.click("Profiles\u2026"); w.settle(20); w.shoot("desktop-overlay-profiles")
+            w.click("Done"); w.settle()
+            w.click("Target curve (instead of a target IEM)"); w.settle(30); w.shoot("desktop-overlay-target-curves")
+        } finally { w.close() }
+    }
+}

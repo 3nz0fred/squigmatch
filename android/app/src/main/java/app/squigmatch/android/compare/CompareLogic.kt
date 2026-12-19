@@ -268,8 +268,6 @@ fun referenceSubtitle(c: CmpCurve, s: CmpSeries?): String = buildList {
     convertedBadge(s)?.let { add(it) }
 }.joinToString(" · ")
 
-/** What the converter screens say before a conversion is switched on; the engine's own text when it is known. */
-const val CONVERTER_ACK_FALLBACK =
-    "A 711 → 5128 conversion is an average difference between two rigs. It can be several dB off for a particular " +
-        "IEM, especially above about 5 kHz and with deep insertion. Use it for rough matching, not as a measurement."
-const val CONVERTER_ACK_BUTTON = "I understand, use it"
+/** What the converter screens say before a conversion is switched on; the engine's own text when it is known (shared with the desktop's loader). */
+const val CONVERTER_ACK_FALLBACK = app.squigmatch.shared.match.CONVERTER_ACK_FALLBACK
+const val CONVERTER_ACK_BUTTON = app.squigmatch.shared.match.CONVERTER_ACK_BUTTON

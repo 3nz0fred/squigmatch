@@ -49,31 +49,7 @@ import kotlin.math.sin
 class MatchScreenRenderTest {
     private val ocean = galleryThemes().first { it.id == "ocean" }
 
-    private fun fitted(): EngineState {
-        val n = 120
-        val freqs = List(n) { i -> (20.0 * Math.pow(1000.0, i / (n - 1.0))).toFloat() }
-        fun curve(phase: Double, amp: Double, off: Double = 0.0) = List<Float?>(n) { i -> (off + amp * sin(i / 14.0 + phase)).toFloat() }
-        return EngineState(
-            indexCount = 5421, connected = "FiiO KA15", devices = listOf("FiiO KA15", "Generic parametric"),
-            sides = mapOf(
-                "source" to SideState(loaded = true, describe = "Moondrop Blessing 2 (Adri-N, 711)", short = "Blessing 2", variants = listOf("Default", "Alt"), rig = "711", reviewers = 3,
-                    mine = true, stack = listOf(StackMember(0, "Blessing 2", "Adri-N", "Default", "711"), StackMember(1, "Blessing 2", "Hexa", "Default", "711"))),
-                "target" to SideState(loaded = true, describe = "Thieaudio Monarch MkIV (Bass Audio, 711)", short = "Monarch", favourite = true, rig = "711", reviewers = 1),
-            ),
-            settings = Settings(nBands = 10, device = "FiiO KA15", deviceConnected = true, bandCap = 10, locked = mapOf("boost" to "KA15", "cut" to "KA15")),
-            saved = listOf(SavedItem(1, "Moondrop Blessing 2", "owned"), SavedItem(2, "Thieaudio Monarch MkIV", "favourites")),
-            formats = listOf(Format("wavelet", "Wavelet"), Format("wavelet_clone", "Wavelet clone"), Format("peq", "ParametricEQ"), Format("hw", "Device PEQ")),
-            placeboBands = 30, summary = "0.42 dB error",
-            curves = Curves(
-                freqs = freqs, src = curve(0.7, 4.0, 60.0), tgt = curve(0.0, 3.0, 60.0), post = curve(0.05, 3.1, 60.0), eq = curve(2.0, 2.0), err = curve(1.0, 0.4),
-                filters = List(10) { Filter("PK", 60.0 * (it + 1) * (it + 1), 2.0 * cos(it.toDouble()), 1.2) }, preamp = -4.6,
-                errorBefore = 3.18, errorAfter = 0.42, errorFullBefore = 3.9, errorFullAfter = 0.9,
-                ranges = listOf(RangeRow("Bass", 20.0, 250.0, 1.2, 0.8, -0.4, 0.2), RangeRow("Mids", 250.0, 4000.0, 0.1, 0.3, 0.2, 0.3)),
-                history = listOf(listOf(1.0, 2.4), listOf(5.0, 1.1), listOf(10.0, 0.42)),
-                notes = listOf("Measured on the 711 rig."),
-            ),
-        )
-    }
+    private fun fitted(): EngineState = fittedState()
 
     private fun scene(state: EngineState, mode: SmMode, material: SmMaterial, scrolls: List<Float>): List<ByteArray> {
         val json = EngineJson.json.encodeToString(EngineState.serializer(), state)
@@ -119,3 +95,39 @@ class MatchScreenRenderTest {
         }
     }
 }
+
+/** A state with both sides loaded and a fit result, as the engine answers after Fit EQ (a connected KA15, saved lists, export formats). */
+internal fun fittedState(connected: String? = "FiiO KA15", kind: String = "iem"): EngineState {
+    val n = 120
+    val freqs = List(n) { i -> (20.0 * Math.pow(1000.0, i / (n - 1.0))).toFloat() }
+    fun curve(phase: Double, amp: Double, off: Double = 0.0) = List<Float?>(n) { i -> (off + amp * sin(i / 14.0 + phase)).toFloat() }
+    val iem = EngineState(
+        indexCount = 5421, connected = connected, devices = listOf("FiiO KA15", "Generic parametric"),
+        sides = mapOf(
+            "source" to SideState(loaded = true, describe = "Moondrop Blessing 2 (Adri-N, 711)", short = "Blessing 2", variants = listOf("Default", "Alt"), rig = "711", reviewers = 3,
+                mine = true, stack = listOf(StackMember(0, "Blessing 2", "Adri-N", "Default", "711"), StackMember(1, "Blessing 2", "Hexa", "Default", "711"))),
+            "target" to SideState(loaded = true, describe = "Thieaudio Monarch MkIV (Bass Audio, 711)", short = "Monarch", favourite = true, rig = "711", reviewers = 1),
+        ),
+        settings = if (connected != null) Settings(nBands = 10, device = connected, deviceConnected = true, bandCap = 10, locked = mapOf("boost" to "KA15", "cut" to "KA15")) else Settings(nBands = 10, device = "Generic parametric"),
+        saved = listOf(SavedItem(1, "Moondrop Blessing 2", "owned"), SavedItem(2, "Thieaudio Monarch MkIV", "favourites")),
+        formats = listOf(Format("wavelet", "Wavelet (GraphicEQ)"), Format("wavelet-clone", "Wavelet, smoothed clone"), Format("apo", "ParametricEQ: Poweramp, Equalizer APO, Peace"), Format("device", "Device PEQ table (Qudelix, dongle apps)")),
+        placeboBands = 30, summary = "0.42 dB error",
+        curves = Curves(
+            freqs = freqs, src = curve(0.7, 4.0, 60.0), tgt = curve(0.0, 3.0, 60.0), post = curve(0.05, 3.1, 60.0), eq = curve(2.0, 2.0), err = curve(1.0, 0.4),
+            filters = List(10) { Filter("PK", 60.0 * (it + 1) * (it + 1), 2.0 * cos(it.toDouble()), 1.2) }, preamp = -4.6,
+            errorBefore = 3.18, errorAfter = 0.42, errorFullBefore = 3.9, errorFullAfter = 0.9,
+            ranges = listOf(RangeRow("Bass", 20.0, 250.0, 1.2, 0.8, -0.4, 0.2), RangeRow("Mids", 250.0, 4000.0, 0.1, 0.3, 0.2, 0.3)),
+            history = listOf(listOf(1.0, 2.4), listOf(5.0, 1.1), listOf(10.0, 0.42)),
+            notes = listOf("Measured on the 711 rig."),
+        ),
+    )
+    if (kind == "iem") return iem
+    fun side(name: String, short: String, reviewer: String) = SideState(loaded = true, describe = "$name ($reviewer, GRAS)", short = short, variants = listOf("Default"), rig = "GRAS", reviewers = 2,
+        stack = listOf(StackMember(0, short, reviewer, "Default", "GRAS")))
+    return iem.copy(
+        kind = "headphone", noun = "headphone", nounPlural = "headphones", indexCount = 1893, placeboBands = 30,
+        sides = mapOf("source" to side("Sennheiser HD 650", "HD 650", "Oratory1990"), "target" to side("Sennheiser HD 800", "HD 800", "Oratory1990")),
+        saved = listOf(SavedItem(1, "Sennheiser HD 650", "owned"), SavedItem(2, "Sennheiser HD 800", "favourites")),
+    )
+}
+

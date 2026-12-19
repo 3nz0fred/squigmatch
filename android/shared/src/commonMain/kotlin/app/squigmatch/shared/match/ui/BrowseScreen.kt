@@ -1,6 +1,11 @@
 package app.squigmatch.shared.match.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,10 +65,45 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
  * the view model opened it for (or adds it to the side's average when the side's + Stack is on), then closes. Opens as a
  * full-screen dialog from the side card, so the app's navigation is untouched.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowseScreen(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState) {
     val side = vm.browsing ?: return
+    val t = LocalSmTokens.current
+    val stacking = side in vm.stackArmed
+    val close: () -> Unit = { vm.closeBrowse(); if (stacking) vm.toggleStackMode(side) }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(t.bg)) {
+            BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing))
+        }
+    }
+}
+
+/**
+ * The library as a panel over the page (the wide layout): the same filters, list and picking as [BrowseScreen], on a raised panel
+ * that leaves the window's title bar free; a click outside it closes it.
+ */
+@Composable
+fun BrowsePanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
+    val side = vm.browsing ?: return
+    val t = LocalSmTokens.current
+    val stacking = side in vm.stackArmed
+    val close: () -> Unit = { vm.closeBrowse(); if (stacking) vm.toggleStackMode(side) }
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier.fillMaxSize().background(t.shadow.copy(alpha = 0.55f))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = close),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.padding(24.dp).widthIn(max = 880.dp).fillMaxWidth().fillMaxHeight().clip(shape).background(t.bg, shape).border(1.dp, t.line2, shape)
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = {}),
+        ) { BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().padding(top = 4.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BrowseBody(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, side: Side, close: () -> Unit, modifier: Modifier) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val filters = vm.browseFilters
@@ -71,11 +111,10 @@ fun BrowseScreen(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState) 
     val stacking = side in vm.stackArmed
     var brands by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(filters.scope) { brands = vm.browseBrands(filters.scope) }
-    val close: () -> Unit = { vm.closeBrowse(); if (stacking) vm.toggleStackMode(side) }
 
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(t.bg)) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    run {
+        run {
+            Column(modifier) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     SmButton(null, close, icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close the library")
                     Column(Modifier.weight(1f).padding(start = 4.dp)) {

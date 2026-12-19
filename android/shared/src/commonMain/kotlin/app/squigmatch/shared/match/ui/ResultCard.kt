@@ -79,7 +79,13 @@ class MatchResultSlots(
  * (the chart full screen, zoomable).
  */
 @Composable
-fun ResultCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier, slots: MatchResultSlots = MatchResultSlots()) {
+fun ResultCard(
+    vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier, slots: MatchResultSlots = MatchResultSlots(),
+    /** The chart's height: the phone's 320 dp, or what the wide layout has room for. */
+    chartHeight: androidx.compose.ui.unit.Dp = 320.dp,
+    /** Show the filter list and the frequency ranges from the start (the wide layout has the room). */
+    startExpanded: Boolean = false,
+) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val curves = engine.curves
@@ -87,8 +93,8 @@ fun ResultCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Mod
     val colourStore = remember(files) { ChartColorStore(files.open(ChartColorStore.FILE)) }
     val chart = vm.chartData
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var showFilters by rememberSaveable { mutableStateOf(false) }
-    var showRanges by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(startExpanded) }
+    var showRanges by rememberSaveable { mutableStateOf(startExpanded) }
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overrides by remember { mutableStateOf(colourStore.load()) }
@@ -107,7 +113,7 @@ fun ResultCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Mod
                 }
             },
         )
-        ResponseChart(chart, Modifier.fillMaxWidth().height(320.dp), colors, hiddenSet)
+        ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet)
         ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
 
         // The two error tiles: over the matched range, and up to 8 kHz where the measurements are most trustworthy

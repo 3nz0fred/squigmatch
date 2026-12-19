@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
@@ -84,6 +87,24 @@ import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.launch
 
+/** The tooltip of every control whose feature arrives in phase 7 (applying EQ to the PC, sending to a device, A/B listening). */
+const val PHASE7 = "Phase 7"
+
+/**
+ * How the Match page is laid out: [Narrow] is the phone's single scrolling column of cards with the floating Fit bar; [Wide] is the
+ * desktop's panes side by side (Reference design 2, desktop): the two sides on the left, the result in the middle, the fit
+ * settings on the right and an output bar under them. Both are made of the same cards.
+ */
+enum class MatchLayout { Narrow, Wide }
+
+/** Wide with desktop sizing, narrow with phone sizing (Android's theme is always Phone). */
+@Composable
+fun matchLayoutFor(density: app.squigmatch.shared.ui.tokens.SmDensity = LocalSmDensity.current): MatchLayout =
+    if (density.target < 48.dp) MatchLayout.Wide else MatchLayout.Narrow
+
+/** The height of the one big action of a card (Fit EQ, Send): 56 dp on a phone, 44 dp with desktop sizing. */
+internal val app.squigmatch.shared.ui.tokens.SmDensity.bigButton: androidx.compose.ui.unit.Dp get() = if (target >= 48.dp) 56.dp else 44.dp
+
 /** The kinds the Match tab switches between: the engine's kind key and the label on the switch. */
 val MATCH_KINDS = listOf("iem" to "IEMs", "headphone" to "Headphones")
 
@@ -109,11 +130,15 @@ fun MatchScreen(
     onSettings: (() -> Unit)?,
     modifier: Modifier = Modifier,
     slots: MatchResultSlots = MatchResultSlots(),
+    layout: MatchLayout = matchLayoutFor(),
+    /** The latest message the app showed (the view models' [MatchViewModel.messages]); the wide layout shows it in its output bar. */
+    message: String? = null,
 ) {
     val iemList = rememberLazyListState()
     val headphoneList = rememberLazyListState()
     val vm = if (kind == "headphone") headphones else iem
-    MatchPage(vm, kind, onKind, if (kind == "headphone") headphoneList else iemList, onSettings, modifier, slots)
+    if (layout == MatchLayout.Wide) MatchWidePage(vm, slots, message, modifier)
+    else MatchPage(vm, kind, onKind, if (kind == "headphone") headphoneList else iemList, onSettings, modifier, slots)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -241,27 +266,51 @@ private fun MatchPage(
     }
 }
 
-/** The result at a glance and the big Fit EQ button: the error before and after, how many filters, and the Fit action. */
+/** The result at a glance and the big Fit EQ button: the error before and after, how many filters, and the Fit action. [progress]: show the fit's progress and Stop here (the wide layout has no floating bar). */
 @Composable
-private fun SummaryCard(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
+internal fun SummaryCard(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier, progress: Boolean = false, wide: Boolean = false) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
     val curves = engine.curves
     SmPane(modifier, spacing = 12.dp) {
-        val after = curves.errorAfter
-        if (after != null && curves.filters.isNotEmpty()) {
-            SmResultFigure(
-                "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
-                detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB".format(curves.preamp),
-            )
-        } else {
-            SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
+        val result: @Composable (Modifier) -> Unit = { m ->
+            val after = curves.errorAfter
+            Column(m) {
+                if (after != null && curves.filters.isNotEmpty()) {
+                    SmResultFigure(
+                        "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
+                        detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB".format(curves.preamp),
+                    )
+                } else {
+                    SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
+                }
+            }
         }
-        SmButton(
-            if (vm.fitting) "Fitting\u2026" else fitButtonLabel(set.nBands, engine.placeboBands), vm::fitEq,
-            Modifier.fillMaxWidth().height(56.dp), kind = SmButtonKind.Primary, enabled = vm.canFit, icon = Icons.Rounded.AutoFixHigh, textSize = 16.sp,
-        )
+        val fit: @Composable (Modifier) -> Unit = { m ->
+            SmButton(
+                if (vm.fitting) "Fitting\u2026" else fitButtonLabel(set.nBands, engine.placeboBands), vm::fitEq,
+                m.height(d.bigButton), kind = SmButtonKind.Primary, enabled = vm.canFit, icon = Icons.Rounded.AutoFixHigh, textSize = 16.sp,
+            )
+        }
+        if (wide) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+                result(Modifier.weight(1f))
+                fit(Modifier.width(260.dp))
+            }
+        } else {
+            result(Modifier)
+            fit(Modifier.fillMaxWidth())
+        }
+        if (progress && vm.fitting) {
+            val p = vm.fit
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                if (p.total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / p.total).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f), color = t.acText, trackColor = t.s3)
+                else LinearProgressIndicator(Modifier.weight(1f), color = t.acText, trackColor = t.s3)
+                SmText(if (p.total > 0) "band ${p.bands} of ${p.total}" else "Fitting\u2026", color = t.tx2, size = d.small)
+                SmButton("Stop", vm::stopFit, icon = Icons.Rounded.Stop)
+            }
+        }
     }
 }
 
@@ -319,7 +368,7 @@ private fun ExportPanel(vm: MatchViewModel, engine: app.squigmatch.shared.Engine
 
 /** First launch: what the page is for, in three lines. Gone once something is chosen. */
 @Composable
-private fun GuideCard(modifier: Modifier = Modifier) {
+internal fun GuideCard(modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
     SmPane(modifier, spacing = 6.dp) {
         SmText("How it works", weight = FontWeight.SemiBold)

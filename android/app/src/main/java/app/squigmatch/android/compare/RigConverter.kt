@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 // average difference between two rigs, so the user is told so, in plain words, before it is switched on.
 
 /** Marks the engine's "confirm first" refusal, so a valid file is told apart from a broken one. */
-internal fun needsAcknowledgement(message: String?): Boolean = message?.contains("confirm", ignoreCase = true) == true
+internal fun needsAcknowledgement(message: String?): Boolean = app.squigmatch.shared.match.needsAcknowledgement(message)
 
 /**
  * "Load converter…": picks a JSON file, has the engine validate it, shows the acknowledgement, and installs it.

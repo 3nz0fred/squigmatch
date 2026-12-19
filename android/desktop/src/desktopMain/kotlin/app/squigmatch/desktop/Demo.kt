@@ -18,7 +18,7 @@ fun runDemo(scope: CoroutineScope, engine: Engine, model: MatchViewModel, source
     scope.launch {
         while (!model.indexReady && isActive) delay(200)
         for ((side, text) in listOf(Side.Source to source, Side.Target to target)) {
-            val hit = withContext(Dispatchers.IO) { engine.search("iem", text) }.firstOrNull() ?: continue
+            val hit = withContext(Dispatchers.IO) { engine.search(model.kind, text) }.firstOrNull() ?: continue
             model.pick(side, hit)
             delay(1500)
         }
