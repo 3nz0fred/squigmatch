@@ -193,6 +193,78 @@ class FitConnectedDeviceTests(unittest.TestCase):
             wait_for(lambda: "(connected)" in ws.device_combo.itemText(0), secs=10)   # the retry, 3 s later, found it
         """)
 
+    def test_paired_but_switched_off_bluetooth_device_is_not_offered(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows
+            def bt(connected):
+                info = bluetooth.identify_bluetooth("FIIO BTR17", "AA:BB:CC:DD:EE:01", connected=connected)
+                return [(bt_windows.candidate(info), info)]
+            found = bt(False)
+            w = MainWindow(); ws = ws_of(w)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: found,
+                            open_transport=lambda cand: (_ for _ in ()).throw(AssertionError("opened")), poll_ms=0)
+            got = []; tab.connected_changed.connect(got.append)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); wait_for(lambda: tab.device_combo.count() > 0); idle(tab)
+            assert "BTR17" in tab.device_combo.itemText(0)       # Device EQ still lists the paired device
+            assert ws._connected_info is None and got == [], got    # but Fit EQ is not offered it
+            found[:] = bt(True)                                   # switched on
+            tab.refresh(); wait_for(lambda: got); idle(tab)
+            assert ws._connected_info is not None and "(connected)" in ws.device_combo.itemText(0)
+        """)
+
+    def test_hidden_refresh_drops_a_device_switched_off_and_never_touches_it(self):
+        self._check("""
+            from squigmatch.hwpeq import bluetooth, bt_windows
+            def bt(connected):
+                info = bluetooth.identify_bluetooth("FIIO BTR17", "AA:BB:CC:DD:EE:01", connected=connected)
+                return [(bt_windows.candidate(info), info)]
+            full = bt(True)
+            presence = bt(True)
+            opened, full_calls, presence_calls = [], [], []
+            def full_discover():
+                full_calls.append(1); return list(full)
+            def presence_discover():
+                presence_calls.append(1); return list(presence)
+            w = MainWindow(); ws = ws_of(w)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=full_discover, discover_presence=presence_discover,
+                            open_transport=lambda cand: (opened.append(cand), FakeTransport(sim))[1],
+                            poll_ms=0, hidden_poll_ms=0)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); wait_for(lambda: ws._connected_info is not None); idle(tab)
+            opened.clear(); n_full = len(full_calls); n_log = len(sim.log)
+            assert not tab.isVisible()
+            presence[:] = bt(False)                               # the device is switched off; the tab stays hidden
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is None)
+            idle(tab)
+            assert len(presence_calls) == 1 and len(full_calls) == n_full    # the light look, not the full scan
+            assert "(connected)" not in ws.device_combo.itemText(0)
+            assert tab.entries and tab.entries[0][1].params["connected"] is False
+            presence[:] = bt(True)                                # and on again
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is not None)
+            idle(tab)
+            assert opened == [] and len(sim.log) == n_log, (opened, sim.log[n_log:])   # nothing was opened or sent
+        """)
+
+    def test_hidden_refresh_finds_a_new_device_without_reading_it(self):
+        self._check("""
+            found, presence, opened = [], [], []
+            w = MainWindow(); ws = ws_of(w)
+            sim = SimFiio(bands=BANDS, pregain=-3.0)
+            tab = DeviceTab(w.eq_editor, w.workspaces, discover=lambda: list(found), discover_presence=lambda: list(presence),
+                            open_transport=lambda cand: (opened.append(cand), FakeTransport(sim))[1],
+                            poll_ms=0, hidden_poll_ms=0)
+            tab.connected_changed.connect(ws.set_connected_device)
+            tab.refresh(); idle(tab)
+            presence[:] = [entry(KA15)]
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is not None); idle(tab)
+            assert opened == [] and sim.log == [], (opened, sim.log)
+            assert tab._needs_read                                 # read when the tab is shown, not before
+            presence.clear()
+            tab._poll_hidden(); wait_for(lambda: ws._connected_info is None)     # unplugged
+        """)
+
     def test_signal_and_unsupported_or_readonly_never_appear(self):
         self._check("""
             got = []

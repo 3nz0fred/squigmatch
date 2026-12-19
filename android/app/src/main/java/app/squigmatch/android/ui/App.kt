@@ -50,7 +50,10 @@ import app.squigmatch.android.ui.theme.containerFor
 import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.compare.CompareScreen
@@ -116,6 +119,16 @@ fun SquigMatchApp(vm: MainViewModel, usbAttachedEvent: Int = 0) {
     val offer = connectedOffer(deviceUi.device)
     LaunchedEffect(offer, state.engine != null) {
         if (state.engine != null) vm.setConnectedDevice(offer?.raw)
+    }
+    // A Bluetooth device switched off drops out of Fit's list within a few seconds, whichever tab is open: the connect and
+    // disconnect broadcasts already look again, and this slow look (only while the app is on screen) catches a late one.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(deviceUi.bluetooth) {
+        if (!deviceUi.bluetooth) return@LaunchedEffect
+        while (true) {
+            delay(BT_PRESENCE_POLL_MS)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) deviceVm.refresh()
+        }
     }
 
     // Launched by plugging a supported USB device in: open Device once (and on warm-plug via onNewIntent).

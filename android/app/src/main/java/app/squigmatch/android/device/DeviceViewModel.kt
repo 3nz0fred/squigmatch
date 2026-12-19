@@ -54,6 +54,8 @@ data class AttachedDevice(
     val audio: Boolean = true,
     /** The Bluetooth address when this is a bonded Bluetooth device. */
     val btAddress: String? = null,
+    /** Bluetooth only: false when it is paired but not connected right now (switched off, out of range). null: unknown, or USB. */
+    val connected: Boolean? = null,
 ) {
     val isBluetooth: Boolean get() = btAddress != null
 
@@ -67,7 +69,7 @@ data class AttachedDevice(
     /** How to reach it, for the engine and the transport; null for USB and for a Bluetooth device with no channel. */
     val btTarget: BtTarget? get() = btTargetOf(info, btAddress)
 
-    val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio)
+    val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio, connected)
 }
 
 /** The fit preview waiting for the user's choice: what will be stored (after fitting) and how far it is from the ask. */
@@ -317,10 +319,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: SecurityException) {
             return emptyList()
         }
+        val live = BtPresence.connectedAddresses(getApplication(), bonded)
         return bonded.sortedBy { it.address }.mapNotNull { b ->
             val name = try { b.name.orEmpty() } catch (_: SecurityException) { "" }
             val raw = try { engine.hwIdentifyBt(name, b.address) } catch (_: Exception) { null } ?: return@mapNotNull null
-            AttachedDevice(null, btListName(b.address), true, raw, parseDeviceInfo(raw), true, b.address)
+            AttachedDevice(null, btListName(b.address), true, raw, parseDeviceInfo(raw), true, b.address, btConnectedFlag(live, b.address))
         }
     }
 

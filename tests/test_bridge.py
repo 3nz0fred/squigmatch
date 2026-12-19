@@ -911,6 +911,18 @@ class BridgeDeviceTests(unittest.TestCase):
         self._connected(types=("PK", "LSC", "HSC"))
         self.assertTrue(self._fit()["settings"]["use_shelves"])
 
+    def test_a_paired_bluetooth_device_that_is_not_connected_is_not_offered(self):
+        plain = self._fit()["devices"]
+        raw = json.loads(self.info)
+        self.assertEqual(json.loads(self.bridge.set_connected_device(json.dumps({**raw, "connected": False}))), None)
+        self.assertEqual(self._fit()["devices"], plain)
+        name = self.bridge.set_connected_device(json.dumps({**raw, "connected": True}))     # now it is on
+        self.addCleanup(self.bridge.set_connected_device, None)
+        self.assertEqual(json.loads(name), self._fit()["devices"][0])
+        self.bridge.set_connected_device(json.dumps({**raw, "connected": False}))          # and off again: it goes
+        self.assertEqual(self._fit()["devices"], plain)
+        self.assertIsNone(self._fit()["connected"])
+
     def test_unsupported_or_read_only_devices_never_appear(self):
         plain = self._fit()["devices"]
         bad = json.loads(self.bridge.hw_identify(0x1234, 0x5678, "Mystery", "", ""))

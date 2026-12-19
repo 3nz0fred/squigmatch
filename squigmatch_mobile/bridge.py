@@ -376,6 +376,16 @@ def _sync_shelves(k: _Kind) -> None:
         k.shelves_saved = None
 
 
+def _json_flag(info_json, name):
+    """`name` from the device JSON when it is a true/false there, else None (absent or unreadable)."""
+    try:
+        d = json.loads(info_json) if isinstance(info_json, (str, bytes)) else dict(info_json)
+        v = d.get(name)
+        return v if isinstance(v, bool) else None
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def set_connected_device(info_json=None) -> str:
     """Offer the device `info_json` (hw_identify's JSON; empty or null clears it) at the top of both kinds' Device
     lists (state "connected" names it; Kotlin labels it "(connected)") and select it. Unsupported, read-only or
@@ -393,6 +403,8 @@ def set_connected_device(info_json=None) -> str:
             info = None
         if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
             info = None
+        if info is not None and _json_flag(info_json, "connected") is False:
+            info = None           # a paired Bluetooth device that is switched off or out of range is not here
     old = _ctx["connected"]
     devices = _ctx["devices"]
     profile = replace(info.profile) if info is not None else None      # its own object: "selected" is told by identity

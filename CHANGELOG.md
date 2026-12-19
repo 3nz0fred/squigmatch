@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- Fit EQ only offers a USB or Bluetooth device that is connected right now; a paired device that is switched off no longer shows as connected (Windows and Android).
+
 ## [9.2.0-beta.1] - 2026-12-17
 
 ### Added

@@ -98,7 +98,7 @@ fun backToText(prev: Int, disabledSlot: Int?, nameOf: (Int) -> String): String =
 // ---------------------------------------------------------------------------------------------- device list
 
 /** What decides whether the screen has to change when the USB list is scanned again. */
-data class DeviceSig(val name: String, val permitted: Boolean, val raw: String, val audio: Boolean)
+data class DeviceSig(val name: String, val permitted: Boolean, val raw: String, val audio: Boolean, val connected: Boolean? = null)
 
 /** True when a scan found nothing new: a background scan must then leave the UI state alone (no blinking). */
 fun sameDevices(a: List<DeviceSig>, b: List<DeviceSig>): Boolean = a == b

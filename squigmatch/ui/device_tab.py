@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import importlib.util
+import os
 import threading
 from datetime import datetime
 
@@ -492,7 +493,8 @@ class DeviceTab(QWidget):
     connected_changed = pyqtSignal(object)
 
     def __init__(self, eq_editor, workspaces: dict, open_editor=None, discover=None, open_transport=None,
-                 hid_available=None, poll_ms: int = 2000, list_interfaces=None, parent=None):
+                 hid_available=None, poll_ms: int = 2000, list_interfaces=None, parent=None,
+                 discover_presence=None, hidden_poll_ms: int = 5000):
         super().__init__(parent)
         from .tasks import TaskRunner
         self.eq_editor = eq_editor
@@ -500,6 +502,7 @@ class DeviceTab(QWidget):
         self.open_editor = open_editor or (lambda: None)
         self._discover = discover or discovery.list_all_desktop
         self._open = open_transport or open_device
+        self._discover_presence = discover_presence or (discovery.list_presence_desktop if discover is None else self._discover)
         self._list_interfaces = list_interfaces or probe.desktop_interfaces
         if hid_available is None:
             hid_available = (lambda: True) if discover is not None else hid_installed
@@ -517,6 +520,7 @@ class DeviceTab(QWidget):
         self._dac: dict = {}      # the DAC settings as last read (an undo needs the old value)
         self._populating = False
         self._scanned = False
+        self._needs_read = False         # a device was picked while the tab was hidden: read it when it is shown
         self._hidden = 0                 # devices left out of the list as not audio
         self._pkt_lock = threading.Lock()
         self._packets: dict[str, str] = {}
@@ -535,6 +539,13 @@ class DeviceTab(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(poll_ms)
         self.timer.timeout.connect(self._poll)
+        # While Device EQ is hidden, a slow quiet look keeps Fit EQ's connected device current (a device switched off or
+        # unplugged drops out, a new one appears). It only enumerates and reads Windows' Bluetooth status.
+        self.hidden_timer = QTimer(self)
+        self.hidden_timer.setInterval(hidden_poll_ms)
+        self.hidden_timer.timeout.connect(self._poll_hidden)
+        if hidden_poll_ms > 0 and (discover is not None or not os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN")):
+            self.hidden_timer.start()
         self._update_empty()
         self.refresh_quick_load()
         self._sync()
@@ -1096,6 +1107,12 @@ class DeviceTab(QWidget):
                 and QApplication.activePopupWidget() is None):
             self._scan(quiet=True)
 
+    def _poll_hidden(self) -> None:
+        if (not self.isVisible() and not self.busy and not self._scanning
+                and QApplication.activeModalWidget() is None
+                and QApplication.activePopupWidget() is None):
+            self._scan(quiet=True, presence=True)
+
     def _set_show_all(self, on: bool) -> None:
         self.show_all = bool(on)
         data = ui_settings.load_ui()
@@ -1103,7 +1120,7 @@ class DeviceTab(QWidget):
         ui_settings.save_ui(data)
         self._scan(quiet=True)
 
-    def _scan(self, quiet: bool, after=None, dropped=None) -> None:
+    def _scan(self, quiet: bool, after=None, dropped=None, presence: bool = False) -> None:
         """Look for devices off the GUI thread. `after()` runs once the new list has been shown (not when it failed)."""
         hid_ok = self._hid_available()
         self.hid_lbl.setVisible(not hid_ok)
@@ -1123,10 +1140,11 @@ class DeviceTab(QWidget):
             self._sync()
             channel = CHANNEL
         show_all = self.show_all
+        discover = self._discover_presence if presence else self._discover
 
         def job(_report, _stop):
             try:
-                found = list(self._discover())
+                found = list(discover())
                 if show_all:
                     return ("ok", (found, 0))
                 names, ids = discovery.audio_output_names(), discovery.audio_usb_ids()
@@ -1152,7 +1170,7 @@ class DeviceTab(QWidget):
             if kind == "ok":
                 was_scanned, self._scanned = self._scanned, True
                 self._hidden = value[1]
-                changed = self._set_devices(value[0], quiet) or not was_scanned
+                changed = self._set_devices(value[0], quiet, presence=presence) or not was_scanned
                 if not hid_ok and not self.entries:
                     self.status(HID_MISSING)
             elif not quiet:
@@ -1198,8 +1216,27 @@ class DeviceTab(QWidget):
             self.empty_page_text.setText(NO_DAC)
             self.empty_show_all_btn.setVisible(True)
 
-    def _set_devices(self, entries, quiet: bool) -> bool:
-        """Show a new device list. False (and nothing redrawn) when it's the same as before."""
+    def _merge_presence(self, entries) -> list:
+        """A presence-only look finds devices without reading their HID descriptors, so it may pick another interface of
+        a device than the full scan did. A device already in the list keeps its entry (and its resolved slots); only
+        its Bluetooth connection flag is updated."""
+        old = {i.key: (c, i) for c, i in self.entries}
+        out = []
+        for c, i in entries:
+            if i.key in old:
+                oc, oi = old[i.key]
+                if "connected" in i.params:
+                    oi = dataclasses.replace(oi, params={**oi.params, "connected": i.params["connected"]})
+                out.append((oc, oi))
+            else:
+                out.append((c, i))
+        return out
+
+    def _set_devices(self, entries, quiet: bool, presence: bool = False) -> bool:
+        """Show a new device list. False (and nothing redrawn) when it's the same as before.
+        `presence`: the hidden-tab look. It never reads the device: a newly picked one is read when the tab is shown."""
+        if presence:
+            entries = self._merge_presence(entries)
         entries = [(c, service.resolve_info(None, i) if i.supported else i) for c, i in entries]
         if self._signature(entries) == self._signature(self.entries):
             if not quiet:
@@ -1241,7 +1278,7 @@ class DeviceTab(QWidget):
             self._show_selected()   # same device still selected: keep what it shows
             self._sync()
         else:
-            self._select(row)
+            self._select(row, read=not presence)
         return True
 
     def _emit_connected(self) -> None:
@@ -1249,13 +1286,15 @@ class DeviceTab(QWidget):
         info = self.info()
         if info is not None and not (info.supported and any(sl.writable for sl in info.slots)):
             info = None
+        if info is not None and is_bluetooth(info) and info.params.get("connected") is False:
+            info = None      # paired but switched off or out of range: not a device Fit EQ can fit for
         key = (info.key, info.profile, any(sl.writable for sl in info.slots)) if info is not None else None
         if key == self._connected_key:
             return
         self._connected_key = key
         self.connected_changed.emit(info)
 
-    def _select(self, row: int) -> None:
+    def _select(self, row: int, read: bool = True) -> None:
         if self._populating:
             return
         self._emit_connected()
@@ -1283,6 +1322,10 @@ class DeviceTab(QWidget):
         self.status(f"{info.model}: {ids_text(info)}, {len(self.slots_of(info))} slot(s), up to "
                     f"{info.profile.max_bands} bands.")
         self._sync()
+        if not read:
+            self._needs_read = True     # picked while hidden: nothing is sent to it until the tab is shown
+            return
+        self._needs_read = False
         self.read(modal_errors=False)   # fast initial connect: read active slot without switching live audio
 
     def _update_conn(self, info) -> None:
@@ -2359,8 +2402,14 @@ class DeviceTab(QWidget):
     # ------------------------------------------------------------------ visibility and shutdown
     def showEvent(self, event):
         super().showEvent(event)
+        self.hidden_timer.stop()
         if self.timer.interval() > 0:
             self.timer.start()
+        if self._needs_read and not self.busy:
+            self._needs_read = False
+            info = self.info()
+            if info is not None and info.supported and not (is_bluetooth(info) and info.params.get("connected") is False):
+                self.read(modal_errors=False)
         self.refresh_quick_load()
         if not self.entries:
             self._scan(quiet=True)
@@ -2370,7 +2419,10 @@ class DeviceTab(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.timer.stop()
+        if self.hidden_timer.interval() > 0:
+            self.hidden_timer.start()
 
     def shutdown(self) -> None:
         self.timer.stop()
+        self.hidden_timer.stop()
         self.runner.shutdown(timeout_ms=3000)

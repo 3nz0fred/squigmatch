@@ -16,10 +16,21 @@ class ConnectedFitTest {
         writable: Boolean = true,
         permitted: Boolean = true,
         raw: String = """{"vid":10610}""",
+        btAddress: String? = null,
+        connected: Boolean? = null,
     ) = AttachedDevice(
         usb = null, name = "/dev/bus/usb/001/002", permitted = permitted, raw = raw,
         info = DeviceInfoDto(key = key, model = "KA15", supported = supported, slots = listOf(DeviceSlotDto(1, "Slot 1", writable))),
+        btAddress = btAddress, connected = connected,
     )
+
+    @Test
+    fun aPairedBluetoothDeviceThatIsSwitchedOffIsNotOffered() {
+        assertNull(connectedOffer(device(btAddress = "AA:BB:CC:DD:EE:01", connected = false)))
+        assertEquals("2972:0104:KA15", connectedOffer(device(btAddress = "AA:BB:CC:DD:EE:01", connected = true))?.key)
+        assertEquals("2972:0104:KA15", connectedOffer(device(btAddress = "AA:BB:CC:DD:EE:01", connected = null))?.key)   // unknown: benefit of the doubt
+        assertEquals("2972:0104:KA15", connectedOffer(device(connected = false))?.key)      // the flag means nothing for USB
+    }
 
     @Test
     fun aSupportedWritableDeviceIsOffered() {

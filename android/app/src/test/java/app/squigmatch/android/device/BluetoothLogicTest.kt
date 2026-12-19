@@ -16,6 +16,22 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class BluetoothLogicTest {
+    @Test
+    fun connectedFlagComesFromTheAddressesTheSystemReports() {
+        val live = setOf("AA:BB:CC:DD:EE:01")
+        assertEquals(true, btConnectedFlag(live, "aa:bb:cc:dd:ee:01"))
+        assertEquals(false, btConnectedFlag(live, "AA:BB:CC:DD:EE:02"))
+        assertEquals(false, btConnectedFlag(emptySet(), "AA:BB:CC:DD:EE:01"))
+        assertNull(btConnectedFlag(null, "AA:BB:CC:DD:EE:01"))
+    }
+
+    @Test
+    fun aChangeOfConnectionStateIsADifferentScan() {
+        val on = DeviceSig("bt:aa", true, "{}", true, true)
+        assertFalse(sameDevices(listOf(on), listOf(on.copy(connected = false))))
+        assertTrue(sameDevices(listOf(on), listOf(on.copy())))
+    }
+
     private fun bytes(hex: String) = hex.trim().split(Regex("\\s+")).map { it.toInt(16).toByte() }.toByteArray()
 
     /** The real BTR17 reply to get_user_eq_set_configuration: header ff 03 00 48, vendor 001d, command 0b05, 72 payload bytes. */

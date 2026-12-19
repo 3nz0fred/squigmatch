@@ -205,12 +205,17 @@ interface DeviceTransport {
                 }
 
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    intent.parcelableExtraCompat(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                        ?.safeAddress()?.let(::discardBluetoothAsync)
+                    val address = intent.parcelableExtraCompat(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.safeAddress()
+                    address?.let(::discardBluetoothAsync)
+                    address?.let { BtPresence.aclChanged(it, false) }
                     callback.onDevicesChanged()
                 }
 
-                BluetoothDevice.ACTION_ACL_CONNECTED -> callback.onDevicesChanged()
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    intent.parcelableExtraCompat(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        ?.safeAddress()?.let { BtPresence.aclChanged(it, true) }
+                    callback.onDevicesChanged()
+                }
             }
         }
 

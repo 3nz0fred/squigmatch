@@ -113,8 +113,10 @@ def pick_interfaces(candidates, identify, descriptor_fn=None) -> list:
     return out
 
 
-def list_desktop() -> list:
-    """[(UsbCandidate, DeviceInfo)] for every attached USB device with a HID interface; [] if hidapi is missing."""
+def list_desktop(read_descriptors: bool = True) -> list:
+    """[(UsbCandidate, DeviceInfo)] for every attached USB device with a HID interface; [] if hidapi is missing.
+
+    `read_descriptors=False` is enumeration only: no HID device is opened (the interface is picked by usage page)."""
     try:
         import hid
     except ImportError:
@@ -124,7 +126,7 @@ def list_desktop() -> list:
         found = [_candidate(d) for d in hid.enumerate()]
     except OSError:
         return []
-    return pick_interfaces(found, identify, descriptor_fn=_read_descriptor_reports)
+    return pick_interfaces(found, identify, descriptor_fn=_read_descriptor_reports if read_descriptors else None)
 
 
 def _model_key(text: str) -> str:
@@ -137,16 +139,23 @@ def _device_model_keys(cand: UsbCandidate, info) -> set[str]:
     return {_model_key(x) for x in (cand.product, getattr(info, "product", ""), getattr(info, "model", ""))} - {""}
 
 
-def list_all_desktop() -> list:
+def list_presence_desktop() -> list:
+    """Who is here right now, for the quiet refresh while Device EQ is hidden: list_all_desktop() with enumeration and
+    Windows' own Bluetooth connection status only. No HID device is opened, nothing is written to any device, and the
+    Bluetooth status is read fresh (not from the 10 s cache), so a device switched off shows within a poll."""
+    return list_all_desktop(read_descriptors=False, fresh_bluetooth=True)
+
+
+def list_all_desktop(read_descriptors: bool = True, fresh_bluetooth: bool = False) -> list:
     """list_desktop() plus the paired Bluetooth devices SquigMatch can talk to (Windows, when bleak and winrt are
     there). Bluetooth entries have vid = pid = 0, key "bt:..." and a candidate whose path starts with "bt:"."""
-    found = list_desktop()
+    found = list_desktop(read_descriptors)
     usb_keys = set()
     for uc, uinfo in found:
         usb_keys.update(_device_model_keys(uc, uinfo))
     try:
         from . import bt_windows
-        bt_found = bt_windows.list_bluetooth()
+        bt_found = bt_windows.list_bluetooth(force=fresh_bluetooth)
         for bc, binfo in bt_found:
             if _device_model_keys(bc, binfo) & usb_keys:
                 params = {**binfo.params, "usb_present": True}

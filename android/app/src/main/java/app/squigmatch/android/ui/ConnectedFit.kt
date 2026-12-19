@@ -15,8 +15,12 @@ fun connectedOffer(device: AttachedDevice?): ConnectedOffer? {
     val d = device ?: return null
     val info = d.info
     if (!d.permitted || d.raw.isEmpty() || !info.supported || info.slots.none { it.writable }) return null
+    if (d.isBluetooth && d.connected == false) return null   // paired but switched off or out of range: not a device to fit for
     return ConnectedOffer(info.key, d.raw)
 }
+
+/** How often the Bluetooth connection state is looked at again while the app is on screen. */
+const val BT_PRESENCE_POLL_MS = 5_000L
 
 /** Handed to the engine when a hand-off was meant for the connected device but none is offered any more: never matches. */
 const val NO_DEVICE = "\u0000none"

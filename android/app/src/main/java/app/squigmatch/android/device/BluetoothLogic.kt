@@ -34,6 +34,12 @@ fun btTargetOf(info: DeviceInfoDto, address: String?): BtTarget? {
     return BtTarget(address, kind, info.needsAudio)
 }
 
+/**
+ * Whether a bonded device is connected right now: true or false when [live] (the addresses Android reports as connected)
+ * could be read, null when it couldn't (then the device is given the benefit of the doubt).
+ */
+fun btConnectedFlag(live: Set<String>?, address: String): Boolean? = live?.let { address.uppercase() in it }
+
 /** "Bluetooth 40:ED:98:00:00:01" for the line under a Bluetooth device's name. */
 fun bluetoothIdText(address: String): String = "Bluetooth $address"
 
