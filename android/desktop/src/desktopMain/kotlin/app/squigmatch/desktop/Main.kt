@@ -15,6 +15,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.SidecarBridge
+import app.squigmatch.shared.match.MatchViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,9 +29,9 @@ fun main() {
     val bridge = SidecarBridge(trialHome())
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val model = MatchModel(engine, scope)
+    val model = MatchViewModel(engine, scope)
     bridge.onRestart = { model.onEngineRestart() }
-    val tokens = Tokens.load()
+    val appearance = Appearance.fromProperties()
     val micaTry = micaSupported()
     application {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
@@ -45,7 +46,7 @@ fun main() {
             }
             remember {
                 model.start()
-                if (System.getProperty("squigmatch.demo") == "true") model.demo("Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
+                if (System.getProperty("squigmatch.demo") == "true") runDemo(scope, engine, model, "Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
                 System.err.println("[desktop] first composition ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
             LaunchedEffect(Unit) { capGpuCache(window) }
@@ -53,7 +54,7 @@ fun main() {
                 withFrameNanos { }
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
-            MatchApp(model, tokens, mica = micaTry, chrome = chrome)
+            MatchApp(model, appearance, mica = micaTry, chrome = chrome)
         }
     }
 }

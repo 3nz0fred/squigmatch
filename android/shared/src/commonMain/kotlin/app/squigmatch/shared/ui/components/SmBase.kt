@@ -129,14 +129,15 @@ val LocalSmHaze = staticCompositionLocalOf<HazeState?> { null }
 /**
  * The window background. Flat: the window colour. Glass: the window colour under two soft coloured fields (the signal
  * and the tertiary colour, with a light touch of the secondary) that glass panes blur and tint. [blur] false makes
- * the panes a plain tint over the same fields (no live blur), the cheaper Glass.
+ * the panes a plain tint over the same fields (no live blur), the cheaper Glass. [windowBacked] leaves out the window colour (Glass only; Flat is opaque).
  */
 @Composable
-fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, windowBacked: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val t = LocalSmTokens.current
     val haze = remember { HazeState() }
     Box(modifier) {
-        val back = Modifier.matchParentSize().background(t.bg)
+        // [windowBacked]: the window itself paints the base colour (a transparent window over Mica), so only the fields are drawn
+        val back = Modifier.matchParentSize().then(if (windowBacked && t.glass) Modifier else Modifier.background(t.bg))
         if (t.glass) {
             Box((if (blur) back.hazeSource(haze) else back).drawWithCache {
                 // the three coloured fields as brushes made once per size, not per frame

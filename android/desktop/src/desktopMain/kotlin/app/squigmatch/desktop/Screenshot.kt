@@ -4,6 +4,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.match.MatchViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,10 +25,9 @@ class CannedBridge(private val stateJson: String) : EngineBridge {
 /** Renders the Match window (no visible window) at [width]x[height] with the state in [stateJson] and returns the PNG bytes. */
 fun renderMatchPng(stateJson: String, width: Int = 1440, height: Int = 900, fitting: Boolean = false): ByteArray {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val model = MatchModel(Engine(CannedBridge(stateJson)), scope, io = Dispatchers.Unconfined)
+    val model = MatchViewModel(Engine(CannedBridge(stateJson)), scope, io = Dispatchers.Unconfined)
     model.start()
-    val tokens = Tokens.load()
-    val scene = ImageComposeScene(width, height, Density(1f)) { MatchApp(model, tokens) }
+    val scene = ImageComposeScene(width, height, Density(1f)) { MatchApp(model, Appearance.fromProperties()) }
     try {
         var t = 0L
         repeat(40) { scene.render(t); t += 50_000_000L }   // let the chart's animation settle

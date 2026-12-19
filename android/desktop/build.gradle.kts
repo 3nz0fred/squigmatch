@@ -56,3 +56,11 @@ javaExecOn("renderScreenshot", "app.squigmatch.desktop.ScreenshotMain") { listOf
 javaExecOn("renderGallery", "app.squigmatch.desktop.GalleryMain") { listOfNotNull(findProperty("outDir")?.toString() ?: ".design/overhaul/phase2") }
 javaExecOn("galleryWindow", "app.squigmatch.desktop.GalleryWindowMain") { emptyList() }
 javaExecOn("bench", "app.squigmatch.desktop.BenchMain") { listOfNotNull(findProperty("benchState")?.toString(), findProperty("benchHome")?.toString()) }
+
+// Dev helper: ./gradlew :desktop:printRunClasspath writes build/run-classpath.txt, to start the real window with plain `java -cp @... app.squigmatch.desktop.MainKt` (and -D flags) for a memory or screenshot run.
+tasks.register("printRunClasspath") {
+    val comp = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    dependsOn("desktopMainClasses")
+    val out = layout.buildDirectory.file("run-classpath.txt")
+    doLast { out.get().asFile.writeText((comp.output.allOutputs.files + comp.runtimeDependencyFiles!!.files).joinToString(File.pathSeparator)) }
+}

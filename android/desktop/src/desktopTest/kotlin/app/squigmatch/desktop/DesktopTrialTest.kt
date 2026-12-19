@@ -2,6 +2,9 @@ package app.squigmatch.desktop
 
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.Side
+import app.squigmatch.shared.match.TargetMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,13 +31,6 @@ internal fun syntheticStateJson(): String {
 }
 
 class DesktopTrialTest {
-    @Test fun tokensAreSteppedAndDark() {
-        val t = Tokens.load()
-        assertTrue(t.bg.red < t.s1.red + 0.2f)
-        val l = { c: androidx.compose.ui.graphics.Color -> c.red + c.green + c.blue }
-        assertTrue(l(t.bg) < l(t.s1) && l(t.s1) < l(t.s2) && l(t.s2) < l(t.s3), "window < panel < control < hover")
-    }
-
     @Test fun theWindowRendersAtFullSizeWithContent() {
         val png = renderMatchPng(syntheticStateJson())
         val img = ImageIO.read(ByteArrayInputStream(png))
@@ -56,7 +52,7 @@ class DesktopTrialTest {
     @Test fun settingsAndFitGoThroughTheEngine() {
         val bridge = Recording()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val model = MatchModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
+        val model = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
         model.start()
         assertTrue(model.indexReady)
         model.setSetting("n_bands", 15)
@@ -73,7 +69,7 @@ class DesktopTrialTest {
     @Test fun anEngineRestartReloadsTheIndexAndSettings() {
         val bridge = Recording()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val model = MatchModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
+        val model = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined)
         model.start()
         model.setSetting("max_out", true)
         bridge.calls.clear()
@@ -87,5 +83,106 @@ class DesktopTrialTest {
 
     @Test fun systemFontsAreFound() {
         println("fonts: text=${Fonts.textName} mono=${Fonts.monoName}")
+    }
+}
+
+/** The Match ViewModel's side-specific behaviour: stacking, the target curve list, the library browser and restart recovery of both. */
+class MatchViewModelTest {
+    private class Recording : EngineBridge {
+        val calls = mutableListOf<Pair<String, List<Any?>>>()
+        override fun call(fn: String, args: List<Any?>): String {
+            calls += fn to args
+            return when (fn) {
+                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> "[]"
+                "target_curves" -> """[{"id":7,"label":"Harman IE 2019","name":"Harman IE 2019"},{"id":9,"label":"Diffuse field","name":"Diffuse field"}]"""
+                "browse" -> """{"total":2,"matched":2,"rows":[{"label":"A","model":"A","id":3,"variant":0},{"label":"B","model":"B","id":4,"variant":1}]}"""
+                else -> syntheticStateJson()
+            }
+        }
+        fun names() = calls.map { it.first }
+    }
+
+    private fun model(bridge: Recording, scope: CoroutineScope) = MatchViewModel(Engine(bridge), scope, io = Dispatchers.Unconfined).also { it.start() }
+
+    @Test fun stackingAndStackAllGoThroughTheEngine() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        val hit = app.squigmatch.shared.SearchHit(id = 5, label = "X")
+        m.pick(Side.Source, hit)
+        m.toggleStackMode(Side.Source)
+        m.pick(Side.Source, app.squigmatch.shared.SearchHit(id = 6, label = "Y"))
+        assertTrue(bridge.names().contains("stack_add"))
+        assertTrue(Side.Source !in m.stackArmed, "the Stack button turns off after one pick")
+        m.stackAll(Side.Source)
+        assertTrue(bridge.names().contains("stack_all"))
+        scope.cancel()
+    }
+
+    @Test fun theTargetCurveSegmentLoadsTheListAndTheChosenCurve() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.chooseTargetMode(TargetMode.Curve)
+        assertEquals(2, m.targetCurves.size)
+        m.onQuery(Side.Target, "harman")
+        assertEquals(listOf(7), m.curveMatches.map { it.id })
+        m.pickCurve(m.curveMatches.first())
+        assertTrue(bridge.calls.any { it.first == "load_curve" && it.second.last() == 7 })
+        scope.cancel()
+    }
+
+    @Test fun theBrowserListsAndPicksRows() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.openBrowse(Side.Target)
+        assertEquals(2, m.browseResult.rows.size)
+        m.pickRow(m.browseResult.rows[1], stack = false)
+        assertEquals(null, m.browsing)
+        assertTrue(bridge.calls.any { it.first == "load" && it.second.contains(4) })
+        scope.cancel()
+    }
+
+    @Test fun anEngineRestartReloadsStacksAndCurvesInOrder() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.pick(Side.Source, app.squigmatch.shared.SearchHit(id = 5, label = "X"))
+        m.stackAll(Side.Source)
+        m.chooseTargetMode(TargetMode.Curve)
+        m.pickCurve(m.targetCurves.first())
+        bridge.calls.clear()
+        m.onEngineRestart()
+        val order = bridge.names()
+        assertTrue(order.indexOf("load_index") < order.indexOf("load"), "index first")
+        assertTrue(order.indexOf("load") < order.indexOf("stack_all"), "the source's steps in order")
+        assertTrue(order.contains("target_curves") && order.contains("load_curve"), "the curve target comes back")
+        assertTrue(m.indexReady)
+        scope.cancel()
+    }
+
+    @Test fun chartDataIsMemoisedAndFollowsTheLiveFit() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        val a = m.chartData
+        assertTrue(a != null, "curves give chart data")
+        m.setSetting("n_bands", 12)   // the same curves again: the chart data is not rebuilt
+        assertTrue(a === m.chartData, "the same object while the curves do not change")
+        m.fitEq()
+        assertEquals(false, m.fitting)
+        assertTrue(m.chartData != null)
+        scope.cancel()
+    }
+
+    @Test fun theBrowserOverlayAndTheCurveSegmentRender() {
+        val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val m = model(bridge, scope)
+        m.chooseTargetMode(TargetMode.Curve)
+        m.openBrowse(Side.Source)
+        val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, Appearance.fromProperties()) }
+        try {
+            var t = 0L
+            repeat(10) { scene.render(t); t += 50_000_000L }
+            val png = scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
+            File("build/desktop-browse-test.png").apply { parentFile.mkdirs() }.writeBytes(png)
+            assertTrue(png.size > 20_000)
+        } finally { scene.close(); scope.cancel() }
     }
 }

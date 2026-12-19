@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
@@ -57,6 +59,10 @@ fun SmButton(
     tooltip: String? = null,
     /** The spoken name of an icon-only button (defaults to the tooltip). */
     contentDescription: String? = text ?: tooltip,
+    /** A larger label for the one big action of a screen (Fit EQ); the density's body size when null. */
+    textSize: TextUnit? = null,
+    /** Space at each end of the label; the density's usual when null (a row of short numbers needs less). */
+    horizontalPadding: Dp? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val t = LocalSmTokens.current
@@ -97,11 +103,11 @@ fun SmButton(
         propagateMinConstraints = false,
     ) {
         Row(
-            Modifier.padding(horizontal = if (text == null) 0.dp else if (d.target > 40.dp) 18.dp else 12.dp),
+            Modifier.padding(horizontal = horizontalPadding ?: if (text == null) 0.dp else if (d.target > 40.dp) 18.dp else 12.dp),
             Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
             if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(d.icon), tint = fg)
-            if (text != null) SmText(text, color = fg, weight = FontWeight.Medium)
+            if (text != null) SmText(text, color = fg, weight = FontWeight.Medium, size = textSize ?: d.body)
         }
         SmTooltipLayer(tooltip)
     }

@@ -68,6 +68,7 @@ private const val WM_NCLBUTTONDBLCLK = 0xA3
 private const val WM_NCMOUSELEAVE = 0x2A2
 private const val WM_NCDESTROY = 0x82
 private const val WM_SYSCOMMAND = 0x112
+private const val WM_DPICHANGED = 0x2E0
 private const val SC_CLOSE = 0xF060
 private const val SM_CXSIZEFRAME = 32
 private const val SM_CXPADDEDBORDER = 92
@@ -79,6 +80,30 @@ private const val TME_LEAVE_NONCLIENT = 0x12     // TME_LEAVE | TME_NONCLIENT
 private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
 private const val DWMWA_SYSTEMBACKDROP_TYPE = 38
+
+/** Whether the window now has a native handle other than the one the chrome was installed on (0 or null: no peer at the moment). */
+internal fun handleChanged(installed: Long?, current: Long?): Boolean = current != null && current != 0L && current != installed
+
+/**
+ * Notices that a window got a new native handle (its peer was destroyed and made again: removeNotify then addNotify, or a
+ * display change that recreated it) and then calls [onChange] once with the new handle. [currentHandle] reads the handle the
+ * window has now; null while it has no peer.
+ */
+internal class HandleWatcher(private val currentHandle: () -> Long?, private val onChange: (Long) -> Unit) {
+    private var installed: Long? = null
+
+    /** Records the handle the chrome is installed on. */
+    fun installedOn(handle: Long?) { installed = handle }
+
+    /** Compares with the window's handle now; reinstalls through [onChange] when it differs. Returns whether it did. */
+    fun check(): Boolean {
+        val now = currentHandle()
+        if (!handleChanged(installed, now)) return false
+        installed = now
+        onChange(now!!)
+        return true
+    }
+}
 
 /**
  * Native Windows behaviour for an undecorated AWT/Compose window with a Compose title bar. The window gets its resize
@@ -106,15 +131,34 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
     private val enumProc = object : EnumProc { override fun callback(hwnd: Pointer, lParam: Long): Boolean { subclass(hwnd); return true } }
     private val scratch = Memory(48)
 
+    private var sheetOfGlass = false
+    private var darkTitle: Boolean? = null
+    private var backdropType: Int? = null
+    private var listening = false
+    private val watcher = HandleWatcher(
+        { runCatching { Native.getComponentPointer(window)?.let { Pointer.nativeValue(it) } }.getOrNull() },
+        { reinstall() },
+    )
+    private val hierarchyListener = java.awt.event.HierarchyListener { e ->
+        // the peer was made or destroyed: after a new one the chrome has to go onto the new window handle
+        if (e.changeFlags and java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L) {
+            if (window.isDisplayable) javax.swing.SwingUtilities.invokeLater { watcher.check() }
+            else { previous.clear(); top = null }
+        }
+    }
+
     private val hwnd: Pointer? get() = top
 
     /** Attaches to the window's native handle. Call once the window is showing (its peer exists). */
     fun install(sheetOfGlass: Boolean = false): Boolean {
         val u = user32 ?: return false
         if (!System.getProperty("os.name").startsWith("Windows")) return false
+        this.sheetOfGlass = sheetOfGlass
+        if (!listening) { listening = true; window.addHierarchyListener(hierarchyListener) }
         return try {
             val h = Native.getComponentPointer(window) ?: return false
             top = h
+            watcher.installedOn(Pointer.nativeValue(h))
             val style = u.GetWindowLongPtrW(h, GWL_STYLE)
             u.SetWindowLongPtrW(h, GWL_STYLE, Pointer.nativeValue(style).let { it and WS_CAPTION.toLong().inv() } or (WS_THICKFRAME or WS_SYSMENU or WS_MINIMIZEBOX or WS_MAXIMIZEBOX).toLong())
             subclass(h)
@@ -138,10 +182,31 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
     /** Subclasses any child windows created since (the renderer's surface appears with the first frame). */
     fun rescan() { val h = top ?: return; user32?.EnumChildWindows(h, enumProc, 0) }
 
-    fun setDarkTitle(dark: Boolean) { hwnd?.let { dwm?.DwmSetWindowAttribute(it, DWMWA_USE_IMMERSIVE_DARK_MODE, IntByReference(if (dark) 1 else 0), 4) } }
+    /** The window got a new native handle: put the subclass, the frame styles, the dark title and the backdrop on it again. */
+    private fun reinstall() {
+        System.err.println("[desktop] window handle changed: installing the native chrome again")
+        previous.clear()
+        if (install(sheetOfGlass)) {
+            darkTitle?.let { setDarkTitle(it) }
+            backdropType?.let { setBackdrop(it) }
+            rescan()
+        }
+    }
+
+    /** After a DPI change (a move to a monitor with another scale): the frame and the renderer's surface may need the chrome again. */
+    private fun afterDpiChange() {
+        watcher.check()   // a recreated window handle is reinstalled by this
+        val h = top ?: return
+        user32?.SetWindowPos(h, null, 0, 0, 0, 0, SWP_FRAMECHANGED_ONLY)
+        rescan()
+    }
+
+    fun setDarkTitle(dark: Boolean) { darkTitle = dark; hwnd?.let { dwm?.DwmSetWindowAttribute(it, DWMWA_USE_IMMERSIVE_DARK_MODE, IntByReference(if (dark) 1 else 0), 4) } }
 
     /** Mica behind the window ([type] 2), or off ([type] 1). Only visible where the content is transparent. */
-    fun setBackdrop(type: Int): Int = hwnd?.let { dwm?.DwmSetWindowAttribute(it, DWMWA_SYSTEMBACKDROP_TYPE, IntByReference(type), 4) } ?: -1
+    fun setBackdrop(type: Int): Int { backdropType = type; return setBackdropNow(type) }
+
+    private fun setBackdropNow(type: Int): Int = hwnd?.let { dwm?.DwmSetWindowAttribute(it, DWMWA_SYSTEMBACKDROP_TYPE, IntByReference(type), 4) } ?: -1
 
     fun minimize() { hwnd?.let { user32?.ShowWindow(it, SW_MINIMIZE) } }
     fun toggleMaximize() { hwnd?.let { user32?.ShowWindow(it, if (user32.IsZoomed(it)) SW_RESTORE else SW_MAXIMIZE) } }
@@ -195,6 +260,7 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
                 WM_NCLBUTTONUP -> if (isTop && wParam.toInt() == Hit.MAXBUTTON) { maxPressed = false; toggleMaximize(); return 0 }
                 WM_NCLBUTTONDBLCLK -> if (isTop && wParam.toInt() == Hit.MAXBUTTON) return 0
                 WM_NCDESTROY -> previous.remove(Pointer.nativeValue(h))
+                WM_DPICHANGED -> if (isTop) javax.swing.SwingUtilities.invokeLater { afterDpiChange() }
             }
         } catch (e: Throwable) {
             System.err.println("[desktop] window procedure: $e")

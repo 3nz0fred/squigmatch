@@ -40,6 +40,8 @@ kotlin {
             // the glass material (a blurred, tinted pane over a coloured backdrop) is the same on Android and desktop
             api(libs.haze)
             api(libs.haze.blur)
+            // MatchViewModel: a plain ViewModel shared by both apps
+            api(libs.lifecycle.viewmodel.kmp)
         }
         val desktopMain by getting {
             resources.srcDir(bundledData)

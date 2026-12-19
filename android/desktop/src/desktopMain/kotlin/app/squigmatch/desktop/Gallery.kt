@@ -56,9 +56,6 @@ import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmMode
 import app.squigmatch.shared.ui.tokens.SmTheme
 
-/** The desktop app's fonts (Segoe UI Variable, Cascadia Mono) for the design system. */
-val DesktopFonts = SmFonts { mono, weight -> Fonts.of(mono, weight) }
-
 /** The built-in themes plus the Amber theme the rule tests use. */
 fun galleryThemes(): List<ThemeSpec> =
     ThemeSpecs.presets(readBundledText("themes.json")) + ThemeSpec(name = "Amber", seed = "#E8A317", id = "amber", level = 1)
