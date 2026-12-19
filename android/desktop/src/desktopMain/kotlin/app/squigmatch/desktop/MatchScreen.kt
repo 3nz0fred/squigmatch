@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
@@ -151,7 +154,7 @@ private fun Hero(m: MatchModel, t: Tokens) {
                 Modifier.size(40.dp).background(if (hover) t.s3 else t.s2, CircleShape).border(1.dp, t.line2, CircleShape)
                     .hoverable(src).clickable { m.swap() },
                 contentAlignment = Alignment.Center,
-            ) { UiText("\u21C4", size = 17f) }
+            ) { UiIcon(Icons.Rounded.SwapHoriz) }
         }
         SidePicker("target", 2, "Target: what you want", m, t, Modifier.weight(1f))
         ResultBlock(m, t, Modifier.width(300.dp))
@@ -200,7 +203,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, hits: List<Sea
                 .hoverable(src).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            UiText("\u2315", color = t.tx2, size = 15f)
+            UiIcon(Icons.Rounded.Search, tint = t.tx2)
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) UiText(if (ready) "Search IEMs\u2026" else "Loading the index\u2026", color = t.tx2, size = 13f)
                 BasicTextField(

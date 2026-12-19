@@ -33,6 +33,8 @@ kotlin {
             api(compose.runtime)
             api(compose.foundation)
             api(compose.material3)
+            // the Material Icons Rounded set (the same icons Android used from the AndroidX artifact), for :app and :desktop
+            api(compose.materialIconsExtended)
             api(libs.kotlinx.serialization.json)
             api(libs.kotlinx.coroutines.core)
         }

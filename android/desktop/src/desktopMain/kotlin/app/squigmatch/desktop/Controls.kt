@@ -24,7 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -70,6 +74,11 @@ fun UiText(
     text, modifier, color = color, fontSize = size.sp, fontWeight = weight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     fontFamily = Fonts.of(mono, weight), textAlign = align,
 )
+
+/** An icon at 18 dp, tinted [tint] (the current content colour by default). Icons are the Material Rounded set. */
+@Composable
+fun UiIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = LocalTokens.current.tx) =
+    Icon(icon, contentDescription = null, modifier = modifier.size(18.dp), tint = tint)
 
 enum class BtnKind { Normal, Primary, Tonal }
 
@@ -211,7 +220,7 @@ fun NumField(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End,
         ) {
             if (locked) {
-                UiText("\uD83D\uDD12", color = t.tx2, size = 11f); Box(Modifier.width(4.dp))
+                UiIcon(Icons.Rounded.Lock, tint = t.tx2); Box(Modifier.width(4.dp))
                 UiText(text, color = t.tx2, mono = true, size = 12.5f, modifier = Modifier.weight(1f), align = TextAlign.End)
             } else {
                 BasicTextField(
