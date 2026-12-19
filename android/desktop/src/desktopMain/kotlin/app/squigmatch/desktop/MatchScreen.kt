@@ -1,5 +1,11 @@
 package app.squigmatch.desktop
 
+import app.squigmatch.desktop.chrome.NativeChrome
+import app.squigmatch.desktop.chrome.TitleBar
+import app.squigmatch.shared.ui.tokens.SmDensity
+import app.squigmatch.shared.ui.tokens.SmMaterial
+import app.squigmatch.shared.ui.tokens.SmMode
+import app.squigmatch.shared.ui.tokens.SmTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,10 +88,10 @@ private fun settingsOf(block: JsonObjectBuilder.() -> Unit) = Engine.settings(bl
 
 /** The whole Match window: title strip, match band, left / centre / right columns, bottom bar. [mica] leaves the window colour to the system backdrop. */
 @Composable
-fun MatchApp(model: MatchModel, tokens: Tokens, mica: Boolean = false) {
+fun MatchApp(model: MatchModel, tokens: Tokens, mica: Boolean = false, chrome: NativeChrome? = null) {
     val typography = Typography(labelSmall = TextStyle(fontFamily = Fonts.mono, fontSize = 10.sp))
     MaterialTheme(colorScheme = tokens.scheme(), typography = typography) {
-        CompositionLocalProvider(LocalTokens provides tokens) { MatchScreen(model, tokens, mica) }
+        CompositionLocalProvider(LocalTokens provides tokens) { MatchScreen(model, tokens, mica, chrome) }
     }
 }
 
@@ -105,9 +111,12 @@ private fun Modifier.pane(t: Tokens): Modifier = this.clip(RoundedCornerShape(12
     .border(1.dp, t.line, RoundedCornerShape(12.dp))
 
 @Composable
-private fun MatchScreen(m: MatchModel, t: Tokens, mica: Boolean) {
+private fun MatchScreen(m: MatchModel, t: Tokens, mica: Boolean, chrome: NativeChrome?) {
     Column(Modifier.fillMaxSize().wash(t, mica)) {
-        TitleStrip(m, t)
+        val spec = remember { Tokens.spec() }
+        SmTheme(spec, SmMode.Dark, SmMaterial.Glass, SmDensity.Desktop, DesktopFonts) {
+            TitleBar(m.status, m.error == null, chrome, deviceName = null)
+        }
         Column(Modifier.weight(1f).padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Hero(m, t)
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -117,27 +126,6 @@ private fun MatchScreen(m: MatchModel, t: Tokens, mica: Boolean) {
             }
             OutputBar(m, t)
         }
-    }
-}
-
-@Composable
-private fun TitleStrip(m: MatchModel, t: Tokens) {
-    Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(20.dp).drawBehind {
-            val p = Path().apply {
-                moveTo(size.width * 0.1f, size.height * 0.65f)
-                cubicTo(size.width * 0.3f, size.height * 0.15f, size.width * 0.45f, size.height * 0.15f, size.width * 0.55f, size.height * 0.5f)
-                cubicTo(size.width * 0.7f, size.height * 0.85f, size.width * 0.8f, size.height * 0.85f, size.width * 0.9f, size.height * 0.35f)
-            }
-            drawPath(p, t.ac, style = Stroke(2.2f * density, cap = StrokeCap.Round))
-        })
-        UiText("SquigMatch", weight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
-        Box(Modifier.height(34.dp).background(t.s1, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            UiText("IEMs", weight = FontWeight.SemiBold)
-        }
-        Box(Modifier.weight(1f))
-        UiText(m.status, color = t.tx2, size = 12f, modifier = Modifier.width(420.dp), align = TextAlign.End)
-        Box(Modifier.size(8.dp).background(if (m.error == null && m.indexReady) t.ok else t.tx2, CircleShape))
     }
 }
 

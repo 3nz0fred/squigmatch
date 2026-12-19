@@ -36,9 +36,12 @@ data class Tokens(
         private fun onColour(bg: String): String = if (Tonal.contrast(bg, "#000000") >= Tonal.contrast(bg, "#FFFFFF")) "#111111" else "#FFFFFF"
         private fun withAlpha(col: Color, a: Float) = col.copy(alpha = a)
 
+        /** The shared theme spec of a preset (Ocean when the id is unknown). */
+        fun spec(themeId: String = "ocean"): ThemeSpec = ThemeSpecs.presets(readBundledText("themes.json")).firstOrNull { it.id == themeId }
+            ?: ThemeSpec(name = "Ocean", seed = "#0B79C4", id = "ocean", level = 1)
+
         fun load(themeId: String = "ocean", glass: Boolean = true): Tokens {
-            val spec: ThemeSpec = ThemeSpecs.presets(readBundledText("themes.json")).firstOrNull { it.id == themeId }
-                ?: ThemeSpec(name = "Ocean", seed = "#0B79C4", id = "ocean", level = 1)
+            val spec: ThemeSpec = spec(themeId)
             val r = Tonal.roles(spec, dark = true)
             fun role(k: String) = r.getValue(k)
             val ac = role("primary")

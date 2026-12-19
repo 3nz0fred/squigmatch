@@ -1,6 +1,10 @@
 package app.squigmatch.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import app.squigmatch.desktop.chrome.ChromeRegions
+import app.squigmatch.desktop.chrome.NativeChrome
+import app.squigmatch.desktop.chrome.micaSupported
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.DpSize
@@ -27,11 +31,18 @@ fun main() {
     val model = MatchModel(engine, scope)
     bridge.onRestart = { model.onEngineRestart() }
     val tokens = Tokens.load()
+    val micaTry = micaSupported()
     application {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
             DpSize(minOf(1440, screen.width - 40).dp, minOf(900, screen.height - 100).dp)   // 1440x900, smaller on a small screen
         })
-        Window(onCloseRequest = { bridge.close(); exitApplication() }, state = state, title = "SquigMatch") {
+        Window(onCloseRequest = { bridge.close(); exitApplication() }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
+            window.minimumSize = java.awt.Dimension(1000, 640)
+            val chrome = remember { NativeChrome(window, ChromeRegions()) }
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                if (chrome.install(micaTry)) { chrome.setDarkTitle(true); if (micaTry) chrome.setBackdrop(2).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
+            }
             remember {
                 model.start()
                 if (System.getProperty("squigmatch.demo") == "true") model.demo("Blessing 2 Adri", "Monarch MkIV Bass Audio", System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)
@@ -42,9 +53,7 @@ fun main() {
                 withFrameNanos { }
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
-            // Mica: ComposeWindowStyler resolves, but a Mica backdrop needs a transparent window, and Compose only allows that
-            // undecorated (custom title bar, caption buttons and resize edges: not part of the trial). Solid window colour for now.
-            MatchApp(model, tokens, mica = false)
+            MatchApp(model, tokens, mica = micaTry, chrome = chrome)
         }
     }
 }

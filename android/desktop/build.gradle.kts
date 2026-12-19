@@ -19,6 +19,8 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.kotlinx.serialization.json)
+                // the native window chrome (Win32 window procedure, DWM): Apache-2.0 (JNA is dual LGPL-2.1 / Apache-2.0)
+                implementation(libs.jna)
             }
         }
         val desktopTest by getting {
