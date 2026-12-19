@@ -17,7 +17,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-WORKERS = 8
+WORKERS = 32   # polls (progress, fit_progress, state) must never queue behind downloads
 
 
 def _result_text(value) -> str:
@@ -34,8 +34,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--home", required=True, help="the engine's data folder (SQUIGMATCH_HOME)")
     args = parser.parse_args(argv)
 
-    out = sys.stdout.buffer
-    sys.stdout = sys.stderr          # stray prints must not corrupt the protocol
+    # Protect the protocol stream: keep a private copy of fd 1, then point fd 1 at stderr so C extensions, child
+    # processes and stray prints cannot write into it.
+    out = os.fdopen(os.dup(1), "wb")
+    sys.stdout.flush()
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
     stdin = sys.stdin.buffer
     os.environ["SQUIGMATCH_HOME"] = args.home
 
@@ -79,6 +83,10 @@ def main(argv: list[str] | None = None) -> int:
                 reply({"id": None, "ok": False, "error": f"bad request: {e}"})
                 continue
             pool.submit(handle, req)
+        # stdin closed: the app is gone. Exit now, even if a call is hung, so no orphan worker stays alive.
+        out.flush()
+        sys.stderr.flush()
+        os._exit(0)
     return 0
 
 

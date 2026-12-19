@@ -1,6 +1,7 @@
 """The desktop worker process (squigmatch_mobile/sidecar.py): run for real as a subprocess with a temp home."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ class SidecarTests(unittest.TestCase):
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         env.pop("SQUIGMATCH_HOME", None)
         cls.proc = subprocess.Popen([sys.executable, "-m", "squigmatch_mobile.sidecar", "--home", cls.home], cwd=ROOT, env=env,
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         cls._n = 0
 
     @classmethod
@@ -28,7 +29,7 @@ class SidecarTests(unittest.TestCase):
         except subprocess.TimeoutExpired:
             cls.proc.kill()
         cls.proc.stdout.close()
-        cls.proc.stderr.close()
+        shutil.rmtree(cls.home, ignore_errors=True)
 
     def ask(self, fn, *args, raw=None):
         type(self)._n += 1
