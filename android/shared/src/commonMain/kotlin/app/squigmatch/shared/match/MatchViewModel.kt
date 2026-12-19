@@ -243,6 +243,11 @@ class MatchViewModel(
         chartData = if (base != null && fitting) base.withPreviewEq(eq) else base
     }
 
+    /** Writes any saved setting still waiting for the writer (the view model is going away). */
+    fun flushSettings() { settings.flush() }
+
+    override fun onCleared() { settings.flush() }
+
     // ---- start-up
 
     private val startupDone = CompletableDeferred<Unit>()
@@ -311,6 +316,7 @@ class MatchViewModel(
 
     /** [chart] is the state's curves as chart arrays, made off the UI thread by the caller when it can. */
     private fun applyState(s: EngineState, chart: ChartData? = s.curves.toChartData()) {
+        stateGeneration++
         state = s
         baseChart = chart
         refreshChart()
@@ -380,7 +386,7 @@ class MatchViewModel(
         setHits(side, emptyList()); clearQuery(side)
         if (side == Side.Target) targetMode = TargetMode.Iem
         val every = currentEvery(side)
-        run("Loading $label\u2026", side, commit = { loaded[side] = Loaded.Hit(id); record(side, listOf(SideStep.Load(id, variant, every))) }) {
+        run("Loading $label\u2026", side, replaces = true, commit = { loaded[side] = Loaded.Hit(id); record(side, listOf(SideStep.Load(id, variant, every))) }) {
             engine.load(kind, side.key, id, variant, every)
         }
     }
@@ -399,7 +405,7 @@ class MatchViewModel(
         if (fitting) return
         val id = loadId(side) ?: return
         val every = currentEvery(side)
-        run("Loading\u2026", side, commit = { record(side, listOf(SideStep.Load(id, variant, every))) }) { engine.load(kind, side.key, id, variant, every) }
+        run("Loading\u2026", side, replaces = true, commit = { record(side, listOf(SideStep.Load(id, variant, every))) }) { engine.load(kind, side.key, id, variant, every) }
     }
 
     /** Every reviewer's median of the loaded model on or off. */
@@ -407,7 +413,7 @@ class MatchViewModel(
         if (fitting) return
         val id = loadId(side) ?: return
         val variant = state?.side(side.key)?.variant ?: 0
-        run(if (every) "Loading every reviewer\u2026" else "Loading\u2026", side, commit = { record(side, listOf(SideStep.Load(id, variant, every))) }) {
+        run(if (every) "Loading every reviewer\u2026" else "Loading\u2026", side, replaces = true, commit = { record(side, listOf(SideStep.Load(id, variant, every))) }) {
             engine.load(kind, side.key, id, variant, every)
         }
     }
@@ -415,7 +421,7 @@ class MatchViewModel(
     /** Loads a saved item (Favourites or Mine) on the side. */
     fun loadSaved(side: Side, item: SavedItem) {
         if (fitting) return
-        run("Loading ${item.label}\u2026", side, commit = { loaded[side] = Loaded.Saved(item.label, item.list); record(side, listOf(SideStep.Saved(item.id))) }) {
+        run("Loading ${item.label}\u2026", side, replaces = true, commit = { loaded[side] = Loaded.Saved(item.label, item.list); record(side, listOf(SideStep.Saved(item.id))) }) {
             engine.loadSaved(kind, side.key, item.id)
         }
     }
@@ -446,7 +452,7 @@ class MatchViewModel(
     /** Empties the side. */
     fun stackClear(side: Side) {
         if (fitting) return
-        run("Clearing\u2026", side, commit = { loaded.remove(side); record(side, emptyList()) }) { engine.stackClear(kind, side.key) }
+        run("Clearing\u2026", side, replaces = true, commit = { loaded.remove(side); record(side, emptyList()) }) { engine.stackClear(kind, side.key) }
     }
 
     fun swap() {
@@ -513,7 +519,7 @@ class MatchViewModel(
     fun importLocal(side: Side, fileName: String, text: String, stack: Boolean) {
         if (fitting) { say(FINISH_FIT_FIRST); return }
         val stem = fileStem(fileName)
-        run("Importing $stem\u2026", side, commit = {
+        run("Importing $stem\u2026", side, replaces = !stack, commit = {
             loaded.remove(side)
             val step = SideStep.Local(stem, text, stack)
             record(side, if (stack) steps[side].orEmpty() + step else listOf(step))
@@ -555,11 +561,10 @@ class MatchViewModel(
     fun pickCurve(entry: CurveEntry) {
         if (fitting) return
         targetQuery = ""
-        loadJobs[Side.Target]?.cancel()
-        loadJobs[Side.Target] = uiScope.launch {
+        launchFor(Side.Target, replaces = true) { current ->
             // from now on the curve is remembered by what it is, not by its place in the list
             var step: SideStep = SideStep.Curve(entry.id)
-            val fresh = call("Loading ${entry.label}\u2026", Side.Target, true, commit = { loaded.remove(Side.Target); record(Side.Target, listOf(step)) }) {
+            val fresh = call("Loading ${entry.label}\u2026", Side.Target, true, current, commit = { loaded.remove(Side.Target); record(Side.Target, listOf(step)) }) {
                 engine.loadCurve(kind, entry.id).also { step = it.settings.targetCurve?.let { ref -> SideStep.Ref(ref) } ?: SideStep.Curve(entry.id) }
             }
             if (fresh == null) error = error ?: "Could not load the curve."
@@ -636,7 +641,7 @@ class MatchViewModel(
     /** "Use as source / target" on a Compare curve: puts it on [side] of this kind's Match. */
     fun useCompareCurve(curveId: String, side: Side) {
         // the Compare set is not replayed with a restarted engine, so what this side held before has nothing to go back to
-        run("Loading\u2026", side, commit = { loaded.remove(side); steps.remove(side) }) { engine.cmpToMatch(curveId, kind, side.key) }
+        run("Loading\u2026", side, replaces = true, commit = { loaded.remove(side); steps.remove(side) }) { engine.cmpToMatch(curveId, kind, side.key) }
     }
 
     /** "Edit in editor": the fit goes to the editor (platform navigation does it). */
@@ -757,9 +762,13 @@ class MatchViewModel(
      */
     private val engineLock = Mutex()
 
+    /** Counts the states shown; the fit compares it before and after to tell whether another call changed the state meanwhile. */
+    private var stateGeneration = 0
+
     private suspend fun <T> serial(block: suspend () -> T): T = engineLock.withLock { withContext(NonCancellable) { block() } }
 
-    private val loadJobs = HashMap<Side, Job>()
+    private val loadJobs = HashMap<Side, MutableList<Job>>()
+    private val sideGeneration = HashMap<Side, Int>()
 
     /**
      * One engine call that returns the new state, made off the UI thread and in turn (see [serial]). [busy] is the status
@@ -768,7 +777,7 @@ class MatchViewModel(
      * succeeded, so a restart in the middle of the call replays the old steps and the call itself is not done twice.
      * Returns the state, or null (with [error] set) when the call failed.
      */
-    private suspend fun call(busy: String?, side: Side?, progress: Boolean, commit: () -> Unit = {}, block: () -> EngineState): EngineState? {
+    private suspend fun call(busy: String?, side: Side?, progress: Boolean, current: () -> Boolean = { true }, commit: () -> Unit = {}, block: () -> EngineState): EngineState? {
         if (busy != null) status = busy
         if (side != null) { loadingCounts[side] = (loadingCounts[side] ?: 0) + 1; loading = loading + side }
         var poll: Job? = null
@@ -777,8 +786,11 @@ class MatchViewModel(
                 if (progress) poll = uiScope.launch { pollStatus() }
                 val (fresh, chart) = withContext(io) { block().let { it to it.curves.toChartData() } }
                 commit()
-                applyState(fresh, chart)
-                status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
+                // a call a newer replacing call has superseded still ran (and is recorded) but its result is not shown
+                if (current()) {
+                    applyState(fresh, chart)
+                    status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
+                }
                 error = null
                 fresh
             }
@@ -796,11 +808,27 @@ class MatchViewModel(
         }
     }
 
-    /** Starts [call]; a newer call for the same [side] replaces one still waiting for its turn (as a new load did on Android). */
-    private fun run(busy: String?, side: Side? = null, commit: () -> Unit = {}, block: () -> EngineState) {
-        if (side != null) loadJobs[side]?.cancel()
-        val job = uiScope.launch { call(busy, side, side != null, commit, block) }
-        if (side != null) loadJobs[side] = job
+    /**
+     * Starts [block] as a call on [side] (null: no side). A call that [replaces] the side (a load, a saved item, a variant,
+     * a replacing import, clear, a curve) first cancels the calls of that side still waiting for their turn and makes the
+     * ones already running stale: they finish and are recorded, but their result is not shown. An additive call (stack add,
+     * stack all, stack remove, stack import) cancels nothing, so "+ Stack B" then "+ Stack C" does both. [block] is given a
+     * test for "no replacing call has come since I started".
+     */
+    private fun launchFor(side: Side?, replaces: Boolean, block: suspend (current: () -> Boolean) -> Unit) {
+        var gen = 0
+        val jobs = side?.let { loadJobs.getOrPut(it) { mutableListOf() } }
+        if (side != null) {
+            jobs!!.removeAll { !it.isActive }
+            if (replaces) { jobs.forEach { it.cancel() }; jobs.clear(); sideGeneration[side] = (sideGeneration[side] ?: 0) + 1 }
+            gen = sideGeneration[side] ?: 0
+        }
+        val job = uiScope.launch { block { side == null || (sideGeneration[side] ?: 0) == gen } }
+        jobs?.add(job)
+    }
+
+    private fun run(busy: String?, side: Side? = null, replaces: Boolean = false, commit: () -> Unit = {}, block: () -> EngineState) {
+        launchFor(side, replaces) { current -> call(busy, side, side != null, current, commit, block) }
     }
 
     /** Replaces what is remembered for [side], when restart replay is on. */
@@ -829,13 +857,17 @@ class MatchViewModel(
             }
         }
         uiScope.launch {
+            var superseded = false
             try {
+                // the fit itself runs outside the lock (it takes tens of seconds): settings, stars and state reads go on meanwhile
+                val startGeneration = serial { stateGeneration }
+                val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
                 serial {
-                    val (outcome, chart) = withContext(io) { engine.fit(kind).let { it to it.state?.curves?.toChartData() } }
-                    outcome.state?.let { applyState(it, chart) }
+                    if (stateGeneration == startGeneration) outcome.state?.let { applyState(it, chart) }
+                    else superseded = true          // another call changed the state meanwhile: re-read the true combined state below
                     if (outcome.ok) {
                         fitSeconds = (System.nanoTime() - t0) / 1e9
-                        status = state?.summary?.lineSequence()?.firstOrNull().orEmpty()
+                        status = (outcome.state ?: state)?.summary?.lineSequence()?.firstOrNull().orEmpty()
                     } else {
                         error = outcome.message.ifBlank { "Nothing could be fitted." }
                         status = error.orEmpty()
@@ -843,6 +875,7 @@ class MatchViewModel(
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "The fit failed." }
             finally { pollJob?.cancel(); fitting = false; refreshChart() }
+            if (superseded) try { serial { fetchState() } } catch (e: CancellationException) { throw e } catch (e: Exception) { /* the next call shows the problem */ }
         }
     }
 

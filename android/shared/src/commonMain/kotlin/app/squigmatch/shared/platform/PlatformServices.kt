@@ -25,6 +25,13 @@ interface SettingsStore {
 /** Opens a [SettingsStore] by file name. Android keeps today's file names ("squigmatch_settings", ...). */
 fun interface SettingsFiles {
     fun open(name: String): SettingsStore
+
+    /**
+     * Where the saved values are written, when that must not be the caller's thread (desktop: a file write must stay off the
+     * window thread); null writes on the calling thread (Android's SharedPreferences apply in the background themselves).
+     * One thread, so writes land in the order they were made.
+     */
+    val writeExecutor: java.util.concurrent.Executor? get() = null
 }
 
 class PickedText(val name: String, val text: String)

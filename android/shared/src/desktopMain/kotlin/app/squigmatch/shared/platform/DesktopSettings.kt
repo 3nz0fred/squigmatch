@@ -24,6 +24,11 @@ class DesktopSettingsFiles(private val file: File) : SettingsFiles {
 
     override fun open(name: String): SettingsStore = Store(name)
 
+    private val writes: java.util.concurrent.Executor by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "settings-writer").apply { isDaemon = true } }
+    }
+    override val writeExecutor: java.util.concurrent.Executor get() = writes
+
     private fun load(): Map<String, Map<String, JsonPrimitive>> {
         if (!file.exists()) return emptyMap()
         val obj = try {

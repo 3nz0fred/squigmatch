@@ -75,7 +75,7 @@ fun styleChoiceEnabled(values: app.squigmatch.shared.ui.theme.GlassValues?): Boo
  * native types as before; on desktop an object of that name in settings.json). Every read and write is guarded: a damaged
  * value falls back to its default instead of crashing.
  */
-class SettingsRepository(private val prefs: SettingsStore) {
+class SettingsRepository(private val prefs: SettingsStore, private val writer: java.util.concurrent.Executor? = null) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
@@ -83,8 +83,16 @@ class SettingsRepository(private val prefs: SettingsStore) {
     fun update(change: (AppSettings) -> AppSettings) = synchronized(this) {
         val before = _settings.value
         val next = change(before)
-        _settings.value = next
-        write(before, next)
+        _settings.value = next                      // reads see the change at once
+        if (writer == null) write(before, next) else writer.execute { runCatching { write(before, next) } }   // the file write may go elsewhere
+    }
+
+    /** Waits until every write handed to the writer has been done (view model cleared, app closing). */
+    fun flush() {
+        val w = writer ?: return
+        val done = java.util.concurrent.CountDownLatch(1)
+        w.execute { done.countDown() }
+        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     private fun read(): AppSettings = try {
@@ -168,5 +176,5 @@ private val repositories = java.util.WeakHashMap<SettingsFiles, SettingsReposito
  * the profiles and defaults, so every view model and screen of an app must get its repository from here.
  */
 fun SettingsFiles.appSettings(): SettingsRepository = synchronized(repositories) {
-    repositories.getOrPut(this) { SettingsRepository(open(SettingsRepository.PREFS)) }
+    repositories.getOrPut(this) { SettingsRepository(open(SettingsRepository.PREFS), writeExecutor) }
 }

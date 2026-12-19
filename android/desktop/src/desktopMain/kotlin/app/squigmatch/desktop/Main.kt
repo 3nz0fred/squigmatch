@@ -40,6 +40,7 @@ fun main() {
     val settings = services.settings.appSettings()
     val model = MatchViewModel(engine, scope, kind = "iem", replay = ReplayPolicy.Replay, services = services, settings = settings)
     val headphones = MatchViewModel(engine, scope, kind = "headphone", replay = ReplayPolicy.Replay, services = services, settings = settings)
+    Runtime.getRuntime().addShutdownHook(Thread { settings.flush() })
     bridge.onRestart = { model.onEngineRestart(); headphones.onEngineRestart() }   // both kinds lose their models; one that never started does nothing
     val appearance = Appearance.fromProperties()
     val micaTry = micaSupported()
@@ -47,7 +48,7 @@ fun main() {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
             DpSize(minOf(1440, screen.width - 40).dp, minOf(900, screen.height - 100).dp)   // 1440x900, smaller on a small screen
         })
-        Window(onCloseRequest = { bridge.close(); exitApplication() }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
+        Window(onCloseRequest = { bridge.close(); settings.flush(); exitApplication() }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
             window.minimumSize = java.awt.Dimension(1000, 640)
             val chrome = remember { NativeChrome(window, ChromeRegions()) }
             LaunchedEffect(Unit) {
