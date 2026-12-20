@@ -240,8 +240,8 @@ class AndroidSeamRenderTest {
             assertEquals(t.bg, s.background); assertEquals(t.tx, s.onSurface); assertEquals(t.tx2, s.onSurfaceVariant)
             assertEquals(t.s1, s.surfaceContainer); assertEquals(t.s2, s.surfaceContainerHigh); assertEquals(t.s1, s.surface)
             assertTrue(listOf(s.surfaceContainerLow, s.surfaceContainer, s.surfaceContainerHigh, s.surfaceContainerHighest).all { it != s.background }, "every card role shows on the window colour")
-            assertEquals(t.ac, s.primary); assertEquals(t.acs, s.secondaryContainer); assertEquals(t.line2, s.outlineVariant)
-            assertEquals(t.s3, s.inverseSurface, "the snackbar")
+            assertEquals(t.acs, s.secondaryContainer); assertEquals(t.line2, s.outlineVariant)
+            assertEquals(t.tx, s.inverseSurface, "the snackbar is a true inverse"); assertEquals(t.bg, s.inverseOnSurface)
             assertNotEquals(oldScheme(mode).surfaceContainerHigh, s.surfaceContainerHigh)
         }
     }

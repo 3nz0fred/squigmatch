@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.ui.theme.Tonal
 import app.squigmatch.shared.ui.theme.ThemeSpec
 
 private fun c(hex: String) = Color(0xFF000000.toInt() or hex.removePrefix("#").toInt(16))
@@ -87,25 +88,49 @@ class SmTokens(val palette: SmPalette) {
     /**
      * The seam with the screens that are still Material: [base] (the Material scheme the app built) with the roles those
      * screens draw from replaced by these tokens, so a Material card, sheet, list or button takes the same colours as the
-     * design system's. Roles the tokens have no equivalent for (tertiary, the inverse and scrim colours and so on) are left as they were.
+     * design system's. Every role the app reads is set (the scrim and outline-variant style leftovers keep [base]'s).
      * Surfaces follow how the design system layers them: a Material card (low and container) is a pane (s1), what sits on it
      * (high) is a control (s2), and highest is the hover fill (s3) in dark modes. In Light s3 is the window colour itself, so
      * highest stays s2 there: every container role stays visible on the window.
+     * Text roles are kept legible (4.5:1) on every surface they can sit on: `primary`, `secondary`, `tertiary` and `error` are
+     * used as text and as button fills, so each is the signal (or data, or error) tone pushed toward the ink until it reads on the
+     * window, the panes, the controls and the container boxes below; each `on...` role is black or white, whichever reads better.
+     * The snackbar uses a true inverse (the text colour as its fill, the window colour as its text).
      */
-    fun bridge(base: ColorScheme): ColorScheme = base.copy(
-        primary = ac, onPrimary = onAc,
-        primaryContainer = acs, onPrimaryContainer = onAcs,
-        secondaryContainer = acs, onSecondaryContainer = onAcs,
-        background = bg, onBackground = tx,
-        surface = s1, onSurface = tx, onSurfaceVariant = tx2,
-        surfaceDim = bg, surfaceBright = s3, surfaceTint = ac,
-        surfaceContainerLowest = if (dark) bg else s1, surfaceContainerLow = s1, surfaceContainer = s1,
-        surfaceContainerHigh = s2, surfaceContainerHighest = if (dark) s3 else s2, surfaceVariant = s2,
-        outline = line3, outlineVariant = line2,
-        // the snackbar (Material's inverse roles): a raised control-coloured bar with the signal as its action
-        inverseSurface = s3, inverseOnSurface = tx, inversePrimary = acText,
-        error = bad,
-    )
+    fun bridge(base: ColorScheme): ColorScheme {
+        val p = palette
+        val light = !dark
+        val ink = if (light) "#000000" else "#FFFFFF"
+        val inverseInk = if (light) "#FFFFFF" else "#000000"
+        fun on(bgHex: String) = if (ThemeRules.contrast(bgHex, "#000000") >= ThemeRules.contrast(bgHex, "#FFFFFF")) "#000000" else "#FFFFFF"
+        val errorBox = Tonal.mix(p.s1, p.bad, 0.18)
+        val tertiaryBox = p.s2
+        val grounds = listOf(p.bg, p.s1, p.s2, p.s3, errorBox, tertiaryBox, p.acs)
+        fun text(tone: String) = ThemeRules.legible(tone, grounds, ThemeRules.MIN_TEXT_CONTRAST, ink)
+        val primary = text(p.acText)
+        val tertiary = text(p.sourceCurve)
+        val error = text(p.bad)
+        val errorOn = ThemeRules.legible(p.tx, listOf(errorBox), ThemeRules.MIN_TEXT_CONTRAST, ink)
+        return base.copy(
+            primary = c(primary), onPrimary = c(on(primary)),
+            primaryContainer = acs, onPrimaryContainer = onAcs,
+            secondary = c(primary), onSecondary = c(on(primary)),
+            secondaryContainer = acs, onSecondaryContainer = onAcs,
+            tertiary = c(tertiary), onTertiary = c(on(tertiary)),
+            tertiaryContainer = c(tertiaryBox), onTertiaryContainer = tx,
+            background = bg, onBackground = tx,
+            surface = s1, onSurface = tx, onSurfaceVariant = tx2,
+            surfaceDim = bg, surfaceBright = s3, surfaceTint = c(primary),
+            surfaceContainerLowest = if (dark) bg else s1, surfaceContainerLow = s1, surfaceContainer = s1,
+            surfaceContainerHigh = s2, surfaceContainerHighest = if (dark) s3 else s2, surfaceVariant = s2,
+            outline = line3, outlineVariant = line2,
+            error = c(error), onError = c(on(error)),
+            errorContainer = c(errorBox), onErrorContainer = c(errorOn),
+            // the snackbar: the text colour as its fill, the window colour as its text, the signal made legible on that fill
+            inverseSurface = tx, inverseOnSurface = bg,
+            inversePrimary = c(ThemeRules.legible(p.acText, listOf(p.tx), ThemeRules.MIN_TEXT_CONTRAST, inverseInk)),
+        )
+    }
 
     companion object {
         fun of(spec: ThemeSpec, mode: SmMode, material: SmMaterial) = SmTokens(SmPalette.build(spec, mode, material))

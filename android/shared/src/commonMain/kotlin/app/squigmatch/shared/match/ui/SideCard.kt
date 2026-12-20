@@ -147,7 +147,7 @@ fun ColumnScope.SideTop(
     val presses = LocalPagePress.current
     LaunchedEffect(presses?.seq) {
         val press = presses ?: return@LaunchedEffect
-        if (press.seq > 0 && !fieldBounds.contains(press.at)) dismissedFor = query
+        if (press.seq > 0) dismissedFor = if (fieldBounds.contains(press.at)) null else query   // a press in the field opens the list again
     }
     Box(
         Modifier.onSizeChanged { fieldWidth = it.width }.onGloballyPositioned { fieldBounds = it.boundsInRoot() }

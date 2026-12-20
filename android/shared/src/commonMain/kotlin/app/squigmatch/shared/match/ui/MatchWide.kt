@@ -72,10 +72,11 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 const val PHASE5 = "Phase 5"
 
 // The output bar's waiting destinations: the full names (what a screen reader says, and the start of the tooltip) of the short visible labels.
-internal const val PUSH_APO = "Push to Equalizer APO"
-internal const val SEND_DEVICE = "Send to device"
-internal const val EDIT_EQ = "Edit in the EQ editor"
-internal const val SAVE_PRESET = "Save as preset"
+// Each name starts with the visible label (WCAG 2.5.3, label in name).
+internal const val PUSH_APO = "Push to APO \u2013 Equalizer APO"
+internal const val SEND_DEVICE = "Send \u2013 to device"
+internal const val EDIT_EQ = "Edit EQ \u2013 in the EQ editor"
+internal const val SAVE_PRESET = "Save preset \u2013 as a preset"
 
 /**
  * Where the last mouse press landed on the wide page (in the page's own coordinates), so a dropdown that does not take focus (the
@@ -239,13 +240,13 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             // one row at 1440 px: the placeholders have short names (the tooltip and the reader get the long ones), padded tight
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
             SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, horizontalPadding = 8.dp,
-                tooltip = "$PUSH_APO \u2013 $PHASE7", contentDescription = PUSH_APO)
+                tooltip = "$PUSH_APO ($PHASE7)", contentDescription = PUSH_APO)
             SmButton("Send", {}, enabled = false, icon = Icons.Rounded.Send, horizontalPadding = 8.dp,
-                tooltip = "$SEND_DEVICE \u2013 $PHASE7", contentDescription = SEND_DEVICE)
+                tooltip = "$SEND_DEVICE ($PHASE7)", contentDescription = SEND_DEVICE)
             SmButton("Edit EQ", {}, enabled = false, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
-                tooltip = "$EDIT_EQ \u2013 $PHASE5", contentDescription = EDIT_EQ)
+                tooltip = "$EDIT_EQ ($PHASE5)", contentDescription = EDIT_EQ)
             SmButton("Save preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp,
-                tooltip = "$SAVE_PRESET \u2013 $PHASE7", contentDescription = SAVE_PRESET)
+                tooltip = "$SAVE_PRESET ($PHASE7)", contentDescription = SAVE_PRESET)
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
             if (formats.isEmpty()) SmText("after a fit", color = t.tx2)

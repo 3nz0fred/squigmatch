@@ -152,8 +152,8 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             val phases = mapOf(
-                "Push to Equalizer APO" to "Push to Equalizer APO \u2013 Phase 7", "Send to device" to "Send to device \u2013 Phase 7",
-                "Edit in the EQ editor" to "Edit in the EQ editor \u2013 Phase 5", "Save as preset" to "Save as preset \u2013 Phase 7",
+                "Push to APO \u2013 Equalizer APO" to "Push to APO \u2013 Equalizer APO (Phase 7)", "Send \u2013 to device" to "Send \u2013 to device (Phase 7)",
+                "Edit EQ \u2013 in the EQ editor" to "Edit EQ \u2013 in the EQ editor (Phase 5)", "Save preset \u2013 as a preset" to "Save preset \u2013 as a preset (Phase 7)",
                 "Listen to the EQ" to "Phase 7",
             )
             for ((label, phase) in phases) {
@@ -175,7 +175,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            val labels = listOf("Output", "Push to Equalizer APO", "Send to device", "Edit in the EQ editor", "Save as preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
+            val labels = listOf("Output", "Push to APO \u2013 Equalizer APO", "Send \u2013 to device", "Edit EQ \u2013 in the EQ editor", "Save preset \u2013 as a preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
             val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
             val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
             assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")
@@ -303,6 +303,12 @@ class DesktopMatchWiringTest {
             press(720f, 700f)
             assertNull(w.labelled("Moondrop Blessing 3"), "a press outside closes the hits")
             assertEquals("moon", w.iem.query(Side.Source), "the search itself is kept")
+            // a press inside the field (focus is still there) brings them back
+            val field = w.button("Search IEM or brand").boundsInRoot
+            press(field.center.x, field.center.y)
+            assertNotNull(w.labelled("Moondrop Blessing 3"), "a press in the field opens the hits again")
+            press(720f, 700f)
+            assertNull(w.labelled("Moondrop Blessing 3"), "closed again by an outside press")
             w.iem.onQuery(Side.Source, "moons")
             repeat(100) { if (w.labelled("Moondrop Blessing 3") != null) return@repeat; w.settle(2); Thread.sleep(30) }
             assertNotNull(w.labelled("Moondrop Blessing 3"), "typing again opens them again")

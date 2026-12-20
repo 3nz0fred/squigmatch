@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -38,21 +39,22 @@ class SmNavItem(val key: String, val label: String, val icon: ImageVector)
 /**
  * The bottom navigation bar of the phone layout (Reference design 2, phone.html): five tabs, each a 56 x 30 dp pill with
  * an icon over a 11.5 sp semibold label. The chosen tab's pill is the signal's tonal fill, its label the main text colour;
- * the others are muted. Flat: the raised surface colour; Glass: the same colour 72 to 78 percent over the blurred backdrop.
+ * the others are muted. Flat: the panel colour; Glass: the blurred backdrop under the palette's glass tint.
  * A one-pixel line sits along the top. The gesture-navigation inset is part of the bar (the fill runs under it). Each tab's
  * hit area is the full width of its fifth of the bar, 64 dp high.
  */
 @Composable
 fun SmBottomBar(items: List<SmNavItem>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
-    val fill = if (t.glass) Modifier.smGlass().background(t.s1.copy(alpha = if (t.dark) 0.72f else 0.78f)) else Modifier.background(t.s1)
+    // Glass: the one glass pane look (blur, then the palette's tint at its glass alpha, which keeps the labels legible); Flat: the panel colour
+    val fill = if (t.glass) Modifier.smGlass() else Modifier.background(t.s1)
     Column(
         modifier.fillMaxWidth().then(fill)
             .drawBehind { drawLine(t.line, Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1f) }
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 4.dp).selectableGroup(),
             Arrangement.SpaceAround, Alignment.CenterVertically,
         ) {
             items.forEach { item -> NavTab(item, item.key == selected) { onSelect(item.key) } }
