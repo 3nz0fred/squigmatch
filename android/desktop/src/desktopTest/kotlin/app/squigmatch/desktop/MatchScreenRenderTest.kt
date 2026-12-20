@@ -122,8 +122,8 @@ internal fun fittedState(connected: String? = "FiiO KA15", kind: String = "iem")
         ),
     )
     if (kind == "iem") return iem
-    fun side(name: String, short: String, reviewer: String) = SideState(loaded = true, describe = "$name ($reviewer, GRAS)", short = short, variants = listOf("Default"), rig = "GRAS", reviewers = 2,
-        stack = listOf(StackMember(0, short, reviewer, "Default", "GRAS")))
+    fun side(name: String, short: String, reviewer: String) = SideState(loaded = true, describe = "$name ($reviewer, hp)", short = short, variants = listOf("Default"), rig = "hp", reviewers = 2,
+        stack = listOf(StackMember(0, short, reviewer, "Default", "hp")))
     return iem.copy(
         kind = "headphone", noun = "headphone", nounPlural = "headphones", indexCount = 1893, placeboBands = 30,
         sides = mapOf("source" to side("Sennheiser HD 650", "HD 650", "Oratory1990"), "target" to side("Sennheiser HD 800", "HD 800", "Oratory1990")),

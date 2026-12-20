@@ -1,6 +1,15 @@
 package app.squigmatch.shared.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,7 +65,11 @@ fun SmRangeField(
     if (label == null) field() else SmLabelled(label, modifier) { field() }
 }
 
-/** A text search box in the design system's field look. Typing calls [onValueChange] for every change. */
+/**
+ * A text search box in the design system's field look. Typing calls [onValueChange] for every change. [onEnter] runs on Enter (a
+ * hardware keyboard: pick the first hit), [onEscape] on Escape (clear the search). [hint] is drawn in the empty field (and is the
+ * field's spoken name) when there is no [label] caption above it.
+ */
 @Composable
 fun SmSearchField(
     value: String,
@@ -64,12 +77,26 @@ fun SmSearchField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     label: String? = null,
+    onEnter: (() -> Unit)? = null,
+    onEscape: (() -> Unit)? = null,
+    hint: String? = null,
 ) {
     val field: @Composable () -> Unit = {
-        SmField(
-            value, onValueChange, Modifier.fillMaxWidth(), enabled = enabled, mono = false, align = TextAlign.Start,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        )
+        Box(
+            Modifier.fillMaxWidth().then(
+                if (onEscape == null) Modifier else Modifier.onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onEscape(); true } else false
+                },
+            ),
+        ) {
+            SmField(
+                value, onValueChange, Modifier.fillMaxWidth(), enabled = enabled, mono = false, align = TextAlign.Start,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), onEnter = onEnter, label = label ?: hint,
+            )
+            if (hint != null && value.isEmpty()) {
+                SmText(hint, Modifier.padding(start = 11.dp).align(Alignment.CenterStart), color = LocalSmTokens.current.tx2, maxLines = 1)
+            }
+        }
     }
     if (label == null) Box(modifier) { field() } else SmLabelled(label, modifier) { field() }
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -98,7 +99,9 @@ fun SmButton(
             .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
             .hoverable(interactionSource, enabled)
             .clickable(interactionSource, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .then(if (text == null && contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
+            .then(if (text == null && contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
+            // a disabled control says why (its tooltip: "Phase 7") to a screen reader too
+            .then(if (!enabled && tooltip != null) Modifier.semantics { stateDescription = tooltip } else Modifier),
         contentAlignment = Alignment.Center,
         propagateMinConstraints = false,
     ) {

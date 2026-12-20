@@ -22,7 +22,8 @@ class CannedBridge(private val stateJson: String) : EngineBridge {
     override fun call(fn: String, args: List<Any?>): String = when (fn) {
         "load_index" -> """{"count": 0}"""
         "progress" -> ""
-        "search" -> "[]"
+        "search", "target_curves", "target_curve_list", "browse_brands" -> "[]"
+        "browse" -> """{"total":0,"matched":0,"rows":[]}"""
         else -> stateJson
     }
 }

@@ -15,7 +15,7 @@ import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.TitleBar
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.match.MatchViewModel
-import app.squigmatch.shared.match.ui.LoadConverterButton
+import app.squigmatch.shared.match.ui.ConverterControl
 import app.squigmatch.shared.match.ui.MATCH_KINDS
 import app.squigmatch.shared.match.ui.MatchLayout
 import app.squigmatch.shared.match.ui.MatchResultSlots
@@ -29,11 +29,16 @@ import app.squigmatch.shared.ui.tokens.SmTheme
 import kotlinx.coroutines.delay
 
 /**
- * What only the desktop adds to the shared Match result: the rig converter loader (pure engine work behind the same
- * acknowledgement as Android), and nothing else yet. A/B listening is a disabled placeholder until phase 7, so there is no [MatchResultSlots.abCard].
+ * What only the desktop adds to the shared Match result: the rig converter control (pure engine work behind the same
+ * acknowledgement as Android: Load while none is installed, Remove once one is), and nothing else yet. A/B listening is a disabled placeholder until phase 7, so there is no [MatchResultSlots.abCard].
  */
+/** What the window answers to a hand-off it has no destination for. */
+const val NOT_ON_DESKTOP = "Not on desktop yet"
+
+private class Said(val seq: Long, val text: String)
+
 fun desktopMatchSlots(engine: Engine): MatchResultSlots = MatchResultSlots(
-    loadConverter = { onChanged -> LoadConverterButton(engine, onChanged) },
+    loadConverter = { onChanged -> ConverterControl(engine, onChanged) },
 )
 
 /**
@@ -55,16 +60,21 @@ fun MatchApp(
 ) {
     var kind by remember { mutableStateOf(initialKind) }
     val vm = if (kind == "headphone") headphones else iem
-    var message by remember { mutableStateOf<String?>(null) }
+    // one message per kind (a headphone message does not show on the IEM tab); the sequence number restarts the timer when the same text comes again
+    var iemSaid by remember { mutableStateOf<Said?>(null) }
+    var headphoneSaid by remember { mutableStateOf<Said?>(null) }
+    val seq = remember { java.util.concurrent.atomic.AtomicLong() }
     // the kind on screen starts when it is first shown; the other one stays idle until its tab is used
     LaunchedEffect(kind) { vm.ensureStarted() }
-    // each channel is collected exactly once. Hand-offs to the Compare tab, the editor and the device have no destination in this window yet
-    // and their buttons are not shown, so the events are only taken off the queue.
-    LaunchedEffect(iem) { iem.messages.collect { message = it } }
-    LaunchedEffect(headphones) { headphones.messages.collect { message = it } }
-    LaunchedEffect(iem) { iem.events.collect { } }
-    LaunchedEffect(headphones) { headphones.events.collect { } }
-    LaunchedEffect(message) { if (message != null) { delay(8000); message = null } }
+    // each channel is collected exactly once. A hand-off to the Compare tab, the editor or the device has no destination in this window
+    // yet (its button is shown disabled), so one that does arrive is answered, never dropped silently.
+    LaunchedEffect(iem) { iem.messages.collect { iemSaid = Said(seq.incrementAndGet(), it) } }
+    LaunchedEffect(headphones) { headphones.messages.collect { headphoneSaid = Said(seq.incrementAndGet(), it) } }
+    LaunchedEffect(iem) { iem.events.collect { iemSaid = Said(seq.incrementAndGet(), NOT_ON_DESKTOP) } }
+    LaunchedEffect(headphones) { headphones.events.collect { headphoneSaid = Said(seq.incrementAndGet(), NOT_ON_DESKTOP) } }
+    LaunchedEffect(iemSaid?.seq) { if (iemSaid != null) { delay(8000); iemSaid = null } }
+    LaunchedEffect(headphoneSaid?.seq) { if (headphoneSaid != null) { delay(8000); headphoneSaid = null } }
+    val message = (if (kind == "headphone") headphoneSaid else iemSaid)?.text
     val slots = remember(engine) { desktopMatchSlots(engine) }
 
     CompositionLocalProvider(LocalPlatformServices provides services) {

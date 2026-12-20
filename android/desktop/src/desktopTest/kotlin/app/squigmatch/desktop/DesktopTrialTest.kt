@@ -182,7 +182,8 @@ class MatchViewModelTest {
         val m = model(bridge, scope)
         m.chooseTargetMode(TargetMode.Curve)
         m.openBrowse(Side.Source)
-        val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, m, Engine(bridge), inMemoryPlatformServices(), Appearance.fromProperties()) }
+        val headphonesModel = testModel(Engine(bridge), scope, kind = "headphone")
+        val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, headphonesModel, Engine(bridge), inMemoryPlatformServices(), Appearance.fromProperties()) }
         try {
             var t = 0L
             repeat(10) { scene.render(t); t += 50_000_000L }
@@ -230,7 +231,7 @@ class MatchViewModelTest {
 }
 
 /** A view model over in-memory services with desktop restart replay, as the desktop app builds it. */
-internal fun testModel(engine: Engine, scope: CoroutineScope, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined): MatchViewModel {
+internal fun testModel(engine: Engine, scope: CoroutineScope, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined, kind: String = "iem"): MatchViewModel {
     val services = inMemoryPlatformServices()
-    return MatchViewModel(engine, scope, io, replay = ReplayPolicy.Replay, services = services, settings = services.settings.appSettings())
+    return MatchViewModel(engine, scope, io, kind = kind, replay = ReplayPolicy.Replay, services = services, settings = services.settings.appSettings())
 }

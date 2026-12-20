@@ -266,52 +266,41 @@ private fun MatchPage(
     }
 }
 
-/** The result at a glance and the big Fit EQ button: the error before and after, how many filters, and the Fit action. [progress]: show the fit's progress and Stop here (the wide layout has no floating bar). */
+/** The result at a glance and the big Fit EQ button: the error before and after, how many filters, and the Fit action. */
 @Composable
-internal fun SummaryCard(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier, progress: Boolean = false, wide: Boolean = false) {
+internal fun SummaryCard(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
+    SmPane(modifier, spacing = 12.dp) {
+        SummaryFigure(engine)
+        FitButton(vm, engine, Modifier.fillMaxWidth())
+    }
+}
+
+/** The error before and after the fit and what it took, or what to do first. */
+@Composable
+internal fun SummaryFigure(engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
-    val set = engine.settings
     val curves = engine.curves
-    SmPane(modifier, spacing = 12.dp) {
-        val result: @Composable (Modifier) -> Unit = { m ->
-            val after = curves.errorAfter
-            Column(m) {
-                if (after != null && curves.filters.isNotEmpty()) {
-                    SmResultFigure(
-                        "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
-                        detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB".format(curves.preamp),
-                    )
-                } else {
-                    SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
-                }
-            }
-        }
-        val fit: @Composable (Modifier) -> Unit = { m ->
-            SmButton(
-                if (vm.fitting) "Fitting\u2026" else fitButtonLabel(set.nBands, engine.placeboBands), vm::fitEq,
-                m.height(d.bigButton), kind = SmButtonKind.Primary, enabled = vm.canFit, icon = Icons.Rounded.AutoFixHigh, textSize = 16.sp,
+    val after = curves.errorAfter
+    Column(modifier) {
+        if (after != null && curves.filters.isNotEmpty()) {
+            SmResultFigure(
+                "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
+                detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB".format(curves.preamp),
             )
-        }
-        if (wide) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                result(Modifier.weight(1f))
-                fit(Modifier.width(260.dp))
-            }
         } else {
-            result(Modifier)
-            fit(Modifier.fillMaxWidth())
-        }
-        if (progress && vm.fitting) {
-            val p = vm.fit
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                if (p.total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / p.total).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f), color = t.acText, trackColor = t.s3)
-                else LinearProgressIndicator(Modifier.weight(1f), color = t.acText, trackColor = t.s3)
-                SmText(if (p.total > 0) "band ${p.bands} of ${p.total}" else "Fitting\u2026", color = t.tx2, size = d.small)
-                SmButton("Stop", vm::stopFit, icon = Icons.Rounded.Stop)
-            }
+            SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
         }
     }
+}
+
+/** The big Fit EQ button (its label says what it will do; "Fitting..." while one runs). */
+@Composable
+internal fun FitButton(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = LocalSmDensity.current.bigButton) {
+    SmButton(
+        if (vm.fitting) "Fitting\u2026" else fitButtonLabel(engine.settings.nBands, engine.placeboBands), vm::fitEq,
+        modifier.height(height), kind = SmButtonKind.Primary, enabled = vm.canFit, icon = Icons.Rounded.AutoFixHigh, textSize = 16.sp,
+    )
 }
 
 /** A ~56x28dp live miniature of the chart (target, source, result; no axes). Tapping it jumps to the result. */

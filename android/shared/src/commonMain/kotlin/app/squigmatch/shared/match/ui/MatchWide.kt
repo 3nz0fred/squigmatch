@@ -17,7 +17,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.squigmatch.shared.ui.components.SmStepLabel
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,16 +63,21 @@ import app.squigmatch.shared.ui.components.SmTooltipLayer
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
 
+/** The tooltip of the controls that wait for the editor tab. */
+const val PHASE5 = "Phase 5"
+
 /** The space between the panes, and from the window's edge (Reference design 2: 10). */
 private val Gap = 10.dp
 
 /**
- * The Match page with desktop sizing (Reference design 2, desktop): the same cards as the phone page, in panes side by side.
- * Left: 1 Source, the swap and 2 Target. Middle: the result at a glance with Fit EQ, then the chart, error tiles and filters.
- * Right: the library, profiles and converter tools, 3 Fit settings and 4 Shape the target. Under them the output bar:
- * export to a file or the clipboard, and the disabled placeholders for what arrives in phase 7 (Equalizer APO, sending to a
- * device, A/B listening). The kind (IEMs or Headphones) is the window's tabs, the status the title bar's, so neither is here.
- * [message] is the latest thing the app said (the view models' messages); it shows at the end of the output bar.
+ * The Match page with desktop sizing (Reference design 2, desktop): the same cards as the phone page, arranged as the reference
+ * does. A hero band across the top holds the match itself: 1 Source, the swap, 2 Target, the result at a glance and the Fit
+ * button. Under it three columns: the sides' details (stack list, saved lists, variants, Every reviewer, the target curve), the
+ * result chart with its tiles and filters, and the library and profile tools with 3 Fit settings and 4 Shape the target. Under
+ * them the output bar: export to a file or the clipboard, and the disabled placeholders for what arrives later (the editor in
+ * phase 5; applying to the PC, sending to a device, saving a preset and A/B listening in phase 7). The kind (IEMs or Headphones)
+ * is the window's tabs, the status the title bar's, so neither is here. [message] is the latest thing the app said (the view
+ * models' messages); it shows at the end of the output bar.
  */
 @Composable
 internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message: String?, modifier: Modifier = Modifier) {
@@ -70,25 +86,29 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
         val colors = matchChartColors()
         var profiles by remember { mutableStateOf(false) }
         BoxWithConstraints(modifier.fillMaxSize()) {
-            val side = (maxWidth * 0.26f).coerceIn(300.dp, 400.dp)
-            val chartHeight = (maxHeight * 0.46f).coerceIn(260.dp, 520.dp)
+            val left = (maxWidth * 0.22f).coerceIn(280.dp, 340.dp)
+            val right = (maxWidth * 0.24f).coerceIn(300.dp, 360.dp)
+            val chartHeight = (maxHeight * 0.42f).coerceIn(220.dp, 480.dp)
             Column(Modifier.fillMaxSize().padding(start = Gap, end = Gap, bottom = Gap), Arrangement.spacedBy(Gap)) {
-                Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(Gap)) {
-                    if (engine == null) StartingPane(vm, Modifier.weight(1f).fillMaxHeight())
-                    else {
-                        SmPane(Modifier.width(side).fillMaxHeight(), contentPadding = 0.dp) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(12.dp)) {
-                                SideBlock(Side.Source, 1, vm, engine, colors.source)
-                                SmSwapRow(vm::swap)
-                                SideBlock(Side.Target, 2, vm, engine, colors.target)
+                if (engine == null) StartingPane(vm, Modifier.weight(1f).fillMaxWidth())
+                else {
+                    HeroBand(vm, engine, colors)
+                    Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(Gap)) {
+                        SmPane(Modifier.width(left).fillMaxHeight(), contentPadding = 0.dp) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(10.dp)) {
+                                SmStepLabel(1, "Source: more")
+                                SideMore(Side.Source, vm, engine)
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(LocalSmTokens.current.line))
+                                SmStepLabel(2, "Target: more")
+                                SideMore(Side.Target, vm, engine)
                             }
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
                             if (vm.firstRun) GuideCard()
-                            SummaryCard(vm, engine, progress = true, wide = true)
                             if (vm.hasResult) ResultCard(vm, engine, slots = slots, chartHeight = chartHeight, startExpanded = true)
+                            else SmPane(Modifier.fillMaxWidth()) { SummaryFigure(engine) }
                         }
-                        Column(Modifier.width(side).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
+                        Column(Modifier.width(right).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
                             ToolsCard(vm, engine, slots, onProfiles = { profiles = true })
                             FitCard(vm, engine)
                             ShapeCard(engine, vm)
@@ -100,6 +120,35 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
             if (engine != null) BrowsePanel(vm, engine)
             vm.pendingImport?.let { ImportQuestion(vm, it) }
             if (profiles) ProfilesDialog(vm) { profiles = false }
+        }
+    }
+}
+
+/** Reference design 2's hero: Source | swap | Target | the result | Fit, in one pane across the top. */
+@Composable
+private fun HeroBand(vm: MatchViewModel, engine: EngineState, colors: app.squigmatch.shared.chart.ChartColors) {
+    val t = LocalSmTokens.current
+    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) { SideTop(Side.Source, 1, vm, engine, colors.source, hero = true) }
+            Box(Modifier.width(44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                SmButton(null, vm::swap, Modifier.size(40.dp), enabled = !vm.fitting, icon = Icons.Rounded.SwapHoriz, tooltip = "Swap source and target", contentDescription = "Swap source and target")
+            }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) { SideTop(Side.Target, 2, vm, engine, colors.target, hero = true) }
+            Column(
+                Modifier.width(260.dp).fillMaxHeight().drawBehind { drawRect(t.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(density, size.height)) }.padding(start = 16.dp),
+                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) { SummaryFigure(engine) }
+            Column(Modifier.width(210.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                FitButton(vm, engine, Modifier.fillMaxWidth(), height = 48.dp)
+                if (vm.fitting) {
+                    val p = vm.fit
+                    if (p.total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / p.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
+                    else LinearProgressIndicator(Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
+                    SmText(if (p.total > 0) "band ${p.bands} of ${p.total}" else "Fitting\u2026", color = t.tx2, size = LocalSmDensity.current.small)
+                }
+                SmButton("Stop", vm::stopFit, Modifier.fillMaxWidth(), enabled = vm.fitting, icon = Icons.Rounded.Stop)
+            }
         }
     }
 }
@@ -148,6 +197,8 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
             SmButton("Push to Equalizer APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, tooltip = PHASE7)
             SmButton("Send to device", {}, enabled = false, icon = Icons.Rounded.Send, tooltip = PHASE7)
+            SmButton("Edit in editor", {}, enabled = false, icon = Icons.Rounded.Tune, tooltip = PHASE5)
+            SmButton("Save as preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, tooltip = PHASE7)
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
             if (formats.isEmpty()) SmText("after a fit", color = t.tx2)
@@ -157,7 +208,7 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)
             SmButton(null, {}, enabled = false, icon = Icons.Rounded.PlayArrow, tooltip = PHASE7, contentDescription = "Listen to the EQ")
-            Box { SmSegmented(listOf("Original", "EQ", "Difference"), 1, {}, enabled = false); SmTooltipLayer(PHASE7) }
+            Box(Modifier.semantics { stateDescription = PHASE7 }) { SmSegmented(listOf("Original", "EQ", "Difference"), 1, {}, enabled = false); SmTooltipLayer(PHASE7) }
             if (shown != null) {
                 SmText(
                     shown, Modifier.weight(1f), color = if (vm.error != null) t.bad else t.tx2, align = TextAlign.End, maxLines = 2,

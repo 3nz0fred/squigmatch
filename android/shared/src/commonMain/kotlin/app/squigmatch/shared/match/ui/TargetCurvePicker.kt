@@ -29,6 +29,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Close
+import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmStepHeader
 import app.squigmatch.shared.CurveEntry
 import app.squigmatch.shared.EngineState
 import app.squigmatch.shared.match.MatchViewModel
@@ -61,7 +75,25 @@ fun TargetCurvePicker(vm: MatchViewModel, engine: EngineState, modifier: Modifie
             color = t.tx2, size = LocalSmDensity.current.small, maxLines = 3,
         )
     }
-    if (open) {
+    if (open && matchLayoutFor() == MatchLayout.Wide) {
+        // desktop: a centred panel over the window (Escape or a click outside closes it), not the phone's bottom sheet
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        Dialog(onDismissRequest = { open = false }) {
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            SmPane(
+                Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = 640.dp)
+                    .focusRequester(focus).focusTarget()
+                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { open = false; true } else false },
+                contentPadding = 16.dp, spacing = 10.dp,
+            ) {
+                SmStepHeader(
+                    "Target curves",
+                    trailing = { SmButton(null, { open = false }, icon = Icons.Rounded.Close, contentDescription = "Close the target curves") },
+                )
+                TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); open = false }, horizontalPadding = 0.dp)
+            }
+        }
+    } else if (open) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(containerColor = t.s1, contentColor = t.tx, onDismissRequest = { open = false }, sheetState = sheet) {
             TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); open = false })
@@ -71,11 +103,11 @@ fun TargetCurvePicker(vm: MatchViewModel, engine: EngineState, modifier: Modifie
 
 /** The searchable list of target curves under their headings. [loading] shows the spinner; an empty list that is not loading says it is offline. */
 @Composable
-fun TargetCurveList(all: List<CurveEntry>, loading: Boolean, onRetry: () -> Unit, onPick: (CurveEntry) -> Unit) {
+fun TargetCurveList(all: List<CurveEntry>, loading: Boolean, onRetry: () -> Unit, onPick: (CurveEntry) -> Unit, horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     var query by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = horizontalPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SmSearchField(query, { query = it }, Modifier.fillMaxWidth(), label = "Search target curves")
         SmText("Harman, Super 22, Bad Guy\u2026", color = t.tx2, size = d.small)
         when {

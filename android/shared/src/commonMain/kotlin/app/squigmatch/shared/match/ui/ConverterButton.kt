@@ -1,6 +1,10 @@
 package app.squigmatch.shared.match.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +44,40 @@ fun LoadConverterButton(engine: Engine, onChanged: () -> Unit, modifier: Modifie
     flow.error?.let { message ->
         MatchDialog(title = "Rig converter", onDismiss = flow::dismissError, buttons = { SmButton("OK", flow::dismissError, kind = SmButtonKind.Primary) }) {
             SmText(message, maxLines = 6)
+        }
+    }
+}
+
+/**
+ * The converter's control on the Match page: "Load converter..." while none is installed (as Android's warning offers it), and
+ * "Remove converter" (after a question, as Android's settings ask) once one is. What is installed is asked of the engine off the
+ * window thread, and again after every change.
+ */
+@Composable
+fun ConverterControl(engine: Engine, onChanged: () -> Unit, modifier: Modifier = Modifier) {
+    val files = LocalPlatformServices.current.files
+    val scope = rememberCoroutineScope()
+    var installed by remember(engine) { mutableStateOf<Boolean?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    val changed = rememberUpdatedState(onChanged)
+    var version by remember { mutableStateOf(0) }
+    val flow = remember(engine, files) { ConverterFlow(engine, files, Dispatchers.IO) { version++; changed.value() } }
+    LaunchedEffect(flow, version) { installed = flow.installed() }
+    when (installed) {
+        null -> Unit
+        false -> LoadConverterButton(engine, { version++; changed.value() }, modifier)
+        true -> {
+            SmButton("Remove converter", { asking = true }, modifier)
+            if (asking) MatchDialog(
+                title = "Remove the converter?", onDismiss = { asking = false },
+                buttons = {
+                    SmButton("Cancel", { asking = false })
+                    SmButton("Remove", { asking = false; scope.launch { flow.remove() } }, kind = SmButtonKind.Primary)
+                },
+            ) { SmText("IEM measurements from different rigs will not be matched again until you load one.", maxLines = 4) }
+            flow.error?.let { message ->
+                MatchDialog(title = "Rig converter", onDismiss = flow::dismissError, buttons = { SmButton("OK", flow::dismissError, kind = SmButtonKind.Primary) }) { SmText(message, maxLines = 6) }
+            }
         }
     }
 }

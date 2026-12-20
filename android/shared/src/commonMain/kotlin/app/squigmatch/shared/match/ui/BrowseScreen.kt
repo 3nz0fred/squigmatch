@@ -1,6 +1,14 @@
 package app.squigmatch.shared.match.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
@@ -89,21 +97,29 @@ fun BrowsePanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, m
     val stacking = side in vm.stackArmed
     val close: () -> Unit = { vm.closeBrowse(); if (stacking) vm.toggleStackMode(side) }
     val shape = RoundedCornerShape(12.dp)
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Box(
         modifier.fillMaxSize().background(t.shadow.copy(alpha = 0.55f))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = close),
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = close)
+            .focusRequester(focus).focusTarget()
+            // Escape closes it, wherever the focus is inside (a preview event reaches this parent first)
+            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { close(); true } else false },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier.padding(24.dp).widthIn(max = 880.dp).fillMaxWidth().fillMaxHeight().clip(shape).background(t.bg, shape).border(1.dp, t.line2, shape)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = {}),
-        ) { BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().padding(top = 4.dp)) }
+        ) { BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().padding(14.dp), closeIcon = Icons.Rounded.Close) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BrowseBody(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, side: Side, close: () -> Unit, modifier: Modifier) {
+private fun BrowseBody(
+    vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, side: Side, close: () -> Unit, modifier: Modifier,
+    closeIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val filters = vm.browseFilters
@@ -116,7 +132,7 @@ private fun BrowseBody(vm: MatchViewModel, engine: app.squigmatch.shared.EngineS
         run {
             Column(modifier) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                    SmButton(null, close, icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close the library")
+                    SmButton(null, close, icon = closeIcon, contentDescription = "Close the library")
                     Column(Modifier.weight(1f).padding(start = 4.dp)) {
                         SmText("Browse ${engine.nounPlural}", size = 22.sp, weight = FontWeight.SemiBold, maxLines = 1)
                         SmText(

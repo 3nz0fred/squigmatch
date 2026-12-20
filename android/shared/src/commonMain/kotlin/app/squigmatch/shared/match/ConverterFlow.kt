@@ -34,18 +34,33 @@ class ConverterFlow(
     var waiting by mutableStateOf<String?>(null); private set
     var error by mutableStateOf<String?>(null); private set
 
+    /** Whether a converter is installed (asked of the engine off the caller's thread); false when it cannot be told. */
+    suspend fun installed(): Boolean = withContext(io) { runCatching { engine.rigConverter().installed } }.let { r ->
+        r.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        r.getOrDefault(false)
+    }
+
     suspend fun pick() {
-        when (val r = files.openText("Load a rig converter", listOf("json", "txt"))) {
-            OpenResult.Cancelled -> return
-            is OpenResult.Failed -> error = "Could not read that file."
-            is OpenResult.Picked -> {
-                val text = r.value.text
-                val outcome = withContext(io) { runCatching { engine.rigConverterImport(text, false) } }
-                outcome.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-                outcome.onSuccess { error = "That converter was not accepted." }
-                    .onFailure { if (needsAcknowledgement(it.message)) waiting = text else error = it.message ?: "That is not a converter file." }
+        try {
+            when (val r = files.openText("Load a rig converter", listOf("json", "txt"))) {
+                OpenResult.Cancelled -> return
+                is OpenResult.Failed -> error = "Could not read that file."
+                is OpenResult.Picked -> {
+                    val text = r.value.text
+                    val outcome = withContext(io) { runCatching { engine.rigConverterImport(text, false) } }
+                    outcome.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                    outcome.onSuccess { error = "That converter was not accepted." }
+                        .onFailure { if (needsAcknowledgement(it.message)) waiting = text else error = it.message ?: "That is not a converter file." }
+                }
             }
-        }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Could not read that file." }
+    }
+
+    /** Removes the installed converter, then tells the page. */
+    suspend fun remove() {
+        val r = withContext(io) { runCatching { engine.rigConverterRemove() } }
+        r.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        r.onSuccess { onChanged() }.onFailure { error = it.message ?: "The converter could not be removed." }
     }
 
     suspend fun accept() {

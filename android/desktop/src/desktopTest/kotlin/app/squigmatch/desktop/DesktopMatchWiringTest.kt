@@ -43,13 +43,14 @@ import org.junit.jupiter.api.Test
  * Headphones tab is driven by its own view model, the placeholders are disabled, the device chip makes no device call, and the
  * gap-closing features (Library, Profiles, Import file, Load converter) are on the page and reach the view model or the engine.
  */
+@OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class DesktopMatchWiringTest {
-    private class Recording(var state: String) : EngineBridge {
+    private class Recording(var state: String, var hits: String = "[]") : EngineBridge {
         val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<Any?>>>()
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
             return when (fn) {
-                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> "[]"; "browse_brands" -> "[]"
+                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> hits; "browse_brands" -> "[]"
                 "browse" -> """{"total":0,"matched":0,"rows":[]}"""
                 else -> state
             }
@@ -91,6 +92,16 @@ class DesktopMatchWiringTest {
                 n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
         }
         fun button(label: String): SemanticsNode = labelled(label) ?: error("no \"$label\" on the page")
+        /** Renders (with real time passing, for what runs on other threads) until [label] is on the page. */
+        fun await(label: String): SemanticsNode {
+            repeat(100) { labelled(label)?.let { return it }; settle(2); Thread.sleep(30) }
+            return button(label)
+        }
+        fun key(key: androidx.compose.ui.input.key.Key) {
+            scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(key, androidx.compose.ui.input.key.KeyEventType.KeyDown)); settle()
+        }
+        fun focus(label: String) { button(label).config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke(); settle() }
+        fun stateDescription(label: String): String? = button(label).config.getOrNull(SemanticsProperties.StateDescription)
         fun enabled(label: String) = SemanticsProperties.Disabled !in button(label).config
         fun click(label: String) {
             val action = button(label).config.getOrNull(SemanticsActions.OnClick)?.action ?: error("\"$label\" cannot be clicked")
@@ -136,17 +147,23 @@ class DesktopMatchWiringTest {
         } finally { w.close() }
     }
 
-    @Test fun applyingSendingAndListeningArePhase7PlaceholdersThatAreDisabled() {
+    @Test fun theMissingDestinationsAreDisabledControlsThatSayWhichPhase() {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            for (label in listOf("Push to Equalizer APO", "Send to device", "Listen to the EQ")) {
+            val phases = mapOf(
+                "Push to Equalizer APO" to "Phase 7", "Send to device" to "Phase 7", "Edit in editor" to "Phase 5",
+                "Save as preset" to "Phase 7", "Listen to the EQ" to "Phase 7",
+            )
+            for ((label, phase) in phases) {
                 assertFalse(w.enabled(label), "$label is disabled")
+                assertEquals(phase, w.stateDescription(label), "$label carries its tooltip text")
             }
-            assertEquals("Phase 7", app.squigmatch.shared.match.ui.PHASE7, "the tooltip every placeholder carries")
-            // the engine's long format names are short on the switch
+            // the A/B switch is one disabled group that says Phase 7
+            fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() + children.flatMap { it.texts() }
+            assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.StateDescription) == "Phase 7" && "Original" in n.texts() }, "Original / EQ / Difference carry Phase 7")
+            // the engine hears nothing from any of them, and export is real
             for (name in listOf("Wavelet", "Wavelet clone", "ParametricEQ", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
-            // export is real
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
         } finally { w.close() }
     }
@@ -166,7 +183,7 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             for (text in listOf("Source: what you have", "Target: what you want", "Fit settings", "Shape the target", "Result", "Library and profiles", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
-                assertNotNull(w.labelled(text), "\"$text\" is on the page")
+                assertNotNull(w.await(text), "\"$text\" is on the page")
             }
         } finally { w.close() }
     }
@@ -201,7 +218,7 @@ class DesktopMatchWiringTest {
             w.settle()
             w.click("Import file\u2026")
             assertEquals(1, picker.opened.size, "the desktop file picker was asked")
-            w.click("Load converter\u2026")
+            w.await("Load converter\u2026"); w.click("Load converter\u2026")
             assertEquals(2, picker.opened.size, "the converter loader uses the same picker")
         } finally { w.close() }
         val hp = Window(Recording(fitted("headphone")), Picker(), "headphone")
@@ -215,6 +232,70 @@ class DesktopMatchWiringTest {
         }
         try { scene.render(0L) } finally { scene.close() }
         assertEquals(MatchLayout.Wide, wide); assertEquals(MatchLayout.Narrow, narrow)
+    }
+
+    private val keyEscape = androidx.compose.ui.input.key.Key.Escape
+    private val keyEnter = androidx.compose.ui.input.key.Key.Enter
+
+    @Test fun escapeClosesTheLibraryEvenWithAFieldFocused() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Library")
+            assertEquals(Side.Source, w.iem.browsing)
+            w.key(keyEscape)
+            assertNull(w.iem.browsing, "Escape closes the library")
+        } finally { w.close() }
+    }
+
+    @Test fun escapeClearsTheSearchAndEnterPicksTheFirstHit() {
+        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"},{"id":6,"label":"Moondrop Blessing 3"}]"""); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.iem.onQuery(Side.Source, "moon")
+            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
+            assertEquals(2, w.iem.hits(Side.Source).size)
+            w.focus("Search IEM or brand")
+            w.key(keyEscape)
+            assertEquals("", w.iem.query(Side.Source), "Escape clears the search")
+            assertTrue(w.iem.hits(Side.Source).isEmpty())
+            w.iem.onQuery(Side.Source, "moon")
+            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
+            w.focus("Search IEM or brand")
+            bridge.calls.clear()
+            w.key(keyEnter)
+            val loads = bridge.calls.filter { it.first == "load" }
+            assertEquals(1, loads.size, "Enter loads one hit")
+            assertEquals(5, loads.single().second[2], "the first one")
+        } finally { w.close() }
+    }
+
+    @Test fun theHeroBandHoldsTheMatchAndNothingImportantIsBelowTheFold() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            val heroBottom = w.button("Stop").boundsInRoot.bottom
+            for (label in listOf("Source: what you have", "Target: what you want", "Fit EQ", "Stop", "Swap source and target")) {
+                assertTrue(w.button(label).boundsInRoot.bottom <= heroBottom + 1f, "$label is in the hero band")
+            }
+            assertTrue(w.nodes().count { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Browse\u2026" } == true } == 2, "Browse in both halves of the hero")
+            assertTrue(heroBottom < 330f, "the hero is a band, not a column ($heroBottom)")
+            // the sides' secondary controls are in the left column and are reachable by scrolling it
+            for (label in listOf("Source: more", "Target: more", "Variant", "Every reviewer (median)")) assertNotNull(w.labelled(label), "\"$label\" is in the left column")
+        } finally { w.close() }
+    }
+
+    @Test fun theTargetCurvePickerIsACentredPanelOnDesktopAndEscapeClosesIt() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Target curve (instead of a target IEM)")
+            val title = w.button("Target curves")
+            assertTrue(title.boundsInRoot.center.x in 400f..1040f, "centred over the window, not a bottom sheet")
+            assertTrue(title.boundsInRoot.top < 600f)
+            w.key(keyEscape)
+            assertNull(w.labelled("Close the target curves"), "Escape closes it")
+        } finally { w.close() }
     }
 
     @Test fun theOverlaysRenderOnTheDesktopWindow() {
