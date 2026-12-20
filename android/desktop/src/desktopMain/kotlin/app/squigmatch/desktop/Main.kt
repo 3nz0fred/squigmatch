@@ -60,6 +60,7 @@ fun main() {
             }
             remember {
                 shown.start()   // the other kind starts when its tab is first shown
+                if (System.getProperty("squigmatch.debug.startboth") == "true") (if (shown === model) headphones else model).start()   // memory runs: both kinds loaded, as after a visit to each tab
                 if (System.getProperty("squigmatch.demo") == "true") {
                     val (a, b) = if (shown.kind == "headphone") "HD 650" to "HD 800" else "Blessing 2 Adri" to "Monarch MkIV Bass Audio"
                     runDemo(scope, engine, shown, a, b, System.getProperty("squigmatch.fits")?.toIntOrNull() ?: 1)

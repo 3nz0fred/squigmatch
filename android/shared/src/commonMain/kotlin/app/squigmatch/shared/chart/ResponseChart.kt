@@ -110,6 +110,8 @@ private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
  * @param onZoomGesture called with (anchor 0..1 across the plot, pan as a fraction of the plot width, zoom
  *   factor) while two fingers move on the chart.
  * @param onDoubleTap called when the chart is double-tapped.
+ * @param animate false makes a change of [data] show at once instead of easing in: a live preview that changes the data several
+ *   times a second (the fit) would otherwise redraw the whole chart every frame with fresh paths, which grows the GPU's memory.
  * @param dbZoom magnification of the response chart's dB axis about its middle (1 = fitted to the curves).
  */
 @Composable
@@ -123,6 +125,7 @@ fun ResponseChart(
     onDoubleTap: (() -> Unit)? = null,
     dbZoom: Float = 1f,
     regionFontFamily: androidx.compose.ui.text.font.FontFamily? = null,
+    animate: Boolean = true,
 ) {
     val painter = ChartPainter(
         colors = colors,
@@ -130,7 +133,7 @@ fun ResponseChart(
         labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label),
         regionStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label, fontFamily = regionFontFamily ?: MaterialTheme.typography.labelSmall.fontFamily),
     )
-    val transition = rememberChartTransition(data)
+    val transition = rememberChartTransition(data, animate)
     val cursor = remember { mutableStateOf<Float?>(null) }
     val touch = remember { TouchState() }
     val zoomHandler = rememberUpdatedState(onZoomGesture)
@@ -152,7 +155,7 @@ fun ResponseChart(
 // ---- animation
 
 /** Holds the old and new data and an eased 0..1 progress between them. */
-private class ChartTransition(initial: ChartData?) {
+internal class ChartTransition(initial: ChartData?) {
     private var from: ChartData? = initial
     private var to: ChartData? = initial
     private val progress = Animatable(1f)
@@ -160,8 +163,9 @@ private class ChartTransition(initial: ChartData?) {
     /** The data to draw right now. Reads animated state, so call it while drawing. */
     fun current(): ChartData? = lerpChartData(from, to, progress.value)
 
-    suspend fun animateTo(data: ChartData?) {
+    suspend fun animateTo(data: ChartData?, animate: Boolean = true) {
         if (data == to) return
+        if (!animate) { from = data; to = data; progress.snapTo(1f); return }
         from = current()
         to = data
         progress.snapTo(0f)
@@ -170,9 +174,9 @@ private class ChartTransition(initial: ChartData?) {
 }
 
 @Composable
-private fun rememberChartTransition(data: ChartData?): ChartTransition {
+private fun rememberChartTransition(data: ChartData?, animate: Boolean): ChartTransition {
     val transition = remember { ChartTransition(data) }
-    LaunchedEffect(data) { transition.animateTo(data) }
+    LaunchedEffect(data) { transition.animateTo(data, animate) }
     return transition
 }
 

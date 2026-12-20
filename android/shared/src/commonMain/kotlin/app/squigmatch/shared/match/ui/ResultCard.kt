@@ -113,7 +113,7 @@ fun ResultCard(
                 }
             },
         )
-        ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet)
+        ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet, animate = !vm.fitting)
         ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
 
         // The two error tiles: over the matched range, and up to 8 kHz where the measurements are most trustworthy
