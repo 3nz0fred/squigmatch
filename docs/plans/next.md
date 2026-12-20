@@ -1,39 +1,38 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-20 ~01:00 (paused by the user). `origin` = 3nz0fred/squigmatch.
+Last updated: 2026-12-20 ~23:10. `origin` = 3nz0fred/squigmatch.
 - `main` = `f411da2` (9.1.0 stable). `origin/beta` = `0ee67fd` (9.2.0-beta.1, 2026-12-17).
-- Local `beta` = `aa899d5` (Fit EQ live devices + device lock, roadmap, Compose phases 1 and 2), **not pushed**.
-- Local `compose-transition` = `3e10ed9` (Compose phase 3 tasks 1–4, task 4 fix round 1 partly done), **not pushed**.
+- Local `beta` = local `compose-transition`: Fit EQ live devices + device lock, roadmap, and **Compose phases 1, 2 and 3 complete**. **Not pushed.**
 
 ## PICK UP HERE (2026-12-20)
 
 **Everything is logged in `docs/plans/compose-transition-status.md`:**
 - Part A: every commit, test count, image, prototype, demo, ruling and parked item.
-- Part B: the step-by-step roadmap to finish, phases 3–8, plus the checks only the user can do.
+- Part B: the step-by-step roadmap, phases 4–8, plus the checks only the user can do.
 
-To resume, in order:
-1. Read `compose-transition-status.md` A6 (exact pause state) and the ledger `.superpowers/sdd/2026-12-19-compose-phase3/progress.md`.
-2. `git checkout compose-transition` and `git status`. The tree should be clean at `3e10ed9` plus later doc commits.
-3. Do B3.1 next:
-   - fix the capture script (it grabbed another app's window);
-   - check that Black renders black;
-   - fit the output bar on one row at 1440 px;
-   - re-grab and look at every grab;
-   - scoped Opus re-review.
-4. Then B3.2 (task 5, Android visual completion and the bottom bar), B3.3 (task 6, memory drift), B3.4 (phase review, fix wave, lead verification, fast-forward into beta, backup).
-5. Phases 4–8 follow Part B. Phase 8 (retiring Qt and the one-file GUI) needs the user's sign-off.
+**Phase 3 (Match parity on Android and Windows) is done:**
+- 617 Kotlin tests, verified by the lead;
+- whole-phase Opus review GO;
+- merged into local beta.
+
+Next, in order:
+1. Phase 4 (B4): start with B4.0, the phase 3 leftovers plus real-screen render tests for :app. Then write the phase 4 plan (Compare + Find similar) and run it the same way.
+2. **Before the next beta release** (whenever the user asks for one), do the phone and desktop checks in B-U. The APK is `android/app/build/outputs/apk/debug/app-debug.apk`, built 2026-12-20.
+3. Phases 5–8 follow Part B. Phase 8 (retiring Qt and the one-file GUI) needs the user's sign-off.
 
 Standing rules:
 - Cheap Sonnet/Haiku workers; Opus reviews.
 - Workers stop only their own PIDs.
+- Window grabs use PrintWindow and are opened before being kept.
 - No real device is touched without the user's say-so; never the Moondrop earbuds.
 - Never push without asking.
 - Back up after each working revision.
 
 Still waiting on the user:
-- the BTR17/KA15 Fit EQ hardware checks;
-- the TWS datasheet;
-- the Moondrop Mirage PEQ question;
+- BTR17/KA15 Fit EQ hardware checks;
+- TWS datasheet;
+- Moondrop Mirage PEQ question;
+- whether the "Save/backup" boxes were the Device EQ area;
 - when to push beta or cut 9.2.0-beta.2.
 
 ## Earlier hand-off (2026-12-19 04:30): history below. Its Fit EQ test runs were finished in phase 0 (single-file 856 OK, Android 371 green); the hardware checks are still waiting on the user.

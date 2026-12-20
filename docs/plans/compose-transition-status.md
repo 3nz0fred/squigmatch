@@ -1,6 +1,6 @@
 # Compose transition: full log and finish roadmap
 
-Last updated: 2026-12-20, ~01:00 (paused by the user during phase 3, task 4, fix round 1).
+Last updated: 2026-12-20, ~23:10. **Phase 3 is complete and merged into local `beta` (fast-forward, not pushed).** The next work is phase 4 (B4), starting with the phase 3 leftovers listed in B4.0.
 
 This document has two parts:
 - **Part A, the log:** everything done since 9.2.0-beta.1. That covers every commit, image, prototype, demo, decision and parked item.
@@ -18,8 +18,8 @@ Read `docs/plans/next.md` → "PICK UP HERE" first. It points back here.
 |---|---|---|
 | `origin/main` | `f411da2` | 9.1.0 stable (2026-12-15) |
 | `origin/beta` | `0ee67fd` | 9.2.0-beta.1 (2026-12-17, Fit EQ connected device), published as a GitHub pre-release |
-| local `beta` | `aa899d5` | origin/beta + Fit EQ live devices and device lock + roadmap + Compose phases 1 and 2. **Not pushed.** |
-| local `compose-transition` | `3e10ed9` | beta + Compose phase 3 tasks 1–4 + task 4 fix round 1 (partial, paused). **Not pushed.** Working tree clean apart from this doc. |
+| local `beta` | = `compose-transition` (phase 3 merged by fast-forward on 2026-12-20) | origin/beta + Fit EQ live devices and device lock + roadmap + Compose phases 1, 2 and 3. **Not pushed.** |
+| local `compose-transition` | the commit of this doc | Compose phases 1–3 complete. **Not pushed.** |
 
 - Git identity for commits: `git -c user.name=3nz0fred -c user.email=63821651+3nz0fred@users.noreply.github.com commit`.
 - Never push without the user's say-so.
@@ -80,6 +80,13 @@ Read `docs/plans/next.md` → "PICK UP HERE" first. It points back here.
 | `ffc5f6e` | Task 3 fix 1: view-model scope cancelled on clear; picker result delivered across Activity recreation (process-scoped pending holder); exports in the view model's scope; one direct collector per channel; test-helper race (flaky tests) fixed |
 | `ad3ae29` | Task 3 fix 2: one scope per view model; `detach` only for the live Activity; dialog focus inside the dialog; application-context IO |
 | `3e10ed9` | Task 4 fix round 1 (partial, paused): hero band (SideBlock split into SideTop + SideMore; phone path unchanged), keyboard (Escape/Enter), target-curve centred panel in Wide, disabled "Edit in editor" (Phase 5) and "Save as preset" (Phase 7), converter Load/Remove, per-kind messages, message timer, CannedBridge `[]`, hp fixture, unrouted events message, BrowsePanel padding + Close. 590 tests. |
+| `db58129` | Task 4 fix round 1 (resumed): one-row output bar, Black without Mica (true #000 base), PrintWindow grabs |
+| `eec41db` | Task 5: Sm bottom bar (`SmBottomBar`, phone.html order), Material colour bridge (`SmTokens.bridge()`) so the still-Material tabs take the Sm colours, task 4 carry-ins |
+| `4e6119c` | Task 5 fix 1: legible bridge (primary/error/inverse roles, every role the app reads), true inverse snackbar, label-in-name, bar selectableGroup |
+| `1f8703c` | Untrack a git-ignored workspace report committed by mistake |
+| `d4f0e94` | Task 5 fix 2: real Glass composite contrast test (caught 26 failing pairs), glass-legible Material text |
+| `f821a25` | Task 6: memory drift fixed. Cause: the chart re-eased every 200 ms preview tick and redrew every path per frame (Skia/D3D). Fix: `ResponseChart(animate = !vm.fitting)` |
+| `5ff615c` | Phase 3 final fix wave: target search with a curve loaded (Critical parity loss), stale notice/error on desktop, index retry ("Try again"), fullscreen chart no-animate during a fit, "Fitted in N s" back, deterministic tests |
 | `5053bd2` | Task 4: desktop on the shared screens (`MatchLayout.Wide`, `MatchWide.kt`, thin `MatchApp.kt`; `BrowseOverlay.kt` removed); Headphones tab; Library, Profiles, Import, Load converter (shared `ConverterFlow`), Export file/clipboard, brand filter, "No device" chip; APO/Send/Listen disabled ("Phase 7") |
 
 ## A3. Test counts (Kotlin, fresh XML, all green)
@@ -93,6 +100,9 @@ Read `docs/plans/next.md` → "PICK UP HERE" first. It points back here.
 | task 3 done (`ad3ae29`) | 307 | 235 | 27 | 569 |
 | task 4 (`5053bd2`) | 307 | 240 | 39 | 586 |
 | task 4 fix 1, paused (`3e10ed9`) | 307 | 240 | 43 | 590 |
+| task 5 done (`d4f0e94`) | 307 | 241 | 52 | 600 |
+| task 6 (`f821a25`) | 307 | 242 | 52 | 601 |
+| **phase 3 done (`5ff615c`), lead-verified 2026-12-20 23:00** | 307 | 256 | 54 | **617**, 0 failures, fresh XML, assembleDebug OK |
 
 - Python: unchanged since phase 1. At that point: full suite 1217 passed, single-file 861 OK.
 - The lead last re-ran the full Gradle check at the end of phase 2. Phase 3 counts come from the workers' fresh-XML runs. The lead re-verifies everything at the phase 3 merge.
@@ -169,20 +179,16 @@ To view the HTML prototypes, run the launch config `design-mockups` (`py -m http
   - Compare stays hidden.
 - Progress indicators are plain Material on the phone: the shared Material3 has no `LoadingIndicator` or wavy indicators.
 
-## A6. Exactly where it paused
+## A6. Where it stands now (phase 3 complete)
 
-- **Phase 3 task 4 fix round 1** (list: `.superpowers/sdd/2026-12-19-compose-phase3/task-4-fix-1.md`) was paused at `3e10ed9`.
-  - The build compiles.
-  - 590 tests green (app 307, shared 240, desktop 43), fresh XML plus assembleDebug.
-  - No uncommitted source.
-  - Every process the worker started was stopped by PID; the lead checked that none are left.
-- **Items 1–13: done** in `3e10ed9`.
-- **Item 14** (Black really renders black): not started. The tokens say `bg` = `#000000` (SmPalette.kt:64), but no grab has been sampled.
-- **Item 15** (real-window grabs): not done. The capture script is broken (see A4). No `real-*.png` exist.
-- **New concern:** the desktop output bar wraps to two rows at 1440 px wide because of the two new placeholders.
-- The overlay PNGs (`desktop-overlay-*`) were not re-rendered or re-viewed after the hero band.
-- The worker's own record: `task-4-report.md` → "Fix round 1 (paused)".
-- The last task 4 worker can be resumed with SendMessage in the same app session; otherwise start a fresh Sonnet worker with `task-4-fix-1.md` and that section.
+- All six phase 3 tasks were done and reviewed (Opus per task). The whole-phase Opus review gave GO WITH CONDITIONS. One fix wave followed, then a scoped re-review: **GO**.
+- **Lead verification (2026-12-20 23:00):**
+  - full Gradle check: 617 tests, 0 failures, fresh XML, APK built;
+  - no Python changed in phase 3;
+  - real desktop window launched once in demo mode: real engine, fit in 3.7 s, hero band, one-row output bar; its processes stopped by their own PIDs.
+- **Memory:** fit 20 → 60 went from +6.5–7.9% to −1.7%, and +3.6% with both kinds started. The pass mark was 5%.
+- **The 2026-12-20 grab-script incident:** the old CopyFromScreen grab captured another app's window. Fixed with PrintWindow; every grab is now opened before it is kept.
+- The SDD workspace `.superpowers/sdd/2026-12-19-compose-phase3/` is **kept** (the user asked for everything to be logged): ledger, briefs, reports, fix lists, review packages, memory-run logs (`task-6-logs/`), scripts (`scripts/`).
 
 ## A7. Parked items (not lost; each has a home in Part B)
 
@@ -197,6 +203,14 @@ To view the HTML prototypes, run the launch config `design-mockups` (`py -m http
 | Memory drift (~0.5 MB/fit after fit 20, a step at fits 10–20) | Phase 3 task 6 |
 | Android Save/backup unthemed boxes (T1.6) | Phase 7 |
 | Android Kotlin tests in CI | Phase 8 (T1.5) |
+| Desktop restart notice is cleared by the call that discovered the restart, so the user barely sees it. Clear only on a successful fit or a later call, plus a timeout | Phase 4, B4.0 |
+| A failed restart replay leaves Re-index disabled on desktop (set `indexFailed`) | Phase 4, B4.0 |
+| Light mode: filled Material buttons on the not-yet-migrated tabs are darker than the Sm accent | Phases 4–7, as each tab moves to Sm buttons |
+| Android GlassCard values (styles.json) are not in the contrast test | Device check (B-U) |
+| T1.6: the "Save/backup" boxes are assumed to be the Device EQ saved-presets/backup area (now themed). Confirm with the user | B-U |
+| Theme editor swatches now show the bridged roles, not the raw seed roles | Device check (B-U) |
+| A picker result is lost if Android kills the process during the picker (documented) | Accepted for beta |
+| "Fitted in N s" now also shows on Android (a deliberate addition, not parity) | Done |
 
 ---
 
@@ -218,7 +232,7 @@ Conventions for every step:
 - **Python check** (if Python changed): `QT_QPA_PLATFORM=offscreen py -3.10 -m pytest -q -p no:cacheprovider tests` and `py -3.10 packaging/test_single_file.py`.
 - After each working revision: commit, then `py -3.10 tools/backup_local.py` (use `--builds` after copying binaries to `dist/new`).
 
-## B3. Finish phase 3 (Match parity)
+## B3. Phase 3 (Match parity): DONE 2026-12-20. Kept for the record; see A6.
 
 ### 3.1 Finish task 4 fix round 1
 Items 1–13 are done in `3e10ed9` (see A6). Left to do:
@@ -271,7 +285,27 @@ Brief: `task-6-brief.md`.
 6. Update the ledger, `docs/plans/next.md`, this file and memory (`in-flight-work.md`).
 7. Tell the user what to check on the phone and desktop (list B-U).
 
+## B3.5 Qt Match features with no Compose home yet (assigned; from the phase 3 final review)
+The spec says phase 3 means "full feature parity with the Qt workspace and the Android Match screen". These Qt-workspace Match features (`squigmatch/ui/`) are not in Compose yet. Each one is assigned below, so none is left implied:
+
+| Qt feature | Phase | Note |
+|---|---|---|
+| Editable PEQ filter table in the result (`_on_table_edited`) | 5 (EQ editor) | Editing filters belongs to the shared editor; Match's table stays read-only until then, with an "Edit EQ" hand-off |
+| Device PEQ export: per-device problem check (`_export_device`) | 6 (Device EQ) | Needs the device catalogue on desktop |
+| Push to Equalizer APO | 7 | Placeholder "Phase 7" today |
+| Send to device | 6 | Placeholder today; goes live with desktop transports |
+| Audio preview / A/B (signal and file choice) | 7 | Placeholder "Listen" today; Android has A/B already |
+| Standalone Library window (Qt) | 7 | Compose has the Library overlay; decide in phase 7 whether a separate window is still wanted (ask the user) |
+| Max out showing the effective limits | 3 (check in B3.4 verification) | `FitCard:213` may already cover it; confirm on the real window |
+| Start-up defaults and Appearance settings on desktop (no Settings screen; `onSettings = null`) | 7 | Settings/Appearance screens |
+
 ## B4. Phase 4: Compare + Find similar
+**B4.0 First, the phase 3 leftovers and setup (one small task):**
+1. Desktop restart notice: clear it only on a successful fit, or on a call started after the notice (stamp a generation), plus a timeout in MatchApp.
+2. Set `indexFailed = true` when the restart replay fails, so Re-index works.
+3. Set up real-screen render tests for :app (Robolectric native graphics + Roborazzi + compose-ui-test), so Compare, Device and Settings render as the real screens rather than stand-ins (phase 3 review recommendation).
+4. Optional: close the theoretical race in MatchViewModelFix3Test, by waiting for the first fit's completion.
+
 Visual target: `reference-2/compare.html`. Data reference: `similar.js`.
 1. **Plan:** write `docs/superpowers/plans/<date>-compose-phase4.md` from the spec plus roadmap T2.1. Pre-flight conflict scan.
 2. **Engine (Python, shared):** `find_similar(curve_id, n=25, rig_policy)` in `squigmatch_mobile/bridge.py`.
