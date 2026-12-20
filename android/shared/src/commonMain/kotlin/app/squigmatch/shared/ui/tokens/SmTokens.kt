@@ -105,8 +105,16 @@ class SmTokens(val palette: SmPalette) {
         fun on(bgHex: String) = if (ThemeRules.contrast(bgHex, "#000000") >= ThemeRules.contrast(bgHex, "#FFFFFF")) "#000000" else "#FFFFFF"
         val errorBox = Tonal.mix(p.s1, p.bad, 0.18)
         val tertiaryBox = p.s2
-        val grounds = listOf(p.bg, p.s1, p.s2, p.s3, errorBox, tertiaryBox, p.acs)
+        // Glass: what a pane is really over: each backdrop (the window, each wash, all washes) under the pane's tint at the glass alpha
+        val glassGrounds = if (!glass) emptyList() else SmPalette.glassBackdrops(p.bg, listOf(p.washA, p.washB, p.washC))
+            .flatMap { back -> listOf(p.s1, p.s2, p.s3).map { Tonal.mix(back, it, p.glassFill.alpha) } }
+        // Where the text-used roles sit. The tonal container (acs) is not one: nothing draws primary text on it (the filled buttons
+        // and switches that use `primary` as a fill should keep the signal's own brightness).
+        val grounds = listOf(p.bg, p.s1, p.s2, p.s3, errorBox, tertiaryBox) + glassGrounds
         fun text(tone: String) = ThemeRules.legible(tone, grounds, ThemeRules.MIN_TEXT_CONTRAST, ink)
+        // body and muted text must also read on the lighter high and highest panes of Glass (the palette's glass alpha is tuned for the panel colour only)
+        val onSurface = text(p.tx)
+        val onSurfaceVariant = text(p.tx2)
         val primary = text(p.acText)
         val tertiary = text(p.sourceCurve)
         val error = text(p.bad)
@@ -118,8 +126,8 @@ class SmTokens(val palette: SmPalette) {
             secondaryContainer = acs, onSecondaryContainer = onAcs,
             tertiary = c(tertiary), onTertiary = c(on(tertiary)),
             tertiaryContainer = c(tertiaryBox), onTertiaryContainer = tx,
-            background = bg, onBackground = tx,
-            surface = s1, onSurface = tx, onSurfaceVariant = tx2,
+            background = bg, onBackground = c(onSurface),
+            surface = s1, onSurface = c(onSurface), onSurfaceVariant = c(onSurfaceVariant),
             surfaceDim = bg, surfaceBright = s3, surfaceTint = c(primary),
             surfaceContainerLowest = if (dark) bg else s1, surfaceContainerLow = s1, surfaceContainer = s1,
             surfaceContainerHigh = s2, surfaceContainerHighest = if (dark) s3 else s2, surfaceVariant = s2,

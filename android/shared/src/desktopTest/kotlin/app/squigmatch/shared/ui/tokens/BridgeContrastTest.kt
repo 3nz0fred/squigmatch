@@ -3,6 +3,7 @@ package app.squigmatch.shared.ui.tokens
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import app.squigmatch.shared.readBundledText
 import app.squigmatch.shared.ui.theme.ThemeSpec
@@ -46,11 +47,32 @@ class BridgeContrastTest {
             )
             for ((n, bg) in surfaces) { need("onSurface/$n", s.onSurface, bg); need("onSurfaceVariant/$n", s.onSurfaceVariant, bg) }
             // roles used as text (and Button text) on the surfaces and the boxes
-            val grounds = surfaces + listOf("tertiaryContainer" to s.tertiaryContainer, "errorContainer" to s.errorContainer, "secondaryContainer" to s.secondaryContainer)
-            for ((n, bg) in grounds) {
-                need("primary/$n", s.primary, bg); if (n in setOf("background", "surface", "container", "high")) need("error/$n", s.error, bg)
+            val boxes = listOf("tertiaryContainer" to s.tertiaryContainer, "errorContainer" to s.errorContainer)
+            for ((n, bg) in surfaces + boxes) { need("primary/$n", s.primary, bg); need("error/$n", s.error, bg) }
+            for ((n, bg) in surfaces + boxes) need("tertiary/$n", s.tertiary, bg)
+            // the Editor's selected band row: secondaryContainer at 40% over the panel it sits on, with the body and muted text drawn on it
+            for ((n, under) in listOf("surface" to s.surface, "background" to s.background, "high" to s.surfaceContainerHigh)) {
+                val row = s.secondaryContainer.copy(alpha = 0.4f).compositeOver(under)
+                need("onSurface/selectedRow over $n", s.onSurface, row); need("onSurfaceVariant/selectedRow over $n", s.onSurfaceVariant, row)
             }
-            for ((n, bg) in surfaces) need("tertiary/$n", s.tertiary, bg)
+            // Glass, built from the palette's own inputs (not from the bridge): a pane is the tint (the panel colour at the glass alpha)
+            // over each backdrop, the window and every wash alone and all washes together. Every text role must read on every such pane.
+            if (material == SmMaterial.Glass) {
+                val pal = SmPalette.build(spec, mode, material)
+                fun col(h: String) = Color(0xFF000000.toInt() or h.removePrefix("#").toInt(16))
+                fun wash(a: SmAlpha) = col(a.hex).copy(alpha = a.alpha.toFloat())
+                val window = col(pal.bg)
+                val washes = listOf(wash(pal.washA), wash(pal.washB), wash(pal.washC))
+                val backdrops = listOf(window) + washes.map { it.compositeOver(window) } + washes.fold(window) { under, w -> w.compositeOver(under) }
+                val tint = pal.glassFill.alpha.toFloat()
+                var panes = 0
+                for (back in backdrops) for ((cn, container) in listOf("low" to s.surfaceContainerLow, "high" to s.surfaceContainerHigh, "highest" to s.surfaceContainerHighest)) {
+                    val pane = container.copy(alpha = tint).compositeOver(back)
+                    panes++
+                    for ((rn, fg) in listOf("onSurface" to s.onSurface, "onSurfaceVariant" to s.onSurfaceVariant, "primary" to s.primary, "error" to s.error, "tertiary" to s.tertiary)) need("glass $rn/$cn", fg, pane)
+                }
+                assertEquals(5 * 3, panes, "$label every backdrop and container was checked")
+            }
             // every card role is distinct from the window colour
             assertTrue(listOf(s.surfaceContainerLow, s.surfaceContainer, s.surfaceContainerHigh, s.surfaceContainerHighest).all { it != s.background }, "$label card roles show on the window")
         }

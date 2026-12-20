@@ -237,7 +237,9 @@ class AndroidSeamRenderTest {
         for ((_, mode, material) in looks) {
             val t = SmTokens.of(ocean, mode, material)
             val s = t.bridge(oldScheme(mode))
-            assertEquals(t.bg, s.background); assertEquals(t.tx, s.onSurface); assertEquals(t.tx2, s.onSurfaceVariant)
+            assertEquals(t.bg, s.background)
+            // the text colours are the tokens', pushed a little toward the ink only where Glass needs it for the lighter panes
+            if (material == SmMaterial.Flat) { assertEquals(t.tx, s.onSurface); assertEquals(t.tx2, s.onSurfaceVariant) }
             assertEquals(t.s1, s.surfaceContainer); assertEquals(t.s2, s.surfaceContainerHigh); assertEquals(t.s1, s.surface)
             assertTrue(listOf(s.surfaceContainerLow, s.surfaceContainer, s.surfaceContainerHigh, s.surfaceContainerHighest).all { it != s.background }, "every card role shows on the window colour")
             assertEquals(t.acs, s.secondaryContainer); assertEquals(t.line2, s.outlineVariant)

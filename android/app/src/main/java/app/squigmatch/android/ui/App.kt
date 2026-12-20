@@ -92,7 +92,7 @@ private fun iconOf(tab: Route): ImageVector = when (tab) {
 private val BAR_TABS = listOf(Route.Match, Route.Compare, Route.Editor, Route.Device, Route.Presets)
 
 /**
- * The app: five tabs in a bottom bar (Match, Compare, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
+ * The app: five tabs in a bottom bar (Match, Compare, Editor, Device, Presets) and Settings behind a gear. Each tab keeps its
  * state while another is shown. Hand-offs between tabs ("Edit in editor", "Open in editor", "Send to DAC") push on
  * a small back stack, so Back returns to where they started.
  */
