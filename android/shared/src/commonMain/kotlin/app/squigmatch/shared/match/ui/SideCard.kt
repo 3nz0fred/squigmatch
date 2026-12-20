@@ -16,6 +16,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -137,7 +140,19 @@ fun ColumnScope.SideTop(
     }
 
     var fieldWidth by remember { mutableStateOf(0) }
-    Box(Modifier.onSizeChanged { fieldWidth = it.width }) {
+    var fieldBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // The hero's hit list does not take focus (the field keeps it), so nothing closes it by itself: it closes on a press outside
+    // the field and the list, and when the field loses focus. Typing again, or focusing the field, opens it again.
+    var dismissedFor by remember { mutableStateOf<String?>(null) }
+    val presses = LocalPagePress.current
+    LaunchedEffect(presses?.seq) {
+        val press = presses ?: return@LaunchedEffect
+        if (press.seq > 0 && !fieldBounds.contains(press.at)) dismissedFor = query
+    }
+    Box(
+        Modifier.onSizeChanged { fieldWidth = it.width }.onGloballyPositioned { fieldBounds = it.boundsInRoot() }
+            .onFocusChanged { if (it.hasFocus) dismissedFor = null else dismissedFor = query },
+    ) {
     Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         val searchLabel = if (vm.indexReady) "Search $noun or brand" else "Waiting for the index\u2026"
         SmSearchField(
@@ -150,7 +165,7 @@ fun ColumnScope.SideTop(
         }
     }
     // hero: the hits drop down under the field, over the cards below
-    if (hero && hits.isNotEmpty()) {
+    if (hero && hits.isNotEmpty() && dismissedFor != query) {
         Popup(popupPositionProvider = HitsBelowField, properties = PopupProperties(focusable = false)) {
             val shape = RoundedCornerShape(d.radius)
             Column(

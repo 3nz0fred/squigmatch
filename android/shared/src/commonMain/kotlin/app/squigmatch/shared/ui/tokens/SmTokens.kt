@@ -84,6 +84,29 @@ class SmTokens(val palette: SmPalette) {
         )
     }
 
+    /**
+     * The seam with the screens that are still Material: [base] (the Material scheme the app built) with the roles those
+     * screens draw from replaced by these tokens, so a Material card, sheet, list or button takes the same colours as the
+     * design system's. Roles the tokens have no equivalent for (tertiary, the inverse and scrim colours and so on) are left as they were.
+     * Surfaces follow how the design system layers them: a Material card (low and container) is a pane (s1), what sits on it
+     * (high) is a control (s2), and highest is the hover fill (s3) in dark modes. In Light s3 is the window colour itself, so
+     * highest stays s2 there: every container role stays visible on the window.
+     */
+    fun bridge(base: ColorScheme): ColorScheme = base.copy(
+        primary = ac, onPrimary = onAc,
+        primaryContainer = acs, onPrimaryContainer = onAcs,
+        secondaryContainer = acs, onSecondaryContainer = onAcs,
+        background = bg, onBackground = tx,
+        surface = s1, onSurface = tx, onSurfaceVariant = tx2,
+        surfaceDim = bg, surfaceBright = s3, surfaceTint = ac,
+        surfaceContainerLowest = if (dark) bg else s1, surfaceContainerLow = s1, surfaceContainer = s1,
+        surfaceContainerHigh = s2, surfaceContainerHighest = if (dark) s3 else s2, surfaceVariant = s2,
+        outline = line3, outlineVariant = line2,
+        // the snackbar (Material's inverse roles): a raised control-coloured bar with the signal as its action
+        inverseSurface = s3, inverseOnSurface = tx, inversePrimary = acText,
+        error = bad,
+    )
+
     companion object {
         fun of(spec: ThemeSpec, mode: SmMode, material: SmMaterial) = SmTokens(SmPalette.build(spec, mode, material))
     }

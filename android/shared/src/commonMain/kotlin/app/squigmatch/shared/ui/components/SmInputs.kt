@@ -91,7 +91,7 @@ fun SmSearchField(
         ) {
             SmField(
                 value, onValueChange, Modifier.fillMaxWidth(), enabled = enabled, mono = false, align = TextAlign.Start,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), onEnter = onEnter, label = label ?: hint,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), onEnter = onEnter, label = if (label == null) hint else null,   // the caption names the field already (a second name is read twice)
             )
             if (hint != null && value.isEmpty()) {
                 SmText(hint, Modifier.padding(start = 11.dp).align(Alignment.CenterStart), color = LocalSmTokens.current.tx2, maxLines = 1)

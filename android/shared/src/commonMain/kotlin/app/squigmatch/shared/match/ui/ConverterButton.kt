@@ -72,7 +72,7 @@ fun ConverterControl(engine: Engine, onChanged: () -> Unit, modifier: Modifier =
                 title = "Remove the converter?", onDismiss = { asking = false },
                 buttons = {
                     SmButton("Cancel", { asking = false })
-                    SmButton("Remove", { asking = false; scope.launch { flow.remove() } }, kind = SmButtonKind.Primary)
+                    SmButton("Remove", { asking = false; scope.launch { flow.remove() } })   // plain, as Android's text button: removing is not the accent action
                 },
             ) { SmText("IEM measurements from different rigs will not be matched again until you load one.", maxLines = 4) }
             flow.error?.let { message ->

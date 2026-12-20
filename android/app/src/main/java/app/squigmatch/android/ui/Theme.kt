@@ -28,6 +28,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.toArgb
 import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmMode
+import app.squigmatch.shared.ui.tokens.SmTokens
 
 /** The wallpaper (Material You) scheme; null before Android 12, which has none. */
 @Composable
@@ -55,18 +56,25 @@ fun SquigMatchTheme(
     val dark = ThemeSpecs.resolveDark(spec, theme, isSystemInDarkTheme())
     val black = ThemeSpecs.resolveBlack(spec, theme, dark)
     val wallpaper = if (dynamicColour) wallpaperScheme(dark) else null
-    val scheme = when {
+    val base = when {
         wallpaper != null -> if (black) wallpaper.blackened() else wallpaper
         else -> schemeFor(spec, dark, black)
     }
+    val styleState = StyleState(style, glass, dark, glassLevel(spec, wallpaper != null))
+    val appearance = remember(spec, dark, black, styleState.isGlass, wallpaper?.primary) {
+        smAppearance(spec, dark, black, styleState.isGlass, wallpaper?.primary?.toArgb())
+    }
+    // The seam with the Material screens: their colour roles take the design system's tokens (SmTokens.bridge), so
+    // Compare, the Editor, Presets, Device and Settings share the Match tab's colours, in every mode and material.
+    val scheme = remember(base, appearance) { bridgedScheme(base, appearance) }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
-        val styleState = StyleState(style, glass, dark, glassLevel(spec, wallpaper != null))
-        val appearance = remember(spec, dark, black, styleState.isGlass, wallpaper?.primary) {
-            smAppearance(spec, dark, black, styleState.isGlass, wallpaper?.primary?.toArgb())
-        }
         CompositionLocalProvider(LocalStyle provides styleState, LocalSmAppearance provides appearance, content = content)
     }
 }
+
+/** [base] with its colour roles replaced by the design system's tokens for [appearance] (see [SmTokens.bridge]). */
+fun bridgedScheme(base: ColorScheme, appearance: SmAppearance): ColorScheme =
+    SmTokens.of(appearance.spec, appearance.mode, appearance.material).bridge(base)
 
 /** What the shared design system (SmTheme) is built from: the colour theme, the mode and the material. */
 data class SmAppearance(val spec: ThemeSpec, val mode: SmMode, val material: SmMaterial)

@@ -152,13 +152,16 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             val phases = mapOf(
-                "Push to APO" to "Phase 7", "Send" to "Phase 7", "Editor" to "Phase 5",
-                "Preset" to "Phase 7", "Listen to the EQ" to "Phase 7",
+                "Push to Equalizer APO" to "Push to Equalizer APO \u2013 Phase 7", "Send to device" to "Send to device \u2013 Phase 7",
+                "Edit in the EQ editor" to "Edit in the EQ editor \u2013 Phase 5", "Save as preset" to "Save as preset \u2013 Phase 7",
+                "Listen to the EQ" to "Phase 7",
             )
             for ((label, phase) in phases) {
                 assertFalse(w.enabled(label), "$label is disabled")
                 assertEquals(phase, w.stateDescription(label), "$label carries its tooltip text")
             }
+            // the visible labels are actions; the accessible name is the full one
+            for (visible in listOf("Push to APO", "Send", "Edit EQ", "Save preset")) assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == visible } == true }, "\"$visible\" is on the bar")
             // the A/B switch is one disabled group that says Phase 7
             fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() + children.flatMap { it.texts() }
             assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.StateDescription) == "Phase 7" && "Original" in n.texts() }, "Original / EQ / Difference carry Phase 7")
@@ -172,7 +175,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            val labels = listOf("Output", "Push to APO", "Send", "Editor", "Preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
+            val labels = listOf("Output", "Push to Equalizer APO", "Send to device", "Edit in the EQ editor", "Save as preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
             val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
             val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
             assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")
@@ -279,6 +282,53 @@ class DesktopMatchWiringTest {
             val loads = bridge.calls.filter { it.first == "load" }
             assertEquals(1, loads.size, "Enter loads one hit")
             assertEquals(5, loads.single().second[2], "the first one")
+        } finally { w.close() }
+    }
+
+    @Test fun theHeroSearchHitsCloseOnAPressOutsideAndOpenAgainOnTyping() {
+        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"},{"id":6,"label":"Moondrop Blessing 3"}]"""); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.iem.onQuery(Side.Source, "moon")
+            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
+            w.focus("Search IEM or brand")
+            w.settle()
+            assertNotNull(w.labelled("Moondrop Blessing 3"), "the hits drop down")
+            // a press on the page (the middle of the result chart) outside the field and the list closes them
+            fun press(x: Float, y: Float) {
+                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(x, y)); w.settle(2)
+                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, androidx.compose.ui.geometry.Offset(x, y)); w.settle(2)
+                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, androidx.compose.ui.geometry.Offset(x, y)); w.settle()
+            }
+            press(720f, 700f)
+            assertNull(w.labelled("Moondrop Blessing 3"), "a press outside closes the hits")
+            assertEquals("moon", w.iem.query(Side.Source), "the search itself is kept")
+            w.iem.onQuery(Side.Source, "moons")
+            repeat(100) { if (w.labelled("Moondrop Blessing 3") != null) return@repeat; w.settle(2); Thread.sleep(30) }
+            assertNotNull(w.labelled("Moondrop Blessing 3"), "typing again opens them again")
+        } finally { w.close() }
+    }
+
+    @Test fun theHeroSearchHitsCloseWhenTheFieldLosesFocus() {
+        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"}]"""); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.focus("Search IEM or brand"); w.settle()
+            w.iem.onQuery(Side.Source, "moon")
+            repeat(100) { if (w.labelled("Moondrop Blessing 2") != null) return@repeat; w.settle(2); Thread.sleep(30) }
+            assertNotNull(w.labelled("Moondrop Blessing 2"), "the hit is listed while the field has focus")
+            w.focus("Swap source and target"); w.settle()   // another control takes the focus
+            assertNull(w.labelled("Moondrop Blessing 2"), "losing focus closes the hits")
+        } finally { w.close() }
+    }
+
+    @Test fun theSearchFieldIsNamedOnceNotTwice() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            // the hero's search names the field by its hint; the phone layout's by the caption, which is not repeated on the field
+            val named = w.nodes().filter { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == "Search IEM or brand" } == true }
+            assertTrue(named.isNotEmpty() && named.all { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)!!.count { it == "Search IEM or brand" } == 1 }, "named once")
         } finally { w.close() }
     }
 

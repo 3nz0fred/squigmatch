@@ -10,7 +10,6 @@ import android.hardware.usb.UsbManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -24,15 +23,11 @@ import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,12 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.squigmatch.android.ui.theme.GlassBackdrop
-import app.squigmatch.android.ui.theme.BarEdge
-import app.squigmatch.android.ui.theme.GlassSurface
 import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.android.ui.theme.containerFor
 import app.squigmatch.android.ui.theme.isGlass
@@ -67,6 +58,8 @@ import app.squigmatch.android.match.toCompareAdd
 import app.squigmatch.shared.match.MatchEvent
 import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.ui.MatchScreen
+import app.squigmatch.shared.ui.components.SmBottomBar
+import app.squigmatch.shared.ui.components.SmNavItem
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import app.squigmatch.android.compare.CompareScreen
@@ -94,6 +87,9 @@ private fun iconOf(tab: Route): ImageVector = when (tab) {
     Route.Presets -> Icons.Rounded.LibraryMusic
     else -> Icons.Rounded.Usb
 }
+
+/** The tabs in the bottom bar, in the order of the reference design (phone.html): Device before Presets. */
+private val BAR_TABS = listOf(Route.Match, Route.Compare, Route.Editor, Route.Device, Route.Presets)
 
 /**
  * The app: five tabs in a bottom bar (Match, Compare, Editor, Presets, Device) and Settings behind a gear. Each tab keeps its
@@ -266,21 +262,13 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
         },
         bottomBar = {
             if (barVisible) {
-                val items: @Composable RowScope.() -> Unit = {
-                    Route.entries.filter { it.isTab }.forEach { tab ->
-                        NavigationBarItem(
-                            selected = nav.selectedTab == tab,
-                            onClick = { nav = nav.selectTab(tab) },
-                            icon = { Icon(iconOf(tab), contentDescription = null) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-                if (style.isGlass) {
-                    // the bar's own Surface stays (it keeps the insets) but is clear; the frosted panel is behind it
-                    GlassSurface(shape = RectangleShape, barEdge = BarEdge.Top) { NavigationBar(containerColor = Color.Transparent, content = items) }
-                } else {
-                    NavigationBar(content = items)
+                // The design system's bar (phone.html): the five tabs in the reference's order, a tonal pill under the chosen one.
+                SmAppTheme {
+                    SmBottomBar(
+                        items = BAR_TABS.map { SmNavItem(it.name, it.label, iconOf(it)) },
+                        selected = nav.selectedTab.name,
+                        onSelect = { key -> BAR_TABS.firstOrNull { it.name == key }?.let { nav = nav.selectTab(it) } },
+                    )
                 }
             }
         },

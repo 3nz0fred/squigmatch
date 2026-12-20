@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import app.squigmatch.shared.ui.components.SmStepLabel
@@ -66,6 +71,27 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 /** The tooltip of the controls that wait for the editor tab. */
 const val PHASE5 = "Phase 5"
 
+// The output bar's waiting destinations: the full names (what a screen reader says, and the start of the tooltip) of the short visible labels.
+internal const val PUSH_APO = "Push to Equalizer APO"
+internal const val SEND_DEVICE = "Send to device"
+internal const val EDIT_EQ = "Edit in the EQ editor"
+internal const val SAVE_PRESET = "Save as preset"
+
+/**
+ * Where the last mouse press landed on the wide page (in the page's own coordinates), so a dropdown that does not take focus (the
+ * hero's search hits) can close on a press outside itself. [seq] changes with every press.
+ */
+@androidx.compose.runtime.Stable
+internal class PagePress {
+    var seq by mutableStateOf(0)
+        private set
+    var at by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+        private set
+    fun press(position: androidx.compose.ui.geometry.Offset) { at = position; seq++ }
+}
+
+internal val LocalPagePress = androidx.compose.runtime.staticCompositionLocalOf<PagePress?> { null }
+
 /** The space between the panes, and from the window's edge (Reference design 2: 10). */
 private val Gap = 10.dp
 
@@ -85,7 +111,22 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
         val engine = vm.state
         val colors = matchChartColors()
         var profiles by remember { mutableStateOf(false) }
-        BoxWithConstraints(modifier.fillMaxSize()) {
+        val presses = remember { PagePress() }
+        var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalPagePress provides presses) {
+        BoxWithConstraints(
+            modifier.fillMaxSize()
+                .onGloballyPositioned { origin = it.positionInRoot() }
+                // watches every press on the page without taking it (the initial pass), for the hero's search hits
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press) e.changes.firstOrNull()?.let { presses.press(origin + it.position) }
+                        }
+                    }
+                },
+        ) {
             val left = (maxWidth * 0.22f).coerceIn(280.dp, 340.dp)
             val right = (maxWidth * 0.24f).coerceIn(300.dp, 360.dp)
             val chartHeight = (maxHeight * 0.42f).coerceIn(220.dp, 480.dp)
@@ -120,6 +161,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
             if (engine != null) BrowsePanel(vm, engine)
             vm.pendingImport?.let { ImportQuestion(vm, it) }
             if (profiles) ProfilesDialog(vm) { profiles = false }
+        }
         }
     }
 }
@@ -196,10 +238,14 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             // one row at 1440 px: the placeholders have short names (the tooltip and the reader get the long ones), padded tight
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
-            SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, tooltip = PHASE7, horizontalPadding = 8.dp)
-            SmButton("Send", {}, enabled = false, icon = Icons.Rounded.Send, tooltip = PHASE7, horizontalPadding = 8.dp)
-            SmButton("Editor", {}, enabled = false, icon = Icons.Rounded.Tune, tooltip = PHASE5, horizontalPadding = 8.dp)
-            SmButton("Preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, tooltip = PHASE7, horizontalPadding = 8.dp)
+            SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, horizontalPadding = 8.dp,
+                tooltip = "$PUSH_APO \u2013 $PHASE7", contentDescription = PUSH_APO)
+            SmButton("Send", {}, enabled = false, icon = Icons.Rounded.Send, horizontalPadding = 8.dp,
+                tooltip = "$SEND_DEVICE \u2013 $PHASE7", contentDescription = SEND_DEVICE)
+            SmButton("Edit EQ", {}, enabled = false, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
+                tooltip = "$EDIT_EQ \u2013 $PHASE5", contentDescription = EDIT_EQ)
+            SmButton("Save preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp,
+                tooltip = "$SAVE_PRESET \u2013 $PHASE7", contentDescription = SAVE_PRESET)
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
             if (formats.isEmpty()) SmText("after a fit", color = t.tx2)

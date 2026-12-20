@@ -58,7 +58,7 @@ fun SmButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     tooltip: String? = null,
-    /** The spoken name of an icon-only button (defaults to the tooltip). */
+    /** The spoken name: an icon-only button's (defaults to the tooltip), or the full name of a button whose visible label is short ("Edit EQ": "Edit in the EQ editor"). */
     contentDescription: String? = text ?: tooltip,
     /** A larger label for the one big action of a screen (Fit EQ); the density's body size when null. */
     textSize: TextUnit? = null,
@@ -99,7 +99,7 @@ fun SmButton(
             .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
             .hoverable(interactionSource, enabled)
             .clickable(interactionSource, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .then(if (text == null && contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
+            .then(if (contentDescription != null && contentDescription != text) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
             // a disabled control says why (its tooltip: "Phase 7") to a screen reader too
             .then(if (!enabled && tooltip != null) Modifier.semantics { stateDescription = tooltip } else Modifier),
         contentAlignment = Alignment.Center,
