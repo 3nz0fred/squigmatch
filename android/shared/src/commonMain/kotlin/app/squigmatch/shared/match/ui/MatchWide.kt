@@ -193,17 +193,18 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
     val formats = vm.exportFormats
     val shown = vm.error ?: vm.notice ?: message
     SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
-        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            // one row at 1440 px: the placeholders have short names (the tooltip and the reader get the long ones), padded tight
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
-            SmButton("Push to Equalizer APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, tooltip = PHASE7)
-            SmButton("Send to device", {}, enabled = false, icon = Icons.Rounded.Send, tooltip = PHASE7)
-            SmButton("Edit in editor", {}, enabled = false, icon = Icons.Rounded.Tune, tooltip = PHASE5)
-            SmButton("Save as preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, tooltip = PHASE7)
+            SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, tooltip = PHASE7, horizontalPadding = 8.dp)
+            SmButton("Send", {}, enabled = false, icon = Icons.Rounded.Send, tooltip = PHASE7, horizontalPadding = 8.dp)
+            SmButton("Editor", {}, enabled = false, icon = Icons.Rounded.Tune, tooltip = PHASE5, horizontalPadding = 8.dp)
+            SmButton("Preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, tooltip = PHASE7, horizontalPadding = 8.dp)
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
             if (formats.isEmpty()) SmText("after a fit", color = t.tx2)
             else SmSegmented(formats.map { shortFormatLabel(it.key, it.label) }, formats.indexOfFirst { it.key == vm.exportFormat }.coerceAtLeast(0), { vm.chooseExportFormat(formats[it].key) }, enabled = ready)
-            SmButton("Save\u2026", { vm.save() }, enabled = ready, icon = Icons.Rounded.Save, tooltip = "Save the EQ to a file: " + (formats.firstOrNull { it.key == vm.exportFormat }?.label ?: "pick a format"))
+            SmButton("Save\u2026", { vm.save() }, enabled = ready, icon = Icons.Rounded.Save, tooltip = "Save the EQ to a file: " + (formats.firstOrNull { it.key == vm.exportFormat }?.label ?: "pick a format"), horizontalPadding = 8.dp)
             SmButton(null, { vm.copy() }, enabled = ready, icon = Icons.Rounded.ContentCopy, tooltip = "Copy the EQ to the clipboard", contentDescription = "Copy to the clipboard")
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)

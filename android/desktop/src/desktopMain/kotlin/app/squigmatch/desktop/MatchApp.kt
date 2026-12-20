@@ -25,6 +25,7 @@ import app.squigmatch.shared.platform.PlatformServices
 import app.squigmatch.shared.ui.components.SmBackdrop
 import app.squigmatch.shared.ui.tokens.SmDensity
 import app.squigmatch.shared.ui.tokens.SmMaterial
+import app.squigmatch.shared.ui.tokens.SmMode
 import app.squigmatch.shared.ui.tokens.SmTheme
 import kotlinx.coroutines.delay
 
@@ -79,13 +80,16 @@ fun MatchApp(
 
     CompositionLocalProvider(LocalPlatformServices provides services) {
         SmTheme(appearance.spec, appearance.mode, appearance.material, SmDensity.Desktop, DesktopFonts) {
-            SmBackdrop(Modifier.fillMaxSize(), blur = false, windowBacked = mica) {
+            // Black means black: over Mica the glass panes would sit on the system's grey backdrop (sampled: the same grey as Dark), so Black
+            // paints its own #000 base under the glass tint and leaves the Mica out
+            val onMica = mica && appearance.mode != SmMode.Black
+            SmBackdrop(Modifier.fillMaxSize(), blur = false, windowBacked = onMica) {
                 Column(Modifier.fillMaxSize()) {
                     TitleBar(
                         vm.status, vm.error == null, chrome, selected = MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0),
                         onSelect = { if (it in MATCH_KINDS.indices) kind = MATCH_KINDS[it].first },
                         deviceName = null,   // "No device": the title bar's chip until the device phase (no discovery yet)
-                        windowBacked = mica && appearance.material == SmMaterial.Glass,
+                        windowBacked = onMica && appearance.material == SmMaterial.Glass,
                     )
                     Box(Modifier.weight(1f)) {
                         MatchScreen(iem, headphones, kind, { kind = it }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)

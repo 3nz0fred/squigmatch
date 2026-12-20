@@ -50,7 +50,7 @@ class DesktopMatchWiringTest {
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
             return when (fn) {
-                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> hits; "browse_brands" -> "[]"
+                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> hits; "browse_brands", "target_curves", "target_curve_list" -> "[]"
                 "browse" -> """{"total":0,"matched":0,"rows":[]}"""
                 else -> state
             }
@@ -152,8 +152,8 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             val phases = mapOf(
-                "Push to Equalizer APO" to "Phase 7", "Send to device" to "Phase 7", "Edit in editor" to "Phase 5",
-                "Save as preset" to "Phase 7", "Listen to the EQ" to "Phase 7",
+                "Push to APO" to "Phase 7", "Send" to "Phase 7", "Editor" to "Phase 5",
+                "Preset" to "Phase 7", "Listen to the EQ" to "Phase 7",
             )
             for ((label, phase) in phases) {
                 assertFalse(w.enabled(label), "$label is disabled")
@@ -165,6 +165,18 @@ class DesktopMatchWiringTest {
             // the engine hears nothing from any of them, and export is real
             for (name in listOf("Wavelet", "Wavelet clone", "ParametricEQ", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
+        } finally { w.close() }
+    }
+
+    @Test fun theOutputBarIsOneRowAt1440x900() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            val labels = listOf("Output", "Push to APO", "Send", "Editor", "Preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
+            val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
+            val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
+            assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")
+            assertTrue(w.button("Difference").boundsInRoot.right <= 1440f, "nothing runs off the window")
         } finally { w.close() }
     }
 
