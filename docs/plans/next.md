@@ -1,30 +1,42 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-19 ~04:30. `origin` = 3nz0fred/squigmatch. `main` = `f411da2` (9.1.0 stable).
-`origin/beta` = `0ee67fd` (**9.2.0-beta.1, released 2026-12-17**). Local `beta` is ahead by 7 commits, **not pushed**:
-`e857485`, `92a31b8`, `6ff0eae`, `693aca0`, `d71a523`, `02c6348`, `4b0bafb` (see below).
+Last updated: 2026-12-20 ~01:00 (paused by the user). `origin` = 3nz0fred/squigmatch.
+- `main` = `f411da2` (9.1.0 stable). `origin/beta` = `0ee67fd` (9.2.0-beta.1, 2026-12-17).
+- Local `beta` = `aa899d5` (Fit EQ live devices + device lock, roadmap, Compose phases 1 and 2), **not pushed**.
+- Local `compose-transition` = `3e10ed9` (Compose phase 3 tasks 1–4, task 4 fix round 1 partly done), **not pushed**.
 
-## PICK UP HERE (2026-12-19)
+## PICK UP HERE (2026-12-20)
 
-Do these in order:
-1. **Finish verifying the Fit EQ fixes** (the commits listed under "Fit EQ: live devices and device lock" below). The session ended before all checks finished.
-   - Full Python suite on `d71a523`: `2 failed, 1211 passed, 91 skipped`.
-     - Failure 1: the known flaky Qt test (see "Known flaky test").
-     - Failure 2: `test_hwpeq_transport.py::test_list_all_desktop_tags_usb_present_on_combo_bt`. Its stubs took no arguments. Fixed in `4b0bafb`; that file now has 8 passing.
-   - **Still to run:** `packaging/test_single_file.py`, and the Android uncached unit tests
-     (`--no-build-cache cleanTestDebugUnitTest testDebugUnitTest`, then check the XML timestamps).
-     The worker's last Gradle run was 371 tests with 0 failures, but the lead has not confirmed it.
-   - After that, try it on real hardware:
-     - With the BTR17 switched off, Fit EQ must not show it as connected.
-     - Plug in the KA15: Fit EQ offers it, bands above 10 grey out, and Max boost, Max cut and Max Q are locked.
-     - Pick a different device: your own values come back.
-2. **Back up, then ask the user** whether to push beta or cut `9.2.0-beta.2`.
-   Use `packaging/release.py cut 9.2.0-beta.2 --push --skip-tests` after the tests pass, and only on the user's say-so.
-3. **The UI overhaul.**
-   - **Visual target:** Reference design 1 is approved (see "UI overhaul" below).
-   - **Next decision (roadmap T1.1), which is the user's:** the technology. My recommendation is Compose Multiplatform for Windows plus Android,
-     with Mica on Windows; WinUI 3 is the alternative.
-   - The user had not answered the last question ("start the Compose trial build, or refine the mockups first?").
+**Everything is logged in `docs/plans/compose-transition-status.md`:**
+- Part A: every commit, test count, image, prototype, demo, ruling and parked item.
+- Part B: the step-by-step roadmap to finish, phases 3–8, plus the checks only the user can do.
+
+To resume, in order:
+1. Read `compose-transition-status.md` A6 (exact pause state) and the ledger `.superpowers/sdd/2026-12-19-compose-phase3/progress.md`.
+2. `git checkout compose-transition` and `git status`. The tree should be clean at `3e10ed9` plus later doc commits.
+3. Do B3.1 next:
+   - fix the capture script (it grabbed another app's window);
+   - check that Black renders black;
+   - fit the output bar on one row at 1440 px;
+   - re-grab and look at every grab;
+   - scoped Opus re-review.
+4. Then B3.2 (task 5, Android visual completion and the bottom bar), B3.3 (task 6, memory drift), B3.4 (phase review, fix wave, lead verification, fast-forward into beta, backup).
+5. Phases 4–8 follow Part B. Phase 8 (retiring Qt and the one-file GUI) needs the user's sign-off.
+
+Standing rules:
+- Cheap Sonnet/Haiku workers; Opus reviews.
+- Workers stop only their own PIDs.
+- No real device is touched without the user's say-so; never the Moondrop earbuds.
+- Never push without asking.
+- Back up after each working revision.
+
+Still waiting on the user:
+- the BTR17/KA15 Fit EQ hardware checks;
+- the TWS datasheet;
+- the Moondrop Mirage PEQ question;
+- when to push beta or cut 9.2.0-beta.2.
+
+## Earlier hand-off (2026-12-19 04:30): history below. Its Fit EQ test runs were finished in phase 0 (single-file 856 OK, Android 371 green); the hardware checks are still waiting on the user.
 
 ## IN FLIGHT
 
