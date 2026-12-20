@@ -6,6 +6,8 @@ Last updated: 2026-12-20 ~23:10. `origin` = 3nz0fred/squigmatch.
 
 ## PICK UP HERE (2026-12-20)
 
+**Start with `docs/plans/handoff-2026-12-20.md`.** It is the working checklist: where everything is, the steps to resume, the user's phone, desktop and hardware checks, task lists for phases 4–8, and every outstanding major and minor item.
+
 **Everything is logged in `docs/plans/compose-transition-status.md`:**
 - Part A: every commit, test count, image, prototype, demo, ruling and parked item.
 - Part B: the step-by-step roadmap, phases 4–8, plus the checks only the user can do.
