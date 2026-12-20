@@ -25,12 +25,14 @@ class MatchViewModelFix3Test {
     private class TwoFitBridge : FakeBridge() {
         val firstGate = CountDownLatch(1)
         val secondGate = CountDownLatch(1)
+        /** Counted down just before the first fit throws. */
+        val firstThrown = CountDownLatch(1)
         private var fits = 0
         override fun call(fn: String, args: List<Any?>): String {
             if (fn != "fit") return super.call(fn, args)
             calls += fn to args
             val n = synchronized(this) { ++fits }
-            if (n == 1) { firstGate.await(10, TimeUnit.SECONDS); throw Engine.EngineError("worker died") }
+            if (n == 1) { firstGate.await(10, TimeUnit.SECONDS); firstThrown.countDown(); throw Engine.EngineError("worker died") }
             secondGate.await(10, TimeUnit.SECONDS)
             return json.encodeToString(FitOutcome.serializer(), FitOutcome(ok = true, state = state.copy(curves = fittedCurves())))
         }
@@ -54,14 +56,14 @@ class MatchViewModelFix3Test {
         r.on { fitEq() }                                             // the user starts another
         waitFor { b.callsOf("fit").size == 2 && r.vm.fitting }
         b.firstGate.countDown()                                  // the first fit now fails
-        Thread.sleep(300)
+        assertTrue(b.firstThrown.await(10, TimeUnit.SECONDS))
+        r.drain()                                                // the failure has been handled (and ignored)
         assertTrue(r.vm.fitting, "the second fit is still running")
         assertNull(r.vm.error, "the first fit's failure is not shown against the second")
         val polls = b.callsOf("fit_progress").size
-        Thread.sleep(500)
-        assertTrue(b.callsOf("fit_progress").size > polls, "the second fit is still being polled")
+        waitFor { b.callsOf("fit_progress").size > polls }   // the second fit is still being polled
         r.on { fitEq() }                                             // and a third cannot start on top of it
-        Thread.sleep(100)
+        r.drain()
         assertEquals(2, b.callsOf("fit").size)
         b.secondGate.countDown()
         waitFor { !r.vm.fitting && r.vm.hasFit }

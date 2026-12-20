@@ -69,8 +69,8 @@ class MatchViewModelFixTest {
         val r = threaded(SlowBridge())
         r.on { setBands(11) }     // slow
         r.on { setBands(12) }     // would finish first without the queue
-        waitFor { r.vm.state?.settings?.nBands == 12 && r.bridge.settingsSent().size == 2 }
-        Thread.sleep(400)
+        waitFor { r.bridge.settingsSent().size == 2 }
+        r.drain()   // both calls have finished and shown their result
         assertEquals(12, r.vm.state!!.settings.nBands, "the older, slower call must not overwrite the newer state")
         assertEquals(listOf(11, 12), r.bridge.settingsSent().map { it["n_bands"]!!.jsonPrimitive.int }, "engine calls in the order they were asked for")
     }
@@ -80,8 +80,8 @@ class MatchViewModelFixTest {
         r.on { pick(Side.Source, SearchHit(1, "A")) }      // slow, running
         r.on { pick(Side.Source, SearchHit(2, "B")) }      // waiting
         r.on { pick(Side.Source, SearchHit(3, "C")) }      // replaces B
-        waitFor { r.bridge.callsOf("load").size >= 2 && !r.vm.loading.contains(Side.Source) }
-        Thread.sleep(150)
+        waitFor { r.bridge.callsOf("load").size >= 2 }
+        r.drain()   // nothing else (the replaced B) was still waiting for its turn
         assertEquals(listOf(1, 3), r.bridge.callsOf("load").map { it.second[2] })
     }
 

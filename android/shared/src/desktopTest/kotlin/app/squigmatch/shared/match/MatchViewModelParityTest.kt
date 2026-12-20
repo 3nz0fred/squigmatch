@@ -14,9 +14,7 @@ import app.squigmatch.shared.platform.PickedText
 import app.squigmatch.shared.platform.SaveResult
 import app.squigmatch.shared.platform.ShareOutcome
 import app.squigmatch.shared.settings.Profile
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
@@ -142,7 +140,7 @@ class MatchViewModelParityTest {
 
     @Test fun starringATargetReordersTheLoadedCurveList() {
         val r = rig()
-        r.vm.chooseTargetMode(TargetMode.Curve)
+        r.vm.loadCurveList()
         assertEquals(2, r.vm.targetCurves.size)
         r.bridge.calls.clear()
         r.vm.toggleFavourite(Side.Target)
@@ -154,7 +152,6 @@ class MatchViewModelParityTest {
 
     @Test fun theCurveListCanBeDownloadedAgain() {
         val r = rig()
-        r.vm.chooseTargetMode(TargetMode.Curve)
         r.vm.loadCurveList()
         assertEquals(1, r.bridge.callsOf("target_curves").size, "already loaded: no second call")
         r.vm.loadCurveList(force = true)
@@ -286,9 +283,19 @@ class MatchViewModelParityTest {
         settings = Settings(device = "KA15", deviceConnected = true, bandCap = 5, shelvesLocked = true, locked = mapOf("boost" to "KA15", "shelves" to "KA15")),
     )
 
+    /** The lock state the Fit card works from, built from the engine's state (the Fit card does this inline). */
+    private fun lockOf(r: Rig): DeviceLock {
+        val s = r.vm.state!!; val set = s.settings
+        return DeviceLock(
+            selected = set.device, connectedName = s.connected, connectedSelected = set.deviceConnected,
+            options = deviceOptions(s.devices, s.connected), shelvesLocked = set.shelvesLocked, locked = set.locked,
+            bandCap = set.bandCap, maxOut = set.maxOut,
+        )
+    }
+
     @Test fun theLockStateComesFromTheConnectedDevice() {
         val r = rig { bridge.state = connectedState() }
-        val lock = r.vm.deviceLock!!
+        val lock = lockOf(r)
         assertEquals(listOf("KA15 (connected)", "Generic"), lock.options)
         assertTrue(lock.connectedSelected)
         assertEquals("KA15", lock.limitLockedBy(LimitField.BOOST))
@@ -302,13 +309,13 @@ class MatchViewModelParityTest {
 
     @Test fun maxOutHandsTheLimitsBackToTheUser() {
         val r = rig { bridge.state = connectedState().let { it.copy(settings = it.settings.copy(maxOut = true)) } }
-        assertNull(r.vm.deviceLock!!.limitLockedBy(LimitField.BOOST))
-        assertFalse(r.vm.deviceLock!!.anyLimitLocked)
+        assertNull(lockOf(r).limitLockedBy(LimitField.BOOST))
+        assertFalse(lockOf(r).anyLimitLocked)
     }
 
     @Test fun noDeviceMeansNoLockAndSendToDac() {
         val r = rig()
-        val lock = r.vm.deviceLock!!
+        val lock = lockOf(r)
         assertFalse(lock.limitedByDevice); assertNull(lock.connectedDetail); assertNull(lock.shelvesHint)
         assertEquals("Send to DAC", r.vm.sendLabel)
     }
@@ -529,16 +536,18 @@ class MatchViewModelParityTest {
         assertEquals(listOf("c1", "iem", "target"), r.bridge.callsOf("cmp_to_match").single().second)
     }
 
-    private fun nextEvent(r: Rig): MatchEvent? = runBlocking { withTimeoutOrNull(40) { r.vm.events.first() } }
+    private fun nextEvent(r: Rig): MatchEvent? = r.vm.pollEvent()
 
     // ---- what the page needs to know
 
     @Test fun thePlaceboHintAndFlagFollowTheBandCount() {
         val r = rig { bridge.state = EngineState(settings = Settings(nBands = 40), placebo = "More than 30 bands is placebo.", placeboBands = 30) }
-        assertTrue(r.vm.isPlacebo); assertEquals("More than 30 bands is placebo.", r.vm.placeboHint)
-        assertEquals("Fit EQ  \u00b7  placebo strength", r.vm.fitLabel)
+        val s = r.vm.state!!
+        assertTrue(s.settings.nBands > s.placeboBands); assertEquals("More than 30 bands is placebo.", s.placebo)
+        assertEquals("Fit EQ  \u00b7  placebo strength", fitButtonLabel(s.settings.nBands, s.placeboBands))
         r.withState(EngineState(settings = Settings(nBands = 10)))
-        assertFalse(r.vm.isPlacebo); assertEquals("Fit EQ", r.vm.fitLabel)
+        val t = r.vm.state!!
+        assertFalse(t.settings.nBands > t.placeboBands); assertEquals("Fit EQ", fitButtonLabel(t.settings.nBands, t.placeboBands))
     }
 
     @Test fun theFitIsOfferedOnlyWhenBothSidesAreChosen() {
@@ -561,9 +570,10 @@ class MatchViewModelParityTest {
     @Test fun theMoreOptionsBadgeComparesWithTheUsersOwnDefaults() {
         val store = InMemorySettingsStore().apply { putBoolean("default_smooth", false) }
         val r = rig(store = store) { bridge.state = EngineState(settings = Settings(smoothing = false)) }
-        assertTrue(r.vm.changedOptions.isEmpty(), "smoothing off is the user's own default")
+        val base = baselineSettings(r.vm.defaults)
+        assertTrue(changedMoreOptions(r.vm.state!!.settings, base).isEmpty(), "smoothing off is the user's own default")
         r.withState(EngineState(settings = Settings(smoothing = false, agreement = false)))
-        assertEquals(listOf("Reviewer agreement"), r.vm.changedOptions)
+        assertEquals(listOf("Reviewer agreement"), changedMoreOptions(r.vm.state!!.settings, base))
     }
 
     // ---- settings, fit and stop

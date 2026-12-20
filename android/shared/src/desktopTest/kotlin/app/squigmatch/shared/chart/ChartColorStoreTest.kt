@@ -32,4 +32,19 @@ class ChartColorStoreTest {
 
     @Test
     fun theColoursLiveInTheFileAndroidAlwaysUsed() = assertEquals("squigmatch_ui", ChartColorStore.FILE)
+
+    @Test
+    fun theSaveRunsOnTheWriterAndAFailedWriteIsDropped() {
+        val store = InMemorySettingsStore()
+        val queued = mutableListOf<Runnable>()
+        val colours = ChartColorStore(store, java.util.concurrent.Executor { queued += it })
+        colours.save(mapOf(SeriesKey.TARGET to Color(0xFFE07B00)))
+        assertTrue(store.getString("graph_colours") == null, "nothing is written on the caller's thread")
+        queued.single().run()
+        assertEquals(Color(0xFFE07B00), ChartColorStore(store).load()[SeriesKey.TARGET])
+        val failing = object : app.squigmatch.shared.platform.SettingsStore by store {
+            override fun putString(key: String, value: String?) = throw java.io.UncheckedIOException(java.io.IOException("disk full"))
+        }
+        ChartColorStore(failing).save(mapOf(SeriesKey.TARGET to Color(0xFF0000FF)))   // does not throw
+    }
 }

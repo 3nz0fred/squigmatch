@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import app.squigmatch.shared.match.ui.SAVE_KINDS
 import app.squigmatch.android.ui.theme.glassSafeTextColor
 import app.squigmatch.android.ui.theme.glassTint
 import app.squigmatch.android.ui.theme.inputTopEdge
@@ -96,8 +97,6 @@ fun ImportReportDialog(report: ImportReport, onDismiss: () -> Unit) {
     )
 }
 
-/** The kinds a saved preset can be given: "" (not set), "iem" or "headphone". */
-private val SAVE_KINDS = listOf("" to "Not set", "iem" to "IEM", "headphone" to "Headphone")
 
 /**
  * Save the current EQ as a preset: a name and what it is for. [onSave] gets the trimmed name and the kind

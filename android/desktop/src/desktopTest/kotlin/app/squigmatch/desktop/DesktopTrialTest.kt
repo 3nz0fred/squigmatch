@@ -7,7 +7,6 @@ import app.squigmatch.shared.match.ReplayPolicy
 import app.squigmatch.shared.platform.inMemoryPlatformServices
 import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.match.Side
-import app.squigmatch.shared.match.TargetMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -127,11 +126,9 @@ class MatchViewModelTest {
     @Test fun theTargetCurveSegmentLoadsTheListAndTheChosenCurve() {
         val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val m = model(bridge, scope)
-        m.chooseTargetMode(TargetMode.Curve)
+        m.loadCurveList()
         assertEquals(2, m.targetCurves.size)
-        m.onQuery(Side.Target, "harman")
-        assertEquals(listOf(7), m.curveMatches.map { it.id })
-        m.pickCurve(m.curveMatches.first())
+        m.pickCurve(m.targetCurves.first { it.id == 7 })
         assertTrue(bridge.calls.any { it.first == "load_curve" && it.second.last() == 7 })
         scope.cancel()
     }
@@ -152,7 +149,7 @@ class MatchViewModelTest {
         val m = model(bridge, scope)
         m.pick(Side.Source, app.squigmatch.shared.SearchHit(id = 5, label = "X"))
         m.stackAll(Side.Source)
-        m.chooseTargetMode(TargetMode.Curve)
+        m.loadCurveList()
         m.pickCurve(m.targetCurves.first())
         bridge.calls.clear()
         m.onEngineRestart()
@@ -180,7 +177,7 @@ class MatchViewModelTest {
     @Test fun theLibraryPanelAndTheCurveSegmentRender() {
         val bridge = Recording(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val m = model(bridge, scope)
-        m.chooseTargetMode(TargetMode.Curve)
+        m.loadCurveList()
         m.openBrowse(Side.Source)
         val headphonesModel = testModel(Engine(bridge), scope, kind = "headphone")
         val scene = androidx.compose.ui.ImageComposeScene(1440, 900, androidx.compose.ui.unit.Density(1f)) { MatchApp(m, headphonesModel, Engine(bridge), inMemoryPlatformServices(), Appearance.fromProperties()) }

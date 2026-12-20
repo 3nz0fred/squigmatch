@@ -58,6 +58,7 @@ private const val MAX_DB_ZOOM = 40f
  * @param hidden keys ([app.squigmatch.shared.chart.SeriesKey]) of the hidden curves.
  * @param onToggle called with a curve's key when its legend chip is tapped.
  * @param onDismiss called when the dialog is closed.
+ * @param animate false while a fit runs (the live preview steps instead of easing, as in the card's chart).
  */
 @Composable
 fun FullscreenChart(
@@ -66,6 +67,7 @@ fun FullscreenChart(
     hidden: Set<String>,
     onToggle: (String) -> Unit,
     onDismiss: () -> Unit,
+    animate: Boolean = true,
 ) {
     var view by remember { mutableStateOf(FreqWindow.FULL) }
     var dbZoom by remember { mutableStateOf(1f) }
@@ -102,6 +104,7 @@ fun FullscreenChart(
                     onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
                     onDoubleTap = { view = FreqWindow.FULL; dbZoom = 1f },
                     dbZoom = dbZoom,
+                    animate = animate,
                 )
                 ChartLegend(data, colors, hidden, onToggle)
             }

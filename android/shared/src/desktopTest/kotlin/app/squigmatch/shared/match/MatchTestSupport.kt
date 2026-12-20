@@ -118,6 +118,8 @@ internal class Rig(
     fun started() = apply { on { start() } }
     /** Runs [block] on the view model like the UI does (its dispatcher), so a threaded test never touches its state from the JUnit thread. */
     fun <T> on(block: MatchViewModel.() -> T): T = kotlinx.coroutines.runBlocking(uiDispatcher) { vm.block() }
+    /** A drain barrier: the calls already asked for have started, and every one waiting for its turn has finished and shown its result. */
+    fun drain() { on { }; kotlinx.coroutines.runBlocking { vm.awaitIdle() }; on { } }
     fun close() = scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
 }
 

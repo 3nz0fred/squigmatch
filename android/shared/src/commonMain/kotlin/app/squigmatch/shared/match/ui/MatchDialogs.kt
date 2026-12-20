@@ -72,7 +72,7 @@ fun ImportQuestion(vm: MatchViewModel, pending: PendingImport) {
 }
 
 /** The kinds a saved preset can be given: "" (not set), "iem" or "headphone". */
-private val SAVE_KINDS = listOf("" to "Not set", "iem" to "IEM", "headphone" to "Headphone")
+val SAVE_KINDS = listOf("" to "Not set", "iem" to "IEM", "headphone" to "Headphone")
 
 /**
  * Save the current EQ as a preset: a name and what it is for. [onSave] gets the trimmed name and the kind

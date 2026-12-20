@@ -90,7 +90,7 @@ fun ResultCard(
     val d = LocalSmDensity.current
     val curves = engine.curves
     val files = LocalPlatformServices.current.settings
-    val colourStore = remember(files) { ChartColorStore(files.open(ChartColorStore.FILE)) }
+    val colourStore = remember(files) { ChartColorStore(files.open(ChartColorStore.FILE), files.writeExecutor) }
     val chart = vm.chartData
     var hidden by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showFilters by rememberSaveable { mutableStateOf(startExpanded) }
@@ -115,6 +115,7 @@ fun ResultCard(
         )
         ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet, animate = !vm.fitting)
         ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
+        vm.fitSeconds?.let { if (!vm.fitting && curves.filters.isNotEmpty()) SmText("Fitted in %.1f s".format(java.util.Locale.US, it), color = t.tx2, size = d.small) }
 
         // The two error tiles: over the matched range, and up to 8 kHz where the measurements are most trustworthy
         if (curves.errorBefore != null) {
@@ -196,6 +197,7 @@ fun ResultCard(
             hidden = hiddenSet,
             onToggle = toggle,
             onDismiss = { fullscreen = false },
+            animate = !vm.fitting,
         )
     }
 }

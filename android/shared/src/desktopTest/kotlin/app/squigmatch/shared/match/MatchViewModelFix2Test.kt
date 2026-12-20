@@ -205,13 +205,13 @@ class MatchViewModelFix2Test {
         assertEquals("dark", SettingsRepository(DesktopSettingsFiles(file).open(SettingsRepository.PREFS)).settings.value.theme)
     }
 
-    @Test fun theViewModelFlushesItsSettingsWhenAsked() {
+    @Test fun theRepositoryFlushesItsSettingsWhenAsked() {
         val store = InMemorySettingsStore()
         val repo = SettingsRepository(store, Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } })
         val r = Rig(store = store, repo = repo).also { rigs += it }
         r.vm.setDefaultBands(21)
         assertEquals(21, r.vm.defaults.bands, "read at once")
-        r.vm.flushSettings()
+        repo.flush()
         assertEquals(21, store.getInt("default_bands"))
     }
 }

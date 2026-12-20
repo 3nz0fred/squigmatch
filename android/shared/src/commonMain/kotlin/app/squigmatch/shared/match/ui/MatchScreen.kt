@@ -217,10 +217,10 @@ private fun MatchPage(
                 item(key = "status") {
                     SmPane(Modifier.animateItem()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AnimatedVisibility(visible = !vm.indexReady) { CircularProgressIndicator(Modifier.size(32.dp), color = t.acText, strokeWidth = 3.dp) }
+                            AnimatedVisibility(visible = !vm.indexReady && !vm.indexFailed) { CircularProgressIndicator(Modifier.size(32.dp), color = t.acText, strokeWidth = 3.dp) }
                             SmText(vm.status, Modifier.weight(1f), maxLines = 4)
                             // The database re-index (it was in the overflow menu; it is a plain button now)
-                            SmButton("Re-index", vm::reindex, enabled = vm.indexReady)
+                            SmButton("Re-index", vm::reindex, enabled = vm.canReindex)
                         }
                     }
                 }

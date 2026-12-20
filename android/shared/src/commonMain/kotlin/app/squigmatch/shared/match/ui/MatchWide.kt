@@ -204,6 +204,7 @@ private fun StartingPane(vm: MatchViewModel, modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (vm.error == null) CircularProgressIndicator(Modifier.height(28.dp).width(28.dp), color = t.acText, strokeWidth = 3.dp)
             SmText(vm.error ?: vm.status, color = if (vm.error != null) t.bad else t.tx, maxLines = 4)
+            if (vm.indexFailed) SmButton("Try again", vm::reindex)
         }
     }
 }
@@ -220,7 +221,7 @@ private fun ToolsCard(vm: MatchViewModel, engine: EngineState, slots: MatchResul
                 tooltip = "Every ${engine.noun}: all, your own and favourites",
             )
             SmButton("Profiles\u2026", onProfiles, icon = Icons.Rounded.Bookmarks, tooltip = "Saved fit settings")
-            SmButton("Re-index", vm::reindex, enabled = vm.indexReady, icon = Icons.Rounded.Refresh, tooltip = "Download the index again")
+            SmButton("Re-index", vm::reindex, enabled = vm.canReindex, icon = Icons.Rounded.Refresh, tooltip = "Download the index again")
             // the 711 / 5128 converter is for IEM measurements only
             if (vm.kind == "iem") slots.loadConverter?.invoke(vm::refreshState)
         }

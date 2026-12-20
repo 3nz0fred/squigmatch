@@ -129,6 +129,9 @@ class ContentResolverIo(private val context: Context) : DocumentIo {
  * Activity: when the Activity is recreated (a rotation) in the middle of a pick, the new Activity's launchers (registered with
  * the same keys in the same order) deliver the result here and the original caller resumes. One request at a time; a second
  * one resumes the first with null (Cancelled).
+ *
+ * Known limit (accepted for the beta): this lives in the process, so if the system kills the process while the picker is open, the
+ * pick is lost (the app restarts without the pending request and the result has nobody to go to). The user just picks again.
  */
 class PendingResult {
     private var pending: CancellableContinuation<String?>? = null
