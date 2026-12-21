@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -57,18 +58,66 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 private val LEVEL_MATCH = listOf("average" to "Average 300 Hz – 3 kHz", "frequency" to "At a frequency")
 
 /**
- * Step 3, Fit settings: how the EQ is built. Every setting is on the card (nothing is folded away or in a menu): the
- * device, the bands, Max out, the limits (a field a device decides is dashed, with a lock), the switches, level match and
- * rig compensation. See [ShapeCard] for the preferences on top of the target.
+ * Step 3, Measurement: level match, rig compensation, and (on desktop) quick Library / Converter / Re-index controls.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun MeasurementCard(
+    vm: MatchViewModel,
+    engine: EngineState,
+    modifier: Modifier = Modifier,
+    onLibrary: (() -> Unit)? = null,
+    loadConverter: (@Composable (onChanged: () -> Unit) -> Unit)? = null,
+    showReindex: Boolean = false,
+) {
+    val set = engine.settings
+    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
+        SmStepHeader(
+            "Measurement", step = 3,
+            trailing = if (showReindex) {
+                { SmButton(null, vm::reindex, enabled = vm.canReindex, icon = Icons.Rounded.Refresh, tooltip = "Re-index", contentDescription = "Re-index") }
+            } else null,
+        )
+        SmDropdown(
+            value = LEVEL_MATCH.first { it.first == set.normMode }.second, options = LEVEL_MATCH, optionLabel = { it.second },
+            onSelect = { vm.setNormMode(it.first) }, label = "Level match", modifier = Modifier.fillMaxWidth(),
+        )
+        AnimatedVisibility(visible = set.normMode == "frequency") {
+            SmRangeField(
+                set.normHz.toDouble(), FitRanges.NORM_HZ, onCommit = { vm.setNormHz(it.toInt()) },
+                label = "Level match at", unit = "Hz", modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (vm.kind == "iem") {
+            SmSwitchRow("711 ↔ 5128 compensation", set.rigComp, vm::setRigComp, hint = "Correct for the difference between the two IEM measurement rigs (approximate).")
+        }
+        if (onLibrary != null || (vm.kind == "iem" && loadConverter != null)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onLibrary != null) SmButton("Library", onLibrary, enabled = vm.indexReady, tooltip = "Every ${engine.noun}: all, your own and favourites")
+                if (vm.kind == "iem") loadConverter?.invoke(vm::refreshState)
+            }
+        }
+    }
+}
+
+/**
+ * Step 5, Fit settings: how the EQ is built. Every setting is on the card (nothing is folded away or in a menu): the
+ * device, the bands, Max out, the limits (a field a device decides is dashed, with a lock) and the switches.
+ * See [MeasurementCard] (step 3) and [ShapeCard] (step 4).
  */
 @Composable
-fun FitCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier) {
+fun FitCard(
+    vm: MatchViewModel,
+    engine: EngineState,
+    modifier: Modifier = Modifier,
+    step: Int = 5,
+    headerTrailing: (@Composable () -> Unit)? = null,
+) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
-    val placebo = set.nBands > engine.placeboBands
-    SmPane(modifier.fillMaxWidth(), spacing = 12.dp) {
-        SmStepHeader("Fit settings", step = 3)
+    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
+        SmStepHeader("Fit settings", step = step, trailing = headerTrailing)
 
         // The device: its card when one is connected, and the choice of device.
         if (engine.connected != null) {
@@ -82,24 +131,17 @@ fun FitCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifi
             optionLabel = { it }, onSelect = { vm.setDevice(it) }, label = "Device", modifier = Modifier.fillMaxWidth(),
         )
 
-        // Bands: the number, a box to type one (1 to 100), and the presets
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                SmText("Bands", color = t.tx2, size = d.small)
-                SmText("${set.nBands}", color = if (placebo) t.warn else t.acText, size = 28.sp, weight = FontWeight.Medium, mono = true)
-            }
+        // Bands: label + compact typed box + preset chips (no oversized duplicate number, per D4)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            SmText("Bands", Modifier.weight(1f), color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
             SmRangeField(
                 set.nBands.toDouble(), FitRanges.MIN_BANDS.toDouble()..bandBoxMax(set.maxBands, set.bandCap).toDouble(),
-                onCommit = { vm.setBands(it.toInt()) }, modifier = Modifier.width(112.dp), unit = "bands",
+                onCommit = { vm.setBands(it.toInt()) }, modifier = Modifier.width(104.dp), unit = "bands",
             )
         }
         SmBandPicker(
             engine.presets, set.nBands, vm::setBands,
             enabled = { bandChipEnabled(it, set.bandCap) }, placebo = { it > engine.placeboBands },
-        )
-        SmText(
-            "Beyond about 10 to 20 bands you fit measurement noise, not sound. Up to ${set.maxBands} allowed anyway.",
-            color = t.tx2, size = d.small, maxLines = 3,
         )
         AnimatedVisibility(visible = engine.placebo.isNotBlank()) { SmText(engine.placebo, color = t.warn, size = d.small, maxLines = 4) }
 
@@ -119,21 +161,6 @@ fun FitCard(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifi
         )
         SmSwitchRow("Smooth first", set.smoothing, vm::setSmoothing, hint = "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).")
         SmSwitchRow("Weight by reviewer agreement", set.agreement, vm::setAgreement, hint = "With stacked measurements, trust frequencies where reviewers agree more.")
-
-        // Level match and rig compensation
-        SmDropdown(
-            value = LEVEL_MATCH.first { it.first == set.normMode }.second, options = LEVEL_MATCH, optionLabel = { it.second },
-            onSelect = { vm.setNormMode(it.first) }, label = "Level match", modifier = Modifier.fillMaxWidth(),
-        )
-        AnimatedVisibility(visible = set.normMode == "frequency") {
-            SmRangeField(
-                set.normHz.toDouble(), FitRanges.NORM_HZ, onCommit = { vm.setNormHz(it.toInt()) },
-                label = "Level match at", unit = "Hz", modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (vm.kind == "iem") {
-            SmSwitchRow("711 ↔ 5128 compensation", set.rigComp, vm::setRigComp, hint = "Correct for the difference between the two IEM measurement rigs (approximate).")
-        }
     }
 }
 

@@ -166,7 +166,7 @@ class DesktopMatchWiringTest {
             fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() + children.flatMap { it.texts() }
             assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.StateDescription) == "Phase 7" && "Original" in n.texts() }, "Original / EQ / Difference carry Phase 7")
             // the engine hears nothing from any of them, and export is real
-            for (name in listOf("Wavelet", "Wavelet clone", "ParametricEQ", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
+            for (name in listOf("Wavelet", "Wavelet clone", "APO", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
         } finally { w.close() }
     }
@@ -175,7 +175,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            val labels = listOf("Output", "Push to APO \u2013 Equalizer APO", "Send \u2013 to device", "Edit EQ \u2013 in the EQ editor", "Save preset \u2013 as a preset", "Export", "Wavelet", "ParametricEQ", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
+            val labels = listOf("Output", "Push to APO \u2013 Equalizer APO", "Send \u2013 to device", "Edit EQ \u2013 in the EQ editor", "Save preset \u2013 as a preset", "Export", "Wavelet", "APO", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
             val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
             val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
             assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")
@@ -197,7 +197,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            for (text in listOf("Source: what you have", "Target: what you want", "Fit settings", "Shape the target", "Result", "Library and profiles", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
+            for (text in listOf("Source: what you have", "Target: what you want", "Measurement", "Fit settings", "Shape the target", "Result", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
                 assertNotNull(w.await(text), "\"$text\" is on the page")
             }
         } finally { w.close() }

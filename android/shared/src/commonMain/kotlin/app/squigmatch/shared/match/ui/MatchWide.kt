@@ -136,8 +136,15 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
                 else {
                     HeroBand(vm, engine, colors)
                     Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(Gap)) {
-                        SmPane(Modifier.width(left).fillMaxHeight(), contentPadding = 0.dp) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.width(left).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
+                            MeasurementCard(
+                                vm, engine,
+                                onLibrary = { vm.openBrowse(Side.Source) },
+                                loadConverter = slots.loadConverter,
+                                showReindex = true,
+                            )
+                            ShapeCard(engine, vm)
+                            SmPane(Modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 8.dp) {
                                 SmStepLabel(1, "Source: more")
                                 SideMore(Side.Source, vm, engine)
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(LocalSmTokens.current.line))
@@ -147,13 +154,15 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
                             if (vm.firstRun) GuideCard()
-                            if (vm.hasResult) ResultCard(vm, engine, slots = slots, chartHeight = chartHeight, startExpanded = true)
-                            else SmPane(Modifier.fillMaxWidth()) { SummaryFigure(engine) }
+                            if (vm.hasResult) ResultCard(vm, engine, slots = slots, chartHeight = chartHeight, startExpanded = false)
+                            else SmPane(Modifier.fillMaxWidth()) { SummaryFigure(engine, fitSeconds = vm.fitSeconds?.takeIf { !vm.fitting }) }
                         }
                         Column(Modifier.width(right).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
-                            ToolsCard(vm, engine, slots, onProfiles = { profiles = true })
-                            FitCard(vm, engine)
-                            ShapeCard(engine, vm)
+                            FitCard(
+                                vm, engine,
+                                step = 5,
+                                headerTrailing = { SmButton("Profiles\u2026", { profiles = true }, icon = Icons.Rounded.Bookmarks, tooltip = "Saved fit settings") },
+                            )
                         }
                     }
                 }
@@ -181,7 +190,7 @@ private fun HeroBand(vm: MatchViewModel, engine: EngineState, colors: app.squigm
             Column(
                 Modifier.width(260.dp).fillMaxHeight().drawBehind { drawRect(t.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(density, size.height)) }.padding(start = 16.dp),
                 Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            ) { SummaryFigure(engine) }
+            ) { SummaryFigure(engine, fitSeconds = vm.fitSeconds?.takeIf { !vm.fitting }) }
             Column(Modifier.width(210.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
                 FitButton(vm, engine, Modifier.fillMaxWidth(), height = 48.dp)
                 if (vm.fitting) {
@@ -205,25 +214,6 @@ private fun StartingPane(vm: MatchViewModel, modifier: Modifier) {
             if (vm.error == null) CircularProgressIndicator(Modifier.height(28.dp).width(28.dp), color = t.acText, strokeWidth = 3.dp)
             SmText(vm.error ?: vm.status, color = if (vm.error != null) t.bad else t.tx, maxLines = 4)
             if (vm.indexFailed) SmButton("Try again", vm::reindex)
-        }
-    }
-}
-
-/** The library (every model, your own and favourites), saved profiles, the rig converter and a fresh index. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ToolsCard(vm: MatchViewModel, engine: EngineState, slots: MatchResultSlots, onProfiles: () -> Unit) {
-    SmPane(Modifier.fillMaxWidth(), spacing = 10.dp) {
-        SmStepHeader("Library and profiles")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmButton(
-                "Library", { vm.openBrowse(Side.Source) }, enabled = vm.indexReady, icon = Icons.Rounded.VideoLibrary,
-                tooltip = "Every ${engine.noun}: all, your own and favourites",
-            )
-            SmButton("Profiles\u2026", onProfiles, icon = Icons.Rounded.Bookmarks, tooltip = "Saved fit settings")
-            SmButton("Re-index", vm::reindex, enabled = vm.canReindex, icon = Icons.Rounded.Refresh, tooltip = "Download the index again")
-            // the 711 / 5128 converter is for IEM measurements only
-            if (vm.kind == "iem") slots.loadConverter?.invoke(vm::refreshState)
         }
     }
 }
@@ -271,7 +261,7 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
 internal fun shortFormatLabel(key: String, label: String): String = when (key) {
     "wavelet" -> "Wavelet"
     "wavelet-clone" -> "Wavelet clone"
-    "apo" -> "ParametricEQ"
+    "apo" -> "APO"
     "device" -> "Device PEQ"
     else -> label
 }

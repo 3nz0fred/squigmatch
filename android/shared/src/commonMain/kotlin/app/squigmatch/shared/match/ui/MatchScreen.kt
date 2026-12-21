@@ -166,7 +166,7 @@ private fun MatchPage(
             if (firstRun) add("guide")
             add("pick"); add("summary")
             if (hasResult) add("chart")
-            add("fit"); add("shape")
+            add("measure"); add("shape"); add("fit")
             if (hasResult) { add("next"); add("export") }
         }
     }
@@ -236,8 +236,9 @@ private fun MatchPage(
                     }
                     item(key = "summary") { SummaryCard(vm, engine, Modifier.animateItem()) }
                     if (hasResult) item(key = "chart") { ResultCard(vm, engine, Modifier.animateItem(), slots) }
-                    item(key = "fit") { FitCard(vm, engine, Modifier.animateItem()) }
+                    item(key = "measure") { MeasurementCard(vm, engine, Modifier.animateItem()) }
                     item(key = "shape") { ShapeCard(engine, vm, Modifier.animateItem()) }
+                    item(key = "fit") { FitCard(vm, engine, Modifier.animateItem()) }
 
                     if (hasResult) {
                         item(key = "next") { NextSteps(vm, engine, Modifier.animateItem()) }
@@ -270,24 +271,29 @@ private fun MatchPage(
 @Composable
 internal fun SummaryCard(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
     SmPane(modifier, spacing = 12.dp) {
-        SummaryFigure(engine)
+        SummaryFigure(engine, fitSeconds = vm.fitSeconds?.takeIf { !vm.fitting })
         FitButton(vm, engine, Modifier.fillMaxWidth())
     }
 }
 
 /** The error before and after the fit and what it took, or what to do first. */
 @Composable
-internal fun SummaryFigure(engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
+internal fun SummaryFigure(engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier, fitSeconds: Double? = null) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val curves = engine.curves
     val after = curves.errorAfter
-    Column(modifier) {
+    Column(modifier, Arrangement.spacedBy(2.dp)) {
         if (after != null && curves.filters.isNotEmpty()) {
+            val fullLine = if (curves.errorFullBefore != null && curves.errorFullAfter != null) {
+                "20 Hz \u2013 16 kHz: %.2f from %.2f dB".format(java.util.Locale.US, curves.errorFullAfter, curves.errorFullBefore)
+            } else null
+            val timePart = fitSeconds?.let { " \u00b7 fitted in %.1f s".format(java.util.Locale.US, it) }.orEmpty()
             SmResultFigure(
-                "Error up to 8 kHz", "%.2f dB".format(after), from = curves.errorBefore?.let { "from %.2f".format(it) },
-                detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB".format(curves.preamp),
+                "Error up to 8 kHz", "%.2f dB".format(java.util.Locale.US, after), from = curves.errorBefore?.let { "from %.2f".format(java.util.Locale.US, it) },
+                detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB$timePart".format(java.util.Locale.US, curves.preamp),
             )
+            if (fullLine != null) SmText(fullLine, color = t.tx2, size = d.small, mono = true)
         } else {
             SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
         }

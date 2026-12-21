@@ -75,6 +75,8 @@ fun MatchApp(
     LaunchedEffect(headphones) { headphones.events.collect { headphoneSaid = Said(seq.incrementAndGet(), NOT_ON_DESKTOP) } }
     LaunchedEffect(iemSaid?.seq) { if (iemSaid != null) { delay(8000); iemSaid = null } }
     LaunchedEffect(headphoneSaid?.seq) { if (headphoneSaid != null) { delay(8000); headphoneSaid = null } }
+    LaunchedEffect(iem.notice) { if (iem.notice != null) { delay(12000); iem.noticeShown() } }
+    LaunchedEffect(headphones.notice) { if (headphones.notice != null) { delay(12000); headphones.noticeShown() } }
     val message = (if (kind == "headphone") headphoneSaid else iemSaid)?.text
     val slots = remember(engine) { desktopMatchSlots(engine) }
 

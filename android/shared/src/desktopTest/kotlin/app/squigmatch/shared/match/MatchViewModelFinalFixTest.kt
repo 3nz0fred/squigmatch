@@ -171,4 +171,36 @@ class MatchViewModelFinalFixTest {
         assertEquals("Fit EQ", fitButtonLabel(10, 30))
         assertTrue(changedMoreOptions(Settings(agreement = false), Settings()).contains("Reviewer agreement"))
     }
+
+    // ---- B4.0: restart notice survives discovering call & failed replay re-enables Re-index
+
+    @Test fun restartNoticeSurvivesTheCallThatTriggeredRestart() {
+        lateinit var holder: MatchViewModel
+        val b = object : FakeBridge() {
+            var trigger = true
+            override fun call(fn: String, args: List<Any?>): String {
+                if (trigger && fn == "set_settings") {
+                    trigger = false
+                    holder.onEngineRestart()
+                }
+                return super.call(fn, args)
+            }
+        }
+        val r = rig(bridge = b)
+        holder = r.vm
+        r.vm.setBands(12)
+        assertNotNull(r.vm.notice, "the call that discovered the restart must not wipe the restart notice")
+        r.vm.setBands(14)
+        assertNull(r.vm.notice, "a subsequent call clears the restart notice")
+    }
+
+    @Test fun aFailedRestartReplayReenablesReindex() {
+        val r = rig()
+        r.bridge.failing += "load_index"
+        r.vm.onEngineRestart()
+        assertFalse(r.vm.indexReady)
+        assertTrue(r.vm.indexFailed, "failed replay must mark indexFailed so Re-index stays enabled")
+        assertTrue(r.vm.canReindex)
+        assertNotNull(r.vm.notice)
+    }
 }

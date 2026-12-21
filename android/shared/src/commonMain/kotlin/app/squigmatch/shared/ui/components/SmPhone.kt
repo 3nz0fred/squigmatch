@@ -104,8 +104,10 @@ fun SmPhoneBar(
 @Composable
 fun SmFloatingBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val t = LocalSmTokens.current
+    val hasHaze = LocalSmHaze.current != null
     val shape = RoundedCornerShape(29.dp)
-    val look = if (t.glass) Modifier.clip(shape).smGlass().background(t.s2.copy(alpha = 0.55f)).border(1.dp, t.glassLine, shape)
+    val glassAlpha = if (hasHaze) 0.82f else 0.94f
+    val look = if (t.glass) Modifier.clip(shape).smGlass().background(t.s2.copy(alpha = glassAlpha)).border(1.dp, t.glassLine, shape)
     else Modifier.clip(shape).background(t.s2, shape).border(1.dp, t.line2, shape)
     Row(
         modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = t.shadow, spotColor = t.shadow).then(look)
@@ -231,8 +233,9 @@ fun SmBandPicker(
             val warn = placebo(n)
             val shape = RoundedCornerShape(if (on) d.control / 2 else d.radius)
             val fg = if (on) t.onAc else if (!can) t.tx2 else if (warn) t.warn else t.tx
+            val compact = d.target < 48.dp
             Box(
-                Modifier.height(d.control).defaultMinSize(minWidth = d.control + 4.dp)
+                Modifier.height(d.control).defaultMinSize(minWidth = if (compact) d.control else d.control + 4.dp)
                     .alpha(if (can || on) 1f else 0.4f)
                     .clip(shape)
                     .then(
@@ -246,7 +249,7 @@ fun SmBandPicker(
                         } else Modifier.background(t.s2, shape).border(1.dp, if (warn) t.warn else t.line2, shape),
                     )
                     .selectable(on, enabled = can, role = Role.RadioButton) { onSelect(n) }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = if (compact) 7.dp else 12.dp),
                 contentAlignment = Alignment.Center,
             ) { SmText("$n", color = fg, weight = FontWeight.SemiBold, mono = true) }
         }

@@ -54,13 +54,13 @@ import kotlin.math.sqrt
 
 // ---- layout and style constants
 
-val CORNER_RADIUS = 20.dp
+val CORNER_RADIUS = 12.dp
 private const val RESPONSE_SHARE = 0.68f
 val MARGIN_LEFT = 34.dp
-val MARGIN_RIGHT = 18.dp  // room for the centred "20k" label
+val MARGIN_RIGHT = 24.dp  // room for the centred "20k" label clear of the rounded corner
 val MARGIN_TOP = 10.dp
 val CHART_GAP = 6.dp
-val LABEL_BAND = 16.dp
+val LABEL_BAND = 18.dp
 val Y_LABEL_GAP = 4.dp
 
 private const val SPREAD_ALPHA = 0.16f   // the reviewers' spread band
@@ -353,7 +353,7 @@ class ChartPainter(
 
     /** Only the labels inside the visible window are drawn; the rest would pile up at the edges. */
     fun DrawScope.drawFrequencyLabels(frame: PlotFrame) {
-        val inset = Y_LABEL_GAP.toPx() / 2
+        val inset = max(Y_LABEL_GAP.toPx(), 8.dp.toPx())
         for ((freq, text) in X_TICKS) {
             val fraction = frame.window.fraction(freq)
             if (fraction < -EDGE_SLACK || fraction > 1f + EDGE_SLACK) continue
@@ -455,9 +455,18 @@ class ChartPainter(
         }
         data.err?.let { drawPath(curvePath(frame, data.freqs, it), colors.error, style = lineStyle(ERROR_WIDTH.toPx())) }
         data.eq?.let { eq ->
-            for (fc in data.filterFreqs) {
+            val numbered = data.filterFreqs.size <= 20
+            val dotR = if (numbered) 7.5.dp.toPx() else NODE_RADIUS.toPx()
+            data.filterFreqs.forEachIndexed { idx, fc ->
                 val center = Offset(frame.x(fc), frame.y(interpolateLog2(data.freqs, eq, fc)))
-                drawDot(center, NODE_RADIUS.toPx(), colors.eq)
+                drawDot(center, dotR, colors.eq)
+                if (numbered) {
+                    val num = measurer.measure(
+                        "${idx + 1}",
+                        labelStyle.copy(color = colors.background, fontWeight = FontWeight.Bold, fontSize = labelStyle.fontSize * 0.9f),
+                    )
+                    drawText(num, topLeft = Offset(center.x - num.size.width / 2f, center.y - num.size.height / 2f))
+                }
             }
         }
     }

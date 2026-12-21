@@ -753,6 +753,7 @@ class MatchViewModel(
 
     private val loadJobs = HashMap<Side, MutableList<Job>>()
     private val sideGeneration = HashMap<Side, Int>()
+    private var noticeGeneration = 0
 
     /**
      * One engine call that returns the new state, made off the UI thread and in turn (see [serial]). [busy] is the status
@@ -765,6 +766,7 @@ class MatchViewModel(
         if (busy != null) status = busy
         if (side != null) { loadingCounts[side] = (loadingCounts[side] ?: 0) + 1; loading = loading + side }
         var poll: Job? = null
+        val startNoticeGen = noticeGeneration
         try {
             return serial {
                 if (progress) poll = uiScope.launch { pollStatus() }
@@ -775,7 +777,8 @@ class MatchViewModel(
                     applyState(fresh, chart)
                     status = fresh.summary.lineSequence().firstOrNull().orEmpty().ifBlank { "${fresh.indexCount} ${fresh.nounPlural}" }
                 }
-                error = null; notice = null   // a call that worked: an old error or restart notice is stale
+                error = null
+                if (noticeGeneration == startNoticeGen) notice = null   // don't wipe a restart notice raised during this call
                 fresh
             }
         } catch (e: CancellationException) {
@@ -943,6 +946,7 @@ class MatchViewModel(
         if (replay != ReplayPolicy.Replay || !started) return   // a view model that was never started has nothing to bring back
         pollJob?.cancel()
         uiScope.launch {
+            noticeGeneration++
             notice = "Engine restarted, reloading your ${kindNoun}\u2026"
             fitting = false; fit = FitProgress()
             sourceHits = emptyList(); targetHits = emptyList(); state = null; baseChart = null; refreshChart(); indexReady = false
@@ -956,11 +960,16 @@ class MatchViewModel(
             val fresh = engine.state(kind)
             val chart = fresh.curves.toChartData()   // made here, on the engine's thread, not on the UI thread
             uiScope.launch {
-                applyState(fresh, chart); indexReady = true
+                applyState(fresh, chart); indexReady = true; indexFailed = false
+                noticeGeneration++
                 notice = "Engine restarted. Your ${fresh.nounPlural} and settings were reloaded; press Fit EQ again."
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            uiScope.launch { notice = "Engine restarted, reload your $kindNoun (${e.message})" }
+            uiScope.launch {
+                indexFailed = true
+                noticeGeneration++
+                notice = "Engine restarted, reload your $kindNoun (${e.message})"
+            }
         }
     }
 
