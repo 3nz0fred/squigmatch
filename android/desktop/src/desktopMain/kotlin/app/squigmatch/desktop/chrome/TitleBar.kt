@@ -80,7 +80,7 @@ data class ChromeTab(val title: String, val icon: ImageVector, val enabled: Bool
 val ChromeTabs = listOf(
     ChromeTab("IEMs", Icons.Rounded.Earbuds, true),
     ChromeTab("Headphones", Icons.Rounded.Headphones, true),
-    ChromeTab("Compare", Icons.Rounded.StackedLineChart, false),
+    ChromeTab("Compare", Icons.Rounded.StackedLineChart, true),
     ChromeTab("EQ editor", Icons.Rounded.Tune, false),
     ChromeTab("Device EQ", Icons.Rounded.Usb, false),
     ChromeTab("Presets", Icons.Rounded.LibraryMusic, false),

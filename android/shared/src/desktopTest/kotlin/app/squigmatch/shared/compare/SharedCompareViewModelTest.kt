@@ -1,0 +1,82 @@
+package app.squigmatch.shared.compare
+
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.EngineJson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SharedCompareViewModelTest {
+    private class FakeBridge : EngineBridge {
+        val calls = mutableListOf<Pair<String, List<Any?>>>()
+        var state = CmpState(
+            curves = listOf(CmpCurve("c1", label = "Blessing 2", colour = "#5AA9FF", rig = "711")),
+            count = 1, cap = 10,
+        )
+        val sim = SimilarResult(
+            freqs = listOf(20f, 1000f, 20000f),
+            base = SimilarBase("Blessing 2", "Adri-N", "711", listOf(0f, 0f, 0f)),
+            checked = 12,
+            similar = List(12) { i ->
+                SimilarRow(id = i + 1, model = "Model $i", reviewer = "Rev", rig = "711", rms = 0.5 + i * 0.1,
+                    curve = listOf(0f, 0f, 0f), eq = listOf(0f, 0f, 0f), bands = 8, residual = 0.1)
+            },
+        )
+        override fun call(fn: String, args: List<Any?>): String {
+            calls += fn to args
+            return when (fn) {
+                "load_index" -> """{"count":50}"""
+                "cmp_get", "cmp_ref_set", "cmp_set" -> EngineJson.json.encodeToString(CmpState.serializer(), state)
+                "cmp_render" -> EngineJson.json.encodeToString(CmpRender.serializer(), CmpRender(freqs = listOf(20f, 20000f)))
+                "cmp_sets_list" -> "[]"
+                "find_similar" -> EngineJson.json.encodeToString(SimilarResult.serializer(), sim)
+                else -> "[]"
+            }
+        }
+    }
+
+    @Test fun findSimilarInitializesTop5EnforcesMax10AndClears() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeBridge()
+        val vm = SharedCompareViewModel(Engine(bridge), scope, Dispatchers.Unconfined)
+        try {
+            vm.ensureStarted()
+            vm.findSimilar()
+            val res = vm.ui.value.similarResult
+            assertNotNull(res)
+            assertEquals(12, res!!.similar.size)
+            assertEquals(5, vm.ui.value.similarShown.size)
+
+            // Toggle row 1 off, then fill up to 10 max
+            vm.toggleSimilarShown(1)
+            assertEquals(4, vm.ui.value.similarShown.size)
+            (6..12).forEach { vm.toggleSimilarShown(it) }
+            assertEquals(MAX_SIMILAR_SHOWN, vm.ui.value.similarShown.size)
+            assertTrue(vm.ui.value.message?.contains("Up to $MAX_SIMILAR_SHOWN") == true)
+
+            vm.clearSimilar()
+            assertNull(vm.ui.value.similarResult)
+            assertTrue(vm.ui.value.similarShown.isEmpty())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun setTiltCallsCmpRefSetWithTypedValue() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeBridge()
+        val vm = SharedCompareViewModel(Engine(bridge), scope, Dispatchers.Unconfined)
+        try {
+            vm.ensureStarted()
+            vm.setTilt("tilt_db_oct", -0.8)
+            val call = bridge.calls.lastOrNull { it.first == "cmp_ref_set" }
+            assertNotNull(call)
+            assertTrue(call!!.second.first().toString().contains("-0.80"))
+        } finally { scope.cancel() }
+    }
+}

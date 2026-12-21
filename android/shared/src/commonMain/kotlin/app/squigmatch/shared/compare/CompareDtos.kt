@@ -162,9 +162,44 @@ data class CmpSetRow(
     val curves: Int = 0,
 )
 
+@Serializable
+data class SimilarBase(
+    val model: String = "",
+    val reviewer: String = "",
+    val rig: String = "",
+    val curve: List<Float> = emptyList(),
+)
+
+@Serializable
+data class SimilarRow(
+    val id: Int,
+    val model: String = "",
+    val reviewer: String = "",
+    val rig: String = "",
+    val variant: Int = 0,
+    val rms: Double = 0.0,
+    val curve: List<Float> = emptyList(),
+    val eq: List<Float> = emptyList(),
+    val bands: Int = 0,
+    val residual: Double = 0.0,
+)
+
+@Serializable
+data class SimilarResult(
+    val freqs: List<Float> = emptyList(),
+    val base: SimilarBase = SimilarBase(),
+    @SerialName("range_key") val rangeKey: String = "10k",
+    @SerialName("rig_policy") val rigPolicy: String = "same",
+    @SerialName("treble_half") val trebleHalf: Boolean = true,
+    val checked: Int = 0,
+    val note: String = "",
+    val similar: List<SimilarRow> = emptyList(),
+)
+
 fun parseCmpState(text: String): CmpState = Engine.json.decodeFromString(text)
 fun parseCmpRender(text: String): CmpRender = Engine.json.decodeFromString(text)
 fun parseCmpShare(text: String): CmpShare = Engine.json.decodeFromString(text)
 fun parseCmpImport(text: String): CmpImport = Engine.json.decodeFromString(text)
 fun parseCmpSets(text: String): List<CmpSetRow> = Engine.json.decodeFromString(text)
 fun parseConverter(text: String): CmpConverter = Engine.json.decodeFromString(text)
+fun parseSimilarResult(text: String): SimilarResult = Engine.json.decodeFromString(text)

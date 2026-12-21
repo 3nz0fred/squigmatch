@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,8 +62,11 @@ import app.squigmatch.shared.ui.components.SmBottomBar
 import app.squigmatch.shared.ui.components.SmNavItem
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import app.squigmatch.android.compare.CompareScreen
-import app.squigmatch.android.compare.CompareViewModel
+import app.squigmatch.android.compare.SharedCompareHolder
+import app.squigmatch.shared.compare.SharedCompareAdd
+import app.squigmatch.shared.compare.ui.SharedCompareScreen
+import app.squigmatch.shared.match.CompareRequest
+import app.squigmatch.shared.match.ui.MatchLayout
 import app.squigmatch.android.device.DeviceScreen
 import app.squigmatch.android.device.DeviceViewModel
 import app.squigmatch.android.eq.EqEditorScreen
@@ -82,7 +85,7 @@ private val NavSaver = Saver<NavStack, ArrayList<String>>(
 
 private fun iconOf(tab: Route): ImageVector = when (tab) {
     Route.Match -> Icons.Rounded.AutoFixHigh
-    Route.Compare -> Icons.Rounded.ShowChart
+    Route.Compare -> Icons.AutoMirrored.Rounded.ShowChart
     Route.Editor -> Icons.Rounded.Tune
     Route.Presets -> Icons.Rounded.LibraryMusic
     else -> Icons.Rounded.Usb
@@ -123,8 +126,9 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
     val presetsVm: PresetsViewModel = viewModel()
     // Attached USB devices and what was read from them live for the whole run too.
     val deviceVm: DeviceViewModel = viewModel()
-    // The comparison (curves, chart data, saved sets) lives for the whole run too.
-    val compareVm: CompareViewModel = viewModel()
+    // The comparison (curves, chart data, saved sets, Find similar) lives in the shared ViewModel for the whole run too.
+    val compareHolder: SharedCompareHolder = viewModel()
+    val compareVm = compareHolder.vm
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
 
     // The Device tab's supported, writable device is offered in the Fit device list (and taken away again).
@@ -226,7 +230,11 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
         when (event) {
             // "Compare" on a side: add what it holds to the Compare tab and open it (Back returns here).
             is MatchEvent.OpenCompare -> {
-                compareVm.add(event.request.toCompareAdd(), event.title)
+                val req = when (val r = event.request) {
+                    is CompareRequest.Entry -> SharedCompareAdd.Entry(r.kind, r.id, r.variant)
+                    is CompareRequest.Target -> SharedCompareAdd.Target(r.kind, r.ref)
+                }
+                compareVm.add(req, event.title)
                 nav = nav.go(Route.Compare)
             }
             is MatchEvent.EditFit -> {
@@ -285,16 +293,17 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
                             onSettings = { nav = nav.go(Route.Settings) }, slots = matchSlots,
                         )
                     }
-                    Route.Compare -> CompareScreen(
-                        vm = compareVm,
-                        onSettings = { nav = nav.go(Route.Settings) },
-                        // Use as source / target: load it into Match and go there (Back returns to Compare).
-                        onUse = { curveId, side ->
-                            match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
-                            nav = nav.go(Route.Match)
-                        },
-                        onMessage = { text -> scope.launch { snackbar.showSnackbar(text) } },
-                    )
+                    Route.Compare -> SmAppTheme {
+                        SharedCompareScreen(
+                            vm = compareVm,
+                            onUseInMatch = { curveId, side ->
+                                match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                nav = nav.go(Route.Match)
+                            },
+                            onSettings = { nav = nav.go(Route.Settings) },
+                            layout = MatchLayout.Narrow,
+                        )
+                    }
                     Route.Editor -> EqEditorScreen(
                         vm = eqVm, kind = kind, chart = match.chartData,
                         onPresets = { nav = nav.go(Route.Presets) },

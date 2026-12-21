@@ -800,6 +800,62 @@ def cmp_sets_delete(set_id: str) -> str:
         return _dump(cs.sets_list())
 
 
+def find_similar(
+    kind: str,
+    curve_id,
+    n: int = 25,
+    range_key: str = "10k",
+    rig_policy: str = "same",
+    treble_half: bool = True,
+) -> str:
+    """Rank cached measurements in `kind`'s index by level-matched RMS closeness to `curve_id`.
+
+    `curve_id` may be a non-negative index id, a negative saved id -(saved_id + 1), or a Compare curve id string.
+    Returns JSON `{freqs, base, range_key, rig_policy, treble_half, checked, note, similar: [...]}`.
+    """
+    from squigmatch import similar as sim
+
+    k = _kind(kind)
+    base_m = None
+    base_id = -1
+
+    # Compare curve id string (e.g. "c1")
+    if isinstance(curve_id, str) and not curve_id.strip().lstrip("-").isdigit():
+        cs, lock = _cmp()
+        with lock:
+            cid = curve_id.strip()
+            base_m = cs.measurements.get(cid)
+            if base_m is None:
+                raise ValueError(f"Curve {cid!r} is not loaded in Compare.")
+            base_id = cid
+    else:
+        idx = int(curve_id)
+        with k.lock:
+            if idx < 0:
+                entry, variant = _saved_entry(k, -idx - 1)
+                base_id = idx
+            else:
+                if not 0 <= idx < len(k.session.index):
+                    raise ValueError(f"no {k.session.noun} with id {idx} (search again)")
+                entry, variant = k.session.index[idx], 0
+                base_id = idx
+        base_m = k.session.download(entry, variant)[0][0]
+
+    with k.lock:
+        index_copy = list(k.session.index)
+
+    out = sim.find_similar(
+        base_curve=base_m,
+        index=index_copy,
+        n=int(n),
+        range_key=str(range_key or "10k"),
+        rig_policy=str(rig_policy or "same"),
+        treble_half=bool(treble_half),
+        base_id=base_id,
+    )
+    return _dump(out)
+
+
 def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
     """Put curve `curve_id` on `side` of the `kind` Match session (a target curve only as the target). Returns
     `state(kind)`; ValueError if it cannot go there."""

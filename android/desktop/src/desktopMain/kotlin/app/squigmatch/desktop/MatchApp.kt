@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -21,7 +22,13 @@ import app.squigmatch.desktop.chrome.GlobalSearchDialog
 import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.TitleBar
 import app.squigmatch.shared.Engine
+import app.squigmatch.shared.compare.SharedCompareAdd
+import app.squigmatch.shared.compare.SharedCompareViewModel
+import app.squigmatch.shared.compare.ui.SharedCompareScreen
+import app.squigmatch.shared.match.CompareRequest
+import app.squigmatch.shared.match.MatchEvent
 import app.squigmatch.shared.match.MatchViewModel
+import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.ui.ConverterControl
 import app.squigmatch.shared.match.ui.MATCH_KINDS
 import app.squigmatch.shared.match.ui.MatchLayout
@@ -34,6 +41,7 @@ import app.squigmatch.shared.ui.tokens.SmDensity
 import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmMode
 import app.squigmatch.shared.ui.tokens.SmTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 
 /**
@@ -65,8 +73,15 @@ fun MatchApp(
     chrome: NativeChrome? = null,
     /** The tab the window opens on ("iem" or "headphone"). */
     initialKind: String = "iem",
+    /** Optional initial tab (0 = IEMs, 1 = Headphones, 2 = Compare). Defaults to [initialKind]. */
+    initialTab: Int? = null,
+    /** Optional pre-built Compare view model (used by tests/renders). */
+    compareViewModel: SharedCompareViewModel? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
     var kind by remember { mutableStateOf(initialKind) }
+    var tab by remember { mutableStateOf(initialTab ?: MATCH_KINDS.indexOfFirst { it.first == initialKind }.coerceAtLeast(0)) }
     var searchOpen by remember { mutableStateOf(false) }
     val vm = if (kind == "headphone") headphones else iem
     // one message per kind (a headphone message does not show on the IEM tab); the sequence number restarts the timer when the same text comes again
@@ -74,13 +89,25 @@ fun MatchApp(
     var headphoneSaid by remember { mutableStateOf<Said?>(null) }
     val seq = remember { java.util.concurrent.atomic.AtomicLong() }
     // the kind on screen starts when it is first shown; the other one stays idle until its tab is used
-    LaunchedEffect(kind) { vm.ensureStarted() }
-    // each channel is collected exactly once. A hand-off to the Compare tab, the editor or the device has no destination in this window
-    // yet (its button is shown disabled), so one that does arrive is answered, never dropped silently.
+    LaunchedEffect(kind, tab) { if (tab < 2) vm.ensureStarted() }
+    // Compare hand-off goes live on desktop; other hand-offs (editor/device/preset) wait for phases 5-7.
+    fun handleMatchEvent(event: MatchEvent, onSay: (String) -> Unit) {
+        when (event) {
+            is MatchEvent.OpenCompare -> {
+                val req = when (val r = event.request) {
+                    is CompareRequest.Entry -> SharedCompareAdd.Entry(r.kind, r.id, r.variant)
+                    is CompareRequest.Target -> SharedCompareAdd.Target(r.kind, r.ref)
+                }
+                compareVm.add(req, event.title)
+                tab = 2
+            }
+            else -> onSay(NOT_ON_DESKTOP)
+        }
+    }
     LaunchedEffect(iem) { iem.messages.collect { iemSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(headphones) { headphones.messages.collect { headphoneSaid = Said(seq.incrementAndGet(), it) } }
-    LaunchedEffect(iem) { iem.events.collect { iemSaid = Said(seq.incrementAndGet(), NOT_ON_DESKTOP) } }
-    LaunchedEffect(headphones) { headphones.events.collect { headphoneSaid = Said(seq.incrementAndGet(), NOT_ON_DESKTOP) } }
+    LaunchedEffect(iem) { iem.events.collect { handleMatchEvent(it) { s -> iemSaid = Said(seq.incrementAndGet(), s) } } }
+    LaunchedEffect(headphones) { headphones.events.collect { handleMatchEvent(it) { s -> headphoneSaid = Said(seq.incrementAndGet(), s) } } }
     LaunchedEffect(iemSaid?.seq) { if (iemSaid != null) { delay(8000); iemSaid = null } }
     LaunchedEffect(headphoneSaid?.seq) { if (headphoneSaid != null) { delay(8000); headphoneSaid = null } }
     LaunchedEffect(iem.notice) { if (iem.notice != null) { delay(12000); iem.noticeShown() } }
@@ -105,14 +132,30 @@ fun MatchApp(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     TitleBar(
-                        vm.status, vm.error == null, chrome, selected = MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0),
-                        onSelect = { if (it in MATCH_KINDS.indices) kind = MATCH_KINDS[it].first },
+                        vm.status, vm.error == null, chrome, selected = tab,
+                        onSelect = {
+                            tab = it
+                            if (it in MATCH_KINDS.indices) kind = MATCH_KINDS[it].first
+                        },
                         deviceName = null,   // "No device": the title bar's chip until the device phase (no discovery yet)
                         onSearch = { searchOpen = true },
                         windowBacked = onMica && appearance.material == SmMaterial.Glass,
                     )
                     Box(Modifier.weight(1f)) {
-                        MatchScreen(iem, headphones, kind, { kind = it }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
+                        if (tab == 2) {
+                            SharedCompareScreen(
+                                vm = compareVm,
+                                onUseInMatch = { curveId, side ->
+                                    vm.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                    tab = MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0)
+                                },
+                                onSettings = null,
+                                modifier = Modifier.fillMaxSize(),
+                                layout = MatchLayout.Wide,
+                            )
+                        } else {
+                            MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
+                        }
                     }
                 }
                 if (searchOpen) {

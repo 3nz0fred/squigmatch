@@ -296,7 +296,7 @@ class SidecarBridge(
             for (f in listOf("load_index", "load", "load_saved", "load_local", "stack_all", "stack_add", "target_curves", "load_curve",
                 "load_curve_ref", "fit", "browse", "rig_converter_import", "eq_from_fit", "export", "hw_catalogue_refresh",
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
-                "presets_*", "online_*")) put(f, LONG_MS)
+                "find_similar", "presets_*", "online_*")) put(f, LONG_MS)
             for (f in listOf("progress", "online_progress", "fit_progress", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
                 "swap", "toggle_list", "target_curve_list")) put(f, SHORT_MS)
         }
