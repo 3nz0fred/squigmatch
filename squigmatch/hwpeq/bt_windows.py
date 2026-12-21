@@ -273,7 +273,8 @@ class BleGaiaTransport(PacketLog):
                     time.sleep(CONNECT_WAIT_S)
                     if stop is not None and stop():
                         raise DeviceError("Bluetooth connection cancelled.") from e
-        raise DeviceError(f"Couldn't connect to the Retro Nano over Bluetooth LE ({last}). Make sure it is on, in "
+        detail = str(last).strip() or type(last).__name__
+        raise DeviceError(f"Couldn't connect to the Retro Nano over Bluetooth LE ({detail}). Make sure it is on, in "
                           "range and paired in Windows (including its LE side: see Settings > Bluetooth). If it "
                           "keeps failing, turn it off and on.")
 

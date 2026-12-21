@@ -14,8 +14,17 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Added
+- **Compose Multiplatform desktop & shared screens (`:shared` & `:desktop`)**:
+  - **Match v2 polish**: title-bar quick search (`Ctrl+K`), `IEM | Target curve` hero toggle, 1440×900 zero-scroll fit, compact phone summary/sheet and scroll-aware floating bar, 20 kHz chart, numbered markers, region tiles, and `Filters | Stacks | APO text` views.
+  - **Compare & Find similar**: shared dual-pane Compare screen (Wide & Narrow) with offline-safe `find_similar` ranking, typed Tilt controls, library browser, and share/sets/CSV dialogs.
+  - **EQ editor & EQ shapes**: shared `eq_shapes.json` library (6 range shapes, 6 overall shapes, 6 ready-made presets, reverse/stack/amount/band budget), interactive drag response chart, Knobs / Faders / Table views.
+  - **Device EQ (desktop sidecar bridge & shared UI)**: `hw_desk_*` Python transport wrappers (USB HID & Windows Bluetooth), shared Wide/Narrow Device EQ UI matching the reference design, live title-bar device chip, `Send to device` with `autoWriteKey`, and Device PEQ export problem check.
+  - **Presets, Settings & desktop output bar**: shared Presets library (`My Library`, `Favourites`, `Discover online`), live desktop `Settings & Appearance` dialog (Dark/Black/Light × Flat/Glass, all 7 bundled colour themes, start-up defaults), Equalizer APO push (`apo_desk_*`), and A/B Listen preview (`ab_desk_*`).
+
 ### Fixed
 - Fit EQ only offers a USB or Bluetooth device that is connected right now; a paired device that is switched off no longer shows as connected (Windows and Android).
+- Retro Nano Bluetooth LE error message now includes the exception class name instead of empty `()` when the underlying timeout error has no text.
 
 ### Changed
 - Fit EQ: picking a device greys out the settings it fixes and sets them to suit it; switching away puts your own values back (Windows and Android).
