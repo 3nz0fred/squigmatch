@@ -76,3 +76,26 @@ jobs:
         run: >-
           python -m unittest tests.test_dsp tests.test_optimizer tests.test_squig tests.test_prefs_export_measurements
           tests.test_library_naming tests.test_cli tests.test_review_round2 tests.test_mobile tests.test_bridge
+
+  kotlin-tests:
+    # Uncached Kotlin unit tests across :app, :shared, and :desktop (Phase 8 T1.5).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the Android platform the app compiles against
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+
+      - name: Run Kotlin unit tests (uncached)
+        working-directory: android
+        run: ./gradlew --no-daemon --no-build-cache cleanTestDebugUnitTest testDebugUnitTest :shared:desktopTest :desktop:desktopTest

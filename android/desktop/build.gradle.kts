@@ -8,7 +8,11 @@ plugins {
 val repoRoot: File = rootProject.projectDir.parentFile
 
 kotlin {
-    jvm("desktop")
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
 
     sourceSets {
         val desktopMain by getting {

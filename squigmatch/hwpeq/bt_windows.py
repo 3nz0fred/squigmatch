@@ -249,11 +249,13 @@ class BleGaiaTransport(PacketLog):
                     if self._silence is not None:
                         self._silence.close()
 
+            # On Windows, uncached WinRT GATT discovery can stall past the timeout on devices like the Retro Nano;
+            # try cached services first (fast connect) and fall back to fresh discovery on retry.
             client = BleakClient(
                 self.address,
                 timeout=CONNECT_TIMEOUT_S,
                 disconnected_callback=_on_disconnect,
-                winrt=dict(use_cached_services=False),
+                winrt=dict(use_cached_services=(attempt == 0)),
             )
             try:
                 self._loop.run(client.connect(), CONNECT_TIMEOUT_S + 5)
