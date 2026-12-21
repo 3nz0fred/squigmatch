@@ -211,6 +211,9 @@ class Engine(private val bridge: EngineBridge) {
         rigPolicy: String = "same",
         trebleHalf: Boolean = true,
     ): SimilarResult = parseSimilarResult(call("find_similar", kind, curveId, n, rangeKey, rigPolicy, trebleHalf))
+    /** Builds parametric EQ bands for the given shape IDs (see `squigmatch/data/eq_shapes.json`). */
+    fun shapeBands(shapesJson: String, amount: Double = 4.0, reverse: Boolean = false, deviceJson: String? = null): List<EqBandDto> =
+        json.decodeFromString(call("shape_bands", shapesJson, amount, reverse, deviceJson))
 
 
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())

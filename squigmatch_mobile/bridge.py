@@ -856,6 +856,15 @@ def find_similar(
     return _dump(out)
 
 
+def shape_bands(shapes_json, amount: float = 4.0, reverse: bool = False, device_json=None) -> str:
+    """Build parametric EQ bands for the given shape IDs (JSON list) with optional device limits."""
+    from squigmatch import eq_shapes as es
+
+    shapes = json.loads(shapes_json) if isinstance(shapes_json, str) else list(shapes_json)
+    dev = json.loads(device_json) if isinstance(device_json, str) and device_json.strip() not in ("", "null") else (device_json if isinstance(device_json, dict) else None)
+    return _dump(es.shape_bands(shapes, amount=float(amount), reverse=bool(reverse), device=dev))
+
+
 def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
     """Put curve `curve_id` on `side` of the `kind` Match session (a target curve only as the target). Returns
     `state(kind)`; ValueError if it cannot go there."""

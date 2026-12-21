@@ -298,7 +298,7 @@ class SidecarBridge(
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
                 "find_similar", "presets_*", "online_*")) put(f, LONG_MS)
             for (f in listOf("progress", "online_progress", "fit_progress", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
-                "swap", "toggle_list", "target_curve_list")) put(f, SHORT_MS)
+                "swap", "toggle_list", "target_curve_list", "shape_bands")) put(f, SHORT_MS)
         }
     }
 }

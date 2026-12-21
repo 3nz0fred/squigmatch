@@ -25,6 +25,8 @@ import app.squigmatch.shared.Engine
 import app.squigmatch.shared.compare.SharedCompareAdd
 import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.compare.ui.SharedCompareScreen
+import app.squigmatch.shared.eq.SharedEqEditorViewModel
+import app.squigmatch.shared.eq.ui.SharedEqEditorScreen
 import app.squigmatch.shared.match.CompareRequest
 import app.squigmatch.shared.match.MatchEvent
 import app.squigmatch.shared.match.MatchViewModel
@@ -77,9 +79,12 @@ fun MatchApp(
     initialTab: Int? = null,
     /** Optional pre-built Compare view model (used by tests/renders). */
     compareViewModel: SharedCompareViewModel? = null,
+    /** Optional pre-built EQ editor view model (used by tests/renders). */
+    eqEditorViewModel: SharedEqEditorViewModel? = null,
 ) {
     val scope = rememberCoroutineScope()
     val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
+    val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO) }
     var kind by remember { mutableStateOf(initialKind) }
     var tab by remember { mutableStateOf(initialTab ?: MATCH_KINDS.indexOfFirst { it.first == initialKind }.coerceAtLeast(0)) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -90,7 +95,7 @@ fun MatchApp(
     val seq = remember { java.util.concurrent.atomic.AtomicLong() }
     // the kind on screen starts when it is first shown; the other one stays idle until its tab is used
     LaunchedEffect(kind, tab) { if (tab < 2) vm.ensureStarted() }
-    // Compare hand-off goes live on desktop; other hand-offs (editor/device/preset) wait for phases 5-7.
+    // Compare and EQ editor hand-offs are live on desktop; device/preset hand-offs wait for phases 6-7.
     fun handleMatchEvent(event: MatchEvent, onSay: (String) -> Unit) {
         when (event) {
             is MatchEvent.OpenCompare -> {
@@ -100,6 +105,10 @@ fun MatchApp(
                 }
                 compareVm.add(req, event.title)
                 tab = 2
+            }
+            is MatchEvent.EditFit -> {
+                eqVm.loadFromFit(event.kind)
+                tab = 3
             }
             else -> onSay(NOT_ON_DESKTOP)
         }
@@ -142,8 +151,8 @@ fun MatchApp(
                         windowBacked = onMica && appearance.material == SmMaterial.Glass,
                     )
                     Box(Modifier.weight(1f)) {
-                        if (tab == 2) {
-                            SharedCompareScreen(
+                        when (tab) {
+                            2 -> SharedCompareScreen(
                                 vm = compareVm,
                                 onUseInMatch = { curveId, side ->
                                     vm.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
@@ -153,8 +162,14 @@ fun MatchApp(
                                 modifier = Modifier.fillMaxSize(),
                                 layout = MatchLayout.Wide,
                             )
-                        } else {
-                            MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
+                            3 -> SharedEqEditorScreen(
+                                vm = eqVm,
+                                onSettings = null,
+                                onSendToDevice = null,
+                                modifier = Modifier.fillMaxSize(),
+                                layout = MatchLayout.Wide,
+                            )
+                            else -> MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
                         }
                     }
                 }

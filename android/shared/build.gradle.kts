@@ -13,7 +13,7 @@ val repoRoot: File = rootProject.projectDir.parentFile
 // desktop classpath at build time (read back by readBundledText; Android reads them from its assets instead).
 val bundledData = layout.buildDirectory.dir("generated/bundled-data")
 val syncBundledData = tasks.register<Sync>("syncBundledData") {
-    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"))
+    from(repoRoot.resolve("squigmatch/data/themes.json"), repoRoot.resolve("squigmatch/data/styles.json"), repoRoot.resolve("squigmatch/data/eq_shapes.json"))
     into(bundledData)
 }
 

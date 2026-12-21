@@ -81,7 +81,7 @@ val ChromeTabs = listOf(
     ChromeTab("IEMs", Icons.Rounded.Earbuds, true),
     ChromeTab("Headphones", Icons.Rounded.Headphones, true),
     ChromeTab("Compare", Icons.Rounded.StackedLineChart, true),
-    ChromeTab("EQ editor", Icons.Rounded.Tune, false),
+    ChromeTab("EQ editor", Icons.Rounded.Tune, true),
     ChromeTab("Device EQ", Icons.Rounded.Usb, false),
     ChromeTab("Presets", Icons.Rounded.LibraryMusic, false),
 )
