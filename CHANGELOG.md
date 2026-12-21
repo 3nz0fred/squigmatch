@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.2.0-beta.2] - 2026-12-21
+
 ### Added
 - **Compose Multiplatform desktop & shared screens (`:shared` & `:desktop`)**:
   - **Match v2 polish**: title-bar quick search (`Ctrl+K`), `IEM | Target curve` hero toggle, 1440×900 zero-scroll fit, compact phone summary/sheet and scroll-aware floating bar, 20 kHz chart, numbered markers, region tiles, and `Filters | Stacks | APO text` views.
@@ -759,7 +761,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.2.0-beta.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.2.0-beta.2...HEAD
+[9.2.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.2
 [9.2.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.1
 [9.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0
 [9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
