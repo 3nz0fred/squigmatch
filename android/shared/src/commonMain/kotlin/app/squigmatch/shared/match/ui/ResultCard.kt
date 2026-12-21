@@ -92,6 +92,8 @@ fun ResultCard(
     chartHeight: androidx.compose.ui.unit.Dp = 320.dp,
     /** Show the filter list and the frequency ranges from the start (the wide layout has the room). */
     startExpanded: Boolean = false,
+    /** Tighter padding/spacing so the desktop Result pane fits cleanly at 1440×900. */
+    compact: Boolean = false,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -103,6 +105,7 @@ fun ResultCard(
     var viewMode by rememberSaveable { mutableStateOf(0) } // 0 = Filters, 1 = Stacks, 2 = APO text
     var showFilters by rememberSaveable { mutableStateOf(startExpanded) }
     var showRanges by rememberSaveable { mutableStateOf(startExpanded) }
+    var showHistory by rememberSaveable { mutableStateOf(!compact) }
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overrides by remember { mutableStateOf(colourStore.load()) }
@@ -111,20 +114,33 @@ fun ResultCard(
     val hiddenSet = hidden.toSet()
     val toggle: (String) -> Unit = { k -> hidden = if (k in hidden) hidden - k else hidden + k }
 
-    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
-        SmStepHeader(
-            "Result",
-            trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it })
-                    SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
-                    SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
-                }
-            },
-        )
+    SmPane(modifier.fillMaxWidth(), contentPadding = if (compact) 10.dp else 14.dp, spacing = if (compact) 6.dp else 8.dp) {
+        if (compact) {
+            SmStepHeader(
+                "Result",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it })
+                        SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
+                        SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
+                    }
+                },
+            )
+        } else {
+            SmStepHeader(
+                "Result",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
+                        SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
+                    }
+                },
+            )
+            SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it }, Modifier.fillMaxWidth())
+        }
         ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
         ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet, animate = !vm.fitting)
-        vm.fitSeconds?.let { if (!vm.fitting && curves.filters.isNotEmpty()) SmText("Fitted in %.1f s".format(java.util.Locale.US, it), color = t.tx2, size = d.small) }
+        if (!compact) vm.fitSeconds?.let { if (!vm.fitting && curves.filters.isNotEmpty()) SmText("Fitted in %.1f s".format(java.util.Locale.US, it), color = t.tx2, size = d.small) }
 
         when (viewMode) {
             1 -> StacksView(engine)
@@ -184,27 +200,66 @@ fun ResultCard(
                 engine.problems.forEach { SmText(it, color = t.bad, size = d.small, maxLines = 6) }
 
                 val history = historyPoints(if (vm.fitting) vm.fit.history else curves.history)
-                if (history.isNotEmpty()) {
-                    SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
-                    BandHistoryChart(history, engine.placeboBands)
-                }
-                if (curves.ranges.isNotEmpty() && curves.ranges.first().src != null) {
-                    SmButton(
-                        if (showRanges) "Hide frequency ranges" else "By frequency range", { showRanges = !showRanges },
-                        modifier = Modifier.fillMaxWidth(), icon = if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    )
-                    AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = curves.filters.isNotEmpty()) }
-                }
-                if (curves.filters.isNotEmpty()) {
-                    SmButton(
-                        if (showFilters) "Hide filter table" else "Show filter table", { showFilters = !showFilters },
-                        modifier = Modifier.fillMaxWidth(), icon = if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    )
-                    AnimatedVisibility(visible = showFilters) {
-                        Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
-                            curves.filters.forEachIndexed { i, f ->
-                                FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role)
+                val hasRanges = curves.ranges.isNotEmpty() && curves.ranges.first().src != null
+                val hasFilters = curves.filters.isNotEmpty()
+                if (compact) {
+                    if (hasRanges || hasFilters || history.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                            if (hasRanges) SmButton(
+                                if (showRanges) "Hide ranges" else "By frequency range", { showRanges = !showRanges },
+                                modifier = Modifier.weight(1f), icon = if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                horizontalPadding = 8.dp,
+                            )
+                            if (hasFilters) SmButton(
+                                if (showFilters) "Hide filter table" else "Show filter table", { showFilters = !showFilters },
+                                modifier = Modifier.weight(1f), icon = if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                horizontalPadding = 8.dp,
+                            )
+                            if (history.isNotEmpty()) SmButton(
+                                if (showHistory) "Hide error chart" else "Error by bands", { showHistory = !showHistory },
+                                modifier = Modifier.weight(1f), icon = if (showHistory) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                horizontalPadding = 8.dp,
+                            )
+                        }
+                        if (history.isNotEmpty()) AnimatedVisibility(visible = showHistory) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
+                                BandHistoryChart(history, engine.placeboBands)
+                            }
+                        }
+                        if (hasRanges) AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = hasFilters) }
+                        if (hasFilters) AnimatedVisibility(visible = showFilters) {
+                            Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
+                                curves.filters.forEachIndexed { i, f ->
+                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (history.isNotEmpty()) {
+                        SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
+                        BandHistoryChart(history, engine.placeboBands)
+                    }
+                    if (hasRanges) {
+                        SmButton(
+                            if (showRanges) "Hide frequency ranges" else "By frequency range", { showRanges = !showRanges },
+                            modifier = Modifier.fillMaxWidth(), icon = if (showRanges) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        )
+                        AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = hasFilters) }
+                    }
+                    if (hasFilters) {
+                        SmButton(
+                            if (showFilters) "Hide filter table" else "Show filter table", { showFilters = !showFilters },
+                            modifier = Modifier.fillMaxWidth(), icon = if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        )
+                        AnimatedVisibility(visible = showFilters) {
+                            Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
+                                curves.filters.forEachIndexed { i, f ->
+                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role)
+                                }
                             }
                         }
                     }

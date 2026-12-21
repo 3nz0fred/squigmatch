@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -112,6 +112,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
         val engine = vm.state
         val colors = matchChartColors()
         var profiles by remember { mutableStateOf(false) }
+        var targetCurvesOpen by remember { mutableStateOf(false) }
         val presses = remember { PagePress() }
         var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         androidx.compose.runtime.CompositionLocalProvider(LocalPagePress provides presses) {
@@ -130,11 +131,11 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
         ) {
             val left = (maxWidth * 0.22f).coerceIn(280.dp, 340.dp)
             val right = (maxWidth * 0.24f).coerceIn(300.dp, 360.dp)
-            val chartHeight = (maxHeight * 0.42f).coerceIn(220.dp, 480.dp)
+            val chartHeight = (maxHeight * 0.34f).coerceIn(220.dp, 380.dp)
             Column(Modifier.fillMaxSize().padding(start = Gap, end = Gap, bottom = Gap), Arrangement.spacedBy(Gap)) {
                 if (engine == null) StartingPane(vm, Modifier.weight(1f).fillMaxWidth())
                 else {
-                    HeroBand(vm, engine, colors)
+                    HeroBand(vm, engine, colors, onOpenTargetCurves = { vm.loadCurveList(); targetCurvesOpen = true })
                     Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(Gap)) {
                         Column(Modifier.width(left).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
                             MeasurementCard(
@@ -144,7 +145,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
                                 showReindex = true,
                             )
                             ShapeCard(engine, vm)
-                            SmPane(Modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 8.dp) {
+                            SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp, spacing = 6.dp) {
                                 SmStepLabel(1, "Source: more")
                                 SideMore(Side.Source, vm, engine)
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(LocalSmTokens.current.line))
@@ -154,7 +155,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
                             if (vm.firstRun) GuideCard()
-                            if (vm.hasResult) ResultCard(vm, engine, slots = slots, chartHeight = chartHeight, startExpanded = false)
+                            if (vm.hasResult) ResultCard(vm, engine, slots = slots, chartHeight = chartHeight, startExpanded = false, compact = true)
                             else SmPane(Modifier.fillMaxWidth()) { SummaryFigure(engine, fitSeconds = vm.fitSeconds?.takeIf { !vm.fitting }) }
                         }
                         Column(Modifier.width(right).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Gap)) {
@@ -171,6 +172,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
             if (engine != null) BrowsePanel(vm, engine)
             vm.pendingImport?.let { ImportQuestion(vm, it) }
             if (profiles) ProfilesDialog(vm) { profiles = false }
+            if (targetCurvesOpen) TargetCurveDialog(vm) { targetCurvesOpen = false }
         }
         }
     }
@@ -178,21 +180,26 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
 
 /** Reference design 2's hero: Source | swap | Target | the result | Fit, in one pane across the top. */
 @Composable
-private fun HeroBand(vm: MatchViewModel, engine: EngineState, colors: app.squigmatch.shared.chart.ChartColors) {
+private fun HeroBand(
+    vm: MatchViewModel,
+    engine: EngineState,
+    colors: app.squigmatch.shared.chart.ChartColors,
+    onOpenTargetCurves: () -> Unit,
+) {
     val t = LocalSmTokens.current
-    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) { SideTop(Side.Source, 1, vm, engine, colors.source, hero = true) }
-            Box(Modifier.width(44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                SmButton(null, vm::swap, Modifier.size(40.dp), enabled = !vm.fitting, icon = Icons.Rounded.SwapHoriz, tooltip = "Swap source and target", contentDescription = "Swap source and target")
+    SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) { SideTop(Side.Source, 1, vm, engine, colors.source, hero = true) }
+            Box(Modifier.width(36.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                SmButton(null, vm::swap, Modifier.size(34.dp), enabled = !vm.fitting, icon = Icons.Rounded.SwapHoriz, tooltip = "Swap source and target", contentDescription = "Swap source and target")
             }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) { SideTop(Side.Target, 2, vm, engine, colors.target, hero = true) }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) { SideTop(Side.Target, 2, vm, engine, colors.target, hero = true, onOpenTargetCurves = onOpenTargetCurves) }
             Column(
-                Modifier.width(260.dp).fillMaxHeight().drawBehind { drawRect(t.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(density, size.height)) }.padding(start = 16.dp),
-                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                Modifier.width(276.dp).fillMaxHeight().drawBehind { drawRect(t.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(density, size.height)) }.padding(start = 14.dp),
+                Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) { SummaryFigure(engine, fitSeconds = vm.fitSeconds?.takeIf { !vm.fitting }) }
-            Column(Modifier.width(210.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                FitButton(vm, engine, Modifier.fillMaxWidth(), height = 48.dp)
+            Column(Modifier.width(184.dp).fillMaxHeight(), Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                FitButton(vm, engine, Modifier.fillMaxWidth(), height = 42.dp)
                 if (vm.fitting) {
                     val p = vm.fit
                     if (p.total > 0) LinearProgressIndicator(progress = { (p.bands.toFloat() / p.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
@@ -232,7 +239,7 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
             SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, horizontalPadding = 8.dp,
                 tooltip = "$PUSH_APO ($PHASE7)", contentDescription = PUSH_APO)
-            SmButton("Send", {}, enabled = false, icon = Icons.Rounded.Send, horizontalPadding = 8.dp,
+            SmButton("Send", {}, enabled = false, icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 8.dp,
                 tooltip = "$SEND_DEVICE ($PHASE7)", contentDescription = SEND_DEVICE)
             SmButton("Edit EQ", {}, enabled = false, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
                 tooltip = "$EDIT_EQ ($PHASE5)", contentDescription = EDIT_EQ)

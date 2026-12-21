@@ -88,15 +88,16 @@ fun SmSwitchRow(
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
+    val compact = d.target < 48.dp
     val src = remember { MutableInteractionSource() }
     Row(
         modifier.fillMaxWidth().defaultMinSize(minHeight = d.target).hoverable(src, enabled)
             .toggleable(checked, src, null, enabled, Role.Switch, onCheckedChange),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        Arrangement.spacedBy(if (compact) 8.dp else 10.dp), Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.5f).padding(vertical = 4.dp)) {
+        Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.5f).padding(vertical = if (compact) 1.dp else 4.dp)) {
             SmText(label, maxLines = 2)
-            if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = 4)
+            if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = if (compact) 2 else 4)
         }
         SmSwitch(checked, null, enabled = enabled, interactionSource = src)
     }

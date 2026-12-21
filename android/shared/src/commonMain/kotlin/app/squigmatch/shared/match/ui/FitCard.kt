@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,7 +73,8 @@ fun MeasurementCard(
     showReindex: Boolean = false,
 ) {
     val set = engine.settings
-    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
+    val compact = LocalSmDensity.current.target < 48.dp
+    SmPane(modifier.fillMaxWidth(), contentPadding = if (compact) 10.dp else 14.dp, spacing = if (compact) 6.dp else 8.dp) {
         SmStepHeader(
             "Measurement", step = 3,
             trailing = if (showReindex) {
@@ -89,7 +92,10 @@ fun MeasurementCard(
             )
         }
         if (vm.kind == "iem") {
-            SmSwitchRow("711 ↔ 5128 compensation", set.rigComp, vm::setRigComp, hint = "Correct for the difference between the two IEM measurement rigs (approximate).")
+            SmSwitchRow(
+                "711 ↔ 5128 compensation", set.rigComp, vm::setRigComp,
+                hint = if (compact) "Approximate 711/5128 difference." else "Correct for the difference between the two IEM measurement rigs (approximate).",
+            )
         }
         if (onLibrary != null || (vm.kind == "iem" && loadConverter != null)) {
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -116,18 +122,20 @@ fun FitCard(
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
-    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
+    val compact = d.target < 48.dp
+    SmPane(modifier.fillMaxWidth(), contentPadding = if (compact) 10.dp else 14.dp, spacing = if (compact) 5.dp else 8.dp) {
         SmStepHeader("Fit settings", step = step, trailing = headerTrailing)
 
         // The device: its card when one is connected, and the choice of device.
-        if (engine.connected != null) {
+        val connected = engine.connected
+        if (connected != null) {
             SmDeviceCard(
-                name = engine.connected!!, via = "connected",
+                name = connected, via = "connected",
                 detail = "Up to ${set.bandCap} bands" + if (set.locked.isNotEmpty()) " · limits set by the device" else "",
             )
         }
         SmDropdown(
-            value = deviceLabel(set.device, engine.connected), options = deviceOptions(engine.devices, engine.connected),
+            value = deviceLabel(set.device, connected), options = deviceOptions(engine.devices, connected),
             optionLabel = { it }, onSelect = { vm.setDevice(it) }, label = "Device", modifier = Modifier.fillMaxWidth(),
         )
 
@@ -147,20 +155,26 @@ fun FitCard(
 
         SmSwitchRow(
             "Max out", set.maxOut, vm::setMaxOut,
-            hint = "Follow the target as closely as the device allows: the most gain and Q it has, no soft limits.",
+            hint = if (compact) "Use max gain/Q without soft limits." else "Follow the target as closely as the device allows: the most gain and Q it has, no soft limits.",
         )
         AnimatedVisibility(visible = set.maxOut) { SmText(maxOutCaption(set.effectiveLimits), color = t.tx2, size = d.small, maxLines = 4) }
 
         // The limits of the fit, in pairs. With Max out on they show what the fit really uses and can't be edited.
-        AdvancedLimits(engine, vm)
+        AdvancedLimits(engine, vm, compact = compact)
 
         SmSwitchRow(
             "Shelf filters",
             set.useShelves, vm::setShelves, enabled = !set.shelvesLocked,
-            hint = if (set.shelvesLocked) "${lockedHint(set.locked["shelves"] ?: set.device)}: it doesn't have both low and high shelves." else "Use low and high shelves where they help.",
+            hint = if (set.shelvesLocked) "${lockedHint(set.locked["shelves"] ?: set.device)}: no low/high shelves." else if (compact) null else "Use low and high shelves where they help.",
         )
-        SmSwitchRow("Smooth first", set.smoothing, vm::setSmoothing, hint = "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).")
-        SmSwitchRow("Weight by reviewer agreement", set.agreement, vm::setAgreement, hint = "With stacked measurements, trust frequencies where reviewers agree more.")
+        SmSwitchRow(
+            "Smooth first", set.smoothing, vm::setSmoothing,
+            hint = if (compact) null else "1/24 octave, widening to 1/3 octave above 5 kHz (1/48 to 1/12 with Max out).",
+        )
+        SmSwitchRow(
+            "Weight by reviewer agreement", set.agreement, vm::setAgreement,
+            hint = if (compact) null else "With stacked measurements, trust frequencies where reviewers agree more.",
+        )
     }
 }
 
@@ -171,20 +185,22 @@ fun FitCard(
 @Composable
 fun ShapeCard(engine: EngineState, vm: MatchViewModel, modifier: Modifier = Modifier) {
     val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val compact = d.target < 48.dp
     val set = engine.settings
-    SmPane(modifier.fillMaxWidth(), spacing = 8.dp) {
+    SmPane(modifier.fillMaxWidth(), contentPadding = if (compact) 10.dp else 14.dp, spacing = if (compact) 3.dp else 8.dp) {
         SmStepHeader(
             "Shape the target", step = 4,
             trailing = { SmButton("Reset", vm::resetPrefs, enabled = set.prefs != app.squigmatch.shared.Prefs()) },
         )
-        SmText("On top of the target.", color = t.tx2, size = LocalSmDensity.current.small)
-        PrefSlider("Tilt", "dB/oct", set.prefs.tilt, FitRanges.TILT, 0.1, 2, "Pivots around 1 kHz") { vm.setPref("tilt", it) }
-        PrefSlider("Bass", "dB", set.prefs.bass, FitRanges.BASS, 0.5, 1, "Low shelf at 105 Hz") { vm.setPref("bass", it) }
-        PrefSlider("Treble", "dB", set.prefs.treble, FitRanges.TREBLE, 0.5, 1, "High shelf at 4.5 kHz") { vm.setPref("treble", it) }
-        PrefSlider("Ear gain", "dB", set.prefs.eargain, FitRanges.EAR_GAIN, 0.5, 1, "Peak at 2.75 kHz") { vm.setPref("eargain", it) }
+        if (!compact) SmText("On top of the target.", color = t.tx2, size = d.small)
+        PrefSlider("Tilt", "dB/oct", set.prefs.tilt, FitRanges.TILT, 0.1, 2, "Pivots around 1 kHz", compact) { vm.setPref("tilt", it) }
+        PrefSlider("Bass", "dB", set.prefs.bass, FitRanges.BASS, 0.5, 1, "Low shelf at 105 Hz", compact) { vm.setPref("bass", it) }
+        PrefSlider("Treble", "dB", set.prefs.treble, FitRanges.TREBLE, 0.5, 1, "High shelf at 4.5 kHz", compact) { vm.setPref("treble", it) }
+        PrefSlider("Ear gain", "dB", set.prefs.eargain, FitRanges.EAR_GAIN, 0.5, 1, "Peak at 2.75 kHz", compact) { vm.setPref("eargain", it) }
         SmSwitchRow(
             "Add as separate filters", set.layerPrefs, vm::setLayer,
-            hint = "On: preferences are extra filters, so they change instantly (up to 7 filters). Off: they're fitted into the target, using the fit's bands; changing them needs a re-fit.",
+            hint = if (compact) "On: extra filters, instant. Off: fitted into target." else "On: preferences are extra filters, so they change instantly (up to 7 filters). Off: they're fitted into the target, using the fit's bands; changing them needs a re-fit.",
         )
     }
 }
@@ -194,11 +210,18 @@ fun ShapeCard(engine: EngineState, vm: MatchViewModel, modifier: Modifier = Modi
  * so far, and while a fit runs its progress and Stop.
  */
 @Composable
-fun FitFloatingBar(vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier) {
+fun FitFloatingBar(
+    vm: MatchViewModel,
+    engine: EngineState,
+    modifier: Modifier = Modifier,
+    /** True when the Summary card is scrolled off screen (show error + Fit EQ); false at top (show Output / Send / ▶ if a fit exists). */
+    showFitAction: Boolean = true,
+) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
     val ready = vm.canFit
+    val hasFit = engine.curves.filters.isNotEmpty()
     SmFloatingBar(modifier) {
         if (vm.fitting) {
             val p = vm.fit
@@ -209,6 +232,16 @@ fun FitFloatingBar(vm: MatchViewModel, engine: EngineState, modifier: Modifier =
                 else LinearProgressIndicator(Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3)
             }
             SmButton("Stop", vm::stopFit, icon = Icons.Rounded.Stop)
+        } else if (!showFitAction && hasFit) {
+            SmText("Output", Modifier.weight(1f), color = t.tx2, weight = FontWeight.SemiBold)
+            SmButton(
+                "Send", vm::sendToDevice, enabled = vm.canUseFit, kind = SmButtonKind.Primary,
+                icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 12.dp,
+            )
+            SmButton(
+                null, {}, enabled = false, icon = Icons.Rounded.PlayArrow,
+                tooltip = PHASE7, contentDescription = "Listen to the EQ",
+            )
         } else {
             val curves = engine.curves
             val after = curves.errorFullAfter
@@ -216,7 +249,7 @@ fun FitFloatingBar(vm: MatchViewModel, engine: EngineState, modifier: Modifier =
                 when {
                     !vm.indexReady -> SmText("Waiting for the database…", color = t.tx2, size = d.small, maxLines = 2)
                     !ready -> SmText("Pick a source and a target above to fit.", color = t.tx2, size = d.small, maxLines = 2)
-                    after != null && curves.filters.isNotEmpty() -> {
+                    after != null && hasFit -> {
                         SmText("%.2f dB".format(after), color = t.acText, weight = FontWeight.SemiBold, mono = true)
                         SmText("error · ${curves.filters.size} filters", color = t.tx2, size = d.small)
                     }
@@ -233,15 +266,15 @@ fun FitFloatingBar(vm: MatchViewModel, engine: EngineState, modifier: Modifier =
 
 /** The seven limits in pairs, as in the PC app. With Max out on they show what the fit really uses and can't be edited. */
 @Composable
-private fun AdvancedLimits(engine: EngineState, vm: MatchViewModel) {
+private fun AdvancedLimits(engine: EngineState, vm: MatchViewModel, compact: Boolean = false) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val set = engine.settings
     val shown = if (set.maxOut) set.effectiveLimits else set.limits
     var anyLocked = false
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
         LimitField.entries.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
                 pair.forEach { f ->
                     val by = lockedBy(set, f)?.takeIf { !set.maxOut }
                     if (by != null) anyLocked = true
@@ -254,12 +287,14 @@ private fun AdvancedLimits(engine: EngineState, vm: MatchViewModel) {
                 if (pair.size == 1) Box(Modifier.weight(1f)) {}
             }
         }
-        if (anyLocked) SmText("A dashed field with a lock is set by the device: ${lockedHint(set.device).removePrefix("Set by ")}.", color = t.tx2, size = d.small, maxLines = 2)
-        SmText(
-            "Measurements are less reliable in the treble, so errors above Trust less above count for less. " +
-                "The treble boost cap is the most a boost above 10 kHz may rise over the EQ's mid level.",
-            color = t.tx2, size = d.small, maxLines = 5,
-        )
+        if (anyLocked) SmText("Dashed + lock = set by ${lockedHint(set.device).removePrefix("Set by ")}.", color = t.tx2, size = d.small, maxLines = 2)
+        if (!compact) {
+            SmText(
+                "Measurements are less reliable in the treble, so errors above Trust less above count for less. " +
+                    "The treble boost cap is the most a boost above 10 kHz may rise over the EQ's mid level.",
+                color = t.tx2, size = d.small, maxLines = 5,
+            )
+        }
         if (set.maxOut) SmText("Max out is on: these are the values the fit uses.", color = t.warn, size = d.small)
     }
 }
@@ -268,19 +303,26 @@ private fun AdvancedLimits(engine: EngineState, vm: MatchViewModel) {
 @Composable
 private fun PrefSlider(
     label: String, unit: String, value: Double, range: ClosedFloatingPointRange<Double>, step: Double, decimals: Int,
-    hint: String, onCommit: (Double) -> Unit,
+    hint: String, compact: Boolean = false, onCommit: (Double) -> Unit,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     var drag by remember { mutableFloatStateOf(Float.NaN) }
     val shown = if (drag.isNaN()) value.toFloat() else drag
     Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                SmText(label)
-                SmText(hint, color = t.tx2, size = d.small, maxLines = 2)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (compact) {
+                Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    SmText(label, weight = FontWeight.Medium)
+                    SmText(hint, color = t.tx2, size = d.small, maxLines = 1)
+                }
+            } else {
+                Column(Modifier.weight(1f)) {
+                    SmText(label)
+                    SmText(hint, color = t.tx2, size = d.small, maxLines = 2)
+                }
             }
-            SmRangeField(shown.toDouble(), range, onCommit = onCommit, decimals = decimals, unit = unit, modifier = Modifier.width(132.dp))
+            SmRangeField(shown.toDouble(), range, onCommit = onCommit, decimals = decimals, unit = unit, modifier = Modifier.width(if (compact) 112.dp else 132.dp))
         }
         SmSlider(
             value = shown,

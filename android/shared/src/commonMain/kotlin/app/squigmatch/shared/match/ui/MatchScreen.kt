@@ -34,14 +34,28 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,7 +155,7 @@ fun MatchScreen(
     else MatchPage(vm, kind, onKind, if (kind == "headphone") headphoneList else iemList, onSettings, modifier, slots)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun MatchPage(
     vm: MatchViewModel,
@@ -153,21 +167,32 @@ private fun MatchPage(
     slots: MatchResultSlots,
 ) {
     val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     val colors = matchChartColors()
     val engine = vm.state
     val chart = vm.chartData
     val hasResult = vm.hasResult
     val firstRun = vm.firstRun
+    val showStatus = !vm.indexReady || vm.indexFailed
+    var editingSide by remember { mutableStateOf<Side?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
 
     // The page, top to bottom (the keys tell where the result starts, for the scroll after a fit).
     val keys = buildList {
-        add("kind"); add("status")
+        add("kind")
+        if (showStatus) add("status")
         if (engine != null) {
             if (firstRun) add("guide")
             add("pick"); add("summary")
             if (hasResult) add("chart")
             add("measure"); add("shape"); add("fit")
             if (hasResult) { add("next"); add("export") }
+        }
+    }
+    val summaryAt = keys.indexOf("summary")
+    val scrolledPastSummary by remember(summaryAt, listState) {
+        derivedStateOf {
+            summaryAt < 0 || listState.firstVisibleItemIndex > summaryAt
         }
     }
     val scope = rememberCoroutineScope()
@@ -190,14 +215,35 @@ private fun MatchPage(
     // The floating bar's real height (with the 12 dp under it and the navigation bar when the app's own bar is hidden): the page ends 16 dp above it.
     var barHeightPx by remember { mutableStateOf(0) }
     val barRoom = with(LocalDensity.current) { barHeightPx.toDp() }
+    val kindTitle = MATCH_KINDS.firstOrNull { it.first == kind }?.second ?: "Match"
     SmBackdrop(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SmPhoneBar(
-                "Match", Modifier.statusBarsPadding(),
+                kindTitle, Modifier.statusBarsPadding(),
                 chip = engine?.connected?.let { name -> { SmDeviceChip(name) } },
                 actions = {
                     if (thumbnailVisible(chart)) GraphThumbnail(chart, colors, onClick = scrollToResult)
-                    if (onSettings != null) SmButton(null, onSettings, icon = Icons.Rounded.Settings, contentDescription = "Settings")
+                    Box {
+                        SmButton(null, { menuOpen = true }, icon = Icons.Rounded.MoreVert, contentDescription = "More options")
+                        DropdownMenu(
+                            expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                            containerColor = t.s3,
+                        ) {
+                            if (onSettings != null) {
+                                DropdownMenuItem(
+                                    text = { SmText("Settings") },
+                                    leadingIcon = { Icon(Icons.Rounded.Settings, null, tint = t.tx2) },
+                                    onClick = { menuOpen = false; onSettings() },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { SmText("Re-index") },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, null, tint = t.tx2) },
+                                enabled = vm.canReindex,
+                                onClick = { menuOpen = false; vm.reindex() },
+                            )
+                        }
+                    }
                 },
             )
             LazyColumn(
@@ -214,13 +260,14 @@ private fun MatchPage(
                         enabled = engine != null,  // not before the engine has started
                     )
                 }
-                item(key = "status") {
-                    SmPane(Modifier.animateItem()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AnimatedVisibility(visible = !vm.indexReady && !vm.indexFailed) { CircularProgressIndicator(Modifier.size(32.dp), color = t.acText, strokeWidth = 3.dp) }
-                            SmText(vm.status, Modifier.weight(1f), maxLines = 4)
-                            // The database re-index (it was in the overflow menu; it is a plain button now)
-                            SmButton("Re-index", vm::reindex, enabled = vm.canReindex)
+                if (showStatus) {
+                    item(key = "status") {
+                        SmPane(Modifier.animateItem()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AnimatedVisibility(visible = !vm.indexReady && !vm.indexFailed) { CircularProgressIndicator(Modifier.size(28.dp), color = t.acText, strokeWidth = 3.dp) }
+                                SmText(vm.status, Modifier.weight(1f), maxLines = 4)
+                                if (vm.indexFailed) SmButton("Try again", vm::reindex, enabled = vm.canReindex)
+                            }
                         }
                     }
                 }
@@ -228,11 +275,15 @@ private fun MatchPage(
                     if (firstRun) item(key = "guide") { GuideCard(Modifier.animateItem()) }
 
                     item(key = "pick") {
-                        SmPane(Modifier.animateItem(), spacing = 12.dp) {
-                            SideBlock(Side.Source, 1, vm, engine, colors.source, onCompare = vm::openInCompare)
-                            SmSwapRow(vm::swap)
-                            SideBlock(Side.Target, 2, vm, engine, colors.target, onCompare = vm::openInCompare)
-                        }
+                        CompactPickCard(
+                            engine = engine,
+                            sourceDot = colors.source,
+                            targetDot = colors.target,
+                            onEdit = { editingSide = it },
+                            onSwap = vm::swap,
+                            swapEnabled = !vm.fitting,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                     item(key = "summary") { SummaryCard(vm, engine, Modifier.animateItem()) }
                     if (hasResult) item(key = "chart") { ResultCard(vm, engine, Modifier.animateItem(), slots) }
@@ -260,10 +311,100 @@ private fun MatchPage(
                 vm, engine,
                 Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeightPx = it.height }
                     .windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                showFitAction = scrolledPastSummary || !hasResult,
             )
+            editingSide?.let { side ->
+                val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                    onDismissRequest = { editingSide = null },
+                    sheetState = sheet,
+                    containerColor = t.s1,
+                    contentColor = t.tx,
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                        Arrangement.spacedBy(10.dp),
+                    ) {
+                        SideBlock(
+                            side = side,
+                            step = if (side == Side.Source) 1 else 2,
+                            vm = vm,
+                            engine = engine,
+                            dot = if (side == Side.Source) colors.source else colors.target,
+                            onCompare = { s -> editingSide = null; vm.openInCompare(s) },
+                        )
+                    }
+                }
+            }
             BrowseScreen(vm, engine)
         }
         vm.pendingImport?.let { ImportQuestion(vm, it) }
+    }
+}
+
+/**
+ * Compact phone card showing both Source and Target at a glance with Swap on the right edge.
+ * Tapping either side opens the modal bottom sheet with all per-side actions (search, browse, import, stack, saved lists, variants).
+ */
+@Composable
+private fun CompactPickCard(
+    engine: app.squigmatch.shared.EngineState,
+    sourceDot: Color,
+    targetDot: Color,
+    onEdit: (Side) -> Unit,
+    onSwap: () -> Unit,
+    swapEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val src = engine.side("source")
+    val tgt = engine.side("target")
+    SmPane(modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 0.dp) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                CompactSideRow(1, "Source", src, engine.noun, sourceDot) { onEdit(Side.Source) }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+                CompactSideRow(2, "Target", tgt, engine.noun, targetDot) { onEdit(Side.Target) }
+            }
+            SmButton(
+                null, onSwap, enabled = swapEnabled, kind = SmButtonKind.Tonal,
+                icon = Icons.Rounded.SwapVert, contentDescription = "Swap source and target",
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactSideRow(
+    step: Int,
+    roleLabel: String,
+    side: app.squigmatch.shared.SideState,
+    noun: String,
+    dot: Color,
+    onClick: () -> Unit,
+) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val name = side.describe.ifBlank { if (step == 1) "Pick source $noun" else "Pick target $noun" }
+    val meta = buildList {
+        if (side.loaded && side.rig.isNotBlank()) add("Rig ${side.rig}")
+        if (side.loaded && side.stack.size > 1) add("${side.stack.size} stacked")
+        else if (side.loaded && side.reviewers > 0) add(if (side.reviewers == 1) "1 rev" else "${side.reviewers} rev")
+        if (side.favourite) add("\u2605")
+        if (side.mine) add("Mine")
+    }.joinToString(" \u00b7 ")
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).background(dot, CircleShape))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            SmText(roleLabel, color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
+            SmText(heroModelName(name), size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
+            if (meta.isNotEmpty()) SmText(meta, color = t.tx2, size = d.small, maxLines = 1)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = t.tx2)
     }
 }
 
@@ -340,23 +481,22 @@ private fun GraphThumbnail(chart: app.squigmatch.shared.chart.ChartData?, colors
     }
 }
 
-/** Export formats, all visible: Wavelet, Wavelet clone, ParametricEQ, Device PEQ, then Save / Share / Copy. */
+/** Compact Export panel: one chip row of short format names, then Save / Share / Copy (D5). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportPanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
     val ready = vm.canUseFit && vm.exportFormats.isNotEmpty()
-    // Save, Share and Copy run in the view model's scope: it asks the engine for the file, then uses the platform's picker, share
-    // sheet or clipboard, and says what happened, even if the screen is rotated meanwhile. The page has no sheet to close.
-    SmPane(modifier, spacing = 12.dp) {
+    SmPane(modifier, contentPadding = 12.dp, spacing = 8.dp) {
         SmStepHeader("Export")
-        SmText("Take the EQ to your player", color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            vm.exportFormats.forEach { f -> SmChip(f.label, selected = vm.exportFormat == f.key, onClick = { vm.chooseExportFormat(f.key) }) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            vm.exportFormats.forEach { f ->
+                SmChip(shortFormatLabel(f.key, f.label), selected = vm.exportFormat == f.key, onClick = { vm.chooseExportFormat(f.key) })
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmButton("Save", { vm.save() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Primary, enabled = ready, icon = Icons.Rounded.Save)
-            SmButton("Share", { vm.share() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.Share)
-            SmButton("Copy", { vm.copy() }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.ContentCopy)
+            SmButton("Save", { vm.save() }, Modifier.weight(1f).height(48.dp), kind = SmButtonKind.Primary, enabled = ready, icon = Icons.Rounded.Save, horizontalPadding = 8.dp)
+            SmButton("Share", { vm.share() }, Modifier.weight(1f).height(48.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.Share, horizontalPadding = 8.dp)
+            SmButton("Copy", { vm.copy() }, Modifier.weight(1f).height(48.dp), kind = SmButtonKind.Tonal, enabled = ready, icon = Icons.Rounded.ContentCopy, horizontalPadding = 8.dp)
         }
     }
 }
@@ -380,16 +520,15 @@ internal fun GuideCard(modifier: Modifier = Modifier) {
 private fun NextSteps(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, modifier: Modifier = Modifier) {
     var saving by rememberSaveable { mutableStateOf(false) }
     val enabled = vm.canUseFit
-    SmPane(modifier, spacing = 10.dp) {
+    SmPane(modifier, contentPadding = 12.dp, spacing = 8.dp) {
         SmStepHeader("Next steps")
-        SmText("Use the EQ you just made", color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small)
         SmButton(
-            vm.sendLabel, vm::sendToDevice, Modifier.fillMaxWidth().height(56.dp),
+            vm.sendLabel, vm::sendToDevice, Modifier.fillMaxWidth().height(48.dp),
             kind = SmButtonKind.Primary, enabled = enabled, icon = Icons.Rounded.Usb,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmButton("Edit in editor", vm::editFit, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp)
-            SmButton("Save as preset", { saving = true }, Modifier.weight(1f).height(56.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp)
+            SmButton("Edit in editor", vm::editFit, Modifier.weight(1f).height(48.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp)
+            SmButton("Save as preset", { saving = true }, Modifier.weight(1f).height(48.dp), kind = SmButtonKind.Tonal, enabled = enabled, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp)
         }
     }
     if (saving) {

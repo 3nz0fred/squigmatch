@@ -316,15 +316,15 @@ class DesktopMatchWiringTest {
     }
 
     @Test fun theHeroSearchHitsCloseWhenTheFieldLosesFocus() {
-        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"}]"""); val w = Window(bridge, Picker())
+        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 99"}]"""); val w = Window(bridge, Picker())
         try {
             w.settle()
             w.focus("Search IEM or brand"); w.settle()
             w.iem.onQuery(Side.Source, "moon")
-            repeat(100) { if (w.labelled("Moondrop Blessing 2") != null) return@repeat; w.settle(2); Thread.sleep(30) }
-            assertNotNull(w.labelled("Moondrop Blessing 2"), "the hit is listed while the field has focus")
+            repeat(100) { if (w.labelled("Moondrop Blessing 99") != null) return@repeat; w.settle(2); Thread.sleep(30) }
+            assertNotNull(w.labelled("Moondrop Blessing 99"), "the hit is listed while the field has focus")
             w.focus("Swap source and target"); w.settle()   // another control takes the focus
-            assertNull(w.labelled("Moondrop Blessing 2"), "losing focus closes the hits")
+            assertNull(w.labelled("Moondrop Blessing 99"), "losing focus closes the hits")
         } finally { w.close() }
     }
 
@@ -375,6 +375,37 @@ class DesktopMatchWiringTest {
             w.click("Profiles\u2026"); w.settle(20); w.shoot("desktop-overlay-profiles")
             w.click("Done"); w.settle()
             w.click("Target curve (instead of a target IEM)"); w.settle(30); w.shoot("desktop-overlay-target-curves")
+        } finally { w.close() }
+    }
+
+    @Test fun theGlobalSearchOpensFromTheTitleBarAndFiltersActions() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Global search")
+            assertNotNull(w.labelled("Quick search"), "the global search dialog opens from the title bar")
+            assertNotNull(w.labelled("Switch to Headphones"), "actions are listed")
+            w.key(keyEscape)
+            assertNull(w.labelled("Quick search"), "Escape closes quick search")
+        } finally { w.close() }
+    }
+
+    @Test fun theTargetHeroHeaderTogglesTargetCurvesAndDesktopFitsIn900px() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            // Desktop key bottom controls fit cleanly inside 900 px without clipping above the OutputBar
+            val outputTop = w.button("Output").boundsInRoot.top
+            for (label in listOf("By frequency range", "Show filter table", "Ear gain", "Weight by reviewer agreement")) {
+                val node = w.labelled(label)
+                assertNotNull(node, "\"$label\" should be present")
+                assertTrue(node!!.boundsInRoot.bottom <= outputTop + 2f, "\"$label\" (${node.boundsInRoot.bottom}) should sit above OutputBar ($outputTop)")
+            }
+            // P2: Target header has the Target curve toggle
+            w.click("Target curve")
+            assertNotNull(w.labelled("Target curves"), "Target curve toggle opens the Target curves panel")
+            w.key(keyEscape)
+            assertNull(w.labelled("Close the target curves"), "Escape closes it")
         } finally { w.close() }
     }
 }

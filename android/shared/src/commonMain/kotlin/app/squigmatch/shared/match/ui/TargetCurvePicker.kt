@@ -75,28 +75,38 @@ fun TargetCurvePicker(vm: MatchViewModel, engine: EngineState, modifier: Modifie
             color = t.tx2, size = LocalSmDensity.current.small, maxLines = 3,
         )
     }
-    if (open && matchLayoutFor() == MatchLayout.Wide) {
+    if (open) {
+        TargetCurveDialog(vm, onDismiss = { open = false })
+    }
+}
+
+/** Opens the target curve picker as a centred dialog on desktop or a bottom sheet on phone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TargetCurveDialog(vm: MatchViewModel, onDismiss: () -> Unit) {
+    val t = LocalSmTokens.current
+    if (matchLayoutFor() == MatchLayout.Wide) {
         // desktop: a centred panel over the window (Escape or a click outside closes it), not the phone's bottom sheet
         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-        Dialog(onDismissRequest = { open = false }) {
+        Dialog(onDismissRequest = onDismiss) {
             LaunchedEffect(Unit) { focus.requestFocus() }
             SmPane(
                 Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = 640.dp)
                     .focusRequester(focus).focusTarget()
-                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { open = false; true } else false },
+                    .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
                 contentPadding = 16.dp, spacing = 10.dp,
             ) {
                 SmStepHeader(
                     "Target curves",
-                    trailing = { SmButton(null, { open = false }, icon = Icons.Rounded.Close, contentDescription = "Close the target curves") },
+                    trailing = { SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close the target curves") },
                 )
-                TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); open = false }, horizontalPadding = 0.dp)
+                TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); onDismiss() }, horizontalPadding = 0.dp)
             }
         }
-    } else if (open) {
+    } else {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(containerColor = t.s1, contentColor = t.tx, onDismissRequest = { open = false }, sheetState = sheet) {
-            TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); open = false })
+        ModalBottomSheet(containerColor = t.s1, contentColor = t.tx, onDismissRequest = onDismiss, sheetState = sheet) {
+            TargetCurveList(vm.targetCurves, vm.curvesLoading, onRetry = { vm.loadCurveList(force = true) }, onPick = { vm.pickCurve(it); onDismiss() })
         }
     }
 }

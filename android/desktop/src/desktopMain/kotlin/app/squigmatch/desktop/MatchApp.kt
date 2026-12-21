@@ -11,6 +11,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import app.squigmatch.desktop.chrome.GlobalSearchDialog
 import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.TitleBar
 import app.squigmatch.shared.Engine
@@ -60,6 +67,7 @@ fun MatchApp(
     initialKind: String = "iem",
 ) {
     var kind by remember { mutableStateOf(initialKind) }
+    var searchOpen by remember { mutableStateOf(false) }
     val vm = if (kind == "headphone") headphones else iem
     // one message per kind (a headphone message does not show on the IEM tab); the sequence number restarts the timer when the same text comes again
     var iemSaid by remember { mutableStateOf<Said?>(null) }
@@ -85,17 +93,35 @@ fun MatchApp(
             // Black means black: over Mica the glass panes would sit on the system's grey backdrop (sampled: the same grey as Dark), so Black
             // paints its own #000 base under the glass tint and leaves the Mica out
             val onMica = mica && appearance.mode != SmMode.Black
-            SmBackdrop(Modifier.fillMaxSize(), blur = false, windowBacked = onMica) {
+            SmBackdrop(
+                Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.K) {
+                        searchOpen = !searchOpen
+                        true
+                    } else false
+                },
+                blur = false,
+                windowBacked = onMica,
+            ) {
                 Column(Modifier.fillMaxSize()) {
                     TitleBar(
                         vm.status, vm.error == null, chrome, selected = MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0),
                         onSelect = { if (it in MATCH_KINDS.indices) kind = MATCH_KINDS[it].first },
                         deviceName = null,   // "No device": the title bar's chip until the device phase (no discovery yet)
+                        onSearch = { searchOpen = true },
                         windowBacked = onMica && appearance.material == SmMaterial.Glass,
                     )
                     Box(Modifier.weight(1f)) {
                         MatchScreen(iem, headphones, kind, { kind = it }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
                     }
+                }
+                if (searchOpen) {
+                    GlobalSearchDialog(
+                        vm = vm,
+                        kind = kind,
+                        onKind = { kind = it },
+                        onDismiss = { searchOpen = false },
+                    )
                 }
             }
         }

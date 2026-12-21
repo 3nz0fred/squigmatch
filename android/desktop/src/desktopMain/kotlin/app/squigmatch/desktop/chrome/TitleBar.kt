@@ -125,6 +125,8 @@ fun TitleBar(
     selected: Int = 0,
     onSelect: (Int) -> Unit = {},
     deviceName: String? = null,
+    /** Opens the global quick-search / command dialog (Ctrl+K). */
+    onSearch: (() -> Unit)? = null,
     /** The window is transparent over the system backdrop: the bar gets its own surface and a hairline under it. */
     windowBacked: Boolean = false,
 ) {
@@ -145,7 +147,7 @@ fun TitleBar(
                 if (!statusOk) Box(Modifier.size(8.dp).background(t.bad, CircleShape))
                 SmText(status, Modifier.weight(1f, fill = false), color = t.tx2, size = 12.sp, align = TextAlign.End)
             }
-            SearchBox(if (compact) 200.dp else 290.dp, regions)
+            SearchBox(if (compact) 200.dp else 290.dp, regions, onSearch)
             DeviceChip(deviceName)
             SmButton(null, {}, Modifier.chromeClient(regions, "settings"), icon = Icons.Rounded.Settings, enabled = false, tooltip = LATER_PHASE, contentDescription = "Settings")
             WindowButtons(chrome)
@@ -202,13 +204,22 @@ private fun TabItem(tab: ChromeTab, selected: Boolean, iconOnly: Boolean, region
 }
 
 @Composable
-private fun SearchBox(width: Dp, regions: ChromeRegions?) {
+private fun SearchBox(width: Dp, regions: ChromeRegions?, onClick: (() -> Unit)?) {
     val t = LocalSmTokens.current
     val shape = RoundedCornerShape(8.dp)
+    val enabled = onClick != null
+    val src = remember { MutableInteractionSource() }
+    val st = src.smInteraction(enabled)
+    val fill = if (st.hovered) t.s3 else t.s2
     Box(
-        Modifier.chromeClient(regions, "search").width(width).height(32.dp).alpha(0.6f)
-            .background(t.s2, shape).border(1.dp, t.line2, shape).padding(horizontal = 10.dp)
-            .semantics { contentDescription = "Search" },
+        Modifier.chromeClient(regions, "search").width(width).height(32.dp)
+            .alpha(if (enabled) 1f else 0.6f)
+            .smFocusRing(st.focused, 8.dp, t.acText)
+            .clip(shape).background(fill, shape).border(1.dp, t.line2, shape)
+            .hoverable(src, enabled)
+            .then(if (onClick != null) Modifier.clickable(src, null, role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp)
+            .semantics { contentDescription = "Global search" },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +227,7 @@ private fun SearchBox(width: Dp, regions: ChromeRegions?) {
             SmText("Search IEMs, presets, actions", Modifier.weight(1f), color = t.tx2, size = 12.5.sp)
             Box(Modifier.background(t.s3, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) { SmText("Ctrl K", color = t.tx2, size = 11.sp) }
         }
-        SmTooltipLayer(LATER_PHASE)
+        SmTooltipLayer(if (enabled) "Quick search & actions (Ctrl+K)" else LATER_PHASE)
     }
 }
 

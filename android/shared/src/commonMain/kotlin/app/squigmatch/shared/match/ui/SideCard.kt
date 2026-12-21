@@ -66,12 +66,17 @@ import app.squigmatch.shared.ui.components.SmButtonKind
 import app.squigmatch.shared.ui.components.SmChip
 import app.squigmatch.shared.ui.components.SmDropdown
 import app.squigmatch.shared.ui.components.SmSearchField
+import app.squigmatch.shared.ui.components.SmSegmented
 import app.squigmatch.shared.ui.components.SmStepBadge
 import app.squigmatch.shared.ui.components.SmSwitchRow
 import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.delay
+
+/** Strips trailing " (reviewer, rig)" from a model description so the hero title does not duplicate the chips right under it. */
+private val TrailingMeta = Regex("""\s*\([^()]+,\s*[^()]+\)\s*$""")
+internal fun heroModelName(describe: String): String = describe.replace(TrailingMeta, "").ifBlank { describe }
 
 /**
  * One side of the pick card: pick what you have (source) or what you want (target). The two sides sit in one pane with the
@@ -101,6 +106,7 @@ fun SideBlock(
 fun ColumnScope.SideTop(
     side: Side, step: Int, vm: MatchViewModel, engine: EngineState, dot: Color,
     onCompare: ((Side) -> Unit)? = null, hero: Boolean = false,
+    onOpenTargetCurves: (() -> Unit)? = null,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -118,25 +124,65 @@ fun ColumnScope.SideTop(
         focus.clearFocus()
     }
     val clearSearch = { vm.onQuery(side, ""); vm.clearHits(side) }
+    val usingCurve = side == Side.Target && engine.settings.targetCurve != null
 
-    Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().then(if (hero) Modifier.heightIn(min = d.control) else Modifier),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
         SmStepBadge(step)
         SmText(title, color = t.tx2, size = d.small, weight = FontWeight.SemiBold, maxLines = if (hero) 1 else 2, modifier = Modifier.weight(1f))
+        if (hero && side == Side.Target && onOpenTargetCurves != null) {
+            SmSegmented(
+                listOf(if (vm.kind == "headphone") "HP" else "IEM", "Target curve"),
+                selected = if (usingCurve) 1 else 0,
+                onSelect = { idx -> if (idx == 1) onOpenTargetCurves() },
+            )
+        }
         Box(Modifier.size(10.dp).background(dot, CircleShape))   // the curve's colour in the chart
     }
     AnimatedVisibility(visible = side in vm.loading) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = t.acText, trackColor = t.s3) }
-    SmText(
-        s.describe.ifBlank { if (side == Side.Source) "No $noun yet" else "No target $noun yet" },
-        size = 17.sp, weight = FontWeight.SemiBold, maxLines = if (hero) 1 else 3,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        if (s.loaded && s.rig.isNotBlank()) SmChip("Rig ${s.rig}")
-        if (s.loaded && s.reviewers > 0) SmChip(if (s.reviewers == 1) "1 reviewer" else "${s.reviewers} reviewers")
-        SmChip(
-            "Favourite", icon = if (s.favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder, selected = s.favourite,
-            enabled = s.loaded, onClick = { vm.toggleFavourite(side) },
-        )
-        SmChip("Mine", icon = Icons.Rounded.Check, selected = s.mine, enabled = s.loaded, onClick = { vm.toggleMine(side) })
+    val modelText = s.describe.ifBlank { if (side == Side.Source) "No $noun yet" else "No target $noun yet" }
+    if (hero) {
+        Row(
+        Modifier.fillMaxWidth().then(if (hero) Modifier.heightIn(min = d.control) else Modifier),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+            SmText(
+                heroModelName(modelText),
+                Modifier.weight(1f),
+                size = 15.5.sp, weight = FontWeight.SemiBold, maxLines = 2,
+            )
+            SmButton(
+                null, { vm.toggleFavourite(side) },
+                enabled = s.loaded,
+                icon = if (s.favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                kind = if (s.favourite) SmButtonKind.Tonal else SmButtonKind.Plain,
+                tooltip = if (s.favourite) "Remove favourite" else "Favourite",
+                contentDescription = "Favourite",
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            if (s.loaded && s.rig.isNotBlank()) SmChip("Rig ${s.rig}")
+            if (s.loaded && s.reviewers > 0) SmChip(if (s.reviewers == 1) "1 reviewer" else "${s.reviewers} reviewers")
+            SmChip("Mine", icon = Icons.Rounded.Check, selected = s.mine, enabled = s.loaded, onClick = { vm.toggleMine(side) })
+            if (s.variants.size in 2..3) {
+                s.variants.forEachIndexed { idx, label ->
+                    SmChip(label, selected = idx == s.variant, onClick = { vm.setVariant(side, idx) })
+                }
+            }
+        }
+    } else {
+        SmText(modelText, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 3)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            if (s.loaded && s.rig.isNotBlank()) SmChip("Rig ${s.rig}")
+            if (s.loaded && s.reviewers > 0) SmChip(if (s.reviewers == 1) "1 reviewer" else "${s.reviewers} reviewers")
+            SmChip(
+                "Favourite", icon = if (s.favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder, selected = s.favourite,
+                enabled = s.loaded, onClick = { vm.toggleFavourite(side) },
+            )
+            SmChip("Mine", icon = Icons.Rounded.Check, selected = s.mine, enabled = s.loaded, onClick = { vm.toggleMine(side) })
+        }
     }
 
     var fieldWidth by remember { mutableStateOf(0) }
@@ -197,12 +243,16 @@ fun ColumnScope.SideTop(
     }
 
     // Browse library / Import file / + Stack / Stack all (the PC app's buttons of the same names)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SmButton("Browse\u2026", { vm.openBrowse(side) }, enabled = vm.indexReady, icon = Icons.Rounded.FolderOpen)
-        SmButton("Import file\u2026", { vm.importFile(side) }, icon = Icons.Rounded.FileOpen)
-        if (stacking) SmButton("Cancel + Stack", { vm.toggleStackMode(side) }, kind = SmButtonKind.Tonal)
-        else SmButton("+ Stack", { vm.toggleStackMode(side) }, enabled = vm.indexReady)
-        SmButton("Stack all", { vm.stackAll(side) }, enabled = s.variants.isNotEmpty())
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(if (hero) 6.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (hero) 4.dp else 8.dp)) {
+        SmButton("Browse\u2026", { vm.openBrowse(side) }, enabled = vm.indexReady, icon = Icons.Rounded.FolderOpen, horizontalPadding = if (hero) 8.dp else 12.dp)
+        if (hero) {
+            SmButton(null, { vm.importFile(side) }, icon = Icons.Rounded.FileOpen, tooltip = "Import file\u2026", contentDescription = "Import file\u2026")
+        } else {
+            SmButton("Import file\u2026", { vm.importFile(side) }, icon = Icons.Rounded.FileOpen)
+        }
+        if (stacking) SmButton("Cancel + Stack", { vm.toggleStackMode(side) }, kind = SmButtonKind.Tonal, horizontalPadding = if (hero) 8.dp else 12.dp)
+        else SmButton("+ Stack", { vm.toggleStackMode(side) }, enabled = vm.indexReady, horizontalPadding = if (hero) 8.dp else 12.dp)
+        SmButton("Stack all", { vm.stackAll(side) }, enabled = s.variants.isNotEmpty(), horizontalPadding = if (hero) 8.dp else 12.dp)
         // Compare hand-off: adds this side to the Compare tab and opens it (the app does both on the view model's event).
         if (onCompare != null) SmButton("Compare", { onCompare(side) }, enabled = s.loaded)
     }
