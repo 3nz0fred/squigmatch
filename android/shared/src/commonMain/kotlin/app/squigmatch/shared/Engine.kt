@@ -240,6 +240,18 @@ class Engine(private val bridge: EngineBridge) {
     fun hwDeskProbe(path: String, infoJson: String): HwProbeDto =
         json.decodeFromString(call("hw_desk_probe", path, infoJson))
 
+    // ---- desktop Equalizer APO push & A/B Listen
+    fun apoDeskStatus(): JsonObject = obj(call("apo_desk_status"))
+    fun apoDeskPush(eqJson: String, name: String, outputGuid: String? = null): JsonObject =
+        obj(call("apo_desk_push", eqJson, name, outputGuid))
+    fun abDeskState(): JsonObject = obj(call("ab_desk_state"))
+    fun abDeskStart(eqJson: String, mode: String = "eq", source: String = "pink_noise", loudnessMatch: Boolean = true): JsonObject =
+        obj(call("ab_desk_start", eqJson, mode, source, loudnessMatch))
+    fun abDeskSet(eqJson: String? = null, mode: String? = null, source: String? = null, loudnessMatch: Boolean? = null): JsonObject =
+        obj(call("ab_desk_set", eqJson, mode, source, loudnessMatch))
+    fun abDeskLoadFile(path: String): JsonObject = obj(call("ab_desk_load_file", path))
+    fun abDeskStop(): JsonObject = obj(call("ab_desk_stop"))
+
 
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())
 

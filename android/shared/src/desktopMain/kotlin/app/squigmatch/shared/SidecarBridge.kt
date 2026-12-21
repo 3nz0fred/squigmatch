@@ -300,7 +300,8 @@ class SidecarBridge(
             for (f in listOf("progress", "online_progress", "fit_progress", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
                 "swap", "toggle_list", "target_curve_list", "shape_bands",
                 "hw_desk_presence", "hw_known", "hw_names", "hw_rename", "hw_dac_labels", "hw_catalogue_status", "hw_report", "hw_audio",
-                "eq_history_list", "eq_history_clear")) put(f, SHORT_MS)
+                "eq_history_list", "eq_history_clear",
+                "apo_desk_status", "apo_desk_push", "ab_desk_state", "ab_desk_start", "ab_desk_set", "ab_desk_stop", "ab_desk_load_file")) put(f, SHORT_MS)
             put("hw_desk_list", 30_000L)
         }
     }

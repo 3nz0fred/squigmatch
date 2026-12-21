@@ -151,24 +151,11 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            // Phase 5 (Edit EQ) and Phase 6 (Send to device) are now live on desktop.
-            assertTrue(w.enabled("Send \u2013 to device"), "Send to device is live")
-            assertTrue(w.enabled("Edit EQ \u2013 in the EQ editor"), "Edit EQ is live")
-            val phases = mapOf(
-                "Push to APO \u2013 Equalizer APO" to "Push to APO \u2013 Equalizer APO (Phase 7)",
-                "Save preset \u2013 as a preset" to "Save preset \u2013 as a preset (Phase 7)",
-                "Listen to the EQ" to "Phase 7",
-            )
-            for ((label, phase) in phases) {
-                assertFalse(w.enabled(label), "$label is disabled")
-                assertEquals(phase, w.stateDescription(label), "$label carries its tooltip text")
+            // Phases 5–7: every destination on the desktop output bar is now live.
+            for (live in listOf("Push to Equalizer APO", "Send to device", "Edit in EQ editor", "Save as preset", "Listen to the EQ")) {
+                assertTrue(w.enabled(live), "$live is live")
             }
-            // the visible labels are actions; the accessible name is the full one
             for (visible in listOf("Push to APO", "Send", "Edit EQ", "Save preset")) assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == visible } == true }, "\"$visible\" is on the bar")
-            // the A/B switch is one disabled group that says Phase 7
-            fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() + children.flatMap { it.texts() }
-            assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.StateDescription) == "Phase 7" && "Original" in n.texts() }, "Original / EQ / Difference carry Phase 7")
-            // export is real
             for (name in listOf("Wavelet", "Wavelet clone", "APO", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
         } finally { w.close() }
@@ -178,7 +165,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            val labels = listOf("Output", "Push to APO \u2013 Equalizer APO", "Send \u2013 to device", "Edit EQ \u2013 in the EQ editor", "Save preset \u2013 as a preset", "Export", "Wavelet", "APO", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
+            val labels = listOf("Output", "Push to Equalizer APO", "Send to device", "Edit in EQ editor", "Save as preset", "Export", "Wavelet", "APO", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
             val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
             val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
             assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")

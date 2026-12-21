@@ -83,7 +83,7 @@ val ChromeTabs = listOf(
     ChromeTab("Compare", Icons.Rounded.StackedLineChart, true),
     ChromeTab("EQ editor", Icons.Rounded.Tune, true),
     ChromeTab("Device EQ", Icons.Rounded.Usb, true),
-    ChromeTab("Presets", Icons.Rounded.LibraryMusic, false),
+    ChromeTab("Presets", Icons.Rounded.LibraryMusic, true),
 )
 
 /** Below this width the tabs that are not selected shrink to their icon. */
@@ -129,6 +129,8 @@ fun TitleBar(
     onDevice: (() -> Unit)? = null,
     /** Opens the global quick-search / command dialog (Ctrl+K). */
     onSearch: (() -> Unit)? = null,
+    /** Opens the Settings & Appearance dialog. */
+    onSettings: (() -> Unit)? = null,
     /** The window is transparent over the system backdrop: the bar gets its own surface and a hairline under it. */
     windowBacked: Boolean = false,
 ) {
@@ -151,7 +153,15 @@ fun TitleBar(
             }
             SearchBox(if (compact) 200.dp else 290.dp, regions, onSearch)
             DeviceChip(deviceName, regions, onDevice)
-            SmButton(null, {}, Modifier.chromeClient(regions, "settings"), icon = Icons.Rounded.Settings, enabled = false, tooltip = LATER_PHASE, contentDescription = "Settings")
+            SmButton(
+                null,
+                { onSettings?.invoke() },
+                Modifier.chromeClient(regions, "settings"),
+                icon = Icons.Rounded.Settings,
+                enabled = onSettings != null,
+                tooltip = if (onSettings != null) "Settings & Appearance" else LATER_PHASE,
+                contentDescription = "Settings",
+            )
             WindowButtons(chrome)
         }
     }

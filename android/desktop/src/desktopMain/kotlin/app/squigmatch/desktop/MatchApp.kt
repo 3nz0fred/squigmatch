@@ -44,7 +44,15 @@ import app.squigmatch.shared.match.ui.MatchResultSlots
 import app.squigmatch.shared.match.ui.MatchScreen
 import app.squigmatch.shared.platform.LocalPlatformServices
 import app.squigmatch.shared.platform.PlatformServices
+import app.squigmatch.shared.presets.SharedPresetsViewModel
+import app.squigmatch.shared.presets.ui.SharedPresetsScreen
+import app.squigmatch.shared.settings.Defaults
+import app.squigmatch.shared.settings.SettingsRepository
+import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.ui.components.SmBackdrop
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import app.squigmatch.shared.ui.tokens.SmDensity
 import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmMode
@@ -91,12 +99,28 @@ fun MatchApp(
     eqEditorViewModel: SharedEqEditorViewModel? = null,
     /** Optional pre-built Device EQ view model (used by tests/renders). */
     deviceViewModel: SharedDeviceViewModel? = null,
+    /** Optional pre-built Presets view model (used by tests/renders). */
+    presetsViewModel: SharedPresetsViewModel? = null,
+    /** Start with Settings dialog open (used by tests/renders). */
+    initialSettingsOpen: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val settingsRepo = remember(services) { services.settings.appSettings() }
+    val savedSettings by settingsRepo.settings.collectAsState()
+    var liveAppearance by remember(appearance) { mutableStateOf(appearance) }
+    var settingsOpen by remember { mutableStateOf(initialSettingsOpen) }
+    var listenPlaying by remember { mutableStateOf(false) }
+    var listenMode by remember { mutableStateOf("eq") }
+    var abSource by remember { mutableStateOf("pink_noise") }
+    var abLoudnessMatch by remember { mutableStateOf(true) }
+    var apoStatusText by remember { mutableStateOf("Checking Equalizer APO…") }
     val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
     val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO) }
     val deviceVm = deviceViewModel ?: remember(engine) {
         SharedDeviceViewModel(engine, SidecarDeviceClient(engine), scope, Dispatchers.IO)
+    }
+    val presetsVm = presetsViewModel ?: remember(engine) {
+        SharedPresetsViewModel(engine, scope, Dispatchers.IO)
     }
     val deviceUi by deviceVm.ui.collectAsState()
     val eqUi by eqVm.ui.collectAsState()
@@ -141,7 +165,24 @@ fun MatchApp(
             deviceVm.refresh(reread = false, presenceOnly = false)
         }
     }
-    // Compare, EQ editor, and Device EQ hand-offs are live on desktop; preset saving waits for phase 7.
+    // Load Presets library when tab 5 opens (skip in injected render tests).
+    LaunchedEffect(tab, presetsViewModel) {
+        if (tab == 5 && presetsViewModel == null) presetsVm.load()
+    }
+    // Check Equalizer APO status when Settings opens.
+    LaunchedEffect(settingsOpen) {
+        if (settingsOpen) {
+            apoStatusText = withContext(Dispatchers.IO) {
+                runCatching {
+                    val obj = engine.apoDeskStatus()
+                    if (obj["found"]?.jsonPrimitive?.booleanOrNull == true) {
+                        "Found at ${obj["config_dir"]?.jsonPrimitive?.contentOrNull.orEmpty()}"
+                    } else "Equalizer APO config folder not found on this PC."
+                }.getOrElse { "Couldn't check Equalizer APO." }
+            }
+        }
+    }
+    // Compare, EQ editor, Device EQ, and Presets hand-offs are all live on desktop.
     fun handleMatchEvent(event: MatchEvent, onSay: (String) -> Unit) {
         when (event) {
             is MatchEvent.OpenCompare -> {
@@ -156,6 +197,10 @@ fun MatchApp(
                 eqVm.loadFromFit(event.kind)
                 tab = 3
             }
+            is MatchEvent.SavePreset -> {
+                presetsVm.saveFromFit(event.kind, event.name, event.presetKind)
+                onSay("Saved \u201c${event.name}\u201d to Presets.")
+            }
             is MatchEvent.SendToDevice -> {
                 scope.launch {
                     val doc = runCatching { withContext(Dispatchers.IO) { engine.eqFromFit(event.kind) } }.getOrNull()
@@ -168,8 +213,11 @@ fun MatchApp(
                     }
                 }
             }
-            else -> onSay(NOT_ON_DESKTOP)
         }
+    }
+    val sayMsg: (String) -> Unit = { s ->
+        if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), s)
+        else iemSaid = Said(seq.incrementAndGet(), s)
     }
     LaunchedEffect(iem) { iem.messages.collect { iemSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(headphones) { headphones.messages.collect { headphoneSaid = Said(seq.incrementAndGet(), it) } }
@@ -180,13 +228,62 @@ fun MatchApp(
     LaunchedEffect(iem.notice) { if (iem.notice != null) { delay(12000); iem.noticeShown() } }
     LaunchedEffect(headphones.notice) { if (headphones.notice != null) { delay(12000); headphones.noticeShown() } }
     val message = (if (kind == "headphone") headphoneSaid else iemSaid)?.text
-    val slots = remember(engine) { desktopMatchSlots(engine) }
+    val slots = remember(engine, listenPlaying, listenMode, abSource, abLoudnessMatch) {
+        MatchResultSlots(
+            loadConverter = { onChanged -> ConverterControl(engine, onChanged) },
+            onPushApo = { mvm ->
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val doc = engine.eqFromFit(mvm.kind)
+                            val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
+                            val label = mvm.state?.summary?.take(48) ?: "SquigMatch ${mvm.kind}"
+                            engine.apoDeskPush(json, label)
+                        }
+                    }
+                    sayMsg(res.getOrNull()?.get("message")?.jsonPrimitive?.contentOrNull ?: res.exceptionOrNull()?.message ?: "Push to APO failed.")
+                }
+            },
+            onSavePreset = { mvm ->
+                val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
+                val tgt = mvm.state?.side("target")?.short?.ifBlank { "Target" } ?: "Target"
+                val name = "$src to $tgt"
+                presetsVm.saveFromFit(mvm.kind, name, mvm.kind)
+                sayMsg("Saved \u201c$name\u201d to Presets.")
+            },
+            onToggleListen = { mvm ->
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (listenPlaying) {
+                                engine.abDeskStop()
+                                false
+                            } else {
+                                val doc = engine.eqFromFit(mvm.kind)
+                                val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
+                                engine.abDeskStart(json, listenMode, abSource, abLoudnessMatch)
+                                true
+                            }
+                        }
+                    }
+                    res.onSuccess { listenPlaying = it }
+                        .onFailure { sayMsg(it.message ?: "Audio preview unavailable.") }
+                }
+            },
+            listenPlaying = listenPlaying,
+            listenMode = listenMode,
+            onListenMode = { mode ->
+                listenMode = mode
+                if (listenPlaying) {
+                    scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(mode = mode) } } }
+                }
+            },
+        )
+    }
 
     CompositionLocalProvider(LocalPlatformServices provides services) {
-        SmTheme(appearance.spec, appearance.mode, appearance.material, SmDensity.Desktop, DesktopFonts) {
-            // Black means black: over Mica the glass panes would sit on the system's grey backdrop (sampled: the same grey as Dark), so Black
-            // paints its own #000 base under the glass tint and leaves the Mica out
-            val onMica = mica && appearance.mode != SmMode.Black
+        SmTheme(liveAppearance.spec, liveAppearance.mode, liveAppearance.material, SmDensity.Desktop, DesktopFonts) {
+            val onMica = mica && liveAppearance.mode != SmMode.Black
             SmBackdrop(
                 Modifier.fillMaxSize().onPreviewKeyEvent { e ->
                     if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.K) {
@@ -207,7 +304,8 @@ fun MatchApp(
                         deviceName = deviceUi.offer?.title,
                         onDevice = { tab = 4 },
                         onSearch = { searchOpen = true },
-                        windowBacked = onMica && appearance.material == SmMaterial.Glass,
+                        onSettings = { settingsOpen = true },
+                        windowBacked = onMica && liveAppearance.material == SmMaterial.Glass,
                     )
                     Box(Modifier.weight(1f)) {
                         when (tab) {
@@ -264,9 +362,52 @@ fun MatchApp(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            else -> MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
+                            5 -> SharedPresetsScreen(
+                                vm = presetsVm,
+                                onOpenInEditor = { doc, name ->
+                                    eqVm.importFile(name, doc.bands.joinToString("\n") { b ->
+                                        "Filter: ON ${b.type} Fc ${b.fc} Hz Gain ${b.gain} dB Q ${b.q}"
+                                    }.let { "Preamp: ${doc.preamp} dB\n$it" })
+                                    tab = 3
+                                },
+                                onSendToDevice = { doc, name ->
+                                    deviceVm.receiveFromMatch(doc, name, deviceUi.offer != null)
+                                    tab = 4
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            else -> MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = { settingsOpen = true }, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
                         }
                     }
+                }
+                if (settingsOpen) {
+                    DesktopSettingsDialog(
+                        appearance = liveAppearance,
+                        onAppearanceChange = { next ->
+                            liveAppearance = next
+                            settingsRepo.update {
+                                it.copy(
+                                    themeId = next.spec.id ?: "ocean",
+                                    theme = when (next.mode) { SmMode.Black -> "black"; SmMode.Light -> "light"; SmMode.Dark -> "dark" },
+                                    style = if (next.material == SmMaterial.Glass) "glass" else "current",
+                                )
+                            }
+                        },
+                        defaults = savedSettings.defaults,
+                        onDefaultsChange = { d -> settingsRepo.update { it.copy(defaults = d) } },
+                        abSource = abSource,
+                        abLoudnessMatch = abLoudnessMatch,
+                        onAbSourceChange = { src ->
+                            abSource = src
+                            if (listenPlaying) scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(source = src) } } }
+                        },
+                        onAbLoudnessChange = { lm ->
+                            abLoudnessMatch = lm
+                            if (listenPlaying) scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(loudnessMatch = lm) } } }
+                        },
+                        apoStatusText = apoStatusText,
+                        onDismiss = { settingsOpen = false },
+                    )
                 }
                 if (searchOpen) {
                     GlobalSearchDialog(

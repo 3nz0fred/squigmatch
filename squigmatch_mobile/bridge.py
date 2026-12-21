@@ -2060,3 +2060,157 @@ def update_expected_sha256(sums_b64: str, signature: str, asset_name: str) -> st
     except ValueError:
         raise updates.UpdateVerificationError("The release's file list could not be read.") from None
     return updates.expected_sha256(sums, signature, asset_name)
+
+
+# ---------------------------------------------------------------------------------------------- desktop APO push
+_APO_CONFIG_DIRS = (
+    r"C:\Program Files\EqualizerAPO\config",
+    r"C:\Program Files\Equalizer APO\config",
+)
+
+
+def _find_apo_config_dir():
+    from pathlib import Path
+    return next((Path(p) for p in _APO_CONFIG_DIRS if Path(p).exists()), None)
+
+
+def apo_desk_status() -> str:
+    """JSON {found, config_dir, default_file, outputs: [{guid, label, active, apo_installed, assigned}]}."""
+    from squigmatch import apo_outputs
+    cfg_dir = _find_apo_config_dir()
+    asgn = apo_outputs.load_assignments()
+    outs = apo_outputs.pickable(apo_outputs.list_outputs(), asgn)
+    assigned = asgn.get("outputs") or {}
+    return _dump({
+        "found": cfg_dir is not None,
+        "config_dir": str(cfg_dir) if cfg_dir is not None else "",
+        "default_file": asgn.get("default") or "",
+        "outputs": [
+            {
+                "guid": o.guid,
+                "label": o.label,
+                "active": bool(o.active),
+                "apo_installed": o.apo_installed,
+                "assigned": (assigned.get(o.guid) or {}).get("file", ""),
+            }
+            for o in outs
+        ],
+    })
+
+
+def apo_desk_push(eq_json, name: str, output_guid=None, config_dir_override=None) -> str:
+    """Write a SquigMatch profile to Equalizer APO's config folder and update config.txt's managed include block."""
+    from pathlib import Path
+    from squigmatch import apo_outputs, dsp, export
+    cfg_dir = Path(config_dir_override) if config_dir_override else _find_apo_config_dir()
+    if cfg_dir is None or not cfg_dir.exists():
+        raise FileNotFoundError("Equalizer APO's config folder was not found on this PC.")
+    eq = _hw_eq_from_any(eq_json)
+    filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+    if not filters:
+        raise ValueError("Nothing to push: fit or build an EQ first.")
+    stem = export.safe_filename(name or "SquigMatch")
+    if export.is_reserved_apo_name(stem):
+        stem = f"{stem}_squigmatch"
+    filename = f"{stem}.txt"
+    text = export.apo_text(filters, float(eq.pregain), header_lines=[f"SquigMatch profile: {stem}"])
+    profile_path = cfg_dir / filename
+    profile_path.write_text(text, encoding="utf-8", newline="\r\n")
+
+    config_path = cfg_dir / "config.txt"
+    raw = config_path.read_bytes() if config_path.exists() else b""
+    asgn = apo_outputs.load_assignments()
+    all_outputs = apo_outputs.list_outputs()
+    label = ""
+    if output_guid:
+        match = next((o for o in all_outputs if o.guid == output_guid), None)
+        label = match.label if match else str(output_guid)
+    updated = apo_outputs.apply_choice(asgn, output_guid or None, filename, label)
+    per_out = apo_outputs.per_output_files(updated)
+    all_guids = [o.guid for o in all_outputs]
+    new_raw = export.apo_updated_config_assignments(
+        raw, updated.get("default"), per_out, all_guids
+    )
+    config_path.write_bytes(new_raw)
+    apo_outputs.save_assignments(updated)
+    target = label or "all outputs"
+    return _dump({
+        "ok": True,
+        "file": filename,
+        "path": str(profile_path),
+        "target": target,
+        "message": f"Pushed {filename} to Equalizer APO ({target}).",
+    })
+
+
+# ---------------------------------------------------------------------------------------------- desktop A/B Listen
+_ab_lock = threading.Lock()
+_ab_player = None
+
+
+def _get_ab_player():
+    global _ab_player
+    with _ab_lock:
+        if _ab_player is None:
+            from squigmatch import audio
+            _ab_player = audio.AuditionEngine()
+            import atexit
+            atexit.register(lambda: _ab_player and _ab_player.stop())
+        return _ab_player
+
+
+def ab_desk_state() -> str:
+    from squigmatch import audio
+    return _dump({
+        "available": bool(audio.AUDIO_AVAILABLE),
+        "error": str(audio.AUDIO_ERROR or ""),
+        "sources": list(audio.SOURCES),
+        "playing": bool(_ab_player is not None and getattr(_ab_player, "running", False)),
+        "mode": getattr(_ab_player, "mode", "eq") if _ab_player is not None else "eq",
+        "source": getattr(_ab_player, "source", "pink_noise") if _ab_player is not None else "pink_noise",
+        "loudness_match": bool(getattr(_ab_player, "loudness_match", True)) if _ab_player is not None else True,
+    })
+
+
+def ab_desk_start(eq_json, mode: str = "eq", source: str = "pink_noise", loudness_match: bool = True) -> str:
+    from squigmatch import dsp
+    player = _get_ab_player()
+    if not player.available:
+        raise RuntimeError("Audio preview isn't available on this PC (sounddevice / soundfile missing).")
+    eq = _hw_eq_from_any(eq_json)
+    filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+    player.set_filters(filters, float(eq.pregain))
+    player.mode = mode if mode in ("orig", "eq", "diff") else "eq"
+    player.loudness_match = bool(loudness_match)
+    if source and source != "custom_file":
+        player.source = source
+    player.start()
+    return ab_desk_state()
+
+
+def ab_desk_set(eq_json=None, mode=None, source=None, loudness_match=None) -> str:
+    from squigmatch import dsp
+    player = _get_ab_player()
+    if eq_json is not None:
+        eq = _hw_eq_from_any(eq_json)
+        filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+        player.set_filters(filters, float(eq.pregain))
+    if mode in ("orig", "eq", "diff"):
+        player.mode = mode
+    if source and source != "custom_file":
+        player.source = source
+    if loudness_match is not None:
+        player.loudness_match = bool(loudness_match)
+    return ab_desk_state()
+
+
+def ab_desk_load_file(path: str) -> str:
+    player = _get_ab_player()
+    player.load_file(path)
+    return ab_desk_state()
+
+
+def ab_desk_stop() -> str:
+    if _ab_player is not None:
+        _ab_player.stop()
+    return ab_desk_state()

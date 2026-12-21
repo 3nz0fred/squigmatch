@@ -71,12 +71,11 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 /** The tooltip of the controls that wait for the editor tab. */
 const val PHASE5 = "Phase 5"
 
-// The output bar's waiting destinations: the full names (what a screen reader says, and the start of the tooltip) of the short visible labels.
-// Each name starts with the visible label (WCAG 2.5.3, label in name).
-internal const val PUSH_APO = "Push to APO \u2013 Equalizer APO"
-internal const val SEND_DEVICE = "Send \u2013 to device"
-internal const val EDIT_EQ = "Edit EQ \u2013 in the EQ editor"
-internal const val SAVE_PRESET = "Save preset \u2013 as a preset"
+// Output bar accessible names (WCAG 2.5.3 label-in-name).
+internal const val PUSH_APO = "Push to Equalizer APO"
+internal const val SEND_DEVICE = "Send to device"
+internal const val EDIT_EQ = "Edit in EQ editor"
+internal const val SAVE_PRESET = "Save as preset"
 
 /**
  * Where the last mouse press landed on the wide page (in the page's own coordinates), so a dropdown that does not take focus (the
@@ -167,7 +166,7 @@ internal fun MatchWidePage(vm: MatchViewModel, slots: MatchResultSlots, message:
                         }
                     }
                 }
-                OutputBar(vm, message)
+                OutputBar(vm, slots, message)
             }
             if (engine != null) BrowsePanel(vm, engine)
             vm.pendingImport?.let { ImportQuestion(vm, it) }
@@ -228,23 +227,43 @@ private fun StartingPane(vm: MatchViewModel, modifier: Modifier) {
 /** What the app does with the fit: export it now, or (phase 7) apply it to the PC, send it to a device and listen to it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OutputBar(vm: MatchViewModel, message: String?) {
+private fun OutputBar(vm: MatchViewModel, slots: MatchResultSlots, message: String?) {
     val t = LocalSmTokens.current
     val ready = vm.canUseFit && vm.exportFormats.isNotEmpty()
     val formats = vm.exportFormats
     val shown = vm.error ?: vm.notice ?: message
+    val modeKeys = listOf("orig", "eq", "diff")
+    val modeIdx = modeKeys.indexOf(slots.listenMode).coerceAtLeast(1)
     SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            // one row at 1440 px: the placeholders have short names (the tooltip and the reader get the long ones), padded tight
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
-            SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, horizontalPadding = 8.dp,
-                tooltip = "$PUSH_APO ($PHASE7)", contentDescription = PUSH_APO)
-            SmButton("Send", { vm.sendToDevice() }, enabled = vm.canUseFit, icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 8.dp,
-                tooltip = SEND_DEVICE, contentDescription = SEND_DEVICE)
-            SmButton("Edit EQ", { vm.editFit() }, enabled = vm.canUseFit, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
-                tooltip = EDIT_EQ, contentDescription = EDIT_EQ)
-            SmButton("Save preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp,
-                tooltip = "$SAVE_PRESET ($PHASE7)", contentDescription = SAVE_PRESET)
+            SmButton(
+                "Push to APO",
+                { slots.onPushApo?.invoke(vm) },
+                enabled = vm.canUseFit && slots.onPushApo != null,
+                kind = SmButtonKind.Primary,
+                icon = Icons.Rounded.DesktopWindows,
+                horizontalPadding = 8.dp,
+                tooltip = PUSH_APO,
+                contentDescription = PUSH_APO,
+            )
+            SmButton(
+                "Send", { vm.sendToDevice() }, enabled = vm.canUseFit, icon = Icons.AutoMirrored.Rounded.Send,
+                horizontalPadding = 8.dp, tooltip = SEND_DEVICE, contentDescription = SEND_DEVICE,
+            )
+            SmButton(
+                "Edit EQ", { vm.editFit() }, enabled = vm.canUseFit, icon = Icons.Rounded.Tune,
+                horizontalPadding = 8.dp, tooltip = EDIT_EQ, contentDescription = EDIT_EQ,
+            )
+            SmButton(
+                "Save preset",
+                { slots.onSavePreset?.invoke(vm) },
+                enabled = vm.canUseFit && slots.onSavePreset != null,
+                icon = Icons.Rounded.BookmarkAdd,
+                horizontalPadding = 8.dp,
+                tooltip = SAVE_PRESET,
+                contentDescription = SAVE_PRESET,
+            )
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
             if (formats.isEmpty()) SmText("after a fit", color = t.tx2)
@@ -253,8 +272,20 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             SmButton(null, { vm.copy() }, enabled = ready, icon = Icons.Rounded.ContentCopy, tooltip = "Copy the EQ to the clipboard", contentDescription = "Copy to the clipboard")
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))
             SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)
-            SmButton(null, {}, enabled = false, icon = Icons.Rounded.PlayArrow, tooltip = PHASE7, contentDescription = "Listen to the EQ")
-            Box(Modifier.semantics { stateDescription = PHASE7 }) { SmSegmented(listOf("Original", "EQ", "Difference"), 1, {}, enabled = false); SmTooltipLayer(PHASE7) }
+            SmButton(
+                null,
+                { slots.onToggleListen?.invoke(vm) },
+                enabled = vm.canUseFit && slots.onToggleListen != null,
+                icon = if (slots.listenPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                tooltip = if (slots.listenPlaying) "Stop A/B preview" else "Listen to the EQ (level-matched)",
+                contentDescription = if (slots.listenPlaying) "Stop A/B preview" else "Listen to the EQ",
+            )
+            SmSegmented(
+                listOf("Original", "EQ", "Difference"),
+                modeIdx,
+                { slots.onListenMode?.invoke(modeKeys[it]) },
+                enabled = slots.onListenMode != null,
+            )
             if (shown != null) {
                 SmText(
                     shown, Modifier.weight(1f), color = if (vm.error != null) t.bad else t.tx2, align = TextAlign.End, maxLines = 2,

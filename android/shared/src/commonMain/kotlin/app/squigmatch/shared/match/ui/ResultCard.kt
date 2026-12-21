@@ -77,6 +77,13 @@ class MatchResultSlots(
     val loadConverter: (@Composable (onChanged: () -> Unit) -> Unit)? = null,
     /** The persistent badge for a converted measurement ("converted 711→5128"). */
     val convertedBadge: (@Composable (text: String) -> Unit)? = null,
+    /** Desktop output bar hooks (null on Android, where the phone has its own controls). */
+    val onPushApo: ((MatchViewModel) -> Unit)? = null,
+    val onSavePreset: ((MatchViewModel) -> Unit)? = null,
+    val onToggleListen: ((MatchViewModel) -> Unit)? = null,
+    val listenPlaying: Boolean = false,
+    val listenMode: String = "eq",
+    val onListenMode: ((String) -> Unit)? = null,
 )
 
 /**
