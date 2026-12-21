@@ -18,6 +18,7 @@ Last updated: 2026-12-20 ~23:10. `origin` = 3nz0fred/squigmatch.
 - merged into local beta.
 
 Next, in order:
+0. **Visual sitrep (2026-12-21):** the current Match is far from the v2 board. See handoff §7 and `.design/overhaul/sitrep-v2-vs-current.html`. The user must answer decisions D1–D6, then build "Match v2 polish" (P1–P15).
 1. Phase 4 (B4): start with B4.0, the phase 3 leftovers plus real-screen render tests for :app. Then write the phase 4 plan (Compare + Find similar) and run it the same way.
 2. **Before the next beta release** (whenever the user asks for one), do the phone and desktop checks in B-U. The APK is `android/app/build/outputs/apk/debug/app-debug.apk`, built 2026-12-20.
 3. Phases 5–8 follow Part B. Phase 8 (retiring Qt and the one-file GUI) needs the user's sign-off.

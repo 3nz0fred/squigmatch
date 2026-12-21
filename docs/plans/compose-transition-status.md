@@ -300,6 +300,8 @@ The spec says phase 3 means "full feature parity with the Qt workspace and the A
 | Start-up defaults and Appearance settings on desktop (no Settings screen; `onSettings = null`) | 7 | Settings/Appearance screens |
 
 ## B4. Phase 4: Compare + Find similar
+**Visual gap to the v2 board:** the full comparison (every difference, its cause and the fix) is in `docs/plans/handoff-2026-12-20.md` §7, with the side-by-side page `.design/overhaul/sitrep-v2-vs-current.html`. The resulting **Match v2 polish** task (P1–P15) runs after B4.0 and before Compare, once the user answers D1–D6.
+
 **B4.0 First, the phase 3 leftovers and setup (one small task):**
 1. Desktop restart notice: clear it only on a successful fit, or on a call started after the notice (stamp a generation), plus a timeout in MatchApp.
 2. Set `indexFailed = true` when the restart replay fails, so Re-index works.
