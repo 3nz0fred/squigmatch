@@ -1,3 +1,5 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 // SquigMatch for desktop: Compose for Desktop on the shared module.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -36,11 +38,30 @@ kotlin {
     }
 }
 
+val desktopVersion: String = Regex("""__version__\s*=\s*"(\d+\.\d+\.\d+)""")
+    .find(repoRoot.resolve("squigmatch/__init__.py").readText())?.groupValues?.get(1) ?: "1.0.0"
+
 compose.desktop {
     application {
         mainClass = "app.squigmatch.desktop.MainKt"
         // a bounded heap that gives memory back: the chart and the engine's JSON are the big allocators
         jvmArgs += listOf("-Xmx512m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=15000")
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            packageName = "SquigMatch"
+            packageVersion = desktopVersion
+            description = "SquigMatch — Parametric EQ matching, comparison, editor & hardware PEQ"
+            vendor = "SquigMatch"
+            // Modules needed by Compose Desktop, Skiko, JNA, and memory/GPU cache hooks.
+            modules("java.instrument", "java.management", "jdk.unsupported", "java.prefs")
+            appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
+            windows {
+                menuGroup = "SquigMatch"
+                shortcut = true
+                perUserInstall = true
+                upgradeUuid = "9D8C7A52-4F6B-4E13-9A2B-1C0F3E5D7B91"
+            }
+        }
     }
 }
 

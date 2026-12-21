@@ -1,0 +1,95 @@
+"""Build the Compose Desktop Windows distributable with a bundled Python sidecar (Phase 8).
+
+Usage:
+    py -3.10 packaging/build_compose_desktop.py --dry-run
+    py -3.10 packaging/build_compose_desktop.py --sidecar-only
+    py -3.10 packaging/build_compose_desktop.py              # builds sidecar + :desktop:createDistributable
+    py -3.10 packaging/build_compose_desktop.py --msi        # builds sidecar + :desktop:packageMsi
+
+This script does NOT touch any signing keys or retire the shipping Qt build.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ANDROID = ROOT / "android"
+SIDECAR_DIST = ROOT / "dist" / "sidecar"
+SIDECAR_WORK = ROOT / "build" / "sidecar"
+APP_RES_WINDOWS = ANDROID / "desktop" / "app-resources" / "windows" / "sidecar"
+GRADLE_DIST_OUT = ANDROID / "desktop" / "build" / "compose" / "binaries" / "main" / "app" / "SquigMatch"
+
+
+def dir_size_mb(path: Path) -> float:
+    total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+    return total / (1024 * 1024)
+
+
+def run(cmd: list[str], cwd: Path = ROOT, dry_run: bool = False, env: dict | None = None) -> None:
+    print("$", " ".join(cmd))
+    if dry_run:
+        return
+    subprocess.run(cmd, cwd=cwd, env=env, check=True)
+
+
+def build_sidecar(dry_run: bool = False) -> Path:
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--console",
+        "--name", "squigmatch-sidecar",
+        "--distpath", str(SIDECAR_DIST),
+        "--workpath", str(SIDECAR_WORK),
+        "--specpath", str(SIDECAR_WORK),
+        "--add-data", f"{ROOT / 'squigmatch' / 'data'}{os.pathsep}squigmatch/data",
+        "--hidden-import", "squigmatch_mobile.bridge",
+        "--hidden-import", "squigmatch.hwpeq.bt_windows",
+        "--hidden-import", "hid",
+        "--hidden-import", "sounddevice",
+        "--hidden-import", "soundfile",
+        str(ROOT / "squigmatch_mobile" / "sidecar.py"),
+    ]
+    run(cmd, dry_run=dry_run)
+    built = SIDECAR_DIST / "squigmatch-sidecar"
+    if not dry_run:
+        if not (built / "squigmatch-sidecar.exe").is_file():
+            raise FileNotFoundError(f"Expected sidecar binary missing: {built / 'squigmatch-sidecar.exe'}")
+        if APP_RES_WINDOWS.exists():
+            shutil.rmtree(APP_RES_WINDOWS)
+        APP_RES_WINDOWS.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(built, APP_RES_WINDOWS)
+        print(f"Staged sidecar ({dir_size_mb(APP_RES_WINDOWS):.1f} MB) -> {APP_RES_WINDOWS}")
+    return built
+
+
+def build_desktop(msi: bool = False, dry_run: bool = False) -> None:
+    task = ":desktop:packageMsi" if msi else ":desktop:createDistributable"
+    gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    env = dict(os.environ)
+    run([str(gradlew), "--no-daemon", task], cwd=ANDROID, dry_run=dry_run, env=env)
+    if not dry_run and not msi and GRADLE_DIST_OUT.exists():
+        print(f"Distributable ready ({dir_size_mb(GRADLE_DIST_OUT):.1f} MB) -> {GRADLE_DIST_OUT}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Build Compose Desktop app with bundled Python sidecar")
+    ap.add_argument("--dry-run", action="store_true", help="Print commands without building")
+    ap.add_argument("--sidecar-only", action="store_true", help="Only freeze and stage the Python sidecar")
+    ap.add_argument("--msi", action="store_true", help="Build an MSI installer instead of a distributable folder")
+    args = ap.parse_args()
+
+    build_sidecar(dry_run=args.dry_run)
+    if not args.sidecar_only:
+        build_desktop(msi=args.msi, dry_run=args.dry_run)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

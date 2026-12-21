@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -106,7 +106,7 @@ fun SmGalleryBody() {
             GalleryHead()
             GalleryRow("Button, plain") { en -> SmButton("Browse", {}, icon = Icons.Rounded.Search, enabled = en) }
             GalleryRow("Button, primary") { en -> SmButton("Push to Equalizer APO", {}, kind = SmButtonKind.Primary, enabled = en) }
-            GalleryRow("Button, tonal") { en -> SmButton("Send to KA15", {}, kind = SmButtonKind.Tonal, icon = Icons.Rounded.Send, enabled = en) }
+            GalleryRow("Button, tonal") { en -> SmButton("Send to KA15", {}, kind = SmButtonKind.Tonal, icon = Icons.AutoMirrored.Rounded.Send, enabled = en) }
             GalleryRow("Icon button") { en -> SmButton(null, {}, icon = Icons.Rounded.Star, enabled = en, tooltip = "Favourite") }
             GalleryRow("Segmented", 56) { en -> SmSegmented(listOf("Average", "At 1 kHz"), 0, {}, enabled = en) }
             GalleryRow("Switch, off") { en -> SmSwitch(false, {}, enabled = en) }
@@ -186,7 +186,7 @@ fun SmPhoneGallery(spec: ThemeSpec, mode: SmMode, material: SmMaterial) {
                     SmStepHeader("Fit settings", step = 5, trailing = { SmButton(null, {}, icon = Icons.Rounded.Add) })
                     SmButton("Fit EQ", {}, Modifier.fillMaxWidth(), kind = SmButtonKind.Primary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmButton("Stop", {}, Modifier.weight(1f)); SmButton("Send", {}, Modifier.weight(1f), kind = SmButtonKind.Tonal, icon = Icons.Rounded.Send)
+                        SmButton("Stop", {}, Modifier.weight(1f)); SmButton("Send", {}, Modifier.weight(1f), kind = SmButtonKind.Tonal, icon = Icons.AutoMirrored.Rounded.Send)
                     }
                     SmSegmented(listOf("Average", "At 1 kHz"), 0, {})
                     SmSwitchRow("Shelf filters", true, {}, hint = "use low and high shelves")

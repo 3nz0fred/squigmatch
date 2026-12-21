@@ -27,22 +27,49 @@ import java.io.File
 /** DWM system backdrop behind the transparent window: 4 is Mica Alt (the default: a flatter, more neutral base under the panels), 2 is Mica (`-Dsquigmatch.backdrop=2` to compare). */
 val MICA_BACKDROP: Int = System.getProperty("squigmatch.backdrop")?.toIntOrNull() ?: 4
 
-/** The data folder of the desktop trial window: not the user's real ~/.squigmatch. */
-fun trialHome(): String = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "SquigMatch-desktop-trial").also { it.mkdirs() }.path
+/** The data folder of the desktop trial window: not the user's real ~/.squigmatch (override with -Dsquigmatch.home=<dir>). */
+fun trialHome(): String {
+    System.getProperty("squigmatch.home")?.takeIf { it.isNotBlank() }?.let { return File(it).also { d -> d.mkdirs() }.path }
+    return File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "SquigMatch-desktop-trial").also { it.mkdirs() }.path
+}
 
 fun main() {
     val t0 = System.nanoTime()
-    val bridge = SidecarBridge(trialHome())
+    val home = trialHome()
+    val bridge = SidecarBridge(home)
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val services = desktopPlatformServices(File(trialHome(), "settings.json"))
+    val services = desktopPlatformServices(File(home, "settings.json"))
     // one view model per kind over the one settings repository; the headphone one is idle until its tab is used
     val settings = services.settings.appSettings()
+    val saved = settings.settings.value
     val model = MatchViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), kind = "iem", replay = ReplayPolicy.Replay, services = services, settings = settings)
     val headphones = MatchViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), kind = "headphone", replay = ReplayPolicy.Replay, services = services, settings = settings)
     Runtime.getRuntime().addShutdownHook(Thread { settings.flush() })
     bridge.onRestart = { model.onEngineRestart(); headphones.onEngineRestart() }   // both kinds lose their models; one that never started does nothing
-    val appearance = Appearance.fromProperties()
+    val savedAppearance = Appearance(
+        spec = Appearance.spec(saved.themeId.takeIf { it.isNotBlank() && it != "default" } ?: "ocean"),
+        mode = when (saved.theme.lowercase()) {
+            "black" -> app.squigmatch.shared.ui.tokens.SmMode.Black
+            "light" -> app.squigmatch.shared.ui.tokens.SmMode.Light
+            else -> app.squigmatch.shared.ui.tokens.SmMode.Dark
+        },
+        material = if (saved.style.lowercase() == "current") app.squigmatch.shared.ui.tokens.SmMaterial.Flat else app.squigmatch.shared.ui.tokens.SmMaterial.Glass,
+    )
+    val appearance = Appearance(
+        spec = System.getProperty("squigmatch.theme")?.let { Appearance.spec(it) } ?: savedAppearance.spec,
+        mode = when (System.getProperty("squigmatch.mode")?.lowercase()) {
+            "black" -> app.squigmatch.shared.ui.tokens.SmMode.Black
+            "light" -> app.squigmatch.shared.ui.tokens.SmMode.Light
+            "dark" -> app.squigmatch.shared.ui.tokens.SmMode.Dark
+            else -> savedAppearance.mode
+        },
+        material = when (System.getProperty("squigmatch.material")?.lowercase()) {
+            "flat" -> app.squigmatch.shared.ui.tokens.SmMaterial.Flat
+            "glass" -> app.squigmatch.shared.ui.tokens.SmMaterial.Glass
+            else -> savedAppearance.material
+        },
+    )
     // the tab the window opens on: the saved start-up default, or `-Dsquigmatch.kind=headphone` (dev)
     val initialKind = (System.getProperty("squigmatch.kind") ?: model.defaults.tab).let { if (it == "headphone") "headphone" else "iem" }
     val shown = if (initialKind == "headphone") headphones else model

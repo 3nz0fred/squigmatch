@@ -179,15 +179,21 @@ class SidecarBridge(
     }
 
     private fun spawn(): Worker {
-        val dir = repoRoot()
-        val pb = ProcessBuilder(interpreter(dir) + listOf("-m", module, "--home", home)).directory(dir)
+        val bundled = findBundledSidecar()
+        val pb = if (bundled != null) {
+            ProcessBuilder(bundled.absolutePath, "--home", home).directory(bundled.parentFile)
+        } else {
+            val dir = repoRoot()
+            ProcessBuilder(interpreter(dir) + listOf("-m", module, "--home", home)).directory(dir)
+        }
         pb.environment()["PYTHONIOENCODING"] = "utf-8"
         pb.environment()["PYTHONUTF8"] = "1"
         pb.environment()["PYTHONUNBUFFERED"] = "1"
         val process = try {
             pb.start()
         } catch (e: IOException) {
-            throw Engine.EngineError("Could not start the engine (${python.joinToString(" ")}): ${e.message}")
+            val what = bundled?.path ?: python.joinToString(" ")
+            throw Engine.EngineError("Could not start the engine ($what): ${e.message}")
         }
         val w = Worker(process)
         lastProcess = process
@@ -285,6 +291,29 @@ class SidecarBridge(
 
         /** One shutdown hook for every bridge with a live worker (no hook per bridge, nothing to remove). */
         private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<SidecarBridge>()
+
+        /**
+         * Resolves a packaged Python sidecar binary (zero system Python required) from:
+         * 1. `-Dsquigmatch.sidecar=<exe-path>`
+         * 2. `<compose.application.resources.dir>/sidecar/squigmatch-sidecar[.exe]`
+         * Returns null in dev/test runs where the repo checkout is launched via Python.
+         */
+        fun findBundledSidecar(
+            overrideProp: String? = System.getProperty("squigmatch.sidecar"),
+            resourcesDir: String? = System.getProperty("compose.application.resources.dir"),
+            isWindows: Boolean = System.getProperty("os.name")?.lowercase()?.contains("win") == true,
+        ): File? {
+            if (!overrideProp.isNullOrBlank()) {
+                val f = File(overrideProp)
+                if (f.isFile) return f
+            }
+            if (!resourcesDir.isNullOrBlank()) {
+                val exeName = if (isWindows) "squigmatch-sidecar.exe" else "squigmatch-sidecar"
+                val candidate = File(File(resourcesDir, "sidecar"), exeName)
+                if (candidate.isFile) return candidate
+            }
+            return null
+        }
         init {
             runCatching { Runtime.getRuntime().addShutdownHook(Thread({ live.toList().forEach { runCatching { it.close() } } }, "sidecar-shutdown")) }
         }
