@@ -82,7 +82,7 @@ val ChromeTabs = listOf(
     ChromeTab("Headphones", Icons.Rounded.Headphones, true),
     ChromeTab("Compare", Icons.Rounded.StackedLineChart, true),
     ChromeTab("EQ editor", Icons.Rounded.Tune, true),
-    ChromeTab("Device EQ", Icons.Rounded.Usb, false),
+    ChromeTab("Device EQ", Icons.Rounded.Usb, true),
     ChromeTab("Presets", Icons.Rounded.LibraryMusic, false),
 )
 
@@ -125,6 +125,8 @@ fun TitleBar(
     selected: Int = 0,
     onSelect: (Int) -> Unit = {},
     deviceName: String? = null,
+    /** Opens the Device EQ tab when the device chip is clicked. */
+    onDevice: (() -> Unit)? = null,
     /** Opens the global quick-search / command dialog (Ctrl+K). */
     onSearch: (() -> Unit)? = null,
     /** The window is transparent over the system backdrop: the bar gets its own surface and a hairline under it. */
@@ -148,7 +150,7 @@ fun TitleBar(
                 SmText(status, Modifier.weight(1f, fill = false), color = t.tx2, size = 12.sp, align = TextAlign.End)
             }
             SearchBox(if (compact) 200.dp else 290.dp, regions, onSearch)
-            DeviceChip(deviceName)
+            DeviceChip(deviceName, regions, onDevice)
             SmButton(null, {}, Modifier.chromeClient(regions, "settings"), icon = Icons.Rounded.Settings, enabled = false, tooltip = LATER_PHASE, contentDescription = "Settings")
             WindowButtons(chrome)
         }
@@ -233,12 +235,17 @@ private fun SearchBox(width: Dp, regions: ChromeRegions?, onClick: (() -> Unit)?
 
 /** Who the app is talking to: the device's name when one is connected, "No device" otherwise. */
 @Composable
-private fun DeviceChip(name: String?) {
+private fun DeviceChip(name: String?, regions: ChromeRegions?, onClick: (() -> Unit)?) {
     val t = LocalSmTokens.current
     val on = name != null
     val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.height(32.dp).background(if (on) t.acs else t.s2, shape).then(if (on) Modifier else Modifier.border(1.dp, t.line2, shape)).padding(horizontal = 12.dp),
+        Modifier.chromeClient(regions, "device").height(32.dp)
+            .clip(shape)
+            .background(if (on) t.acs else t.s2, shape)
+            .then(if (on) Modifier else Modifier.border(1.dp, t.line2, shape))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(8.dp).drawBehind { if (on) drawCircle(t.okGlow, radius = size.width / 2 + 3.dp.toPx()) }.background(if (on) t.ok else t.tx2, CircleShape))

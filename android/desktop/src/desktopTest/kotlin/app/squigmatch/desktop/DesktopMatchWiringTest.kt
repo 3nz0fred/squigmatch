@@ -151,9 +151,12 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
+            // Phase 5 (Edit EQ) and Phase 6 (Send to device) are now live on desktop.
+            assertTrue(w.enabled("Send \u2013 to device"), "Send to device is live")
+            assertTrue(w.enabled("Edit EQ \u2013 in the EQ editor"), "Edit EQ is live")
             val phases = mapOf(
-                "Push to APO \u2013 Equalizer APO" to "Push to APO \u2013 Equalizer APO (Phase 7)", "Send \u2013 to device" to "Send \u2013 to device (Phase 7)",
-                "Edit EQ \u2013 in the EQ editor" to "Edit EQ \u2013 in the EQ editor (Phase 5)", "Save preset \u2013 as a preset" to "Save preset \u2013 as a preset (Phase 7)",
+                "Push to APO \u2013 Equalizer APO" to "Push to APO \u2013 Equalizer APO (Phase 7)",
+                "Save preset \u2013 as a preset" to "Save preset \u2013 as a preset (Phase 7)",
                 "Listen to the EQ" to "Phase 7",
             )
             for ((label, phase) in phases) {
@@ -165,7 +168,7 @@ class DesktopMatchWiringTest {
             // the A/B switch is one disabled group that says Phase 7
             fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() + children.flatMap { it.texts() }
             assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.StateDescription) == "Phase 7" && "Original" in n.texts() }, "Original / EQ / Difference carry Phase 7")
-            // the engine hears nothing from any of them, and export is real
+            // export is real
             for (name in listOf("Wavelet", "Wavelet clone", "APO", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
         } finally { w.close() }
@@ -183,13 +186,15 @@ class DesktopMatchWiringTest {
         } finally { w.close() }
     }
 
-    @Test fun theDeviceChipSaysNoDeviceAndNothingTalksToADevice() {
+    @Test fun theDeviceChipSaysNoDeviceAndStartupNeverOpensOrWritesADevice() {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
             assertNotNull(w.labelled("No device"))
             val names = bridge.calls.map { it.first }
-            assertTrue(names.none { it.startsWith("hw_") || it == "set_connected_device" }, "no device call at all: $names")
+            // Phase 6 checks quiet presence only (never opens a HID device or writes on startup).
+            val forbidden = setOf("hw_desk_read", "hw_desk_read_all", "hw_desk_read_slot", "hw_desk_write", "hw_desk_select", "hw_desk_enable", "hw_desk_restore", "hw_desk_probe")
+            assertTrue(names.none { it in forbidden }, "startup never opens or writes a device: $names")
         } finally { w.close() }
     }
 

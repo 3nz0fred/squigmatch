@@ -19,8 +19,11 @@ import app.squigmatch.shared.compare.parseConverter
 import app.squigmatch.shared.compare.parseSimilarResult
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.device.DacSpecDto
+import app.squigmatch.shared.device.DeskDeviceDto
 import app.squigmatch.shared.device.HwKnownDto
 import app.squigmatch.shared.device.HwPlanDto
+import app.squigmatch.shared.device.HwProbeDto
+import app.squigmatch.shared.device.HwReadSlotDto
 import app.squigmatch.shared.presets.parseOnlineResults
 import app.squigmatch.shared.presets.parsePreset
 import app.squigmatch.shared.presets.parsePresetList
@@ -214,6 +217,28 @@ class Engine(private val bridge: EngineBridge) {
     /** Builds parametric EQ bands for the given shape IDs (see `squigmatch/data/eq_shapes.json`). */
     fun shapeBands(shapesJson: String, amount: Double = 4.0, reverse: Boolean = false, deviceJson: String? = null): List<EqBandDto> =
         json.decodeFromString(call("shape_bands", shapesJson, amount, reverse, deviceJson))
+
+    // ---- desktop hardware PEQ (sidecar opens USB HID / Windows Bluetooth transports inside Python)
+    fun hwDeskList(readDescriptors: Boolean = true): List<DeskDeviceDto> =
+        json.decodeFromString(call("hw_desk_list", readDescriptors))
+    fun hwDeskPresence(): List<DeskDeviceDto> = json.decodeFromString(call("hw_desk_presence"))
+    fun hwDeskRead(path: String, infoJson: String): HwReadDto = json.decodeFromString(call("hw_desk_read", path, infoJson))
+    fun hwDeskReadAll(path: String, infoJson: String): HwReadDto = json.decodeFromString(call("hw_desk_read_all", path, infoJson))
+    fun hwDeskReadSlot(path: String, infoJson: String, slotId: Int): HwReadSlotDto =
+        json.decodeFromString(call("hw_desk_read_slot", path, infoJson, slotId))
+    fun hwDeskWrite(path: String, infoJson: String, eqJson: String, slot: Int, label: String = ""): HwWriteDto =
+        json.decodeFromString(call("hw_desk_write", path, infoJson, eqJson, slot, label))
+    fun hwDeskSelect(path: String, infoJson: String, slot: Int): HwSlotDto =
+        json.decodeFromString(call("hw_desk_select", path, infoJson, slot))
+    fun hwDeskEnable(path: String, infoJson: String, on: Boolean): HwEnableDto =
+        json.decodeFromString(call("hw_desk_enable", path, infoJson, on))
+    fun hwDeskRestore(path: String, infoJson: String, thenSlot: Int? = null): HwRestoreDto =
+        json.decodeFromString(call("hw_desk_restore", path, infoJson, thenSlot))
+    fun hwDeskDac(path: String, infoJson: String): JsonObject = obj(call("hw_desk_dac", path, infoJson))
+    fun hwDeskSetDac(path: String, infoJson: String, name: String, valueJson: String): JsonObject =
+        obj(call("hw_desk_set_dac", path, infoJson, name, valueJson))
+    fun hwDeskProbe(path: String, infoJson: String): HwProbeDto =
+        json.decodeFromString(call("hw_desk_probe", path, infoJson))
 
 
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())

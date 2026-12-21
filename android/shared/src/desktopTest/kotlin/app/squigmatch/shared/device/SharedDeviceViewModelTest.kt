@@ -1,0 +1,175 @@
+package app.squigmatch.shared.device
+
+import app.squigmatch.shared.DeviceInfoDto
+import app.squigmatch.shared.DeviceSlotDto
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.HwEnableDto
+import app.squigmatch.shared.HwReadDto
+import app.squigmatch.shared.HwRestoreDto
+import app.squigmatch.shared.HwSlotDto
+import app.squigmatch.shared.HwWriteDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SharedDeviceViewModelTest {
+
+    private fun ka15Entry(): SharedDeviceEntry {
+        val slots = listOf(
+            DeviceSlotDto(0, "Jazz", writable = false),
+            DeviceSlotDto(160, "USER1", writable = true),
+            DeviceSlotDto(161, "USER2", writable = true),
+        )
+        return SharedDeviceEntry(
+            name = "usb://ka15",
+            path = "usb://ka15",
+            vid = 0x2972,
+            pid = 0x0104,
+            product = "FiiO KA15",
+            manufacturer = "FiiO",
+            serial = "SN1",
+            audio = true,
+            bluetooth = false,
+            connected = true,
+            permitted = true,
+            raw = """{"key":"usb:2972:0104:SN1","vid":10610,"pid":260}""",
+            info = DeviceInfoDto(
+                key = "usb:2972:0104:SN1",
+                vid = 0x2972,
+                pid = 0x0104,
+                product = "FiiO KA15",
+                model = "FiiO KA15",
+                supported = true,
+                maxBands = 10,
+                types = listOf("PK", "LSC", "HSC"),
+                slots = slots,
+                pregainMin = -12.0,
+                pregainMax = 12.0,
+                disabledSlot = 240,
+                canDisable = true,
+            ),
+        )
+    }
+
+    private fun fakeEngine(): Engine = Engine(object : EngineBridge {
+        override fun call(fn: String, args: List<Any?>): String = when (fn) {
+            "hw_known" -> """{"freqs":[20,100,1000,10000,20000],"slots":[],"missing":[]}"""
+            "hw_names" -> """{"160":"Daily IEM"}"""
+            "hw_rename" -> """{"160":"${args[2]}"}"""
+            "hw_dac_labels" -> """{}"""
+            "hw_plan" -> """{"eq":${args[0]},"warnings":[],"method":"direct","reasons":[],"rms_db":0.0,"max_db":0.0,"max_at_hz":1000.0,"exact":true,"freqs":[20,1000,20000],"original_db":[0,2,0],"device_db":[0,2,0]}"""
+            "eq_history_list" -> "[]"
+            "presets_list" -> "[]"
+            "hw_catalogue_status" -> """{"version":1,"source":"built-in","devices":10}"""
+            "hw_report" -> "REPORT OK"
+            else -> "{}"
+        }
+    })
+
+    private fun fakeClient(devices: List<SharedDeviceEntry>): DeviceTransportClient = object : DeviceTransportClient {
+        override fun list(readDescriptors: Boolean) = devices
+        override fun presence() = devices
+        override fun read(device: SharedDeviceEntry) = HwReadDto(
+            slot = 160,
+            eq = EqDocument(-2.0, listOf(EqBandDto("PK", 1000.0, 2.0, 1.4, true))),
+            pregain = -2.0,
+            freqs = listOf(20.0, 100.0, 1000.0, 10000.0, 20000.0),
+            curveDb = listOf(0.0, 0.5, 2.0, 0.2, 0.0),
+            slots = device.info.slots,
+            disabledSlot = 240,
+        )
+        override fun readAll(device: SharedDeviceEntry) = read(device).copy(read = 3)
+        override fun readSlot(device: SharedDeviceEntry, slotId: Int) = HwReadSlotDto(slot = slotId, slotId = slotId, read = 1)
+        override fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String) = HwWriteDto(
+            backup = "backup.json", verified = true, slot = slot,
+            eq = EqDocument(-2.0, listOf(EqBandDto("PK", 1000.0, 2.0, 1.4, true))),
+            pregain = -2.0, freqs = listOf(20.0, 1000.0, 20000.0), curveDb = listOf(0.0, 2.0, 0.0),
+            slots = device.info.slots,
+        )
+        override fun select(device: SharedDeviceEntry, slot: Int) = HwSlotDto(slot = slot, slots = device.info.slots)
+        override fun enable(device: SharedDeviceEntry, on: Boolean) = HwEnableDto(enabled = on, slot = if (on) 160 else 240, slots = device.info.slots)
+        override fun restore(device: SharedDeviceEntry, thenSlot: Int?) = HwRestoreDto(restored = "backup.json", slot = 160, active = thenSlot ?: 160, verified = true, slots = device.info.slots)
+        override fun dac(device: SharedDeviceEntry) = JsonObject(emptyMap())
+        override fun setDac(device: SharedDeviceEntry, name: String, valueJson: String) = JsonObject(emptyMap())
+        override fun probe(device: SharedDeviceEntry) = HwProbeDto(text = "DUMP OK")
+        override fun report(device: SharedDeviceEntry, extra: String) = "REPORT OK"
+    }
+
+    @Test
+    fun refreshPicksSupportedDeviceAndAutoReads() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val ka15 = ka15Entry()
+            val vm = SharedDeviceViewModel(fakeEngine(), fakeClient(listOf(ka15)), scope, Dispatchers.Unconfined)
+            vm.refresh()
+            val ui = vm.ui.value
+            assertEquals("usb://ka15", ui.selected)
+            assertEquals(160, ui.activeSlot)
+            assertEquals("Daily IEM", ui.slotName(160))
+            assertNotNull(ui.offer)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun receiveFromMatchSetsAutoWriteKeyAndOpensPlan() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val ka15 = ka15Entry()
+            val vm = SharedDeviceViewModel(fakeEngine(), fakeClient(listOf(ka15)), scope, Dispatchers.Unconfined)
+            vm.refresh()
+
+            val eq = EqDocument(-1.0, listOf(EqBandDto("PK", 2000.0, 1.5, 1.0, true)))
+            vm.receiveFromMatch(eq, "IEM fit", toConnected = true)
+            assertEquals(ka15.info.key, vm.ui.value.autoWriteKey)
+            assertNotNull(vm.ui.value.plan)
+
+            vm.confirmWrite()
+            assertNull(vm.ui.value.autoWriteKey)
+            assertNull(vm.ui.value.plan)
+            assertTrue(vm.ui.value.outcome?.verified == true)
+            assertNotNull(vm.ui.value.undoTop)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun renameSlotAndCopyReportWork() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val ka15 = ka15Entry()
+            val vm = SharedDeviceViewModel(fakeEngine(), fakeClient(listOf(ka15)), scope, Dispatchers.Unconfined)
+            vm.refresh()
+
+            vm.renameSlot(160, "Travel")
+            assertEquals("Travel", vm.ui.value.names[160])
+
+            vm.copyReport()
+            assertEquals("REPORT OK", vm.ui.value.clipboardOut)
+            assertFalse(vm.ui.value.working)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun logicHelpersMatchDesktopFormatting() {
+        assertEquals("01", slotNumber(listOf(DeviceSlotDto(0, "Jazz", false), DeviceSlotDto(160, "USER1", true)), 160))
+        assertEquals("10 bands \u00b7 \u22123.0 dB", bandsSummary(10, -3.0))
+        assertEquals("Ready to write", planHeading(true, "KA15"))
+        assertEquals("Fitted to the KA15's limits", planHeading(false, "KA15"))
+    }
+}

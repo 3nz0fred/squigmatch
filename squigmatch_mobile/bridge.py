@@ -1356,7 +1356,199 @@ def _hw_info_json(info, d: dict) -> dict:
 def _hw_driver(transport, info_json):
     from squigmatch.hwpeq.driver import driver_for
     info = _hw_info(info_json)
-    return info, driver_for(info, _KotlinTransport(transport, info.key))
+    wrapped = transport if getattr(transport, "_is_python_transport", False) else _KotlinTransport(transport, info.key)
+    return info, driver_for(info, wrapped)
+
+
+class _DesktopTransport:
+    """Adapts a Python hwpeq Transport (HidapiTransport, BT lease, FakeTransport) for bridge.py's hw_* calls,
+    recording the last 20 packets each way in _hw_logs so hw_report works identically on desktop."""
+    _is_python_transport = True
+
+    def __init__(self, inner, key: str = ""):
+        from squigmatch.hwpeq.transport import PacketLog
+        self._inner = inner
+        self._log = PacketLog()
+        if key:
+            with _hw_lock:
+                sent, received = _hw_logs.setdefault(key, (self._log.sent, self._log.received))
+            self._log.sent, self._log.received = sent, received
+
+    def write(self, report_id: int, payload: bytes) -> None:
+        self._log._log_tx(report_id, payload)
+        self._inner.write(int(report_id), bytes(payload))
+
+    def read(self, timeout_ms: int):
+        res = self._inner.read(int(timeout_ms))
+        if res is None:
+            return None
+        rid, payload = res
+        data = bytes(payload)
+        self._log._log_rx(rid, data)
+        return int(rid), data
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+def _desk_open(path: str, info_json):
+    """Opens the desktop transport for `path` (USB HID or pooled Windows Bluetooth). Returned object supports
+    write/read/close and logs packets under the device key."""
+    from squigmatch.hwpeq import bt_windows
+    from squigmatch.hwpeq.discovery import UsbCandidate
+    from squigmatch.hwpeq.transport import HidapiTransport
+    d = _hw_info_fields(info_json)
+    info = _hw_info(d)
+    if str(path).startswith(bt_windows.PATH_PREFIX):
+        cand = UsbCandidate(
+            0, 0, str(d.get("product") or info.model), str(d.get("manufacturer") or ""),
+            str(d.get("serial") or ""), str(path), -1, 0, 0,
+        )
+        raw_t = bt_windows.open_transport(cand)
+    else:
+        raw_t = HidapiTransport(path)
+    return _DesktopTransport(raw_t, info.key)
+
+
+def _desk_entry_json(cand, info, audio_names, audio_ids) -> dict:
+    from squigmatch.hwpeq import discovery
+    params = info.params or {}
+    is_bt = str(cand.path).startswith("bt:") or bool(params.get("bt"))
+    d = {
+        "vid": int(cand.vid), "pid": int(cand.pid),
+        "product": str(cand.product or info.product or ""),
+        "manufacturer": str(cand.manufacturer or ""),
+        "serial": str(cand.serial or ""),
+        "interface": int(cand.interface), "usage_page": int(cand.usage_page),
+    }
+    raw_info = _hw_info_json(info, d)
+    if is_bt:
+        raw_info["bt"] = str(params.get("bt") or "")
+        raw_info["address"] = str(params.get("address") or "")
+        raw_info["needs_audio"] = bool(params.get("needs_audio", False))
+    connected = params.get("connected") if is_bt else True
+    return {
+        "name": str(cand.path),
+        "path": str(cand.path),
+        "vid": int(cand.vid),
+        "pid": int(cand.pid),
+        "product": str(cand.product or info.product or ""),
+        "manufacturer": str(cand.manufacturer or ""),
+        "serial": str(cand.serial or ""),
+        "audio": bool(discovery.looks_like_audio(cand, info, audio_names, audio_ids)) if not is_bt else True,
+        "bluetooth": is_bt,
+        "connected": None if connected is None else bool(connected),
+        "raw": _dump(raw_info),
+        "info": raw_info,
+    }
+
+
+def hw_desk_list(read_descriptors: bool = True) -> str:
+    """Desktop discovery: USB HID + paired Bluetooth devices via discovery.list_all_desktop. Never opens a device
+    when read_descriptors is False."""
+    from squigmatch.hwpeq import discovery
+    found = discovery.list_all_desktop(read_descriptors=bool(read_descriptors))
+    audio_names = discovery.audio_output_names()
+    audio_ids = discovery.audio_usb_ids()
+    return _dump([_desk_entry_json(c, info, audio_names, audio_ids) for c, info in found])
+
+
+def hw_desk_presence() -> str:
+    """Quiet desktop discovery: enumeration and fresh Bluetooth connection status only. Never opens any HID device."""
+    from squigmatch.hwpeq import discovery
+    found = discovery.list_presence_desktop()
+    audio_names = discovery.audio_output_names()
+    audio_ids = discovery.audio_usb_ids()
+    return _dump([_desk_entry_json(c, info, audio_names, audio_ids) for c, info in found])
+
+
+def hw_desk_read(path: str, info_json) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_read(t, info_json)
+    finally:
+        t.close()
+
+
+def hw_desk_read_all(path: str, info_json) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_read_all(t, info_json)
+    finally:
+        t.close()
+
+
+def hw_desk_read_slot(path: str, info_json, slot_id: int) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_read_slot(t, info_json, slot_id)
+    finally:
+        t.close()
+
+
+def hw_desk_write(path: str, info_json, eq_json, slot: int, label: str = "") -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_write(t, info_json, eq_json, slot, label)
+    finally:
+        t.close()
+
+
+def hw_desk_select(path: str, info_json, slot: int) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_select(t, info_json, slot)
+    finally:
+        t.close()
+
+
+def hw_desk_enable(path: str, info_json, on: bool) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_enable(t, info_json, on)
+    finally:
+        t.close()
+
+
+def hw_desk_restore(path: str, info_json, then_slot=None) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_restore(t, info_json, then_slot)
+    finally:
+        t.close()
+
+
+def hw_desk_dac(path: str, info_json) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_dac(t, info_json)
+    finally:
+        t.close()
+
+
+def hw_desk_set_dac(path: str, info_json, name: str, value_json: str) -> str:
+    t = _desk_open(path, info_json)
+    try:
+        return hw_set_dac(t, info_json, name, value_json)
+    finally:
+        t.close()
+
+
+def hw_desk_probe(path: str, info_json) -> str:
+    """Read-only support dump for a desktop USB HID or Bluetooth device."""
+    from squigmatch.hwpeq import bt_windows, discovery, probe
+    d = _hw_info_fields(info_json)
+    desc = None
+    if not str(path).startswith(bt_windows.PATH_PREFIX):
+        desc = discovery._read_descriptor_reports(path)
+    t = _desk_open(path, info_json)
+    try:
+        cand = {k: d.get(k) for k in ("vid", "pid", "product", "manufacturer", "serial", "interface", "usage_page")
+                if d.get(k) is not None}
+        out = probe.dump(cand, desc or [], t)
+        return _dump({"text": out["text"], "suggestion": out["suggestion"]})
+    finally:
+        t.close()
 
 
 def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str) -> str:

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +26,12 @@ import app.squigmatch.shared.Engine
 import app.squigmatch.shared.compare.SharedCompareAdd
 import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.compare.ui.SharedCompareScreen
+import app.squigmatch.shared.device.QuickLoadSource
+import app.squigmatch.shared.device.SharedDeviceViewModel
+import app.squigmatch.shared.device.SidecarDeviceClient
+import app.squigmatch.shared.device.ui.SharedDeviceScreen
 import app.squigmatch.shared.eq.SharedEqEditorViewModel
+import app.squigmatch.shared.eq.toDocument
 import app.squigmatch.shared.eq.ui.SharedEqEditorScreen
 import app.squigmatch.shared.match.CompareRequest
 import app.squigmatch.shared.match.MatchEvent
@@ -45,6 +51,8 @@ import app.squigmatch.shared.ui.tokens.SmMode
 import app.squigmatch.shared.ui.tokens.SmTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * What only the desktop adds to the shared Match result: the rig converter control (pure engine work behind the same
@@ -81,10 +89,17 @@ fun MatchApp(
     compareViewModel: SharedCompareViewModel? = null,
     /** Optional pre-built EQ editor view model (used by tests/renders). */
     eqEditorViewModel: SharedEqEditorViewModel? = null,
+    /** Optional pre-built Device EQ view model (used by tests/renders). */
+    deviceViewModel: SharedDeviceViewModel? = null,
 ) {
     val scope = rememberCoroutineScope()
     val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
     val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO) }
+    val deviceVm = deviceViewModel ?: remember(engine) {
+        SharedDeviceViewModel(engine, SidecarDeviceClient(engine), scope, Dispatchers.IO)
+    }
+    val deviceUi by deviceVm.ui.collectAsState()
+    val eqUi by eqVm.ui.collectAsState()
     var kind by remember { mutableStateOf(initialKind) }
     var tab by remember { mutableStateOf(initialTab ?: MATCH_KINDS.indexOfFirst { it.first == initialKind }.coerceAtLeast(0)) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -95,7 +110,38 @@ fun MatchApp(
     val seq = remember { java.util.concurrent.atomic.AtomicLong() }
     // the kind on screen starts when it is first shown; the other one stays idle until its tab is used
     LaunchedEffect(kind, tab) { if (tab < 2) vm.ensureStarted() }
-    // Compare and EQ editor hand-offs are live on desktop; device/preset hand-offs wait for phases 6-7.
+    var iemFitDoc by remember { mutableStateOf<app.squigmatch.shared.EqDocument?>(null) }
+    var hpFitDoc by remember { mutableStateOf<app.squigmatch.shared.EqDocument?>(null) }
+    LaunchedEffect(tab, iem.canUseFit, headphones.canUseFit) {
+        if (tab == 4) {
+            iemFitDoc = if (iem.canUseFit) withContext(Dispatchers.IO) { runCatching { engine.eqFromFit("iem") }.getOrNull() } else null
+            hpFitDoc = if (headphones.canUseFit) withContext(Dispatchers.IO) { runCatching { engine.eqFromFit("headphone") }.getOrNull() } else null
+        }
+    }
+    // Keep Match Fit settings locked to the currently offered connected device (skipped when injected by tests unless offer changes).
+    val offerRaw = deviceUi.offer?.raw
+    LaunchedEffect(offerRaw) {
+        iem.setConnectedDevice(offerRaw)
+        headphones.setConnectedDevice(offerRaw)
+    }
+    // Load Quick-Load presets/history & quietly poll device presence only in the real app (never in injected unit/render tests).
+    LaunchedEffect(deviceViewModel) {
+        if (deviceViewModel != null) return@LaunchedEffect
+        deviceVm.loadQuickLoadAndCatalogue()
+        deviceVm.refresh(presenceOnly = true)
+        while (true) {
+            delay(5_000)
+            deviceVm.refresh(presenceOnly = true)
+        }
+    }
+    // Refresh device list with descriptors once when opening the Device EQ tab.
+    LaunchedEffect(tab, deviceViewModel) {
+        if (tab == 4 && deviceViewModel == null) {
+            deviceVm.loadQuickLoadAndCatalogue()
+            deviceVm.refresh(reread = false, presenceOnly = false)
+        }
+    }
+    // Compare, EQ editor, and Device EQ hand-offs are live on desktop; preset saving waits for phase 7.
     fun handleMatchEvent(event: MatchEvent, onSay: (String) -> Unit) {
         when (event) {
             is MatchEvent.OpenCompare -> {
@@ -109,6 +155,18 @@ fun MatchApp(
             is MatchEvent.EditFit -> {
                 eqVm.loadFromFit(event.kind)
                 tab = 3
+            }
+            is MatchEvent.SendToDevice -> {
+                scope.launch {
+                    val doc = runCatching { withContext(Dispatchers.IO) { engine.eqFromFit(event.kind) } }.getOrNull()
+                    if (doc == null || doc.bands.isEmpty()) {
+                        onSay("No fit yet — run Fit EQ first.")
+                    } else {
+                        val noun = if (event.kind == "headphone") "Headphone fit" else "IEM fit"
+                        deviceVm.receiveFromMatch(doc, noun, event.toConnected)
+                        tab = 4
+                    }
+                }
             }
             else -> onSay(NOT_ON_DESKTOP)
         }
@@ -146,7 +204,8 @@ fun MatchApp(
                             tab = it
                             if (it in MATCH_KINDS.indices) kind = MATCH_KINDS[it].first
                         },
-                        deviceName = null,   // "No device": the title bar's chip until the device phase (no discovery yet)
+                        deviceName = deviceUi.offer?.title,
+                        onDevice = { tab = 4 },
                         onSearch = { searchOpen = true },
                         windowBacked = onMica && appearance.material == SmMaterial.Glass,
                     )
@@ -165,10 +224,46 @@ fun MatchApp(
                             3 -> SharedEqEditorScreen(
                                 vm = eqVm,
                                 onSettings = null,
-                                onSendToDevice = null,
+                                onSendToDevice = {
+                                    val doc = eqUi.eq.toDocument()
+                                    deviceVm.receiveFromMatch(doc, eqUi.title, deviceUi.offer != null)
+                                    tab = 4
+                                },
                                 modifier = Modifier.fillMaxSize(),
                                 layout = MatchLayout.Wide,
                             )
+                            4 -> {
+                                val editorDoc = eqUi.eq.toDocument()
+                                val currentSources = buildList {
+                                    add(QuickLoadSource(
+                                        id = "editor",
+                                        title = "EQ editor \u00b7 ${eqUi.title}",
+                                        subtitle = "${editorDoc.bands.size} bands \u00b7 preamp ${String.format(java.util.Locale.US, "%+.1f", editorDoc.preamp)} dB",
+                                        eq = editorDoc.takeIf { it.bands.isNotEmpty() },
+                                    ))
+                                    val iemHas = iem.canUseFit
+                                    add(QuickLoadSource(
+                                        id = "iem",
+                                        title = "IEM fit",
+                                        subtitle = if (iemHas) (iem.state?.summary ?: "Ready") else "No IEM fit yet",
+                                        eq = iemFitDoc,
+                                        enabled = iemHas && iemFitDoc != null,
+                                    ))
+                                    val hpHas = headphones.canUseFit
+                                    add(QuickLoadSource(
+                                        id = "headphone",
+                                        title = "Headphone fit",
+                                        subtitle = if (hpHas) (headphones.state?.summary ?: "Ready") else "No headphone fit yet",
+                                        eq = hpFitDoc,
+                                        enabled = hpHas && hpFitDoc != null,
+                                    ))
+                                }
+                                SharedDeviceScreen(
+                                    vm = deviceVm,
+                                    currentSources = currentSources,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             else -> MatchScreen(iem, headphones, kind, { kind = it; tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0) }, onSettings = null, Modifier.fillMaxSize(), slots, MatchLayout.Wide, message)
                         }
                     }

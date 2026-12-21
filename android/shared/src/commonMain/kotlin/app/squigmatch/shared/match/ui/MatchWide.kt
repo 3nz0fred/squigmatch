@@ -239,10 +239,10 @@ private fun OutputBar(vm: MatchViewModel, message: String?) {
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
             SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, horizontalPadding = 8.dp,
                 tooltip = "$PUSH_APO ($PHASE7)", contentDescription = PUSH_APO)
-            SmButton("Send", {}, enabled = false, icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 8.dp,
-                tooltip = "$SEND_DEVICE ($PHASE7)", contentDescription = SEND_DEVICE)
-            SmButton("Edit EQ", {}, enabled = false, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
-                tooltip = "$EDIT_EQ ($PHASE5)", contentDescription = EDIT_EQ)
+            SmButton("Send", { vm.sendToDevice() }, enabled = vm.canUseFit, icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 8.dp,
+                tooltip = SEND_DEVICE, contentDescription = SEND_DEVICE)
+            SmButton("Edit EQ", { vm.editFit() }, enabled = vm.canUseFit, icon = Icons.Rounded.Tune, horizontalPadding = 8.dp,
+                tooltip = EDIT_EQ, contentDescription = EDIT_EQ)
             SmButton("Save preset", {}, enabled = false, icon = Icons.Rounded.BookmarkAdd, horizontalPadding = 8.dp,
                 tooltip = "$SAVE_PRESET ($PHASE7)", contentDescription = SAVE_PRESET)
             Box(Modifier.width(1.dp).height(28.dp).background(t.line2))

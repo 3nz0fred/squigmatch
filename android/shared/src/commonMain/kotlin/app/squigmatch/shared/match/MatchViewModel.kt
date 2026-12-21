@@ -891,16 +891,26 @@ class MatchViewModel(
     suspend fun export(format: String = exportFormat): ExportedFile? =
         try { withContext(io) { engine.export(kind, format) } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Nothing to export yet."; null }
 
+    /** Qt parity (`_export_device`): warning text when exporting Device PEQ with filters that exceed the chosen device. */
+    fun deviceExportWarning(format: String = exportFormat): String? {
+        if (format != "device") return null
+        val problems = state?.problems.orEmpty().filter { it.isNotBlank() }
+        if (problems.isEmpty()) return null
+        return "Doesn't fit this device: ${problems.joinToString(" ")} " +
+            "Turn off 'Add as separate filters' or lower the band count, then re-fit."
+    }
+
     /**
      * Export in [format] to a file the user picks. True when it was saved (the export sheet closes on that); a cancelled
      * picker says nothing and gives false, a failed write says "Could not save ..." and gives false.
      */
     suspend fun saveExport(format: String = exportFormat): Boolean {
         val f = export(format) ?: return false
+        val warn = deviceExportWarning(format)
         val result = try { services.files.saveText(f.name, f.text, listOf("txt")) }
             catch (e: CancellationException) { throw e } catch (e: Exception) { SaveResult.Failed(e.message ?: "") }
         return when (result) {
-            SaveResult.Saved -> { error = null; say("Saved ${f.name}."); true }
+            SaveResult.Saved -> { error = null; say(if (warn != null) "Saved ${f.name}. $warn" else "Saved ${f.name}."); true }
             SaveResult.Cancelled -> false
             is SaveResult.Failed -> { say("Could not save ${f.name}."); false }
         }
@@ -909,18 +919,20 @@ class MatchViewModel(
     /** Export in [format] to the clipboard. True when it was copied. */
     suspend fun copyExport(format: String = exportFormat): Boolean {
         val f = export(format) ?: return false
-        return try { services.clipboard.copyText(f.name, f.text); error = null; say("Copied ${f.name} to the clipboard."); true }
+        val warn = deviceExportWarning(format)
+        return try { services.clipboard.copyText(f.name, f.text); error = null; say(if (warn != null) "Copied ${f.name}. $warn" else "Copied ${f.name} to the clipboard."); true }
             catch (e: CancellationException) { throw e } catch (e: Exception) { say("Could not copy ${f.name}."); false }
     }
 
     /** Export in [format] to the share sheet (the clipboard where there is none). True when it was shared or copied. */
     suspend fun shareExport(format: String = exportFormat): Boolean {
         val f = export(format) ?: return false
+        val warn = deviceExportWarning(format)
         val outcome = try { services.sharer.shareText(f.name, f.text) }
             catch (e: CancellationException) { throw e } catch (e: Exception) { ShareOutcome.Failed }
         return when (outcome) {
-            ShareOutcome.Shared -> { error = null; say("Shared ${f.name}."); true }
-            ShareOutcome.CopiedInstead -> { error = null; say("There is no share sheet here: copied ${f.name} to the clipboard."); true }
+            ShareOutcome.Shared -> { error = null; say(if (warn != null) "Shared ${f.name}. $warn" else "Shared ${f.name}."); true }
+            ShareOutcome.CopiedInstead -> { error = null; say(if (warn != null) "Copied ${f.name} to the clipboard. $warn" else "There is no share sheet here: copied ${f.name} to the clipboard."); true }
             ShareOutcome.Failed -> { say("Could not share ${f.name}."); false }
         }
     }

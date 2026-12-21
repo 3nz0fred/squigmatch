@@ -298,7 +298,10 @@ class SidecarBridge(
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
                 "find_similar", "presets_*", "online_*")) put(f, LONG_MS)
             for (f in listOf("progress", "online_progress", "fit_progress", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
-                "swap", "toggle_list", "target_curve_list", "shape_bands")) put(f, SHORT_MS)
+                "swap", "toggle_list", "target_curve_list", "shape_bands",
+                "hw_desk_presence", "hw_known", "hw_names", "hw_rename", "hw_dac_labels", "hw_catalogue_status", "hw_report", "hw_audio",
+                "eq_history_list", "eq_history_clear")) put(f, SHORT_MS)
+            put("hw_desk_list", 30_000L)
         }
     }
 }
