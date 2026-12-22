@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import os
 import importlib.util
 import threading
 from datetime import datetime
@@ -495,6 +496,8 @@ class DeviceTab(QWidget):
         self.eq_editor = eq_editor
         self.workspaces = workspaces
         self.open_editor = open_editor or (lambda: None)
+        if discover is None and os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN"):
+            discover, hid_available = (lambda: []), hid_available or hid_installed   # tests: never look for, or read, a real device
         self._discover = discover or discovery.list_all_desktop
         self._open = open_transport or open_device
         self._list_interfaces = list_interfaces or probe.desktop_interfaces
