@@ -146,7 +146,9 @@ class GalleryTests(unittest.TestCase):
     """Each case runs in its own process (HEADER builds the app and a temp SQUIGMATCH_HOME)."""
 
     def _check(self, body, pre=""):
-        r = _run_qt_script(HEADER + pre + textwrap.dedent(body))
+        # end like the app does (os._exit): the interpreter's own shutdown sometimes crashes Qt after the script is done
+        end = "\nsys.stdout.flush(); os._exit(0)\n"
+        r = _run_qt_script(HEADER + pre + textwrap.dedent(body) + end)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertIn("OK", r.stdout, r.stdout[-2000:] + r.stderr[-2000:])
 
