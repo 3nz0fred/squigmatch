@@ -12,27 +12,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,10 +32,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import app.squigmatch.android.ui.theme.SheenButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.ExportedFile
-import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmChip
+import app.squigmatch.shared.ui.components.SmDropdown
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,16 +63,18 @@ fun ExportSheet(
     say: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val t = LocalSmTokens.current
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
-        containerColor = glassTint(BottomSheetDefaults.ContainerColor),
-        contentColor = contentColorFor(BottomSheetDefaults.ContainerColor),
-        onDismissRequest = onDismiss, sheetState = sheetState) {
+        containerColor = t.s1,
+        contentColor = t.tx,
+        onDismissRequest = onDismiss, sheetState = sheetState,
+    ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            SmText(title, size = 20.sp, weight = FontWeight.SemiBold)
             ExportActions(formats, format, onFormat, ready, export, say, onDone = onDismiss, chips = false)
         }
     }
@@ -126,13 +124,13 @@ fun ExportActions(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (chips) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 formats.forEach { (key, label) ->
-                    FilterChip(selected = chosen?.first == key, onClick = { onFormat(key) }, label = { Text(label) })
+                    SmChip(label, selected = chosen?.first == key, onClick = { onFormat(key) })
                 }
             }
         } else {
-            DropdownField(
+            SmDropdown(
                 label = "Format",
                 value = chosen?.second ?: "",
                 options = formats,
@@ -143,14 +141,17 @@ fun ExportActions(
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheenButton(
+            SmButton(
+                text = "Save",
                 onClick = { withExport { pending = it; saver.launch(it.name) } },
-                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-            ) {
-                Icon(Icons.Rounded.Save, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Save", Modifier.padding(start = 6.dp), maxLines = 1)
-            }
-            FilledTonalButton(
+                kind = SmButtonKind.Primary,
+                icon = Icons.Rounded.Save,
+                enabled = ready && chosen != null,
+                modifier = Modifier.weight(1f),
+                horizontalPadding = 8.dp,
+            )
+            SmButton(
+                text = "Share",
                 onClick = {
                     withExport { f ->
                         val send = Intent(Intent.ACTION_SEND).apply {
@@ -163,12 +164,14 @@ fun ExportActions(
                         onDone()
                     }
                 },
-                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-            ) {
-                Icon(Icons.Rounded.Share, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Share", Modifier.padding(start = 6.dp))
-            }
-            FilledTonalButton(
+                kind = SmButtonKind.Tonal,
+                icon = Icons.Rounded.Share,
+                enabled = ready && chosen != null,
+                modifier = Modifier.weight(1f),
+                horizontalPadding = 8.dp,
+            )
+            SmButton(
+                text = "Copy",
                 onClick = {
                     withExport { f ->
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -177,11 +180,12 @@ fun ExportActions(
                         onDone()
                     }
                 },
-                enabled = ready && chosen != null, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-            ) {
-                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(ButtonDefaults.IconSize))
-                Text("Copy", Modifier.padding(start = 6.dp))
-            }
+                kind = SmButtonKind.Tonal,
+                icon = Icons.Rounded.ContentCopy,
+                enabled = ready && chosen != null,
+                modifier = Modifier.weight(1f),
+                horizontalPadding = 8.dp,
+            )
         }
     }
 }

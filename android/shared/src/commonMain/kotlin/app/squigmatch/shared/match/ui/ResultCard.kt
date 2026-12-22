@@ -301,14 +301,14 @@ fun ResultCard(
     }
 }
 
-/** Tint for an error: green under 1 dB, yellow under 2, orange above (the PC app's); deeper tones on a light surface. */
+/** Tint for an error: tokenised ok/warn/bad colours so light and dark modes always read clearly. */
 @Composable
 private fun qualityColor(q: Quality): Color {
-    val dark = LocalSmTokens.current.dark
+    val t = LocalSmTokens.current
     return when (q) {
-        Quality.GOOD -> if (dark) Color(0xFF7DDB8F) else Color(0xFF1E8A3E)
-        Quality.FAIR -> if (dark) Color(0xFFF2D35E) else Color(0xFF8A6D00)
-        Quality.POOR -> if (dark) Color(0xFFFFA45C) else Color(0xFFC25400)
+        Quality.GOOD -> t.ok
+        Quality.FAIR -> t.warn
+        Quality.POOR -> t.bad
     }
 }
 

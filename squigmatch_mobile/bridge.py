@@ -800,6 +800,77 @@ def cmp_sets_delete(set_id: str) -> str:
         return _dump(cs.sets_list())
 
 
+_similar_lock = threading.Lock()
+_similar_stop = threading.Event()
+_SIMILAR_LOG_CAP = 60
+_similar_state: dict = {
+    "running": False,
+    "fraction": 0.0,
+    "stage": "",
+    "log": [],
+    "checked": 0,
+    "total": 0,
+}
+
+
+def _similar_snapshot() -> dict:
+    with _similar_lock:
+        return {
+            "running": bool(_similar_state["running"]),
+            "fraction": float(_similar_state["fraction"]),
+            "stage": str(_similar_state["stage"]),
+            "log": list(_similar_state["log"]),
+            "checked": int(_similar_state["checked"]),
+            "total": int(_similar_state["total"]),
+        }
+
+
+def _similar_log(stage: str, fraction: float | None = None, checked: int | None = None, total: int | None = None) -> None:
+    text = str(stage or "").strip()
+    with _similar_lock:
+        if fraction is not None:
+            _similar_state["fraction"] = max(0.0, min(1.0, float(fraction)))
+        if checked is not None:
+            _similar_state["checked"] = max(0, int(checked))
+        if total is not None:
+            _similar_state["total"] = max(0, int(total))
+        if text:
+            _similar_state["stage"] = text
+            log = _similar_state["log"]
+            if not log or log[-1] != text:
+                log.append(text)
+                if len(log) > _SIMILAR_LOG_CAP:
+                    del log[:-_SIMILAR_LOG_CAP]
+
+
+def _detect_compare_curve_kind(cs, ref, fallback_kind: str) -> str:
+    """Detect whether a Compare curve belongs to 'iem' or 'headphone' from loaded session indices."""
+    from squigmatch import compare
+    if ref is None or getattr(ref, "kind", "") != "measurement":
+        return fallback_kind
+    for kname, sess in cs.sessions.items():
+        if sess.index and compare.find_entry(sess.index, ref) is not None:
+            return kname
+    ref_url = (getattr(ref, "base_url", "") or "").rstrip("/").casefold()
+    if ref_url:
+        for kname, sess in cs.sessions.items():
+            if sess.index and any((e.get("base_url") or "").rstrip("/").casefold() == ref_url for e in sess.index):
+                return kname
+    return fallback_kind
+
+
+def find_similar_progress() -> str:
+    """Live progress snapshot for a running (or just finished) find_similar call."""
+    return _dump(_similar_snapshot())
+
+
+def find_similar_stop() -> str:
+    """Request cooperative cancellation of a running find_similar call."""
+    _similar_stop.set()
+    _similar_log("Stopping…")
+    return _dump({"stopped": True})
+
+
 def find_similar(
     kind: str,
     curve_id,
@@ -807,53 +878,110 @@ def find_similar(
     range_key: str = "10k",
     rig_policy: str = "same",
     treble_half: bool = True,
+    lo_hz=None,
+    hi_hz=None,
+    fetch_online: bool = True,
 ) -> str:
-    """Rank cached measurements in `kind`'s index by level-matched RMS closeness to `curve_id`.
+    """Rank cached (and optionally bounded online) measurements in `kind`'s index by level-matched RMS closeness.
 
     `curve_id` may be a non-negative index id, a negative saved id -(saved_id + 1), or a Compare curve id string.
-    Returns JSON `{freqs, base, range_key, rig_policy, treble_half, checked, note, similar: [...]}`.
+    Returns JSON `{freqs, base, range_key, lo_hz, hi_hz, rig_policy, treble_half, checked, stopped, fetched_online, note, similar: [...]}`.
     """
+    import re
     from squigmatch import similar as sim
 
-    k = _kind(kind)
-    base_m = None
-    base_id = -1
+    _similar_stop.clear()
+    with _similar_lock:
+        _similar_state.update({
+            "running": True,
+            "fraction": 0.0,
+            "stage": "Starting…",
+            "log": ["Starting similarity search…"],
+            "checked": 0,
+            "total": 0,
+        })
 
-    # Compare curve id string (e.g. "c1")
-    if isinstance(curve_id, str) and not curve_id.strip().lstrip("-").isdigit():
-        cs, lock = _cmp()
-        with lock:
-            cid = curve_id.strip()
-            base_m = cs.measurements.get(cid)
-            if base_m is None:
-                raise ValueError(f"Curve {cid!r} is not loaded in Compare.")
-            base_id = cid
-    else:
-        idx = int(curve_id)
+    try:
+        k = _kind(kind)
+        base_m = None
+        base_id = -1
+
+        # Compare curve id string (e.g. "c1")
+        if isinstance(curve_id, str) and not curve_id.strip().lstrip("-").isdigit():
+            cs, lock = _cmp()
+            with lock:
+                cid = curve_id.strip()
+                base_m = cs.loaded.get(cid)
+                if base_m is None:
+                    raise ValueError(f"Curve {cid!r} is not loaded in Compare.")
+                ref = cs.set.get_any(cid)
+                detected_kind = _detect_compare_curve_kind(cs, ref, k.session.kind)
+                if detected_kind != k.session.kind:
+                    k = _kind(detected_kind)
+                base_id = cid
+        else:
+            idx = int(curve_id)
+            with k.lock:
+                if idx < 0:
+                    entry, variant = _saved_entry(k, -idx - 1)
+                    base_id = idx
+                else:
+                    if not 0 <= idx < len(k.session.index):
+                        raise ValueError(f"no {k.session.noun} with id {idx} (search again)")
+                    entry, variant = k.session.index[idx], 0
+                    base_id = idx
+            base_m = k.session.download(entry, variant)[0][0]
+
         with k.lock:
-            if idx < 0:
-                entry, variant = _saved_entry(k, -idx - 1)
-                base_id = idx
+            index_copy = list(k.session.index)
+
+        _similar_log(f"Loaded base: {base_m.model}", 0.02, checked=0, total=len(index_copy))
+
+        def _on_progress(stage: str, frac: float) -> None:
+            checked_val = None
+            total_val = None
+            m_pair = re.search(r"\((\d+)/(\d+)\)", stage)
+            if m_pair:
+                checked_val = int(m_pair.group(1))
+                total_val = int(m_pair.group(2))
             else:
-                if not 0 <= idx < len(k.session.index):
-                    raise ValueError(f"no {k.session.noun} with id {idx} (search again)")
-                entry, variant = k.session.index[idx], 0
-                base_id = idx
-        base_m = k.session.download(entry, variant)[0][0]
+                m_found = re.search(r"\((\d+)\s+(?:found|same-rig entries|entries)\)", stage)
+                if m_found:
+                    if "entries" in stage:
+                        total_val = int(m_found.group(1))
+                    else:
+                        checked_val = int(m_found.group(1))
+            _similar_log(stage, frac, checked=checked_val, total=total_val)
 
-    with k.lock:
-        index_copy = list(k.session.index)
+        lo_val = None if lo_hz is None or str(lo_hz).strip() == "" else float(lo_hz)
+        hi_val = None if hi_hz is None or str(hi_hz).strip() == "" else float(hi_hz)
 
-    out = sim.find_similar(
-        base_curve=base_m,
-        index=index_copy,
-        n=int(n),
-        range_key=str(range_key or "10k"),
-        rig_policy=str(rig_policy or "same"),
-        treble_half=bool(treble_half),
-        base_id=base_id,
-    )
-    return _dump(out)
+        out = sim.find_similar(
+            base_curve=base_m,
+            index=index_copy,
+            n=int(n),
+            range_key=str(range_key or "10k"),
+            rig_policy=str(rig_policy or "same"),
+            treble_half=bool(treble_half),
+            base_id=base_id,
+            lo_hz=lo_val,
+            hi_hz=hi_val,
+            progress=_on_progress,
+            should_stop=_similar_stop.is_set,
+            fetch_online=bool(fetch_online),
+        )
+        _similar_log(
+            "Stopped." if out.get("stopped") else f"Found {len(out.get('similar', []))} similar ({out.get('checked', 0)} checked).",
+            1.0 if not out.get("stopped") else None,
+            checked=int(out.get("checked", 0)),
+        )
+        return _dump(out)
+    except Exception as exc:
+        _similar_log(f"Error: {exc}")
+        raise
+    finally:
+        with _similar_lock:
+            _similar_state["running"] = False
 
 
 def shape_bands(shapes_json, amount: float = 4.0, reverse: bool = False, device_json=None) -> str:

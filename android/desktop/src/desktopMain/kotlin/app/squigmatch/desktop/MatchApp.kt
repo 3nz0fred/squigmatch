@@ -91,9 +91,11 @@ fun MatchApp(
     presetsViewModel: SharedPresetsViewModel? = null,
     /** Start with Settings dialog open (used by tests/renders). */
     initialSettingsOpen: Boolean = false,
+    /** Optional shared settings repository (Main.kt passes the single instance shared with MatchViewModels). */
+    settings: SettingsRepository? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val settingsRepo = remember(services) { services.settings.appSettings() }
+    val settingsRepo = settings ?: remember(services) { services.settings.appSettings() }
     val savedSettings by settingsRepo.settings.collectAsState()
     var liveAppearance by remember(appearance) { mutableStateOf(appearance) }
     var settingsOpen by remember { mutableStateOf(initialSettingsOpen) }
@@ -276,9 +278,20 @@ fun MatchApp(
             val onMica = mica && liveAppearance.mode != SmMode.Black
             SmBackdrop(
                 Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.K) {
-                        searchOpen = !searchOpen
-                        true
+                    if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) {
+                        when (e.key) {
+                            Key.K -> {
+                                searchOpen = !searchOpen
+                                true
+                            }
+                            Key.One -> { tab = 0; kind = MATCH_KINDS[0].first; true }
+                            Key.Two -> { tab = 1; kind = MATCH_KINDS[1].first; true }
+                            Key.Three -> { tab = 2; true }
+                            Key.Four -> { tab = 3; true }
+                            Key.Five -> { tab = 4; true }
+                            Key.Six -> { tab = 5; true }
+                            else -> false
+                        }
                     } else false
                 },
                 blur = false,
@@ -302,8 +315,16 @@ fun MatchApp(
                             2 -> SharedCompareScreen(
                                 vm = compareVm,
                                 onUseInMatch = { curveId, side ->
-                                    vm.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
-                                    tab = MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0)
+                                    val targetKind = when (compareVm.ui.value.curveKinds[curveId]) {
+                                        "headphone" -> "headphone"
+                                        "iem" -> "iem"
+                                        else -> kind
+                                    }
+                                    kind = targetKind
+                                    val targetVm = if (targetKind == "headphone") headphones else iem
+                                    targetVm.ensureStarted()
+                                    targetVm.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                    tab = MATCH_KINDS.indexOfFirst { it.first == targetKind }.coerceAtLeast(0)
                                 },
                                 onSettings = null,
                                 modifier = Modifier.fillMaxSize(),
@@ -316,6 +337,43 @@ fun MatchApp(
                                     val doc = eqUi.eq.toDocument()
                                     deviceVm.receiveFromMatch(doc, eqUi.title, deviceUi.offer != null)
                                     tab = 4
+                                },
+                                onPushApo = { doc, name ->
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
+                                                engine.apoDeskPush(json, name)
+                                            }
+                                        }
+                                        eqVm.say(res.getOrNull()?.get("message")?.jsonPrimitive?.contentOrNull ?: res.exceptionOrNull()?.message ?: "Push to APO failed.")
+                                    }
+                                },
+                                onToggleListen = { doc ->
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                if (listenPlaying) {
+                                                    engine.abDeskStop()
+                                                    false
+                                                } else {
+                                                    val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
+                                                    engine.abDeskStart(json, listenMode, abSource, abLoudnessMatch)
+                                                    true
+                                                }
+                                            }
+                                        }
+                                        res.onSuccess { listenPlaying = it }
+                                            .onFailure { eqVm.say(it.message ?: "Audio preview unavailable.") }
+                                    }
+                                },
+                                listenPlaying = listenPlaying,
+                                listenMode = listenMode,
+                                onListenMode = { mode ->
+                                    listenMode = mode
+                                    if (listenPlaying) {
+                                        scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(mode = mode) } } }
+                                    }
                                 },
                                 modifier = Modifier.fillMaxSize(),
                                 layout = MatchLayout.Wide,
@@ -402,7 +460,10 @@ fun MatchApp(
                     GlobalSearchDialog(
                         vm = vm,
                         kind = kind,
-                        onKind = { kind = it },
+                        onKind = {
+                            kind = it
+                            tab = MATCH_KINDS.indexOfFirst { p -> p.first == it }.coerceAtLeast(0)
+                        },
                         onDismiss = { searchOpen = false },
                     )
                 }

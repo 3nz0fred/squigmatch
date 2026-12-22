@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -32,11 +33,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +62,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -71,7 +77,13 @@ import app.squigmatch.shared.compare.CmpSeries
 import app.squigmatch.shared.compare.CmpSetRow
 import app.squigmatch.shared.compare.CmpShare
 import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.SIMILAR_BAND_RANGES
+import app.squigmatch.shared.compare.SIMILAR_ENTIRE_RANGES
+import app.squigmatch.shared.compare.SIMILAR_RIG_POLICIES
+import app.squigmatch.shared.compare.SIMILAR_SCOPES
+import app.squigmatch.shared.compare.SharedCompareUi
 import app.squigmatch.shared.compare.SharedCompareViewModel
+import app.squigmatch.shared.compare.SimilarProgressDto
 import app.squigmatch.shared.compare.SimilarRow
 import app.squigmatch.shared.compare.cmpColourForSurface
 import app.squigmatch.shared.compare.cmpCurveSubtitle
@@ -79,6 +91,7 @@ import app.squigmatch.shared.compare.cmpImbalanceText
 import app.squigmatch.shared.compare.cmpOffsetText
 import app.squigmatch.shared.compare.cmpParseHexColour
 import app.squigmatch.shared.compare.cmpReferenceSubtitle
+import app.squigmatch.shared.compare.cmpShortName
 import app.squigmatch.shared.compare.cmpSnapOffset
 import app.squigmatch.shared.compare.cmpSnapTilt
 import app.squigmatch.shared.compare.cmpValue
@@ -86,7 +99,9 @@ import app.squigmatch.shared.match.ui.TargetCurveList
 import app.squigmatch.shared.platform.LocalPlatformServices
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmChip
 import app.squigmatch.shared.ui.components.SmField
+import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmRangeField
 import app.squigmatch.shared.ui.components.SmSearchField
@@ -336,10 +351,11 @@ internal fun CmpCurveDialog(
     val range = state.offsetRange.coerceAtLeast(1.0)
     var offset by remember(curve.id, curve.offsetDb) { mutableFloatStateOf(curve.offsetDb.toFloat()) }
     Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
         SmPane(
             Modifier.widthIn(max = 480.dp).fillMaxWidth()
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
-            contentPadding = 16.dp, spacing = 10.dp,
+            contentPadding = 16.dp, spacing = 10.dp, opaque = true,
         ) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 CmpDot(curve.colour, surfaceArgb, 16, dashed = curve.isTarget)
@@ -390,6 +406,7 @@ internal fun CmpCurveDialog(
             }
             SmButton("Remove from comparison", onRemove, Modifier.fillMaxWidth(), icon = Icons.Rounded.Delete)
         }
+        }
     }
 }
 
@@ -399,10 +416,11 @@ internal fun CmpShareDialog(share: CmpShare?, onImport: (text: String, replace: 
     val services = LocalPlatformServices.current
     var text by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
         SmPane(
             Modifier.widthIn(max = 520.dp).fillMaxWidth()
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
-            contentPadding = 16.dp, spacing = 10.dp,
+            contentPadding = 16.dp, spacing = 10.dp, opaque = true,
         ) {
             SmStepHeader("Share comparison", trailing = { SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close") })
             if (share == null) {
@@ -412,7 +430,7 @@ internal fun CmpShareDialog(share: CmpShare?, onImport: (text: String, replace: 
                 }
             } else {
                 SmText("SquigMatch code (sm2)", color = t.tx2, size = 12.sp, weight = FontWeight.SemiBold)
-                SmField(share.code, {}, Modifier.fillMaxWidth(), enabled = false, mono = true)
+                SmField(share.code, {}, Modifier.fillMaxWidth(), enabled = false, mono = true, align = TextAlign.Start)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmButton("Copy code", { services.clipboard.copyText("SquigMatch comparison", share.code) }, kind = SmButtonKind.Tonal, icon = Icons.Rounded.ContentCopy)
                     share.squigLink?.let { link ->
@@ -422,11 +440,12 @@ internal fun CmpShareDialog(share: CmpShare?, onImport: (text: String, replace: 
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
             SmText("Import code or squig.link URL", color = t.tx2, size = 12.sp, weight = FontWeight.SemiBold)
-            SmField(text, { text = it }, Modifier.fillMaxWidth(), mono = false)
+            SmField(text, { text = it }, Modifier.fillMaxWidth(), mono = false, align = TextAlign.Start)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmButton("Replace", { onImport(text, true) }, enabled = text.isNotBlank(), kind = SmButtonKind.Primary)
                 SmButton("Add to list", { onImport(text, false) }, enabled = text.isNotBlank())
             }
+        }
         }
     }
 }
@@ -442,14 +461,25 @@ internal fun CmpSetsDialog(
     val t = LocalSmTokens.current
     var name by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
         SmPane(
             Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 520.dp)
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
-            contentPadding = 16.dp, spacing = 10.dp,
+            contentPadding = 16.dp, spacing = 10.dp, opaque = true,
         ) {
             SmStepHeader("Saved sets", trailing = { SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close") })
+            SmText("Set name", color = t.tx2, size = 12.sp, weight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                SmSearchField(name, { name = it.take(60) }, Modifier.weight(1f), hint = "Save current comparison as…", onEnter = { if (name.isNotBlank()) { onSave(name); name = "" } })
+                SmField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    modifier = Modifier.weight(1f),
+                    mono = false,
+                    align = TextAlign.Start,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onEnter = { if (name.isNotBlank()) { onSave(name); name = "" } },
+                    label = "Save current comparison as",
+                )
                 SmButton("Save", { onSave(name); name = "" }, enabled = name.isNotBlank(), kind = SmButtonKind.Primary)
             }
             if (sets.isEmpty()) {
@@ -473,16 +503,18 @@ internal fun CmpSetsDialog(
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 internal fun CmpTargetDialog(vm: SharedCompareViewModel, targets: List<CurveEntry>?, loading: Boolean, onPick: (CurveEntry) -> Unit, title: String, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
         SmPane(
             Modifier.widthIn(max = 600.dp).fillMaxWidth().heightIn(max = 600.dp)
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
-            contentPadding = 16.dp, spacing = 10.dp,
+            contentPadding = 16.dp, spacing = 10.dp, opaque = true,
         ) {
             SmStepHeader(title, trailing = { SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close") })
             TargetCurveList(
@@ -492,6 +524,7 @@ internal fun CmpTargetDialog(vm: SharedCompareViewModel, targets: List<CurveEntr
                 onPick = { onPick(it); onDismiss() },
                 horizontalPadding = 0.dp,
             )
+        }
         }
     }
 }
@@ -519,10 +552,11 @@ internal fun CmpBrowseDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
         SmPane(
             Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(max = 620.dp)
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismiss(); true } else false },
-            contentPadding = 16.dp, spacing = 10.dp,
+            contentPadding = 16.dp, spacing = 10.dp, opaque = true,
         ) {
             SmStepHeader("Browse $nounPlural", trailing = { SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close") })
             SmSegmented(
@@ -553,6 +587,179 @@ internal fun CmpBrowseDialog(
                         }
                         Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = t.tx2)
                     }
+                }
+            }
+        }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FindSimilarOptionsPanel(
+    ui: SharedCompareUi,
+    vm: SharedCompareViewModel,
+    surfaceArgb: Int,
+    compact: Boolean = false,
+) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val state = ui.state
+    val eligibleBases = state?.curves.orEmpty().filter { !it.isTarget && it.loaded }
+    val baseCurve = state?.curve(ui.similarBaseId) ?: eligibleBases.firstOrNull()
+
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
+        if (eligibleBases.isEmpty()) {
+            SmText("Add a measurement curve to pick a base", color = t.tx2, size = 12.5.sp)
+        } else if (eligibleBases.size == 1 && baseCurve != null) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                CmpDot(baseCurve.colour, surfaceArgb, 13)
+                SmText(cmpShortName(baseCurve.title(), 32), size = if (compact) 14.5.sp else 13.5.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                SmChip(listOf(baseCurve.reviewer, baseCurve.rig).filter { it.isNotBlank() }.joinToString(" · "))
+            }
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                eligibleBases.forEach { c ->
+                    SmChip(
+                        cmpShortName(c.title(), 22),
+                        selected = c.id == baseCurve?.id,
+                        onClick = { vm.setSimilarBase(c.id) },
+                    )
+                }
+            }
+        }
+
+        // Scope picker: Entire range vs Specific band vs Custom Hz
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmSegmented(
+                SIMILAR_SCOPES.map { it.second },
+                SIMILAR_SCOPES.indexOfFirst { it.first == ui.similarScope }.coerceAtLeast(0),
+                { vm.setSimilarScope(SIMILAR_SCOPES[it].first) },
+            )
+            SmSegmented(
+                SIMILAR_RIG_POLICIES.map { it.second },
+                SIMILAR_RIG_POLICIES.indexOfFirst { it.first == ui.similarRigPolicy }.coerceAtLeast(0),
+                { vm.setSimilarRigPolicy(SIMILAR_RIG_POLICIES[it].first) },
+            )
+            SmChip("Treble ½ weight", selected = ui.similarTrebleHalf, onClick = { vm.setSimilarTrebleHalf(!ui.similarTrebleHalf) })
+            SmChip("Fetch online", selected = ui.similarFetchOnline, onClick = { vm.setSimilarFetchOnline(!ui.similarFetchOnline) })
+        }
+
+        when (ui.similarScope) {
+            "entire" -> {
+                SmSegmented(
+                    SIMILAR_ENTIRE_RANGES.map { it.second },
+                    SIMILAR_ENTIRE_RANGES.indexOfFirst { it.first == ui.similarRange }.coerceAtLeast(0),
+                    { vm.setSimilarRange(SIMILAR_ENTIRE_RANGES[it].first) },
+                )
+            }
+            "band" -> {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SIMILAR_BAND_RANGES.forEach { (key, label) ->
+                        SmChip(label, selected = ui.similarRange == key, onClick = { vm.setSimilarRange(key) })
+                    }
+                }
+            }
+            "custom" -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SmText("From", color = t.tx2, size = d.small)
+                    SmRangeField(
+                        value = ui.similarCustomLoHz,
+                        range = 20.0..19999.0,
+                        onCommit = { lo -> vm.setSimilarCustomRange(lo, ui.similarCustomHiHz.coerceAtLeast(lo + 1.0)) },
+                        decimals = 0,
+                        unit = "Hz",
+                        modifier = Modifier.width(104.dp),
+                    )
+                    SmText("to", color = t.tx2, size = d.small)
+                    SmRangeField(
+                        value = ui.similarCustomHiHz,
+                        range = 21.0..20000.0,
+                        onCommit = { hi -> vm.setSimilarCustomRange(ui.similarCustomLoHz.coerceAtMost(hi - 1.0), hi) },
+                        decimals = 0,
+                        unit = "Hz",
+                        modifier = Modifier.width(104.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FindSimilarProgressCard(
+    progress: SimilarProgressDto,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    val scroll = rememberScrollState()
+    LaunchedEffect(progress.log.size) {
+        scroll.animateScrollTo(scroll.maxValue)
+    }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.s2)
+            .border(1.dp, t.line2, RoundedCornerShape(10.dp)).padding(10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = t.acText, strokeWidth = 2.dp)
+            SmText(
+                progress.stage.ifBlank { "Working…" },
+                Modifier.weight(1f),
+                weight = FontWeight.SemiBold,
+                size = 12.5.sp,
+                maxLines = 2,
+            )
+            SmButton("Stop", onStop, icon = Icons.Rounded.Stop, horizontalPadding = 8.dp)
+        }
+        val frac = progress.fraction.toFloat().coerceIn(0f, 1f)
+        if (frac > 0.01f) {
+            LinearProgressIndicator(
+                progress = { frac },
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                color = t.acText,
+                trackColor = t.track,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                color = t.acText,
+                trackColor = t.track,
+            )
+        }
+        if (progress.total > 0 || progress.checked > 0) {
+            SmText(
+                if (progress.total > 0) "${progress.checked} / ${progress.total}" else "${progress.checked} checked",
+                color = t.tx2,
+                size = d.small,
+                mono = true,
+            )
+        }
+        if (progress.log.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 160.dp)
+                    .clip(RoundedCornerShape(7.dp)).background(t.s1)
+                    .verticalScroll(scroll).padding(horizontal = 8.dp, vertical = 6.dp),
+                Arrangement.spacedBy(3.dp),
+            ) {
+                progress.log.forEach { line ->
+                    SmText(line, color = t.tx2, size = 11.sp, mono = true, maxLines = 2)
                 }
             }
         }

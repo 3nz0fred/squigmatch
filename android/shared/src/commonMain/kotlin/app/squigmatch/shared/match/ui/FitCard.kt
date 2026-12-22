@@ -216,6 +216,8 @@ fun FitFloatingBar(
     modifier: Modifier = Modifier,
     /** True when the Summary card is scrolled off screen (show error + Fit EQ); false at top (show Output / Send / ▶ if a fit exists). */
     showFitAction: Boolean = true,
+    onToggleListen: ((MatchViewModel) -> Unit)? = null,
+    listenPlaying: Boolean = false,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -238,10 +240,14 @@ fun FitFloatingBar(
                 "Send", vm::sendToDevice, enabled = vm.canUseFit, kind = SmButtonKind.Primary,
                 icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 12.dp,
             )
-            SmButton(
-                null, {}, enabled = false, icon = Icons.Rounded.PlayArrow,
-                tooltip = PHASE7, contentDescription = "Listen to the EQ",
-            )
+            if (onToggleListen != null) {
+                SmButton(
+                    null, { onToggleListen(vm) }, enabled = listenPlaying || vm.canUseFit,
+                    icon = if (listenPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    tooltip = if (listenPlaying) "Stop A/B preview" else "Listen to the EQ",
+                    contentDescription = if (listenPlaying) "Stop A/B preview" else "Listen to the EQ",
+                )
+            }
         } else {
             val curves = engine.curves
             val after = curves.errorFullAfter

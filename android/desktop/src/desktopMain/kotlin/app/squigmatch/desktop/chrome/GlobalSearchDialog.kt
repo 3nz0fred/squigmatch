@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -69,7 +68,7 @@ fun GlobalSearchDialog(
     val hits = if (query.isBlank()) emptyList() else vm.hits(targetSide)
     val noun = vm.state?.noun ?: if (kind == "headphone") "headphone" else "IEM"
 
-    val actions = remember(vm, kind) {
+    val actions = remember(vm, kind, targetSide, query, noun, vm.canFit, vm.fitting, vm.indexReady, vm.canReindex) {
         listOf(
             QuickAction("Fit EQ", "Run the EQ fit for the current source and target", enabled = vm.canFit) { vm.fitEq(); onDismiss() },
             QuickAction("Swap source and target", "Exchange Source and Target", enabled = !vm.fitting) { vm.swap(); onDismiss() },
@@ -115,7 +114,7 @@ fun GlobalSearchDialog(
                     query = it
                     vm.onQuery(targetSide, it)
                 },
-                Modifier.fillMaxWidth().focusRequester(focus),
+                Modifier.fillMaxWidth(),
                 enabled = true,
                 hint = if (vm.indexReady) "Search ${noun}s or actions…" else "Filter actions…",
                 onEnter = {
@@ -123,6 +122,7 @@ fun GlobalSearchDialog(
                         ?: actions.firstOrNull { it.enabled }?.run?.invoke()
                 },
                 onEscape = onDismiss,
+                focusRequester = focus,
             )
             Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
                 if (hits.isNotEmpty()) {

@@ -312,6 +312,8 @@ private fun MatchPage(
                 Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeightPx = it.height }
                     .windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 showFitAction = scrolledPastSummary || !hasResult,
+                onToggleListen = slots.onToggleListen,
+                listenPlaying = slots.listenPlaying,
             )
             editingSide?.let { side ->
                 val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)

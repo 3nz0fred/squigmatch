@@ -190,6 +190,21 @@ def make_icon(kind: str, colour: str, size: int = 18) -> QIcon:
 
 def _qss() -> str:
     c = style
+    if c.is_glass():
+        from . import glass_spec
+        g = glass_spec.glass_values()
+        a = c.glass_panel_alpha()
+        edge_colour = c.INK if c.THEME == "light" else "#FFFFFF"
+        edge = c.rgba(edge_colour, g["edge_alpha"]) if g else c.SEPARATOR
+        fill = c.rgba(c.FILL, a)
+        fill_hover = c.rgba(c.FILL_HOVER, a)
+        icon_btn_bg = f"background: {fill}; border: 1px solid {edge};"
+        icon_btn_hover = f"background: {fill_hover};"
+        conn_pill_bg = f"background: {fill}; border: 1px solid {edge};"
+    else:
+        icon_btn_bg = f"background: {c.FILL};"
+        icon_btn_hover = f"background: {c.FILL_HOVER};"
+        conn_pill_bg = f"background: {c.FILL};"
     return f"""
 QFrame#slotCard {{ background: {c.CARD}; border: 1px solid {c.CARD_BORDER}; border-radius: {style.RADIUS['menu']}px; }}
 QFrame#slotCard:hover {{ border: 1px solid {c.SEPARATOR}; }}
@@ -210,13 +225,13 @@ QPushButton#linkBtn:hover {{ background: {style.rgba(c.TEXT, style.STATE['hover'
 QPushButton#linkBtn:checked {{ background: {c.SECONDARY_CONTAINER}; color: {c.ON_SECONDARY_CONTAINER}; }}
 QPushButton#linkBtn:checked:hover {{ background: {style.state(c.SECONDARY_CONTAINER, c.ON_SECONDARY_CONTAINER, 'hover')}; }}
 QPushButton#linkBtn:disabled {{ background: transparent; color: {style.rgba(c.TEXT, style.STATE['disabled_text'])}; }}
-QToolButton#iconBtn {{ background: {c.FILL}; border-radius: {style.RADIUS['chip']}px; padding: 6px; }}
-QToolButton#iconBtn:hover {{ background: {c.FILL_HOVER}; }}
+QToolButton#iconBtn {{ {icon_btn_bg} border-radius: {style.RADIUS['chip']}px; padding: 6px; }}
+QToolButton#iconBtn:hover {{ {icon_btn_hover} }}
 QToolButton#tinyIcon {{ background: transparent; border-radius: {style.RADIUS['chip']}px; padding: 2px; }}
 QToolButton#tinyIcon:hover {{ background: {c.FILL}; }}
 QToolButton#sectionToggle {{ background: transparent; color: {c.TEXT_2}; font-weight: 600; padding: 4px 2px; }}
 QToolButton#sectionToggle:hover {{ color: {c.TEXT}; background: transparent; }}
-QLabel#connPill {{ background: {c.FILL}; color: {c.TEXT_3}; border-radius: {style.RADIUS['chip']}px; padding: 3px 10px; {style.type_css('label', 600)} }}
+QLabel#connPill {{ {conn_pill_bg} color: {c.TEXT_3}; border-radius: {style.RADIUS['chip']}px; padding: 3px 10px; {style.type_css('label', 600)} }}
 QLabel#connPill[state="ok"] {{ background: {c.PRIMARY_CONTAINER}; color: {c.ON_PRIMARY_CONTAINER}; }}
 QLabel#connPill[state="warn"] {{ background: {c.TERTIARY_CONTAINER}; color: {c.ON_TERTIARY_CONTAINER}; }}
 QFrame#legendChip {{ background: transparent; border: 1px solid {c.SEPARATOR}; border-radius: {style.RADIUS['menu']}px; }}

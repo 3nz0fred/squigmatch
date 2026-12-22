@@ -336,7 +336,8 @@ class SidecarBridge(
                 "load_curve_ref", "fit", "browse", "rig_converter_import", "eq_from_fit", "export", "hw_catalogue_refresh",
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
                 "find_similar", "presets_*", "online_*")) put(f, LONG_MS)
-            for (f in listOf("progress", "online_progress", "fit_progress", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
+            for (f in listOf("progress", "online_progress", "fit_progress", "find_similar_progress", "find_similar_stop",
+                "state", "cmp_get", "set_settings", "stop", "set_connected_device",
                 "swap", "toggle_list", "target_curve_list", "shape_bands",
                 "hw_desk_presence", "hw_known", "hw_names", "hw_rename", "hw_dac_labels", "hw_catalogue_status", "hw_report", "hw_audio",
                 "eq_history_list", "eq_history_clear",

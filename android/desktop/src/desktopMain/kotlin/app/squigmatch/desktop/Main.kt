@@ -54,7 +54,7 @@ fun main() {
             "light" -> app.squigmatch.shared.ui.tokens.SmMode.Light
             else -> app.squigmatch.shared.ui.tokens.SmMode.Dark
         },
-        material = if (saved.style.lowercase() == "current") app.squigmatch.shared.ui.tokens.SmMaterial.Flat else app.squigmatch.shared.ui.tokens.SmMaterial.Glass,
+        material = if (saved.style.lowercase() in setOf("current", "flat")) app.squigmatch.shared.ui.tokens.SmMaterial.Flat else app.squigmatch.shared.ui.tokens.SmMaterial.Glass,
     )
     val appearance = Appearance(
         spec = System.getProperty("squigmatch.theme")?.let { Appearance.spec(it) } ?: savedAppearance.spec,
@@ -99,7 +99,7 @@ fun main() {
                 withFrameNanos { }
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
-            MatchApp(model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind)
+            MatchApp(model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings)
         }
     }
 }

@@ -1,7 +1,9 @@
 package app.squigmatch.android.eq
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,24 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,12 +38,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
-import app.squigmatch.android.ui.theme.glassTint
-import app.squigmatch.android.ui.theme.inputTopEdge
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import app.squigmatch.shared.ui.components.LocalSmInDialog
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmField
+import app.squigmatch.shared.ui.components.SmLabelled
+import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 
 /** The band colours (ARGB, band order) of the editor's chosen scheme; empty outside the editor. */
 val LocalBandColours = compositionLocalOf<List<Long>> { emptyList() }
@@ -57,7 +64,7 @@ fun bandColourAt(index: Int): Long = LocalBandColours.current.getOrNull(index) ?
 
 /** True on a light theme (the band colours have their own lightness ramp for each). */
 @Composable
-fun isLightTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
+fun isLightTheme(): Boolean = !LocalSmTokens.current.dark
 
 /** The colours the bands get: by frequency rank, in band order. Recomputed only when the frequencies, scheme or theme change. */
 @Composable
@@ -91,49 +98,62 @@ fun ColourSchemePicker(
     onDelete: (String) -> Unit,
     onRandomise: () -> Unit,
 ) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     var open by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(d.radius)
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(colours.scheme, Modifier.weight(1f))
+            Row(
+                Modifier.fillMaxWidth().height(d.control).clip(shape)
+                    .background(t.s2, shape).border(1.dp, t.line2, shape)
+                    .clickable(role = Role.DropdownList) { open = true }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SmText(colours.scheme, Modifier.weight(1f))
                 GradientStrip(colours.stops(), Modifier.width(56.dp))
+                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(d.icon), tint = t.tx2)
             }
             DropdownMenu(
-                containerColor = glassTint(MenuDefaults.containerColor),
-                expanded = open, onDismissRequest = { open = false }) {
+                containerColor = t.s3,
+                border = BorderStroke(1.dp, t.line2),
+                expanded = open, onDismissRequest = { open = false },
+            ) {
                 colours.names.forEach { name ->
                     DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 GradientStrip(colours.stops(name), Modifier.width(56.dp))
-                                Text(name)
+                                SmText(name)
                             }
                         },
                         leadingIcon = if (name == colours.scheme) {
-                            { Icon(Icons.Rounded.Check, null) }
-                        } else {
-                            null
-                        },
+                            { Icon(Icons.Rounded.Check, null, tint = t.acText) }
+                        } else null,
                         onClick = { open = false; onChoose(name) },
                     )
                 }
             }
         }
-        IconButton(onClick = onRandomise) { Icon(Icons.Rounded.Casino, contentDescription = "Randomise colours") }
+        SmButton(null, onRandomise, icon = Icons.Rounded.Casino, contentDescription = "Randomise colours")
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Colour scheme options") }
+            SmButton(null, { menu = true }, icon = Icons.Rounded.MoreVert, contentDescription = "Colour scheme options")
             DropdownMenu(
-                containerColor = glassTint(MenuDefaults.containerColor),
-                expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Randomise colours") }, onClick = { menu = false; onRandomise() })
-                DropdownMenuItem(text = { Text("Custom colours…") }, onClick = { menu = false; editing = true })
-                DropdownMenuItem(text = { Text("Save colours…") }, onClick = { menu = false; saving = true })
+                containerColor = t.s3,
+                border = BorderStroke(1.dp, t.line2),
+                expanded = menu, onDismissRequest = { menu = false },
+            ) {
+                DropdownMenuItem(text = { SmText("Randomise colours") }, onClick = { menu = false; onRandomise() })
+                DropdownMenuItem(text = { SmText("Custom colours…") }, onClick = { menu = false; editing = true })
+                DropdownMenuItem(text = { SmText("Save colours…") }, onClick = { menu = false; saving = true })
                 colours.saved.keys.forEach { name ->
-                    DropdownMenuItem(text = { Text("Delete “$name”") }, onClick = { menu = false; onDelete(name) })
+                    DropdownMenuItem(text = { SmText("Delete “$name”") }, onClick = { menu = false; onDelete(name) })
                 }
             }
         }
@@ -159,19 +179,19 @@ fun ColourSchemePicker(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onConfirm: (List<String>) -> Unit) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     var stops by rememberSaveable { mutableStateOf(start.joinToString(",")) }
     val list = stops.split(",")
     val valid = list.size in MIN_STOPS..MAX_STOPS && list.all { Regex("^#[0-9A-Fa-f]{6}$").matches(it.trim()) }
-    AlertDialog(
-        containerColor = glassTint(AlertDialogDefaults.containerColor),
-        onDismissRequest = onDismiss,
-        title = { Text("Custom band colours") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
+    Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 420.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText("Custom band colours", size = 16.sp, weight = FontWeight.SemiBold)
+                SmText(
                     "Pick 2 to 5 colours, low frequencies first. Low bands are drawn darker and high bands lighter " +
                         "whatever you pick, and no two bands share a colour.",
-                    style = MaterialTheme.typography.bodySmall,
+                    color = t.tx2, size = d.small, maxLines = 4,
                 )
                 list.forEachIndexed { k, stop ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,47 +199,56 @@ private fun CustomColoursDialog(start: List<String>, onDismiss: () -> Unit, onCo
                         Box(
                             Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
                                 .background(if (ok) Color(argbOf(stop.trim())) else Color.Transparent)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+                                .border(1.dp, if (ok) t.line2 else t.bad, RoundedCornerShape(8.dp)),
                         )
-                        OutlinedTextField(
+                        SmField(
                             value = stop,
                             onValueChange = { v -> stops = list.toMutableList().also { it[k] = v.take(7) }.joinToString(",") },
-                            singleLine = true,
-                            isError = !ok,
-                            label = { Text("Colour ${k + 1}") },
+                            modifier = Modifier.weight(1f),
+                            mono = true,
+                            align = TextAlign.Start,
+                            label = "Colour ${k + 1}",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.weight(1f).inputTopEdge(hasFloatingLabel = stop.isNotEmpty(), cornerRadius = 4.dp),
                         )
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = { stops = (list + list.last()).joinToString(",") }, enabled = list.size < MAX_STOPS,
-                    ) { Text("More") }
-                    TextButton(onClick = { stops = list.dropLast(1).joinToString(",") }, enabled = list.size > MIN_STOPS) { Text("Fewer") }
+                    SmButton("More", { stops = (list + list.last()).joinToString(",") }, enabled = list.size < MAX_STOPS)
+                    SmButton("Fewer", { stops = list.dropLast(1).joinToString(",") }, enabled = list.size > MIN_STOPS)
                 }
                 if (valid) GradientStrip(list.map { it.trim() }, Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SmButton("Cancel", onDismiss)
+                    SmButton("OK", { onConfirm(list.map { it.trim() }) }, kind = SmButtonKind.Primary, enabled = valid)
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = { onConfirm(list.map { it.trim() }) }, enabled = valid) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 @Composable
 private fun SaveColoursDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
-        containerColor = glassTint(AlertDialogDefaults.containerColor),
-        onDismissRequest = onDismiss,
-        title = { Text("Save colours") },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it.take(MAX_SCHEME_NAME) }, singleLine = true,
-                label = { Text("Name for these band colours") }, modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = name.isNotEmpty(), cornerRadius = 4.dp),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    Dialog(onDismissRequest = onDismiss) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText("Save colours", size = 16.sp, weight = FontWeight.SemiBold)
+                SmLabelled("Name for these band colours") {
+                    SmField(
+                        value = name,
+                        onValueChange = { name = it.take(MAX_SCHEME_NAME) },
+                        modifier = Modifier.fillMaxWidth(),
+                        mono = false,
+                        align = TextAlign.Start,
+                        label = "Name for these band colours",
+                        onEnter = { if (name.isNotBlank()) onConfirm(name) },
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SmButton("Cancel", onDismiss)
+                    SmButton("Save", { onConfirm(name) }, kind = SmButtonKind.Primary, enabled = name.isNotBlank())
+                }
+            }
+        }
+    }
 }

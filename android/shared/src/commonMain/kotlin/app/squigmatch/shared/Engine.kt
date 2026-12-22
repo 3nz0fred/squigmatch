@@ -9,6 +9,7 @@ import app.squigmatch.shared.compare.CmpRender
 import app.squigmatch.shared.compare.CmpSetRow
 import app.squigmatch.shared.compare.CmpShare
 import app.squigmatch.shared.compare.CmpState
+import app.squigmatch.shared.compare.SimilarProgressDto
 import app.squigmatch.shared.compare.SimilarResult
 import app.squigmatch.shared.compare.parseCmpImport
 import app.squigmatch.shared.compare.parseCmpRender
@@ -16,6 +17,7 @@ import app.squigmatch.shared.compare.parseCmpSets
 import app.squigmatch.shared.compare.parseCmpShare
 import app.squigmatch.shared.compare.parseCmpState
 import app.squigmatch.shared.compare.parseConverter
+import app.squigmatch.shared.compare.parseSimilarProgress
 import app.squigmatch.shared.compare.parseSimilarResult
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.device.DacSpecDto
@@ -205,7 +207,7 @@ class Engine(private val bridge: EngineBridge) {
     fun cmpSetsSave(name: String): CmpSetRow = json.decodeFromString(call("cmp_sets_save", name))
     fun cmpSetsLoad(setId: String, cap: Int): CmpImport = parseCmpImport(call("cmp_sets_load", setId, cap))
     fun cmpSetsDelete(setId: String): List<CmpSetRow> = parseCmpSets(call("cmp_sets_delete", setId))
-    /** Ranks cached measurements by level-matched RMS closeness to [curveId] (index int, negative saved id, or Compare curve id string). */
+    /** Ranks cached (and optionally bounded online) measurements by level-matched RMS closeness to [curveId]. */
     fun findSimilar(
         kind: String,
         curveId: Any,
@@ -213,7 +215,14 @@ class Engine(private val bridge: EngineBridge) {
         rangeKey: String = "10k",
         rigPolicy: String = "same",
         trebleHalf: Boolean = true,
-    ): SimilarResult = parseSimilarResult(call("find_similar", kind, curveId, n, rangeKey, rigPolicy, trebleHalf))
+        loHz: Double? = null,
+        hiHz: Double? = null,
+        fetchOnline: Boolean = true,
+    ): SimilarResult = parseSimilarResult(
+        call("find_similar", kind, curveId, n, rangeKey, rigPolicy, trebleHalf, loHz, hiHz, fetchOnline),
+    )
+    fun findSimilarProgress(): SimilarProgressDto = parseSimilarProgress(call("find_similar_progress"))
+    fun findSimilarStop() { call("find_similar_stop") }
     /** Builds parametric EQ bands for the given shape IDs (see `squigmatch/data/eq_shapes.json`). */
     fun shapeBands(shapesJson: String, amount: Double = 4.0, reverse: Boolean = false, deviceJson: String? = null): List<EqBandDto> =
         json.decodeFromString(call("shape_bands", shapesJson, amount, reverse, deviceJson))

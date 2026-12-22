@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,11 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import app.squigmatch.android.ui.theme.GlassBackdrop
-import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.containerFor
-import app.squigmatch.android.ui.theme.isGlass
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -58,6 +55,7 @@ import app.squigmatch.android.match.toCompareAdd
 import app.squigmatch.shared.match.MatchEvent
 import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.ui.MatchScreen
+import app.squigmatch.shared.ui.components.SmBackdrop
 import app.squigmatch.shared.ui.components.SmBottomBar
 import app.squigmatch.shared.ui.components.SmNavItem
 import androidx.compose.runtime.rememberUpdatedState
@@ -210,6 +208,35 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
             if (result == SnackbarResult.ActionPerformed) eqVm.undo()
         }
     }
+    LaunchedEffect(compareVm) {
+        compareVm.ui.map { it.message }.filterNotNull().collect { text ->
+            compareVm.messageShown()
+            snackbar.showSnackbar(text)
+        }
+    }
+    LaunchedEffect(presetsVm) {
+        presetsVm.ui.map { it.message }.filterNotNull().collect { text ->
+            presetsVm.consumeMessage()
+            snackbar.showSnackbar(text)
+        }
+    }
+    val appContext = LocalContext.current
+    LaunchedEffect(deviceVm) {
+        launch {
+            deviceVm.ui.map { it.message }.filterNotNull().collect { text ->
+                deviceVm.consumeMessage()
+                snackbar.showSnackbar(text)
+            }
+        }
+        launch {
+            deviceVm.ui.map { it.clipboardOut }.filterNotNull().collect { text ->
+                val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("SquigMatch", text))
+                deviceVm.clipboardDone()
+                snackbar.showSnackbar("Copied to the clipboard.")
+            }
+        }
+    }
 
     // A "Send to DAC" that never found a device is dropped when the user leaves the Device tab.
     LaunchedEffect(nav.current) { if (nav.current != Route.Device) { autoWriteName = null; autoWriteKey = null } }
@@ -258,92 +285,88 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
     val imeVisible = WindowInsets.isImeVisible
     val barVisible = nav.current != Route.Settings && !imeVisible
 
-    val style = LocalStyle.current
-    GlassBackdrop {
-    Scaffold(
-        containerColor = containerFor(style, MaterialTheme.colorScheme.background),
-        snackbarHost = {
-            // Settings shows this same snackbar in its own scaffold.
-            if (nav.current != Route.Settings) {
-                SnackbarHost(snackbar, if (barVisible) Modifier else Modifier.navigationBarsPadding())
-            }
-        },
-        bottomBar = {
-            if (barVisible) {
-                // The design system's bar (phone.html): the five tabs in the reference's order, a tonal pill under the chosen one.
-                SmAppTheme {
-                    SmBottomBar(
-                        items = BAR_TABS.map { SmNavItem(it.name, it.label, iconOf(it)) },
-                        selected = nav.selectedTab.name,
-                        onSelect = { key -> BAR_TABS.firstOrNull { it.name == key }?.let { nav = nav.selectTab(it) } },
-                    )
-                }
-            }
-        },
-        // Each screen has its own top bar and handles the status bar itself; only the bottom bar's room is taken here.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { outer ->
-        val bottom = outer.calculateBottomPadding()
-        Box(Modifier.padding(bottom = bottom).consumeWindowInsets(PaddingValues(bottom = bottom))) {
-            holder.SaveableStateProvider(nav.current.name) {
-                when (nav.current) {
-                    Route.Match -> SmAppTheme {
-                        MatchScreen(
-                            iem = models.iem, headphones = models.headphones, kind = kind, onKind = { kind = it },
-                            onSettings = { nav = nav.go(Route.Settings) }, slots = matchSlots,
+    SmAppTheme {
+        SmBackdrop(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = {
+                    SnackbarHost(snackbar, if (barVisible) Modifier else Modifier.navigationBarsPadding())
+                },
+                bottomBar = {
+                    if (barVisible) {
+                        // The design system's bar (phone.html): the five tabs in the reference's order, a tonal pill under the chosen one.
+                        SmBottomBar(
+                            items = BAR_TABS.map { SmNavItem(it.name, it.label, iconOf(it)) },
+                            selected = nav.selectedTab.name,
+                            onSelect = { key -> BAR_TABS.firstOrNull { it.name == key }?.let { nav = nav.selectTab(it) } },
                         )
                     }
-                    Route.Compare -> SmAppTheme {
-                        SharedCompareScreen(
-                            vm = compareVm,
-                            onUseInMatch = { curveId, side ->
-                                match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
-                                nav = nav.go(Route.Match)
-                            },
-                            onSettings = { nav = nav.go(Route.Settings) },
-                            layout = MatchLayout.Narrow,
-                        )
+                },
+                // Each screen has its own top bar and handles the status bar itself; only the bottom bar's room is taken here.
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { outer ->
+                val bottom = outer.calculateBottomPadding()
+                Box(Modifier.padding(bottom = bottom).consumeWindowInsets(PaddingValues(bottom = bottom))) {
+                    holder.SaveableStateProvider(nav.current.name) {
+                        when (nav.current) {
+                            Route.Match -> MatchScreen(
+                                iem = models.iem, headphones = models.headphones, kind = kind, onKind = { kind = it },
+                                onSettings = { nav = nav.go(Route.Settings) }, slots = matchSlots,
+                            )
+                            Route.Compare -> SharedCompareScreen(
+                                vm = compareVm,
+                                onUseInMatch = { curveId, side ->
+                                    match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                    nav = nav.go(Route.Match)
+                                },
+                                onSettings = { nav = nav.go(Route.Settings) },
+                                layout = MatchLayout.Narrow,
+                            )
+                            Route.Editor -> EqEditorScreen(
+                                vm = eqVm, kind = kind, chart = match.chartData,
+                                onPresets = { nav = nav.go(Route.Presets) },
+                                onSendToDevice = { toDevice(WriteSource.EditorEq, false) },
+                            )
+                            Route.Presets -> PresetLibraryScreen(
+                                vm = presetsVm,
+                                onOpenInEditor = { preset, savedCopy ->
+                                    eqVm.loadPreset(preset.eq, preset.name, savedCopy)
+                                    nav = nav.go(Route.Editor)
+                                },
+                                onSendToDevice = { preset, savedCopy ->
+                                    eqVm.loadPreset(preset.eq, preset.name, savedCopy)
+                                    toDevice(WriteSource.EditorEq, false)
+                                },
+                            )
+                            Route.Device -> DeviceScreen(
+                                vm = deviceVm,
+                                fitKinds = fitKinds,
+                                editorHasBands = eqUi.eq.bands.isNotEmpty(),
+                                writeSource = writeSource,
+                                onWriteSource = { writeSourceName = it.name },
+                                autoWrite = autoWriteName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } },
+                                autoWriteKey = autoWriteKey,
+                                onAutoWriteHandled = { autoWriteName = null; autoWriteKey = null },
+                                editorEq = { eqVm.ui.value.eq.toDocument() },
+                                onOpenInEditor = { doc, name ->
+                                    eqVm.loadPreset(doc, name)
+                                    nav = nav.go(Route.Editor)
+                                },
+                            )
+                            Route.Settings -> SettingsScreen(
+                                state = state, settings = settings, vm = vm, match = match,
+                                onConverterChanged = {
+                                    models.iem.refreshState()
+                                    models.headphones.refreshState()
+                                    compareVm.converterChanged()
+                                }, snackbar = snackbar,
+                                jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
+                                onBack = { nav.pop()?.let { nav = it } },
+                            )
+                        }
                     }
-                    Route.Editor -> EqEditorScreen(
-                        vm = eqVm, kind = kind, chart = match.chartData,
-                        onPresets = { nav = nav.go(Route.Presets) },
-                        onSendToDevice = { toDevice(WriteSource.EditorEq, false) },
-                    )
-                    Route.Presets -> PresetLibraryScreen(
-                        vm = presetsVm,
-                        onOpenInEditor = { preset, savedCopy ->
-                            eqVm.loadPreset(preset.eq, preset.name, savedCopy)
-                            nav = nav.go(Route.Editor)
-                        },
-                        onSendToDevice = { preset, savedCopy ->
-                            eqVm.loadPreset(preset.eq, preset.name, savedCopy)
-                            toDevice(WriteSource.EditorEq, false)
-                        },
-                    )
-                    Route.Device -> DeviceScreen(
-                        vm = deviceVm,
-                        fitKinds = fitKinds,
-                        editorHasBands = eqUi.eq.bands.isNotEmpty(),
-                        writeSource = writeSource,
-                        onWriteSource = { writeSourceName = it.name },
-                        autoWrite = autoWriteName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } },
-                        autoWriteKey = autoWriteKey,
-                        onAutoWriteHandled = { autoWriteName = null; autoWriteKey = null },
-                        editorEq = { eqVm.ui.value.eq.toDocument() },
-                        onOpenInEditor = { doc, name ->
-                            eqVm.loadPreset(doc, name)
-                            nav = nav.go(Route.Editor)
-                        },
-                    )
-                    Route.Settings -> SettingsScreen(
-                        state = state, settings = settings, vm = vm, match = match,
-                        onConverterChanged = { models.iem.refreshState(); models.headphones.refreshState() }, snackbar = snackbar,
-                        jumpToAbout = jumpToAbout, onAboutShown = { jumpToAbout = false },
-                        onBack = { nav.pop()?.let { nav = it } },
-                    )
                 }
             }
         }
-    }
     }
 }

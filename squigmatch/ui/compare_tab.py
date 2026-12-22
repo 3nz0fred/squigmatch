@@ -7,19 +7,21 @@ a slow file never blocks the screen and shows as "loading…" on its row, or an 
 """
 from __future__ import annotations
 
+import threading
 import urllib.parse
 from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QSize, Qt, QTimer
+from PyQt6.QtCore import QSize, QThread, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QApplication, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-    QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
+    QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSpinBox, QTableWidget, QTableWidgetItem,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import compare, rigs, squig, target_curves
+from .. import compare, rigs, similar, squig, target_curves
 from . import rig_converter, style, ui_settings
 from .compare_graph import CompareGraph
 from .compare_refs import RefRow, TiltPanel
@@ -153,6 +155,379 @@ class TargetPickerDialog(QDialog):
     def chosen(self) -> list[dict]:
         return [i.data(Qt.ItemDataRole.UserRole) for i in self.list.selectedItems()
                 if isinstance(i.data(Qt.ItemDataRole.UserRole), dict)]
+
+
+SIMILAR_ENTIRE = (
+    ("10k", "20 Hz – 10 kHz (default)"),
+    ("full", "20 Hz – 20 kHz (full)"),
+)
+SIMILAR_BANDS = (
+    ("sub_bass", "Sub-bass (20 – 60 Hz)"),
+    ("bass", "Bass (60 – 250 Hz)"),
+    ("low_mids", "Low mids (250 – 500 Hz)"),
+    ("mids", "Mids (500 Hz – 2 kHz)"),
+    ("presence", "Presence (2 – 4 kHz)"),
+    ("treble", "Treble (4 – 10 kHz)"),
+    ("air", "Air (10 – 20 kHz)"),
+)
+
+
+class _SimilarWorker(QThread):
+    progress_update = pyqtSignal(str, float)
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, kwargs: dict, parent=None):
+        super().__init__(parent)
+        self._kwargs = dict(kwargs)
+        self._stop = threading.Event()
+
+    def stop(self):
+        self._stop.set()
+
+    def run(self):
+        try:
+            res = similar.find_similar(
+                progress=lambda msg, frac: self.progress_update.emit(str(msg), float(frac)),
+                should_stop=self._stop.is_set,
+                **self._kwargs,
+            )
+            self.finished_ok.emit(res)
+        except Exception as e:  # noqa: BLE001 - shown in dialog log
+            self.failed.emit(str(e) or type(e).__name__)
+
+
+class FindSimilarDialog(QDialog):
+    """Rank cached/online measurements by weighted RMS closeness to a loaded Compare curve."""
+
+    def __init__(self, tab: "CompareTab", parent=None):
+        super().__init__(parent or tab)
+        self.tab = tab
+        self.setWindowTitle("Find similar")
+        self.resize(780, 640)
+        self._worker: _SimilarWorker | None = None
+        self._last_index: list[dict] = []
+        self._last_kind: str = tab._kind()
+
+        v = QVBoxLayout(self)
+        v.setSpacing(10)
+
+        cfg = Card("Search settings")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+
+        self.base_combo = QComboBox()
+        bases = [(ref, tab.loaded[ref.id]) for ref in tab.cset.curves if ref.kind != "target" and ref.id in tab.loaded]
+        for ref, m in bases:
+            title = ref.label or ref.model or getattr(m, "label", "") or ref.id
+            if ref.rig:
+                title += f" ({ref.rig})"
+            self.base_combo.addItem(title, ref.id)
+
+        self.scope_combo = QComboBox()
+        self.scope_combo.addItem("Entire range", "entire")
+        self.scope_combo.addItem("Specific band", "band")
+        self.scope_combo.addItem("Custom Hz", "custom")
+
+        self.entire_combo = QComboBox()
+        for key, text in SIMILAR_ENTIRE:
+            self.entire_combo.addItem(text, key)
+
+        self.band_combo = QComboBox()
+        for key, text in SIMILAR_BANDS:
+            self.band_combo.addItem(text, key)
+
+        self.lo_spin = QSpinBox()
+        self.lo_spin.setRange(20, 19999)
+        self.lo_spin.setValue(60)
+        self.lo_spin.setSuffix(" Hz")
+        self.hi_spin = QSpinBox()
+        self.hi_spin.setRange(21, 20000)
+        self.hi_spin.setValue(250)
+        self.hi_spin.setSuffix(" Hz")
+        self.custom_row = QWidget()
+        crow = QHBoxLayout(self.custom_row)
+        crow.setContentsMargins(0, 0, 0, 0)
+        crow.addWidget(label("Lo", "secondary"))
+        crow.addWidget(self.lo_spin)
+        crow.addWidget(label("Hi", "secondary"))
+        crow.addWidget(self.hi_spin)
+        crow.addStretch(1)
+
+        self.rig_combo = QComboBox()
+        self.rig_combo.addItem("Same rig", "same")
+        self.rig_combo.addItem("Compensated if available", "compensated")
+
+        self.treble_half_chk = QCheckBox("Treble ½ weight above 6 kHz")
+        self.treble_half_chk.setChecked(True)
+        self.fetch_online_chk = QCheckBox("Fetch online fallback when local cache is small")
+        self.fetch_online_chk.setChecked(True)
+
+        grid.addWidget(label("Base curve", "secondary"), 0, 0)
+        grid.addWidget(self.base_combo, 0, 1, 1, 3)
+        grid.addWidget(label("Range", "secondary"), 1, 0)
+        grid.addWidget(self.scope_combo, 1, 1)
+        range_stack = QHBoxLayout()
+        range_stack.setContentsMargins(0, 0, 0, 0)
+        range_stack.addWidget(self.entire_combo, stretch=1)
+        range_stack.addWidget(self.band_combo, stretch=1)
+        range_stack.addWidget(self.custom_row, stretch=1)
+        grid.addLayout(range_stack, 1, 2, 1, 2)
+        grid.addWidget(label("Rig policy", "secondary"), 2, 0)
+        grid.addWidget(self.rig_combo, 2, 1)
+        opts = QHBoxLayout()
+        opts.addWidget(self.treble_half_chk)
+        opts.addWidget(self.fetch_online_chk)
+        opts.addStretch(1)
+        grid.addLayout(opts, 2, 2, 1, 2)
+        grid.setColumnStretch(2, 1)
+        cfg.add(grid)
+
+        act = QHBoxLayout()
+        self.status_lbl = label(
+            "Ready." if bases else "Load a measurement in Compare first to search for similar curves.",
+            "caption", wrap=True,
+        )
+        act.addWidget(self.status_lbl, stretch=1)
+        self.stop_btn = button("Stop", self.stop_search, "stop")
+        self.stop_btn.setEnabled(False)
+        self.run_btn = button("Search", self.start_search, "primary")
+        self.run_btn.setEnabled(bool(bases))
+        act.addWidget(self.stop_btn)
+        act.addWidget(self.run_btn)
+        cfg.add(act)
+        v.addWidget(cfg)
+
+        prog_card = Card("Progress")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 1000)
+        self.progress_bar.setValue(0)
+        prog_card.add(self.progress_bar)
+        self.log_box = QPlainTextEdit()
+        self.log_box.setReadOnly(True)
+        self.log_box.setMaximumHeight(110)
+        self.log_box.setPlaceholderText("Progress steps will appear here when a search runs…")
+        prog_card.add(self.log_box)
+        v.addWidget(prog_card)
+
+        res_card = Card("Results")
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(("Model", "Reviewer", "Rig", "RMS", "Bands", "Residual"))
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for c in (1, 2, 3, 4, 5):
+            hh.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.itemSelectionChanged.connect(self._sync_result_buttons)
+        self.table.cellDoubleClicked.connect(lambda _r, _c: self.add_selected_to_compare())
+        res_card.add(self.table, stretch=1)
+
+        rbtns = QHBoxLayout()
+        self.note_lbl = label("", "caption", wrap=True)
+        rbtns.addWidget(self.note_lbl, stretch=1)
+        self.add_btn = button("Add to Compare", self.add_selected_to_compare)
+        self.target_btn = button("Use as target in Match", self.use_selected_as_target, "tinted")
+        self.close_btn = button("Close", self.accept)
+        rbtns.addWidget(self.add_btn)
+        rbtns.addWidget(self.target_btn)
+        rbtns.addWidget(self.close_btn)
+        res_card.add(rbtns)
+        v.addWidget(res_card, stretch=1)
+
+        self.scope_combo.currentIndexChanged.connect(self._sync_range_widgets)
+        self._sync_range_widgets()
+        self._sync_result_buttons()
+
+    def _sync_range_widgets(self):
+        scope = self.scope_combo.currentData()
+        self.entire_combo.setVisible(scope == "entire")
+        self.band_combo.setVisible(scope == "band")
+        self.custom_row.setVisible(scope == "custom")
+
+    def _sync_result_buttons(self):
+        has_sel = self._selected_payload() is not None
+        self.add_btn.setEnabled(has_sel)
+        self.target_btn.setEnabled(has_sel)
+
+    def _append_log(self, msg: str):
+        self.log_box.appendPlainText(msg)
+        sb = self.log_box.verticalScrollBar()
+        if sb is not None:
+            sb.setValue(sb.maximum())
+
+    def start_search(self):
+        if self._worker is not None and self._worker.isRunning():
+            return
+        cid = self.base_combo.currentData()
+        if not cid or cid not in self.tab.loaded:
+            self.status_lbl.setText("Pick a loaded measurement first.")
+            return
+        ref = self.tab.cset.get(cid)
+        base_m = self.tab.loaded[cid]
+        kind = self.tab._kind_of(ref) if ref is not None else self.tab._kind()
+        ws = self.tab.workspaces[kind]
+        index = list(ws.index or [])
+        if not index:
+            self.status_lbl.setText(f"The {ws.noun} index is still loading. Wait a moment and try again.")
+            return
+
+        scope = self.scope_combo.currentData()
+        range_key = "10k"
+        lo_hz = None
+        hi_hz = None
+        if scope == "entire":
+            range_key = self.entire_combo.currentData() or "10k"
+        elif scope == "band":
+            range_key = self.band_combo.currentData() or "bass"
+        else:
+            lo_hz = float(self.lo_spin.value())
+            hi_hz = float(self.hi_spin.value())
+            if lo_hz >= hi_hz:
+                QMessageBox.warning(self, "Find similar", "Custom Lo Hz must be lower than Hi Hz.")
+                return
+
+        base_id = -1
+        if ref is not None and ref.kind == "measurement":
+            found = compare.find_entry(index, ref)
+            if found is not None:
+                try:
+                    base_id = index.index(found[0])
+                except ValueError:
+                    base_id = -1
+
+        self._last_index = index
+        self._last_kind = kind
+        self.table.setRowCount(0)
+        self.note_lbl.setText("")
+        self.log_box.clear()
+        self.progress_bar.setValue(0)
+        self.status_lbl.setText("Searching…")
+        self.run_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self._sync_result_buttons()
+
+        kwargs = dict(
+            base_curve=base_m,
+            index=index,
+            n=25,
+            range_key=range_key,
+            rig_policy=self.rig_combo.currentData() or "same",
+            treble_half=self.treble_half_chk.isChecked(),
+            base_id=base_id,
+            lo_hz=lo_hz,
+            hi_hz=hi_hz,
+            fetch_online=self.fetch_online_chk.isChecked(),
+        )
+        self._worker = _SimilarWorker(kwargs, self)
+        self._worker.progress_update.connect(self._on_progress)
+        self._worker.finished_ok.connect(self._on_done)
+        self._worker.failed.connect(self._on_failed)
+        self._worker.start()
+
+    def stop_search(self):
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.stop()
+            self.stop_btn.setEnabled(False)
+            self.status_lbl.setText("Stopping…")
+
+    def _on_progress(self, msg: str, frac: float):
+        self.progress_bar.setValue(max(0, min(1000, int(round(frac * 1000)))))
+        self.status_lbl.setText(msg)
+        self._append_log(msg)
+
+    def _on_done(self, res: dict):
+        self.run_btn.setEnabled(self.base_combo.count() > 0)
+        self.stop_btn.setEnabled(False)
+        rows = res.get("similar") or []
+        self.table.setRowCount(len(rows))
+        for r_i, row in enumerate(rows):
+            idx = row.get("id", -1)
+            entry = self._last_index[idx] if isinstance(idx, int) and 0 <= idx < len(self._last_index) else None
+            payload = (entry, row, self._last_kind)
+            item0 = QTableWidgetItem(str(row.get("model", "")))
+            item0.setData(Qt.ItemDataRole.UserRole, payload)
+            self.table.setItem(r_i, 0, item0)
+            self.table.setItem(r_i, 1, QTableWidgetItem(str(row.get("reviewer", ""))))
+            self.table.setItem(r_i, 2, QTableWidgetItem(str(row.get("rig", ""))))
+            self.table.setItem(r_i, 3, QTableWidgetItem(f"{float(row.get('rms', 0.0)):.2f} dB"))
+            bands = int(row.get("bands", 0))
+            self.table.setItem(r_i, 4, QTableWidgetItem(f"{bands}" if bands > 0 else "–"))
+            self.table.setItem(r_i, 5, QTableWidgetItem(f"{float(row.get('residual', 0.0)):.2f} dB"))
+        note = res.get("note") or ""
+        summary = f"Checked {res.get('checked', 0)} · {len(rows)} match{'es' if len(rows) != 1 else ''}"
+        if res.get("fetched_online"):
+            summary += f" · fetched {res['fetched_online']} online"
+        if res.get("stopped"):
+            summary += " (stopped)"
+        self.status_lbl.setText(summary)
+        self.note_lbl.setText(note or summary)
+        if not res.get("stopped"):
+            self.progress_bar.setValue(1000)
+        if note:
+            self._append_log(note)
+        self._sync_result_buttons()
+
+    def _on_failed(self, msg: str):
+        self.run_btn.setEnabled(self.base_combo.count() > 0)
+        self.stop_btn.setEnabled(False)
+        self.status_lbl.setText(f"Search failed: {msg}")
+        self._append_log(f"Error: {msg}")
+
+    def _selected_payload(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        it = self.table.item(row, 0)
+        if it is None:
+            return None
+        return it.data(Qt.ItemDataRole.UserRole)
+
+    def add_selected_to_compare(self):
+        payload = self._selected_payload()
+        if payload is None:
+            return
+        entry, row, _kind = payload
+        if entry is None:
+            QMessageBox.information(self, "Find similar", "This result is no longer in the loaded index.")
+            return
+        self.tab.add_entry(entry, int(row.get("variant", 0)))
+        self.note_lbl.setText(f"Added {row.get('model', '')} to Compare.")
+
+    def use_selected_as_target(self):
+        payload = self._selected_payload()
+        if payload is None:
+            return
+        entry, row, kind = payload
+        if entry is None:
+            QMessageBox.information(self, "Find similar", "This result is no longer in the loaded index.")
+            return
+        vidx = int(row.get("variant", 0))
+        self.tab.add_entry(entry, vidx)
+        ws = self.tab.workspaces[kind]
+        ws.load_entry("target", entry, vidx)
+        self.tab.show_workspace(kind)
+        self.accept()
+
+    def _shutdown_worker(self):
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.stop()
+            self._worker.wait(1500)
+
+    def accept(self):
+        self._shutdown_worker()
+        super().accept()
+
+    def reject(self):
+        self._shutdown_worker()
+        super().reject()
+
+    def closeEvent(self, ev):  # noqa: N802 - Qt API
+        self._shutdown_worker()
+        super().closeEvent(ev)
 
 
 class SetsDialog(QDialog):
@@ -471,9 +846,12 @@ class CompareTab(QWidget):
                                        "Average the selected measurements into the source")
         self.stack_target_btn = button("Stack → target", lambda: self.stack_selected("target"), None,
                                        "Average the selected measurements into the target")
+        self.similar_btn = button("Find similar…", self.find_similar_dialog, None,
+                                  "Rank cached or online measurements by closeness to a loaded curve")
         for b in (self.use_source_btn, self.use_target_btn, self.match_btn, self.stack_source_btn, self.stack_target_btn):
             hand.addWidget(b)
         hand.addStretch(1)
+        hand.addWidget(self.similar_btn)
         right.addWidget(glass_strip(hand))
         self._update_handoff_buttons()
 
@@ -1102,6 +1480,9 @@ class CompareTab(QWidget):
                 self.open_set(dlg.chosen)
             except ValueError as e:
                 QMessageBox.warning(self, "Open set", str(e))
+
+    def find_similar_dialog(self):
+        FindSimilarDialog(self, self).exec()
 
     def open_set(self, set_id: str):
         self._install(self.store.load(set_id), replace=True)

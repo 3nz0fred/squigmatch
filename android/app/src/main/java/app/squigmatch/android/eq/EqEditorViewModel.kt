@@ -202,6 +202,34 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun flatten() = act { flatten() }
 
+    /** Applies EQ Shape bands (either replacing the EQ or adding on top), as a single undo step. */
+    fun applyShapeBands(newBands: List<EqBand>, stackOnTop: Boolean, label: String = "EQ shapes") {
+        if (newBands.isEmpty()) return
+        val replaced = !stackOnTop && session.state.bands.isNotEmpty()
+        val combined = if (stackOnTop) {
+            (session.state.bands + newBands.map { it.clamped() }).take(MAX_BANDS)
+        } else {
+            newBands.map { it.clamped() }.take(MAX_BANDS)
+        }
+        val preamp = if (stackOnTop) session.state.preamp else 0.0
+        act {
+            load(
+                EqState(
+                    bands = combined,
+                    preamp = preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
+                    selected = if (combined.isEmpty()) -1 else 0,
+                ),
+            )
+        }
+        val verb = if (stackOnTop) "Added" else "Applied"
+        val note = when {
+            !stackOnTop && newBands.size > MAX_BANDS -> " Kept the first $MAX_BANDS bands."
+            stackOnTop && combined.size == MAX_BANDS -> " Band limit ($MAX_BANDS) reached."
+            else -> ""
+        }
+        say("$verb $label (${newBands.size} ${bandsWord(newBands.size)}).$note", undo = replaced || stackOnTop)
+    }
+
     fun setFormat(key: String) = _ui.update { it.copy(format = key) }
 
     private fun fullMessage() = "The EQ holds up to $MAX_BANDS bands."

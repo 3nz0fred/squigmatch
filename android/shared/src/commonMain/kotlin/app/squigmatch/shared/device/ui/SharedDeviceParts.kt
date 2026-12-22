@@ -35,8 +35,8 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +46,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.ui.components.LocalSmInDialog
+import app.squigmatch.shared.ui.components.SmField
+import app.squigmatch.shared.ui.components.SmLabelled
+import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.device.DacRow
 import app.squigmatch.shared.device.LegendEntry
 import app.squigmatch.shared.device.LegendKind
@@ -552,36 +557,32 @@ fun DevicePlanDialog(
     val t = LocalSmTokens.current
     val p = planUi.plan
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 520.dp).fillMaxWidth()
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SmText(planHeading(p.exact, model), size = 16.sp, weight = FontWeight.SemiBold)
-            SmText("${planUi.label} \u2192 ${planUi.slotName}", color = t.tx2, size = 12.5.sp)
-            SmText(planSummary(p.rmsDb, p.maxDb, p.maxAtHz), size = 13.sp)
-            if (p.freqs.isNotEmpty() && p.deviceDb.isNotEmpty()) {
-                SharedDeviceChart(
-                    freqs = p.freqs,
-                    lines = listOf(
-                        DeviceCurveLine(p.originalDb, t.tx2, dashed = true, width = 1.8.dp, label = "Your EQ"),
-                        DeviceCurveLine(p.deviceDb, t.ac, width = 2.4.dp, label = "On device"),
-                    ),
-                    height = 170.dp,
-                )
-            }
-            (p.reasons + p.warnings).take(4).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Rounded.WarningAmber, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
-                    SmText(line, color = t.tx2, size = 12.sp, maxLines = 3)
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText(planHeading(p.exact, model), size = 16.sp, weight = FontWeight.SemiBold)
+                SmText("${planUi.label} \u2192 ${planUi.slotName}", color = t.tx2, size = 12.5.sp)
+                SmText(planSummary(p.rmsDb, p.maxDb, p.maxAtHz), size = 13.sp)
+                if (p.freqs.isNotEmpty() && p.deviceDb.isNotEmpty()) {
+                    SharedDeviceChart(
+                        freqs = p.freqs,
+                        lines = listOf(
+                            DeviceCurveLine(p.originalDb, t.tx2, dashed = true, width = 1.8.dp, label = "Your EQ"),
+                            DeviceCurveLine(p.deviceDb, t.ac, width = 2.4.dp, label = "On device"),
+                        ),
+                        height = 170.dp,
+                    )
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SmButton("Cancel", onDismiss)
-                Spacer(Modifier.width(8.dp))
-                SmButton("Write to ${planUi.slotName}", onConfirm, kind = SmButtonKind.Primary, icon = Icons.Rounded.Download)
+                (p.reasons + p.warnings).take(4).forEach { line ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Rounded.WarningAmber, null, tint = t.warn, modifier = Modifier.size(16.dp))
+                        SmText(line, color = t.tx2, size = 12.sp, maxLines = 3)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Cancel", onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    SmButton("Write to ${planUi.slotName}", onConfirm, kind = SmButtonKind.Primary, icon = Icons.Rounded.Download)
+                }
             }
         }
     }
@@ -591,26 +592,22 @@ fun DevicePlanDialog(
 fun DeviceOutcomeDialog(outcome: SharedDeviceOutcome, onDismiss: () -> Unit) {
     val t = LocalSmTokens.current
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (outcome.verified) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                    null,
-                    tint = if (outcome.verified) Color(0xFF4ADE80) else Color(0xFFF59E0B),
-                )
-                SmText(outcome.title, size = 16.sp, weight = FontWeight.SemiBold)
-            }
-            if (outcome.detail.isNotBlank()) SmText(outcome.detail, color = t.tx2, size = 12.sp, maxLines = 3)
-            outcome.diffs.take(5).forEach { SmText("\u2022 $it", color = t.tx2, size = 12.sp, maxLines = 2) }
-            outcome.warnings.take(5).forEach { SmText("\u2022 $it", color = t.tx2, size = 12.sp, maxLines = 2) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SmButton("Done", onDismiss, kind = SmButtonKind.Primary)
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 460.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (outcome.verified) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                        null,
+                        tint = if (outcome.verified) t.ok else t.warn,
+                    )
+                    SmText(outcome.title, size = 16.sp, weight = FontWeight.SemiBold)
+                }
+                if (outcome.detail.isNotBlank()) SmText(outcome.detail, color = t.tx2, size = 12.sp, maxLines = 3)
+                outcome.diffs.take(5).forEach { SmText("\u2022 $it", color = t.tx2, size = 12.sp, maxLines = 2) }
+                outcome.warnings.take(5).forEach { SmText("\u2022 $it", color = t.tx2, size = 12.sp, maxLines = 2) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Done", onDismiss, kind = SmButtonKind.Primary)
+                }
             }
         }
     }
@@ -624,19 +621,15 @@ fun DeviceAskDialog(ask: SharedDeviceAsk, slotName: String, onConfirm: () -> Uni
         SharedDeviceAsk.Restore -> Triple("Restore last backup?", "This writes the most recent backup back to the device and verifies it.", "Restore backup")
     }
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SmText(title, size = 16.sp, weight = FontWeight.SemiBold)
-            SmText(body, color = t.tx2, size = 12.5.sp, maxLines = 4)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SmButton("Cancel", onDismiss)
-                Spacer(Modifier.width(8.dp))
-                SmButton(ok, onConfirm, kind = SmButtonKind.Primary)
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 420.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText(title, size = 16.sp, weight = FontWeight.SemiBold)
+                SmText(body, color = t.tx2, size = 12.5.sp, maxLines = 4)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Cancel", onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    SmButton(ok, onConfirm, kind = SmButtonKind.Primary)
+                }
             }
         }
     }
@@ -644,28 +637,27 @@ fun DeviceAskDialog(ask: SharedDeviceAsk, slotName: String, onConfirm: () -> Uni
 
 @Composable
 fun DeviceRenameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val t = LocalSmTokens.current
     var text by remember(initial) { mutableStateOf(initial) }
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 400.dp).fillMaxWidth()
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SmText("Rename slot", size = 16.sp, weight = FontWeight.SemiBold)
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(SLOT_NAME_MAX) },
-                singleLine = true,
-                label = { SmText("Custom name (blank = device default)", size = 11.5.sp) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SmButton("Cancel", onDismiss)
-                Spacer(Modifier.width(8.dp))
-                SmButton("Save", { onSave(text) }, kind = SmButtonKind.Primary)
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText("Rename slot", size = 16.sp, weight = FontWeight.SemiBold)
+                SmLabelled("Custom name (blank = device default)") {
+                    SmField(
+                        value = text,
+                        onValueChange = { text = it.take(SLOT_NAME_MAX) },
+                        modifier = Modifier.fillMaxWidth(),
+                        mono = false,
+                        align = TextAlign.Start,
+                        label = "Custom slot name",
+                        onEnter = { onSave(text) },
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Cancel", onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    SmButton("Save", { onSave(text) }, kind = SmButtonKind.Primary)
+                }
             }
         }
     }
@@ -675,26 +667,22 @@ fun DeviceRenameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () 
 fun DeviceDumpDialog(text: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
     val t = LocalSmTokens.current
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 600.dp).fillMaxWidth()
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SmText("Support dump (read-only)", size = 16.sp, weight = FontWeight.SemiBold)
-            Box(
-                Modifier.fillMaxWidth().height(260.dp)
-                    .background(t.s2, RoundedCornerShape(8.dp))
-                    .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
-            ) {
-                SmText(text, mono = true, size = 11.sp, maxLines = Int.MAX_VALUE)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SmButton("Copy", onCopy, icon = Icons.Rounded.ContentCopy)
-                Spacer(Modifier.width(8.dp))
-                SmButton("Close", onDismiss, kind = SmButtonKind.Primary)
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(Modifier.widthIn(max = 600.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                SmText("Support dump (read-only)", size = 16.sp, weight = FontWeight.SemiBold)
+                Box(
+                    Modifier.fillMaxWidth().height(260.dp)
+                        .background(t.s2, RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
+                ) {
+                    SmText(text, mono = true, size = 11.sp, maxLines = Int.MAX_VALUE)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Copy", onCopy, icon = Icons.Rounded.ContentCopy)
+                    Spacer(Modifier.width(8.dp))
+                    SmButton("Close", onDismiss, kind = SmButtonKind.Primary)
+                }
             }
         }
     }

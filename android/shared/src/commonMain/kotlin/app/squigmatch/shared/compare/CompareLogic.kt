@@ -189,15 +189,40 @@ val SIMILAR_PALETTE_LIGHT = listOf(
     "#9A7400", "#00838F", "#B3307A", "#6B7A00", "#4B57C8",
 )
 
-val SIMILAR_RANGES = listOf(
-    "10k" to "20 Hz – 10 kHz",
-    "full" to "Full",
-    "bass" to "Bass",
-    "mids" to "Mids",
+val SIMILAR_SCOPES = listOf(
+    "entire" to "Entire range",
+    "band" to "Specific band",
+    "custom" to "Custom Hz",
 )
+
+val SIMILAR_ENTIRE_RANGES = listOf(
+    "10k" to "20 Hz – 10 kHz",
+    "full" to "Full (20 Hz – 20 kHz)",
+)
+
+val SIMILAR_BAND_RANGES = listOf(
+    "sub_bass" to "Sub-bass",
+    "bass" to "Bass",
+    "low_mids" to "Low mids",
+    "mids" to "Mids",
+    "presence" to "Presence",
+    "treble" to "Treble",
+    "air" to "Air",
+)
+
+val SIMILAR_RANGES = SIMILAR_ENTIRE_RANGES + SIMILAR_BAND_RANGES
+
 val SIMILAR_RIG_POLICIES = listOf(
     "same" to "Same rig",
     "compensated" to "Compensated",
 )
+
+fun similarRangeCaption(rangeKey: String, loHz: Double, hiHz: Double, trebleHalf: Boolean): String {
+    val label = SIMILAR_RANGES.firstOrNull { it.first == rangeKey }?.second
+    val bounds = "${cmpFormatHz(loHz)} – ${cmpFormatHz(hiHz)}"
+    val rangeText = if (label != null && rangeKey !in listOf("10k", "full")) "$label ($bounds)" else bounds
+    val trebleNote = if (trebleHalf && hiHz > 6000.0) ", treble above 6 kHz half weight" else ""
+    return "Closeness is the level-matched RMS difference ($rangeText$trebleNote). Lower is closer."
+}
 
 const val MAX_SIMILAR_SHOWN = 10

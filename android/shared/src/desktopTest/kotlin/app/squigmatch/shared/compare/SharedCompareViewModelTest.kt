@@ -37,6 +37,18 @@ class SharedCompareViewModelTest {
                 "cmp_render" -> EngineJson.json.encodeToString(CmpRender.serializer(), CmpRender(freqs = listOf(20f, 20000f)))
                 "cmp_sets_list" -> "[]"
                 "find_similar" -> EngineJson.json.encodeToString(SimilarResult.serializer(), sim)
+                "find_similar_progress" -> EngineJson.json.encodeToString(
+                    SimilarProgressDto.serializer(),
+                    SimilarProgressDto(running = false, fraction = 1.0, stage = "Done.", log = listOf("Done."), checked = 12, total = 12),
+                )
+                "find_similar_stop" -> """{"stopped":true}"""
+                "cmp_add" -> {
+                    val added = CmpState(
+                        curves = state.curves + CmpCurve("c2", model = "Model 0", label = "Model 0 — Rev", reviewer = "Rev", rig = "711"),
+                        count = state.count + 1, cap = 10,
+                    )
+                    EngineJson.json.encodeToString(CmpState.serializer(), added)
+                }
                 else -> "[]"
             }
         }
@@ -77,6 +89,32 @@ class SharedCompareViewModelTest {
             val call = bridge.calls.lastOrNull { it.first == "cmp_ref_set" }
             assertNotNull(call)
             assertTrue(call!!.second.first().toString().contains("-0.80"))
+        } finally { scope.cancel() }
+    }
+
+    @Test fun findSimilarCustomScopeFetchOnlineAndUseAsTarget() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeBridge()
+        val vm = SharedCompareViewModel(Engine(bridge), scope, Dispatchers.Unconfined)
+        try {
+            vm.ensureStarted()
+            vm.setSimilarScope("band")
+            assertEquals("bass", vm.ui.value.similarRange)
+            vm.setSimilarCustomRange(80.0, 400.0)
+            vm.setSimilarFetchOnline(false)
+            vm.findSimilar()
+            val simCall = bridge.calls.lastOrNull { it.first == "find_similar" }
+            assertNotNull(simCall)
+            assertEquals("custom", simCall!!.second[3])
+            assertEquals(80.0, simCall.second[6])
+            assertEquals(400.0, simCall.second[7])
+            assertEquals(false, simCall.second[8])
+            assertEquals(listOf("Done."), vm.ui.value.similarLog)
+
+            var handedOff: Pair<String, String>? = null
+            val row = vm.ui.value.similarResult!!.similar.first()
+            vm.useSimilarAsTarget(row) { id, side -> handedOff = id to side }
+            assertEquals("c2" to "target", handedOff)
         } finally { scope.cancel() }
     }
 }

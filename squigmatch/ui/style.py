@@ -227,8 +227,8 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     selection-background-color: {c.SECONDARY_CONTAINER}; selection-color: {c.ON_SECONDARY_CONTAINER};
     border-top: 1px solid {rgba('#000000', DEPTH['input_top'][fam])}; }}
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
-QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 7px 12px; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}
+QLineEdit#search {{ border-radius: {RADIUS['input']}px; padding: 5px 12px; min-height: 20px; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {c.TEXT_3}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }}
@@ -474,10 +474,11 @@ def glass_panel_alpha() -> float:
 def _glass_qss(qss: str, c, g: dict, a: float) -> str:
     """The current style sheet with frosted (translucent) panels, a glass edge and larger corners."""
     r = int(g["radius_px"])
+    fam = depth_family(c.BG)
     edge_colour = c.INK if THEME == "light" else "#FFFFFF"      # white edge on the dark family, INK on the light one
     edge = rgba(edge_colour, g["edge_alpha"])
     top = rgba("#FFFFFF", g["top_highlight_alpha"])
-    panel, fill = rgba(c.CARD, a), rgba(c.FILL, a)
+    panel, fill, fill_hover = rgba(c.CARD, a), rgba(c.FILL, a), rgba(c.FILL_HOVER, a)
     strip = rgba(c.CARD, glass_strip_alpha_for(vars(c)))
     swaps = [
         (f"QMainWindow, QDialog {{ background: {c.BG}; }}", "QMainWindow, QDialog { background: transparent; }"),
@@ -497,6 +498,13 @@ def _glass_qss(qss: str, c, g: dict, a: float) -> str:
          f"border-radius: {r}px; }}"),
         (f"    background: {c.FILL}; border: 1px solid transparent; border-radius: {RADIUS['input']}px; padding: 5px 9px;",
          f"    background: {fill}; border: 1px solid {edge}; border-radius: {RADIUS['input']}px; padding: 5px 9px;"),
+        (f"    border-top: 1px solid {rgba('#000000', DEPTH['input_top'][fam])}; }}", "    }"),
+        (f"QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {c.FILL_HOVER}; }}",
+         f"QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ background: {fill_hover}; }}"),
+        (f"QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {c.FILL}; }}",
+         f"QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c.ACCENT}; background: {fill}; }}"),
+        (f"QPlainTextEdit, QListWidget, QTableWidget, QTableView {{\n    background: {c.FILL};",
+         f"QPlainTextEdit, QListWidget, QTableWidget, QTableView {{\n    background: {fill};"),
         (f"QFrame#segmented {{ background: {c.FILL};", f"QFrame#segmented {{ background: {fill};"),
         (f"QMessageBox, QInputDialog {{ background: {c.CARD}; }}", "QMessageBox, QInputDialog { background: transparent; }"),
     ]

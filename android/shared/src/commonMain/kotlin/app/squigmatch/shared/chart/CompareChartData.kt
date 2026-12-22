@@ -98,7 +98,7 @@ fun SimilarResult.toSimilarChartData(
         eqSeries = eqSeries,
         eqRange = DbRange(-eqHalf, eqHalf),
         eqLabel = "EQ that turns your ${cmpShortName(base.model, 22)} into each one",
-        notRankedFromHz = if (rangeKey == "10k") 10000f else null,
+        notRankedFromHz = if (loHz <= 25.0 && hiHz < 19500.0) hiHz.toFloat() else null,
     )
 }
 

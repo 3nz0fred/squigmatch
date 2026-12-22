@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.eq.EQ_BAND_TYPES
 import app.squigmatch.shared.eq.EQ_BUILTIN_SCHEMES
 import app.squigmatch.shared.eq.EQ_PREAMP_MAX
@@ -67,9 +69,9 @@ import app.squigmatch.shared.eq.SharedEqEditorViewModel
 import app.squigmatch.shared.eq.eqBandColours
 import app.squigmatch.shared.eq.eqInkForArgb
 import app.squigmatch.shared.eq.eqShapeName
+import app.squigmatch.shared.eq.toDocument
 import app.squigmatch.shared.match.fileStem
 import app.squigmatch.shared.match.ui.MatchLayout
-import app.squigmatch.shared.match.ui.PHASE7
 import app.squigmatch.shared.match.ui.matchChartColors
 import app.squigmatch.shared.match.ui.matchLayoutFor
 import app.squigmatch.shared.platform.LocalPlatformServices
@@ -96,6 +98,11 @@ fun SharedEqEditorScreen(
     vm: SharedEqEditorViewModel,
     onSettings: (() -> Unit)? = null,
     onSendToDevice: (() -> Unit)? = null,
+    onPushApo: ((EqDocument, String) -> Unit)? = null,
+    onToggleListen: ((EqDocument) -> Unit)? = null,
+    listenPlaying: Boolean = false,
+    listenMode: String = "eq",
+    onListenMode: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     layout: MatchLayout = matchLayoutFor(),
 ) {
@@ -132,7 +139,10 @@ fun SharedEqEditorScreen(
     }
 
     if (layout == MatchLayout.Wide) {
-        EqEditorWidePage(vm, ui, importFile, pasteClipboard, copyFormat, saveFormat, onSendToDevice, modifier)
+        EqEditorWidePage(
+            vm, ui, importFile, pasteClipboard, copyFormat, saveFormat, onSendToDevice,
+            onPushApo, onToggleListen, listenPlaying, listenMode, onListenMode, modifier,
+        )
     } else {
         EqEditorNarrowPage(vm, ui, importFile, pasteClipboard, copyFormat, saveFormat, onSettings, onSendToDevice, modifier)
     }
@@ -147,6 +157,11 @@ private fun EqEditorWidePage(
     onCopyFormat: (String) -> Unit,
     onSaveFormat: (String) -> Unit,
     onSendToDevice: (() -> Unit)?,
+    onPushApo: ((EqDocument, String) -> Unit)?,
+    onToggleListen: ((EqDocument) -> Unit)?,
+    listenPlaying: Boolean,
+    listenMode: String,
+    onListenMode: ((String) -> Unit)?,
     modifier: Modifier,
 ) {
     val t = LocalSmTokens.current
@@ -311,9 +326,20 @@ private fun EqEditorWidePage(
 
         // ---- Bottom output bar
         SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+            val modeKeys = listOf("orig", "eq", "diff")
+            val modeIdx = modeKeys.indexOf(listenMode).let { if (it < 0) 1 else it }
+            val hasBands = ui.eq.bands.isNotEmpty()
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
-                SmButton("Push to APO", {}, enabled = false, kind = SmButtonKind.Primary, icon = Icons.Rounded.DesktopWindows, tooltip = PHASE7, horizontalPadding = 8.dp)
+                SmButton(
+                    "Push to APO",
+                    { onPushApo?.invoke(ui.eq.toDocument(), ui.title.ifBlank { "EQ editor" }) },
+                    enabled = onPushApo != null && hasBands,
+                    kind = SmButtonKind.Primary,
+                    icon = Icons.Rounded.DesktopWindows,
+                    tooltip = if (onPushApo != null) "Push this EQ to Equalizer APO" else null,
+                    horizontalPadding = 8.dp,
+                )
                 SmButton("Send to device", { onSendToDevice?.invoke() }, enabled = onSendToDevice != null, icon = Icons.AutoMirrored.Rounded.Send, horizontalPadding = 8.dp)
                 Box(Modifier.width(1.dp).height(26.dp).background(t.line2))
                 val peak = ui.peakDb
@@ -327,8 +353,20 @@ private fun EqEditorWidePage(
                     maxLines = 1,
                 )
                 SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)
-                SmButton(null, {}, enabled = false, icon = Icons.Rounded.PlayArrow, tooltip = PHASE7, contentDescription = "Listen")
-                SmSegmented(listOf("Original", "EQ", "Diff"), 1, {}, enabled = false)
+                SmButton(
+                    null,
+                    { onToggleListen?.invoke(ui.eq.toDocument()) },
+                    enabled = onToggleListen != null && (listenPlaying || hasBands),
+                    icon = if (listenPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    tooltip = if (listenPlaying) "Stop A/B preview" else "Listen to the EQ (level-matched)",
+                    contentDescription = if (listenPlaying) "Stop A/B preview" else "Listen",
+                )
+                SmSegmented(
+                    listOf("Original", "EQ", "Diff"),
+                    modeIdx,
+                    { onListenMode?.invoke(modeKeys[it]) },
+                    enabled = onListenMode != null,
+                )
             }
         }
     }

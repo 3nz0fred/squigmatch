@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +36,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.squigmatch.shared.readBundledText
 import app.squigmatch.shared.settings.Defaults
+import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmSegmented
 import app.squigmatch.shared.ui.components.SmSwitch
 import app.squigmatch.shared.ui.components.SmText
@@ -84,14 +87,13 @@ fun DesktopSettingsDialog(
     )
 
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(max = 760.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(t.s1, RoundedCornerShape(14.dp))
-                .border(1.dp, t.line2, RoundedCornerShape(14.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            SmPane(
+                Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(max = 760.dp),
+                contentPadding = 20.dp,
+                spacing = 14.dp,
+                opaque = true,
+            ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     SmText("Settings & Appearance", size = 18.sp, weight = FontWeight.SemiBold)
@@ -209,6 +211,7 @@ fun DesktopSettingsDialog(
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 SmButton("Done", onDismiss, kind = SmButtonKind.Primary)
+            }
             }
         }
     }

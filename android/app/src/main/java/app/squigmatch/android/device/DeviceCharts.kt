@@ -25,6 +25,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.ln
@@ -91,8 +92,9 @@ fun DeviceChart(
     height: Dp = 200.dp,
     empty: String = "",
 ) {
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    val t = LocalSmTokens.current
+    val grid = t.line2
+    val axis = t.tx2
     val measurer = rememberTextMeasurer()
     val label = TextStyle(fontSize = 10.sp, color = axis)
     val drawn = lines.filter { it.db.isNotEmpty() }
@@ -142,7 +144,7 @@ fun DeviceChart(
 /** A tiny curve for a slot card: no axes, the 0 dB line only. */
 @Composable
 fun CurveThumbnail(freqs: List<Double>, db: List<Double>, color: Color, modifier: Modifier = Modifier) {
-    val zero = MaterialTheme.colorScheme.outlineVariant
+    val zero = LocalSmTokens.current.line2
     Canvas(modifier) {
         val h = size.height
         val w = size.width
@@ -156,4 +158,9 @@ fun CurveThumbnail(freqs: List<Double>, db: List<Double>, color: Color, modifier
 /** Fixed colours for compared slots (the shown slot uses the theme's primary). */
 val CompareColours = listOf(
     Color(0xFFFF9F43), Color(0xFF34D399), Color(0xFFF472B6), Color(0xFFC084FC), Color(0xFF22D3EE), Color(0xFFFECA57),
+)
+
+/** Light-mode-aware colours for compared slots so yellow/cyan never vanish on light backgrounds. */
+fun compareColours(dark: Boolean): List<Color> = if (dark) CompareColours else listOf(
+    Color(0xFFC25400), Color(0xFF047857), Color(0xFFBE185D), Color(0xFF6D28D9), Color(0xFF0E7490), Color(0xFF9A6700),
 )

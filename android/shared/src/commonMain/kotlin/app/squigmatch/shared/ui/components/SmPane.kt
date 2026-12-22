@@ -25,18 +25,22 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 /**
  * A panel: the lifted surface a group of controls sits on. Flat: a solid fill with a hairline. Glass: a translucent,
  * blurred fill over the [SmBackdrop] with a light edge. The material comes from the theme.
+ * When [opaque] is true (or inside a dialog via [LocalSmInDialog]), Glass renders an opaque surface fill so
+ * background content never bleeds through.
  */
 @Composable
 fun SmPane(
     modifier: Modifier = Modifier,
     contentPadding: Dp = 14.dp,
     spacing: Dp = 0.dp,
+    opaque: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalSmTokens.current
+    val solid = opaque || LocalSmInDialog.current
     val shape = RoundedCornerShape(12.dp)
-    val look = if (t.glass) Modifier.clip(shape).smGlass().border(1.dp, t.glassLine, shape)
-    else Modifier.clip(shape).background(t.s1, shape).border(1.dp, t.line, shape)
+    val look = if (t.glass && !solid) Modifier.clip(shape).smGlass().border(1.dp, t.glassLine, shape)
+    else Modifier.clip(shape).background(t.s1, shape).border(1.dp, if (t.glass && solid) t.line2 else t.line, shape)
     Column(modifier.then(look).padding(contentPadding), Arrangement.spacedBy(spacing), content = content)
 }
 

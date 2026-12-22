@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,12 +25,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.squigmatch.shared.Engine
+import androidx.compose.ui.unit.sp
 import app.squigmatch.android.ui.readPickedFile
-import app.squigmatch.android.ui.theme.GlassSurface
-import app.squigmatch.android.ui.theme.SheenButton
 import app.squigmatch.android.ui.theme.glassTint
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmChip
+import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,19 +107,14 @@ fun ConverterLoader(onChanged: () -> Unit, content: @Composable (launch: () -> U
 fun LoadConverterButton(installed: Boolean, onChanged: () -> Unit, modifier: Modifier = Modifier) {
     if (installed) return
     ConverterLoader(onChanged) { launch ->
-        OutlinedButton(onClick = launch, modifier = modifier) { Text("Load converter…") }
+        SmButton(text = "Load converter…", onClick = launch, modifier = modifier)
     }
 }
 
 /** A small persistent badge, e.g. "converted 711→5128". */
 @Composable
 fun ConvertedBadge(text: String, modifier: Modifier = Modifier) {
-    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier) {
-        Text(
-            text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-    }
+    SmChip(text = text, modifier = modifier)
 }
 
 /** Settings: what is installed, Load converter…, Remove converter. */
@@ -123,6 +122,8 @@ fun ConvertedBadge(text: String, modifier: Modifier = Modifier) {
 fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     var info by remember { mutableStateOf<CmpConverter?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     suspend fun reload() {
@@ -130,23 +131,21 @@ fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    GlassSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Rig converter (711 ↔ 5128)", style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (info?.installed == true) {
-                    "Installed: ${info?.source}. Curves converted with it carry a “converted 711→5128” badge."
-                } else {
-                    "None installed. IEM measurements from different rigs are not matched, and target curves from another rig are used as they are."
-                },
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConverterLoader(onChanged = { scope.launch { reload(); onChanged() } }) { launch ->
-                    SheenButton(onClick = launch) { Text("Load converter…") }
-                }
-                if (info?.installed == true) OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove converter") }
+    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp, spacing = 10.dp) {
+        SmText("Rig converter (711 ↔ 5128)", size = 16.sp, weight = FontWeight.SemiBold)
+        SmText(
+            if (info?.installed == true) {
+                "Installed: ${info?.source}. Curves converted with it carry a “converted 711→5128” badge."
+            } else {
+                "None installed. IEM measurements from different rigs are not matched, and target curves from another rig are used as they are."
+            },
+            color = t.tx2, size = d.small, maxLines = 5,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ConverterLoader(onChanged = { scope.launch { reload(); onChanged() } }) { launch ->
+                SmButton(text = "Load converter…", onClick = launch, kind = SmButtonKind.Primary)
             }
+            if (info?.installed == true) SmButton(text = "Remove converter", onClick = { confirmRemove = true })
         }
     }
     if (confirmRemove) {

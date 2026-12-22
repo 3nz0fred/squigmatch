@@ -189,11 +189,25 @@ data class SimilarResult(
     val freqs: List<Float> = emptyList(),
     val base: SimilarBase = SimilarBase(),
     @SerialName("range_key") val rangeKey: String = "10k",
+    @SerialName("lo_hz") val loHz: Double = 20.0,
+    @SerialName("hi_hz") val hiHz: Double = 10000.0,
     @SerialName("rig_policy") val rigPolicy: String = "same",
     @SerialName("treble_half") val trebleHalf: Boolean = true,
     val checked: Int = 0,
+    val stopped: Boolean = false,
+    @SerialName("fetched_online") val fetchedOnline: Int = 0,
     val note: String = "",
     val similar: List<SimilarRow> = emptyList(),
+)
+
+@Serializable
+data class SimilarProgressDto(
+    val running: Boolean = false,
+    val fraction: Double = 0.0,
+    val stage: String = "",
+    val log: List<String> = emptyList(),
+    val checked: Int = 0,
+    val total: Int = 0,
 )
 
 fun parseCmpState(text: String): CmpState = Engine.json.decodeFromString(text)
@@ -203,3 +217,4 @@ fun parseCmpImport(text: String): CmpImport = Engine.json.decodeFromString(text)
 fun parseCmpSets(text: String): List<CmpSetRow> = Engine.json.decodeFromString(text)
 fun parseConverter(text: String): CmpConverter = Engine.json.decodeFromString(text)
 fun parseSimilarResult(text: String): SimilarResult = Engine.json.decodeFromString(text)
+fun parseSimilarProgress(text: String): SimilarProgressDto = Engine.json.decodeFromString(text)

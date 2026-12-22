@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -81,6 +83,12 @@ fun SmField(
     label: String? = null,
     /** Asks for the focus (a dialog's first field). */
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    /** Optional placeholder drawn inside the empty field (aligned with the text input). */
+    placeholder: String? = null,
+    /** Optional leading icon/content inside the field. */
+    leading: (@Composable () -> Unit)? = null,
+    /** Optional trailing icon/action inside the field (e.g. a clear button). */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -112,25 +120,40 @@ fun SmField(
     var hadFocus by remember { mutableStateOf(false) }
     val lockNote = if (locked && lockedBy != null) "Set by $lockedBy" else if (locked) "Set by the device" else null
     Box(body, propagateMinConstraints = true) {
-        Row(Modifier.padding(horizontal = 10.dp), Arrangement.End, Alignment.CenterVertically) {
+        Row(Modifier.padding(start = if (leading != null) 8.dp else 10.dp, end = if (trailing != null) 4.dp else 10.dp), Arrangement.End, Alignment.CenterVertically) {
             if (locked) {
                 Icon(Icons.Rounded.Lock, "Locked", Modifier.size(15.dp), tint = t.tx2)
                 Box(Modifier.width(5.dp))
             }
-            BasicTextField(
-                value, onValueChange, Modifier.weight(1f)
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
-                    .then(if (lockNote != null) Modifier.semantics { stateDescription = lockNote } else Modifier)
-                    // a commit needs a real focused -> unfocused change, never the first composition
-                    .onFocusChanged { if (hadFocus && !it.isFocused && enabled && !locked) onFocusLost?.invoke(); hadFocus = it.isFocused }
-                    .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && onEnter != null) { onEnter(); true } else false },
-                enabled = enabled, readOnly = locked, singleLine = true, textStyle = textStyle,
-                cursorBrush = SolidColor(t.acText), keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, interactionSource = interactionSource,
-            )
+            if (leading != null) {
+                leading()
+                Box(Modifier.width(6.dp))
+            }
+            Box(Modifier.weight(1f), contentAlignment = if (align == TextAlign.Start) Alignment.CenterStart else Alignment.CenterEnd) {
+                BasicTextField(
+                    value, onValueChange, Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minWidth = 24.dp)
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+                        .then(if (lockNote != null) Modifier.semantics { stateDescription = lockNote } else Modifier)
+                        // a commit needs a real focused -> unfocused change, never the first composition
+                        .onFocusChanged { if (hadFocus && !it.isFocused && enabled && !locked) onFocusLost?.invoke(); hadFocus = it.isFocused }
+                        .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && onEnter != null) { onEnter(); true } else false },
+                    enabled = enabled, readOnly = locked, singleLine = true, textStyle = textStyle,
+                    cursorBrush = SolidColor(t.acText), keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, interactionSource = interactionSource,
+                )
+                if (placeholder != null && value.isEmpty()) {
+                    SmText(placeholder, Modifier.clearAndSetSemantics {}, color = t.tx2, size = d.body, maxLines = 1, align = align)
+                }
+            }
             if (unit.isNotEmpty()) {
                 Box(Modifier.width(6.dp))
                 SmText(unit, color = t.tx2, size = d.small)
+            }
+            if (trailing != null) {
+                Box(Modifier.width(2.dp))
+                trailing()
             }
         }
         SmTooltipLayer(lockNote)

@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 
 from .. import library, squig
 from . import style
+from .widgets import Card, label
 
 SCOPE_ALL = "all"
 COLUMNS = ("★", "Mine", "Brand", "Model", "Variant", "Reviewer", "Rig")
@@ -108,6 +109,7 @@ class LibraryWindow(QDialog):
         self.setModal(False)
 
         v = QVBoxLayout(self)
+        filters = Card()
         g = QGridLayout()
         self.scope = QComboBox()
         self.scope.addItem(f"All {workspace.noun_plural} on squig.link", SCOPE_ALL)
@@ -116,10 +118,13 @@ class LibraryWindow(QDialog):
         self.brand = QComboBox()
         self.brand.setMinimumWidth(170)
         self.text = QLineEdit()
+        self.text.setClearButtonEnabled(True)
         self.text.setPlaceholderText("Model, brand or reviewer (all words must match)")
         self.tips = QLineEdit()
+        self.tips.setClearButtonEnabled(True)
         self.tips.setPlaceholderText("e.g. spinfit, foam, e-type")
         self.nozzle = QLineEdit()
+        self.nozzle.setClearButtonEnabled(True)
         self.nozzle.setPlaceholderText("e.g. rumble, red, deep, bass")
         self.rig = QComboBox()
         rigs = ("711", "5128") if self.kind == squig.KIND_IEM else ("5128", squig.HEADPHONE_RIG)
@@ -127,28 +132,28 @@ class LibraryWindow(QDialog):
         for r in rigs:
             self.rig.addItem(r, r)
         self.variants_only = QCheckBox("Only models with variants (tips / nozzles / modes)")
-        g.addWidget(QLabel("Show:"), 0, 0)
+        g.addWidget(label("Show:", "secondary"), 0, 0)
         g.addWidget(self.scope, 0, 1)
-        g.addWidget(QLabel("Brand:"), 0, 2)
+        g.addWidget(label("Brand:", "secondary"), 0, 2)
         g.addWidget(self.brand, 0, 3)
-        g.addWidget(QLabel("Search:"), 0, 4)
+        g.addWidget(label("Search:", "secondary"), 0, 4)
         g.addWidget(self.text, 0, 5)
-        g.addWidget(QLabel("Tips contain:"), 1, 0)
+        g.addWidget(label("Tips contain:", "secondary"), 1, 0)
         g.addWidget(self.tips, 1, 1)
-        g.addWidget(QLabel("Nozzle / filter / mode:"), 1, 2)
+        g.addWidget(label("Nozzle / filter / mode:", "secondary"), 1, 2)
         g.addWidget(self.nozzle, 1, 3)
-        g.addWidget(QLabel("Rig:"), 1, 4)
+        g.addWidget(label("Rig:", "secondary"), 1, 4)
         row = QHBoxLayout()
         row.addWidget(self.rig)
         row.addWidget(self.variants_only)
         row.addStretch()
         g.addLayout(row, 1, 5)
         clear = QPushButton("Clear filters")
-        clear.setObjectName("secondary")
         clear.clicked.connect(self.clear_filters)
         g.addWidget(clear, 0, 6, 2, 1)
         g.setColumnStretch(5, 1)
-        v.addLayout(g)
+        filters.add(g)
+        v.addWidget(filters)
 
         self.model = _Rows()
         self.table = QTableView()

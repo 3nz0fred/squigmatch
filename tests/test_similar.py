@@ -168,3 +168,119 @@ def test_default_cached_loader_uses_quoted_cache_without_network(tmp_path, monke
     missing_entry = dict(entry, model="Not Cached", variants=[{"name": "Default", "file": "Missing IEM"}])
     assert similar._entry_is_cached(missing_entry) is False
     assert similar._default_cached_loader(missing_entry) is None
+
+
+def test_find_similar_expanded_specific_bands_and_custom_hz():
+    expected_keys = {"full", "10k", "sub_bass", "bass", "low_mids", "mids", "presence", "treble", "air"}
+    assert expected_keys.issubset(set(similar.RANGES.keys()))
+    assert similar.RANGES["bass"][0] <= 60.0 <= similar.RANGES["bass"][1]
+
+    base = _make_measurement("Base", "R0", "711", np.zeros(dsp.N_FREQ_POINTS))
+    entries = [_entry("SubBump", "R1"), _entry("AirBump", "R1")]
+    curves = {
+        "SubBump": _make_measurement("SubBump", "R1", "711", _bump(35.0, 8.0, q=2.5)),
+        "AirBump": _make_measurement("AirBump", "R1", "711", _bump(14000.0, 8.0, q=2.5)),
+    }
+
+    out_sub = similar.find_similar(base, entries, range_key="sub_bass", loader=lambda e: curves[e["model"]], fit_eq=False)
+    assert out_sub["range_key"] == "sub_bass"
+    assert (out_sub["lo_hz"], out_sub["hi_hz"]) == (20.0, 60.0)
+    assert out_sub["similar"][0]["model"] == "AirBump"
+
+    out_air = similar.find_similar(base, entries, range_key="air", loader=lambda e: curves[e["model"]], fit_eq=False)
+    assert out_air["range_key"] == "air"
+    assert (out_air["lo_hz"], out_air["hi_hz"]) == (10000.0, 20000.0)
+    assert out_air["similar"][0]["model"] == "SubBump"
+
+    # Custom Hz overrides preset range and clamps to 20..20000 Hz
+    out_custom = similar.find_similar(
+        base,
+        entries,
+        range_key="bass",
+        lo_hz=5.0,
+        hi_hz=55.0,
+        loader=lambda e: curves[e["model"]],
+        fit_eq=False,
+    )
+    assert out_custom["range_key"] == "custom"
+    assert (out_custom["lo_hz"], out_custom["hi_hz"]) == (20.0, 55.0)
+    assert out_custom["similar"][0]["model"] == "AirBump"
+    assert out_custom["stopped"] is False
+    assert out_custom["fetched_online"] == 0
+
+
+def test_find_similar_progress_emissions_and_should_stop():
+    base = _make_measurement("Base", "R0", "711", np.zeros(dsp.N_FREQ_POINTS))
+    entries = [_entry(f"M{i}", "R1") for i in range(5)]
+    curves = {f"M{i}": _make_measurement(f"M{i}", "R1", "711", _bump(200.0 + i * 300.0, 2.0)) for i in range(5)}
+
+    events: list[tuple[str, float]] = []
+    out = similar.find_similar(
+        base,
+        entries,
+        n=2,
+        loader=lambda e: curves[e["model"]],
+        fit_eq=True,
+        progress=lambda msg, frac: events.append((msg, frac)),
+    )
+    assert out["stopped"] is False
+    assert len(out["similar"]) == 2
+    assert any("Checking index" in m for m, _ in events)
+    assert any("Scanning local cache" in m for m, _ in events)
+    assert any("Fitting EQ" in m for m, _ in events)
+    assert all(0.0 <= f <= 1.0 for _, f in events)
+
+    # Stop immediately before scanning completes
+    calls = 0
+
+    def stop_after_two():
+        nonlocal calls
+        calls += 1
+        return calls >= 2
+
+    out_stopped = similar.find_similar(
+        base,
+        entries,
+        loader=lambda e: curves[e["model"]],
+        fit_eq=False,
+        should_stop=stop_after_two,
+    )
+    assert out_stopped["stopped"] is True
+    assert out_stopped["checked"] < len(entries)
+
+
+def test_find_similar_fetch_online_when_cache_small(tmp_path, monkeypatch):
+    monkeypatch.setattr(squig, "MEASUREMENT_CACHE", tmp_path)
+    base = _make_measurement("Base", "R0", "711", np.zeros(dsp.N_FREQ_POINTS))
+    entries = [
+        _entry("OnlineClose", "R1", "711"),
+        _entry("OnlineFar", "R2", "711"),
+        _entry("WrongRig", "R3", "5128"),
+    ]
+    online_curves = {
+        "OnlineClose": _make_measurement("OnlineClose", "R1", "711", _bump(100.0, 0.5)),
+        "OnlineFar": _make_measurement("OnlineFar", "R2", "711", _bump(100.0, 6.0)),
+        "WrongRig": _make_measurement("WrongRig", "R3", "5128", _bump(100.0, 0.1)),
+    }
+    fetched_models = []
+
+    def fake_dl(entry, variant=None, use_cache=True):
+        fetched_models.append(entry["model"])
+        return online_curves[entry["model"]]
+
+    monkeypatch.setattr(squig, "download_measurement", fake_dl)
+    events: list[tuple[str, float]] = []
+    out = similar.find_similar(
+        base,
+        entries,
+        rig_policy="same",
+        fetch_online=True,
+        online_limit=10,
+        fit_eq=False,
+        progress=lambda msg, frac: events.append((msg, frac)),
+    )
+    assert out["stopped"] is False
+    assert out["fetched_online"] == 2
+    assert set(fetched_models) == {"OnlineClose", "OnlineFar"}
+    assert [r["model"] for r in out["similar"]] == ["OnlineClose", "OnlineFar"]
+    assert any("Fetching curves" in m for m, _ in events)

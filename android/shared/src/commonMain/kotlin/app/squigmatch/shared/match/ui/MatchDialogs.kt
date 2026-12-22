@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
@@ -37,6 +38,7 @@ import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
 import app.squigmatch.shared.ui.components.SmChip
 import app.squigmatch.shared.ui.components.SmField
+import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmLabelled
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmText
@@ -47,11 +49,13 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 @Composable
 fun MatchDialog(title: String, onDismiss: () -> Unit, buttons: @Composable () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth().semantics { paneTitle = title }, contentPadding = 20.dp, spacing = 14.dp) {
-                SmText(title, Modifier.semantics { heading() }, size = 20.sp, weight = FontWeight.SemiBold, maxLines = 3)
-                content()
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) { buttons() }
+        CompositionLocalProvider(LocalSmInDialog provides true) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth().semantics { paneTitle = title }, contentPadding = 20.dp, spacing = 14.dp, opaque = true) {
+                    SmText(title, Modifier.semantics { heading() }, size = 20.sp, weight = FontWeight.SemiBold, maxLines = 3)
+                    content()
+                    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) { buttons() }
+                }
             }
         }
     }

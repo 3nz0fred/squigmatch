@@ -165,8 +165,8 @@ fun SharedDeviceScreen(
                 // Inline error banner (only when present)
                 ui.errorBanner?.let { err ->
                     Row(
-                        Modifier.fillMaxWidth().background(Color(0xFF7F1D1D).copy(alpha = 0.25f), RoundedCornerShape(9.dp))
-                            .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                        Modifier.fillMaxWidth().background(t.badBg, RoundedCornerShape(9.dp))
+                            .border(1.dp, t.bad.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

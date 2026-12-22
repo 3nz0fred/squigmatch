@@ -741,6 +741,51 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(json.loads(b.eq_history_clear()), [])
         self.assertEqual(json.loads(b.eq_history_list()), [])
 
+    def test_find_similar_compare_curve_id_progress_and_stop(self):
+        b = self.bridge
+        # Add an IEM curve to Compare and search using its Compare curve ID string
+        cid = self.cmp_add("performer")["curves"][0]["id"]
+        out = json.loads(b.find_similar("iem", cid, n=5, range_key="bass", rig_policy="same",
+                                        treble_half=True, lo_hz=30, hi_hz=180, fetch_online=False))
+        self.assertEqual(out["base"]["id"], cid)
+        self.assertEqual(out["range_key"], "custom")
+        self.assertEqual((out["lo_hz"], out["hi_hz"]), (30.0, 180.0))
+        self.assertFalse(out["stopped"])
+
+        prog = json.loads(b.find_similar_progress())
+        self.assertEqual(set(prog), {"running", "fraction", "stage", "log", "checked", "total"})
+        self.assertFalse(prog["running"])
+        self.assertTrue(len(prog["log"]) >= 1)
+
+        stopped = json.loads(b.find_similar_stop())
+        self.assertTrue(stopped["stopped"])
+        self.assertTrue(b._similar_stop.is_set())
+
+        # Auto-detect headphone curve kind even when caller passes "iem"
+        hp_entry = {
+            "model": "HD 650", "short": "HD 650", "brand": "Sennheiser", "reviewer": "HpRev", "rig": "711",
+            "base_url": "https://hp.test/data/", "label": "Sennheiser HD 650 — HpRev",
+            "variants": [{"name": "Default", "file": "hd650"}],
+        }
+        hp_k = b._kind("headphone")
+        hp_k.session.index = [hp_entry]
+        try:
+            hp_cs = json.loads(b.cmp_add("headphone", json.dumps({"id": 0})))
+            hp_cid = next(c["id"] for c in hp_cs["curves"] if c["model"] == "HD 650")
+            captured = {}
+
+            def fake_find_similar(**kwargs):
+                captured["index"] = kwargs["index"]
+                return {"freqs": [], "base": {"id": kwargs["base_id"], "model": "HD 650", "reviewer": "HpRev", "rig": "711", "curve": []},
+                        "range_key": "10k", "lo_hz": 20.0, "hi_hz": 10000.0, "rig_policy": "same",
+                        "treble_half": True, "checked": 0, "stopped": False, "fetched_online": 0, "note": "", "similar": []}
+
+            with mock.patch("squigmatch.similar.find_similar", side_effect=fake_find_similar):
+                b.find_similar("iem", hp_cid, fetch_online=False)
+            self.assertEqual(captured["index"], [hp_entry])
+        finally:
+            hp_k.session.index = []
+
 
 class FakeJavaTransport:
     """What Kotlin hands to Python: write(int, bytes), read(int) -> bytes or None, close(). Drives a hwpeq_sim device."""

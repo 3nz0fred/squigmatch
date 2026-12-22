@@ -67,12 +67,11 @@ import app.squigmatch.shared.chart.toSimilarChartData
 import app.squigmatch.shared.compare.MAX_SIMILAR_SHOWN
 import app.squigmatch.shared.compare.SIMILAR_PALETTE_DARK
 import app.squigmatch.shared.compare.SIMILAR_PALETTE_LIGHT
-import app.squigmatch.shared.compare.SIMILAR_RANGES
-import app.squigmatch.shared.compare.SIMILAR_RIG_POLICIES
 import app.squigmatch.shared.compare.SharedCompareUi
 import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.compare.cmpParseHexColour
 import app.squigmatch.shared.compare.cmpShortName
+import app.squigmatch.shared.compare.similarRangeCaption
 import app.squigmatch.shared.match.fileStem
 import app.squigmatch.shared.match.ui.MatchLayout
 import app.squigmatch.shared.match.ui.matchChartColors
@@ -171,6 +170,7 @@ fun SharedCompareScreen(
                 onOpenSets = { vm.refreshSets(); setsOpen = true },
                 onExportCsv = exportCsv,
                 onEditCurve = { editingCurveId = it },
+                onUseInMatch = onUseInMatch,
                 onSettings = onSettings,
                 modifier = modifier,
             )
@@ -289,28 +289,7 @@ private fun CompareWidePage(
                 // Find similar options
                 Column(Modifier.weight(1.35f), Arrangement.spacedBy(6.dp)) {
                     SmStepHeader("Find ${if (ui.addKind == "headphone") "headphones" else "IEMs"} that sound like")
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        if (baseCurve != null) {
-                            CmpDot(baseCurve.colour, surfaceArgb, 13)
-                            SmText(cmpShortName(baseCurve.title(), 32), size = 15.5.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                            SmChip(listOf(baseCurve.reviewer, baseCurve.rig).filter { it.isNotBlank() }.joinToString(" · "))
-                        } else {
-                            SmText("Add a curve to pick a base", color = t.tx2, size = 13.sp)
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        SmSegmented(
-                            SIMILAR_RANGES.map { it.second },
-                            SIMILAR_RANGES.indexOfFirst { it.first == ui.similarRange }.coerceAtLeast(0),
-                            { vm.setSimilarRange(SIMILAR_RANGES[it].first) },
-                        )
-                        SmSegmented(
-                            SIMILAR_RIG_POLICIES.map { it.second },
-                            SIMILAR_RIG_POLICIES.indexOfFirst { it.first == ui.similarRigPolicy }.coerceAtLeast(0),
-                            { vm.setSimilarRigPolicy(SIMILAR_RIG_POLICIES[it].first) },
-                        )
-                        SmChip("Treble half-weight", selected = ui.similarTrebleHalf, onClick = { vm.setSimilarTrebleHalf(!ui.similarTrebleHalf) })
-                    }
+                    FindSimilarOptionsPanel(ui = ui, vm = vm, surfaceArgb = surfaceArgb, compact = true)
                 }
                 // Action button
                 Column(Modifier.width(184.dp), Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
@@ -324,11 +303,14 @@ private fun CompareWidePage(
                         textSize = 14.5.sp,
                     )
                     val note = when {
-                        ui.similarLoading -> "Scanning cached curves…"
-                        sim != null -> "${sim.similar.size} closest of ${sim.checked} checked"
+                        ui.similarLoading -> ui.similarProgress.stage.ifBlank { "Scanning curves…" }
+                        sim != null -> {
+                            val online = if (sim.fetchedOnline > 0) " (${sim.fetchedOnline} online)" else ""
+                            "${sim.similar.size} closest of ${sim.checked} checked$online"
+                        }
                         else -> "Up to 25 ranked matches"
                     }
-                    SmText(note, color = t.tx2, size = d.small)
+                    SmText(note, color = t.tx2, size = d.small, maxLines = 2)
                 }
             }
         }
@@ -418,7 +400,7 @@ private fun CompareWidePage(
                     dbZoom = dbZoom,
                 )
                 SmText(
-                    if (sim != null) "Closeness is the level-matched RMS difference (20 Hz – 10 kHz, treble above 6 kHz half weight). Lower is closer."
+                    if (sim != null) similarRangeCaption(sim.rangeKey, sim.loHz, sim.hiHz, sim.trebleHalf)
                     else ui.render?.rigWarning?.takeIf { it.isNotBlank() } ?: "Click any curve in the list to change colour, offset, baseline, or send to Match.",
                     color = if (ui.render?.rigWarning?.isNotBlank() == true && sim == null) t.warn else t.tx2,
                     size = d.small,
@@ -435,38 +417,45 @@ private fun CompareWidePage(
                     },
                 )
                 if (ui.similarLoading) {
-                    Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(22.dp), color = t.acText, strokeWidth = 2.5.dp)
-                        SmText("Ranking cached curves & fitting 8-band EQs…", color = t.tx2, size = d.small)
-                    }
+                    FindSimilarProgressCard(
+                        progress = ui.similarProgress,
+                        onStop = vm::stopFindSimilar,
+                    )
                 } else if (sim == null) {
-                    SmText("Pick a base measurement and press Find similar to see up to 25 closest cached models with an 8-band EQ preview for each.", color = t.tx2, size = d.small, maxLines = 4)
-                } else if (sim.similar.isEmpty()) {
-                    SmText(sim.note.ifBlank { "No similar cached curves found." }, color = t.tx2, size = d.small, maxLines = 4)
+                    SmText("Pick a base measurement and press Find similar to see up to 25 closest models with an 8-band EQ preview for each.", color = t.tx2, size = d.small, maxLines = 4)
                 } else {
-                    SmText("Closest first · tick up to $MAX_SIMILAR_SHOWN to overlay on the graph", color = t.tx2, size = d.small)
-                    val mn = sim.similar.minOf { it.rms }
-                    val mx = sim.similar.maxOf { it.rms }
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        itemsIndexed(sim.similar, key = { _, r -> r.id }) { i, row ->
-                            val slot = ui.similarShown[row.id]
-                            val colHex = palette[(slot ?: 0) % palette.size]
-                            val col = Color(cmpParseHexColour(colHex) ?: t.acText.toArgb())
-                            val frac = (1.0 - (row.rms - mn) / (mx - mn + 1e-6) * 0.72).toFloat()
-                            SimilarListRow(
-                                rank = i + 1,
-                                row = row,
-                                freqs = sim.freqs,
-                                onGraph = slot != null,
-                                swatchColour = col,
-                                closenessFrac = frac,
-                                onToggle = { vm.toggleSimilarShown(row.id) },
-                                onUseTarget = {
-                                    vm.addEntry(ui.addKind, row.id, row.variant, row.model)
-                                    vm.say("Added ${row.model} to Compare.")
-                                },
-                                onAddCompare = { vm.addEntry(ui.addKind, row.id, row.variant, row.model) },
-                            )
+                    val onlineNote = if (sim.fetchedOnline > 0) " (${sim.fetchedOnline} fetched online)" else ""
+                    val stoppedNote = if (sim.stopped) " · Stopped early" else ""
+                    SmText("${sim.checked} checked$onlineNote$stoppedNote", color = t.tx2, size = d.small, mono = true)
+                    if (sim.note.isNotBlank()) {
+                        SmText(sim.note, color = t.warn, size = d.small, maxLines = 3)
+                    }
+                    if (sim.similar.isEmpty()) {
+                        if (sim.note.isBlank()) {
+                            SmText("No similar curves found.", color = t.tx2, size = d.small, maxLines = 4)
+                        }
+                    } else {
+                        SmText("Closest first · tick up to $MAX_SIMILAR_SHOWN to overlay on the graph", color = t.tx2, size = d.small)
+                        val mn = sim.similar.minOf { it.rms }
+                        val mx = sim.similar.maxOf { it.rms }
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            itemsIndexed(sim.similar, key = { _, r -> r.id }) { i, row ->
+                                val slot = ui.similarShown[row.id]
+                                val colHex = palette[(slot ?: 0) % palette.size]
+                                val col = Color(cmpParseHexColour(colHex) ?: t.acText.toArgb())
+                                val frac = (1.0 - (row.rms - mn) / (mx - mn + 1e-6) * 0.72).toFloat()
+                                SimilarListRow(
+                                    rank = i + 1,
+                                    row = row,
+                                    freqs = sim.freqs,
+                                    onGraph = slot != null,
+                                    swatchColour = col,
+                                    closenessFrac = frac,
+                                    onToggle = { vm.toggleSimilarShown(row.id) },
+                                    onUseTarget = { vm.useSimilarAsTarget(row, onUseInMatch) },
+                                    onAddCompare = { vm.addSimilarToCompare(row) },
+                                )
+                            }
                         }
                     }
                 }
@@ -520,6 +509,7 @@ private fun CompareNarrowPage(
     onOpenSets: () -> Unit,
     onExportCsv: () -> Unit,
     onEditCurve: (String) -> Unit,
+    onUseInMatch: (curveId: String, side: String) -> Unit,
     onSettings: (() -> Unit)?,
     modifier: Modifier,
 ) {
@@ -531,6 +521,7 @@ private fun CompareNarrowPage(
     var view by remember { mutableStateOf(FreqWindow.FULL) }
     var dbZoom by remember { mutableFloatStateOf(1f) }
     val palette = if (t.dark) SIMILAR_PALETTE_DARK else SIMILAR_PALETTE_LIGHT
+    val eligibleBases = state?.curves.orEmpty().filter { !it.isTarget && it.loaded }
 
     SmBackdrop(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -547,10 +538,41 @@ private fun CompareNarrowPage(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                ui.busy?.let { busyText ->
+                    item("busy") {
+                        SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(18.dp), color = t.acText, strokeWidth = 2.dp)
+                                SmText(busyText, color = t.tx2, size = d.small)
+                            }
+                        }
+                    }
+                }
+                ui.message?.let { msg ->
+                    item("message") {
+                        SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+                            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                                SmText(msg, Modifier.weight(1f), color = t.tx, size = d.small, maxLines = 3)
+                                SmButton("OK", vm::messageShown, horizontalPadding = 8.dp)
+                            }
+                        }
+                    }
+                }
                 item("add") {
                     SmPane(Modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 8.dp) {
                         SmStepHeader("Add a curve")
-                        SmSearchField(ui.searchText, vm::search, Modifier.fillMaxWidth(), enabled = ui.indexReady, hint = "Search IEM or headphone…")
+                        SmSegmented(
+                            listOf("IEM", "Headphone"),
+                            if (ui.addKind == "headphone") 1 else 0,
+                            { idx -> vm.setAddKind(if (idx == 1) "headphone" else "iem") },
+                        )
+                        SmSearchField(
+                            ui.searchText,
+                            vm::search,
+                            Modifier.fillMaxWidth(),
+                            enabled = ui.indexReady,
+                            hint = if (ui.indexReady) "Search ${if (ui.addKind == "headphone") "headphones" else "IEMs"} or brand…" else "Loading index…",
+                        )
                         if (ui.hits.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ui.hits.take(6).forEach { h ->
@@ -570,9 +592,60 @@ private fun CompareNarrowPage(
                         }
                     }
                 }
+                if (ui.pending.isNotEmpty()) {
+                    item("pending") {
+                        SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp, spacing = 6.dp) {
+                            ui.pending.forEach { p ->
+                                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                                    SmText(
+                                        if (p.error == null) "Downloading ${p.title}…" else "${p.title}: ${p.error}",
+                                        Modifier.weight(1f),
+                                        color = if (p.error != null) t.bad else t.tx2,
+                                        size = d.small,
+                                        maxLines = 2,
+                                    )
+                                    if (p.error != null) {
+                                        SmButton("Retry", { vm.retry(p.key) }, horizontalPadding = 8.dp)
+                                        SmButton("Dismiss", { vm.dismissPending(p.key) }, horizontalPadding = 8.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (chartData != null && !chartData.isEmpty) {
                     item("chart") {
                         SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp, spacing = 6.dp) {
+                            if (sim != null) {
+                                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                                    SmText("Showing Find similar overlay", Modifier.weight(1f), color = t.acText, size = d.small, weight = FontWeight.SemiBold)
+                                    SmButton("Back to Compare", vm::clearSimilar, horizontalPadding = 8.dp)
+                                }
+                            } else if (state != null) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SmSegmented(
+                                        listOf("Loudness", "1 kHz", "Phon"),
+                                        when (state.norm.mode) { "hz" -> 1; "phon" -> 2; else -> 0 },
+                                        { idx -> when (idx) { 0 -> vm.setNorm("band"); 1 -> vm.setNorm("hz", 1000.0); 2 -> vm.setNorm("phon", 60.0) } },
+                                    )
+                                    val smoothOpts = listOf(0.0 to "Off", 1.0 / 12 to "1/12", 1.0 / 6 to "1/6", 1.0 / 3 to "1/3")
+                                    SmSegmented(
+                                        smoothOpts.map { it.second },
+                                        smoothOpts.indexOfFirst { kotlin.math.abs(it.first - state.smoothingOct) < 0.01 }.coerceAtLeast(0),
+                                        { vm.setSmoothing(smoothOpts[it].first) },
+                                    )
+                                    SmSegmented(
+                                        listOf("L", "R", "Avg"),
+                                        when (state.channel) { "L" -> 0; "R" -> 1; else -> 2 },
+                                        { idx -> vm.setChannel(when (idx) { 0 -> "L"; 1 -> "R"; else -> "avg" }) },
+                                        enabled = state.channelsAvailable,
+                                    )
+                                }
+                            }
                             SharedCompareChart(
                                 data = chartData,
                                 modifier = Modifier.fillMaxWidth().height(if (sim != null) 380.dp else 280.dp),
@@ -587,6 +660,19 @@ private fun CompareNarrowPage(
                                 SmButton(null, { view = view.transformed(2f, 0.5f) }, icon = Icons.Rounded.ZoomIn, contentDescription = "Zoom in")
                                 SmButton(null, { view = view.transformed(0.5f, 0.5f) }, icon = Icons.Rounded.ZoomOut, contentDescription = "Zoom out")
                                 SmButton(null, { view = FreqWindow.FULL; dbZoom = 1f }, icon = Icons.Rounded.RestartAlt, contentDescription = "Reset zoom")
+                            }
+                            val caption = if (sim != null) {
+                                similarRangeCaption(sim.rangeKey, sim.loHz, sim.hiHz, sim.trebleHalf)
+                            } else {
+                                ui.render?.rigWarning?.takeIf { it.isNotBlank() }
+                            }
+                            if (!caption.isNullOrBlank()) {
+                                SmText(
+                                    caption,
+                                    color = if (sim == null && !ui.render?.rigWarning.isNullOrBlank()) t.warn else t.tx2,
+                                    size = d.small,
+                                    maxLines = 3,
+                                )
                             }
                         }
                     }
@@ -610,26 +696,49 @@ private fun CompareNarrowPage(
                     }
                     item("similar") {
                         SmPane(Modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 8.dp) {
-                            SmStepHeader("Find similar")
+                            SmStepHeader(
+                                if (sim != null) "Sounds like ${cmpShortName(sim.base.model, 18)}" else "Find similar",
+                                trailing = {
+                                    if (sim != null) SmButton("Back to Compare", vm::clearSimilar, horizontalPadding = 8.dp)
+                                },
+                            )
+                            FindSimilarOptionsPanel(ui = ui, vm = vm, surfaceArgb = surfaceArgb, compact = false)
                             SmButton(
                                 if (ui.similarLoading) "Finding…" else "Find similar",
                                 vm::findSimilar, Modifier.fillMaxWidth(),
-                                kind = SmButtonKind.Primary, enabled = state.curves.any { !it.isTarget && it.loaded } && !ui.similarLoading,
+                                kind = SmButtonKind.Primary, enabled = eligibleBases.isNotEmpty() && !ui.similarLoading,
                                 icon = Icons.Rounded.AutoAwesome,
                             )
-                            if (sim != null) {
-                                val mn = sim.similar.minOfOrNull { it.rms } ?: 0.0
-                                val mx = sim.similar.maxOfOrNull { it.rms } ?: 1.0
-                                sim.similar.forEachIndexed { i, row ->
-                                    val slot = ui.similarShown[row.id]
-                                    val col = Color(cmpParseHexColour(palette[(slot ?: 0) % palette.size]) ?: t.acText.toArgb())
-                                    SimilarListRow(
-                                        rank = i + 1, row = row, freqs = sim.freqs, onGraph = slot != null, swatchColour = col,
-                                        closenessFrac = (1.0 - (row.rms - mn) / (mx - mn + 1e-6) * 0.72).toFloat(),
-                                        onToggle = { vm.toggleSimilarShown(row.id) },
-                                        onUseTarget = { vm.addEntry(ui.addKind, row.id, row.variant, row.model) },
-                                        onAddCompare = { vm.addEntry(ui.addKind, row.id, row.variant, row.model) },
-                                    )
+                            if (ui.similarLoading) {
+                                FindSimilarProgressCard(
+                                    progress = ui.similarProgress,
+                                    onStop = vm::stopFindSimilar,
+                                )
+                            } else if (sim != null) {
+                                val onlineNote = if (sim.fetchedOnline > 0) " (${sim.fetchedOnline} fetched online)" else ""
+                                val stoppedNote = if (sim.stopped) " · Stopped early" else ""
+                                SmText("${sim.checked} checked$onlineNote$stoppedNote", color = t.tx2, size = d.small, mono = true)
+                                if (sim.note.isNotBlank()) {
+                                    SmText(sim.note, color = t.warn, size = d.small, maxLines = 3)
+                                }
+                                if (sim.similar.isEmpty()) {
+                                    if (sim.note.isBlank()) {
+                                        SmText("No similar curves found.", color = t.tx2, size = d.small, maxLines = 3)
+                                    }
+                                } else {
+                                    val mn = sim.similar.minOf { it.rms }
+                                    val mx = sim.similar.maxOf { it.rms }
+                                    sim.similar.forEachIndexed { i, row ->
+                                        val slot = ui.similarShown[row.id]
+                                        val col = Color(cmpParseHexColour(palette[(slot ?: 0) % palette.size]) ?: t.acText.toArgb())
+                                        SimilarListRow(
+                                            rank = i + 1, row = row, freqs = sim.freqs, onGraph = slot != null, swatchColour = col,
+                                            closenessFrac = (1.0 - (row.rms - mn) / (mx - mn + 1e-6) * 0.72).toFloat(),
+                                            onToggle = { vm.toggleSimilarShown(row.id) },
+                                            onUseTarget = { vm.useSimilarAsTarget(row, onUseInMatch) },
+                                            onAddCompare = { vm.addSimilarToCompare(row) },
+                                        )
+                                    }
                                 }
                             }
                         }

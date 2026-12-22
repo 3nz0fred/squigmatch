@@ -28,8 +28,8 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     selection-background-color: #DAE2F9; selection-color: #131C2B;
     border-top: 1px solid rgba(0, 0, 0, 0.100); }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { background: #E6E0E9; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #415F91; background: #ECE6F0; }
-QLineEdit#search { border-radius: 12px; padding: 7px 12px; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid #415F91; background: #ECE6F0; }
+QLineEdit#search { border-radius: 12px; padding: 5px 12px; min-height: 20px; }
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color: #625E66; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox::down-arrow { image: url(__CHEVRON__); width: 10px; height: 10px; margin-right: 8px; }

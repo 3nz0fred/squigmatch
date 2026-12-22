@@ -71,6 +71,11 @@ class PresetsViewModel(app: Application) : AndroidViewModel(app) {
     private var searchJob: Job? = null
 
     init {
+        refresh()
+    }
+
+    /** Refreshes library count and the current local tab list (e.g. when returning from Match or Editor). */
+    fun refresh() {
         viewModelScope.launch {
             refreshCount()
             refreshLocal()

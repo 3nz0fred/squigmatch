@@ -61,6 +61,7 @@ class SmTokens(val palette: SmPalette) {
     val okGlow = palette.okGlow.colour()
     val warn = c(palette.warn)
     val bad = c(palette.bad)
+    val badBg = bad.copy(alpha = 0.16f)
     val shadow = palette.shadow.colour()
     val washA = palette.washA.colour()
     val washB = palette.washB.colour()

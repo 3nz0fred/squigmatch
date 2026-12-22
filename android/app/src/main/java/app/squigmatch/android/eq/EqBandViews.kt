@@ -41,11 +41,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -64,21 +63,22 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.squigmatch.shared.chart.logFraction
-import app.squigmatch.shared.chart.freqAtFraction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
+import app.squigmatch.shared.ui.components.SmButton
+import app.squigmatch.shared.ui.components.SmDropdown
+import app.squigmatch.shared.ui.components.SmField
+import app.squigmatch.shared.ui.components.SmText
+import app.squigmatch.shared.ui.tokens.LocalSmDensity
+import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import app.squigmatch.shared.ui.theme.BallValues
 import app.squigmatch.shared.ui.theme.GlassControlConstants
 import app.squigmatch.shared.ui.theme.GlassKnobGeometry
@@ -126,16 +126,18 @@ fun NumberField(
         val parsed = parseNumber(text)
         if (parsed != null && parsed != value) onCommit(parsed) else text = format(value)
     }
-    OutlinedTextField(
+    SmField(
         value = text,
         onValueChange = { text = it },
-        singleLine = true,
-        label = { Text(label) },
-        textStyle = TextStyle(textAlign = TextAlign.Center, fontFamily = FontFamily.Monospace),
+        modifier = modifier,
+        unit = label,
+        mono = true,
+        align = TextAlign.End,
+        label = label,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit() }),
-        shape = MaterialTheme.shapes.large,
-        modifier = modifier.inputTopEdge(hasFloatingLabel = text.isNotEmpty()).onFocusChanged { if (!it.isFocused) commit() },
+        onFocusLost = ::commit,
+        onEnter = ::commit,
     )
 }
 
@@ -151,12 +153,14 @@ fun Stepper(
     onCommit: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onMinus) { Icon(Icons.Rounded.Remove, "Decrease $label") }
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SmText(label, color = t.tx2, size = d.small)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SmButton(null, onMinus, icon = Icons.Rounded.Remove, contentDescription = "Decrease $label")
             NumberField(value, format, onCommit, label = unit, modifier = Modifier.weight(1f))
-            IconButton(onClick = onPlus) { Icon(Icons.Rounded.Add, "Increase $label") }
+            SmButton(null, onPlus, icon = Icons.Rounded.Add, contentDescription = "Increase $label")
         }
     }
 }
@@ -614,23 +618,29 @@ private fun KnobColumn(caption: String, content: @Composable () -> Unit) {
 /** The shape as a small pill that opens a menu (fits a narrow card). */
 @Composable
 private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Surface(
-            onClick = { open = true },
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(d.radius))
+                .background(t.s2)
+                .border(1.dp, t.line2, RoundedCornerShape(d.radius))
+                .clickable { open = true }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(shapeName(type), style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.weight(1f))
-                Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp))
-            }
+            SmText(shapeName(type), Modifier.weight(1f), color = t.tx, size = d.small)
+            Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp), tint = t.tx2)
         }
         DropdownMenu(
-            containerColor = glassTint(MenuDefaults.containerColor),
-            expanded = open, onDismissRequest = { open = false }) {
-            BAND_TYPES.forEach { t ->
-                DropdownMenuItem(text = { Text(shapeName(t)) }, onClick = { onSelect(t); open = false })
+            containerColor = t.s3,
+            border = androidx.compose.foundation.BorderStroke(1.dp, t.line2),
+            expanded = open, onDismissRequest = { open = false },
+        ) {
+            BAND_TYPES.forEach { bt ->
+                DropdownMenuItem(text = { SmText(shapeName(bt)) }, onClick = { onSelect(bt); open = false })
             }
         }
     }
@@ -638,30 +648,15 @@ private fun ShapeChip(type: String, modifier: Modifier = Modifier, onSelect: (St
 
 /** The band shapes as a compact dropdown. */
 @Composable
-fun ShapeDropdown(type: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = shapeName(type),
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text("Shape") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().inputTopEdge(hasFloatingLabel = true).clickable { open = true },
-        )
-        DropdownMenu(
-            containerColor = glassTint(MenuDefaults.containerColor),
-            expanded = open, onDismissRequest = { open = false }) {
-            BAND_TYPES.forEach { t ->
-                DropdownMenuItem(
-                    text = { Text(shapeName(t)) },
-                    onClick = { onSelect(t); open = false },
-                )
-            }
-        }
-    }
+fun ShapeDropdown(type: String, modifier: Modifier = Modifier, label: String? = "Shape", onSelect: (String) -> Unit) {
+    SmDropdown(
+        value = shapeName(type),
+        options = BAND_TYPES,
+        optionLabel = ::shapeName,
+        onSelect = onSelect,
+        modifier = modifier.fillMaxWidth(),
+        label = label,
+    )
 }
 
 // ---- faders
@@ -753,33 +748,34 @@ private fun Modifier.onFaderSize(onSize: (Float) -> Unit): Modifier =
 /** The bands as rows: number, shape, frequency, gain, Q, bypass, delete. Scrolls sideways on a narrow screen. */
 @Composable
 fun BandTable(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    val t = LocalSmTokens.current
+    Column(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HeaderCell("#", 28.dp)
-            HeaderCell("Shape", 130.dp)
-            HeaderCell("Hz", 92.dp)
-            HeaderCell("Gain dB", 92.dp)
-            HeaderCell("Q", 84.dp)
-            HeaderCell("On", 44.dp)
-            HeaderCell("", 44.dp)
+            HeaderCell("#", 32.dp)
+            HeaderCell("Shape", 136.dp)
+            HeaderCell("Hz", 108.dp)
+            HeaderCell("Gain dB", 104.dp)
+            HeaderCell("Q", 88.dp)
+            HeaderCell("On", 48.dp)
+            HeaderCell("", 48.dp)
         }
         eq.bands.forEachIndexed { i, band ->
             Row(
-                Modifier.height(64.dp).background(
-                    if (i == eq.selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f) else Color.Transparent,
-                ).clickable { vm.select(i) },
+                Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(8.dp)).background(
+                    if (i == eq.selected) t.acs.copy(alpha = 0.35f) else Color.Transparent,
+                ).clickable { vm.select(i) }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) { BandBadge(i, band.enabled, diameter = 24.dp) }
-                Box(Modifier.width(130.dp).padding(end = 6.dp)) { ShapeDropdown(band.type) { t -> vm.edit(i) { it.copy(type = t) } } }
-                NumberField(band.fc, ::formatHz, { v -> vm.edit(i) { it.copy(fc = v) } }, "Hz", Modifier.width(92.dp).padding(end = 6.dp))
-                NumberField(band.gain, ::formatDb, { v -> vm.edit(i) { it.copy(gain = v) } }, "dB", Modifier.width(92.dp).padding(end = 6.dp))
-                NumberField(band.q, ::formatQ, { v -> vm.edit(i) { it.copy(q = v) } }, "Q", Modifier.width(84.dp).padding(end = 6.dp))
-                Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { BandBadge(i, band.enabled, diameter = 24.dp) }
+                Box(Modifier.width(136.dp).padding(end = 6.dp)) { ShapeDropdown(band.type, label = null) { bt -> vm.edit(i) { it.copy(type = bt) } } }
+                NumberField(band.fc, ::formatHz, { v -> vm.edit(i) { it.copy(fc = v) } }, "Hz", Modifier.width(108.dp).padding(end = 6.dp))
+                NumberField(band.gain, ::formatDb, { v -> vm.edit(i) { it.copy(gain = v) } }, "dB", Modifier.width(104.dp).padding(end = 6.dp))
+                NumberField(band.q, ::formatQ, { v -> vm.edit(i) { it.copy(q = v) } }, "Q", Modifier.width(88.dp).padding(end = 6.dp))
+                Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
                     Checkbox(checked = band.enabled, onCheckedChange = { vm.toggleBypass(i) })
                 }
-                Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
-                    IconButton(onClick = { vm.remove(i) }) { Icon(Icons.Rounded.Delete, "Delete band ${i + 1}") }
+                Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                    SmButton(null, { vm.remove(i) }, icon = Icons.Rounded.Delete, contentDescription = "Delete band ${i + 1}")
                 }
             }
         }
@@ -789,6 +785,6 @@ fun BandTable(eq: EqState, vm: EqEditorViewModel, modifier: Modifier = Modifier)
 @Composable
 private fun HeaderCell(text: String, width: Dp) {
     Box(Modifier.width(width).padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SmText(text, color = LocalSmTokens.current.tx2, size = LocalSmDensity.current.small, weight = FontWeight.SemiBold)
     }
 }

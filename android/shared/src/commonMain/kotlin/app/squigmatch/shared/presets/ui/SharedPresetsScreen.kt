@@ -34,8 +34,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -62,9 +63,12 @@ import app.squigmatch.shared.platform.LocalPlatformServices
 import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.presets.SharedPresetTab
 import app.squigmatch.shared.presets.SharedPresetsViewModel
+import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
+import app.squigmatch.shared.ui.components.SmField
 import app.squigmatch.shared.ui.components.SmPane
+import app.squigmatch.shared.ui.components.SmSearchField
 import app.squigmatch.shared.ui.components.SmSegmented
 import app.squigmatch.shared.ui.components.SmStepHeader
 import app.squigmatch.shared.ui.components.SmText
@@ -127,11 +131,14 @@ fun SharedPresetsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    SmSearchField(
                         value = ui.query,
                         onValueChange = vm::setQuery,
-                        singleLine = true,
-                        placeholder = { SmText(if (showOnline) "Search AutoEQ / OPRA…" else "Filter library…", color = t.tx2, size = 12.sp) },
+                        hint = if (showOnline) "Search AutoEQ / OPRA…" else "Filter library…",
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = t.tx2) },
+                        showClear = true,
+                        onEnter = if (showOnline) ({ if (ui.query.isNotBlank() && !ui.loading) vm.searchOnline() }) else null,
+                        onEscape = { vm.setQuery("") },
                         modifier = Modifier.weight(1f),
                     )
                     if (showOnline) {
@@ -305,13 +312,23 @@ fun SharedPresetsScreen(
     if (ui.renameOpen && ui.selectedPreset != null) {
         var text by remember(ui.selectedPreset?.name) { mutableStateOf(ui.selectedPreset?.name.orEmpty()) }
         Dialog(onDismissRequest = vm::dismissRename) {
-            Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().background(t.s1, RoundedCornerShape(14.dp)).border(1.dp, t.line2, RoundedCornerShape(14.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmText("Rename preset", size = 16.sp, weight = FontWeight.SemiBold)
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    SmButton("Cancel", vm::dismissRename)
-                    Spacer(Modifier.width(8.dp))
-                    SmButton("Save", { vm.renameSelected(text) }, kind = SmButtonKind.Primary)
+            CompositionLocalProvider(LocalSmInDialog provides true) {
+                SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                    SmText("Rename preset", size = 16.sp, weight = FontWeight.SemiBold)
+                    SmField(
+                        value = text,
+                        onValueChange = { text = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        mono = false,
+                        align = TextAlign.Start,
+                        label = "Preset name",
+                        onEnter = { vm.renameSelected(text) },
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        SmButton("Cancel", vm::dismissRename)
+                        Spacer(Modifier.width(8.dp))
+                        SmButton("Save", { vm.renameSelected(text) }, kind = SmButtonKind.Primary)
+                    }
                 }
             }
         }
@@ -320,13 +337,15 @@ fun SharedPresetsScreen(
     if (ui.deleteConfirmOpen && ui.selectedPreset != null) {
         val name = ui.selectedPreset!!.name
         Dialog(onDismissRequest = vm::dismissDelete) {
-            Column(Modifier.widthIn(max = 400.dp).fillMaxWidth().background(t.s1, RoundedCornerShape(14.dp)).border(1.dp, t.line2, RoundedCornerShape(14.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmText("Delete \u201c$name\u201d?", size = 16.sp, weight = FontWeight.SemiBold)
-                SmText("This removes the preset from your library.", color = t.tx2, size = 12.5.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    SmButton("Cancel", vm::dismissDelete)
-                    Spacer(Modifier.width(8.dp))
-                    SmButton("Delete", vm::deleteSelected, kind = SmButtonKind.Primary)
+            CompositionLocalProvider(LocalSmInDialog provides true) {
+                SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                    SmText("Delete \u201c$name\u201d?", size = 16.sp, weight = FontWeight.SemiBold)
+                    SmText("This removes the preset from your library.", color = t.tx2, size = 12.5.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        SmButton("Cancel", vm::dismissDelete)
+                        Spacer(Modifier.width(8.dp))
+                        SmButton("Delete", vm::deleteSelected, kind = SmButtonKind.Primary)
+                    }
                 }
             }
         }

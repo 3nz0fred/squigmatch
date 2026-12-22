@@ -19,6 +19,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -128,13 +129,24 @@ fun BoxScope.SmTooltipLayer(text: String?) {
 /** The Haze state of the nearest [SmBackdrop]: what a glass [SmPane] blurs. */
 val LocalSmHaze = staticCompositionLocalOf<HazeState?> { null }
 
+/** True when inside an ancestor [SmBackdrop], so nested screens skip drawing a duplicate backdrop. */
+val LocalSmHasBackdrop = staticCompositionLocalOf { false }
+
+/** True when inside a dialog: glass [SmPane]s become opaque so background content never bleeds through. */
+val LocalSmInDialog = compositionLocalOf { false }
+
 /**
  * The window background. Flat: the window colour. Glass: the window colour under two soft coloured fields (the signal
  * and the tertiary colour, with a light touch of the secondary) that glass panes blur and tint. [blur] false makes
  * the panes a plain tint over the same fields (no live blur), the cheaper Glass. [windowBacked] leaves out the window colour (Glass only; Flat is opaque).
+ * When [drawBackdrop] is false or an ancestor [SmBackdrop] is already present, only [content] is drawn.
  */
 @Composable
-fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, windowBacked: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, windowBacked: Boolean = false, drawBackdrop: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+    if (!drawBackdrop || LocalSmHasBackdrop.current) {
+        Box(modifier, content = content)
+        return
+    }
     val t = LocalSmTokens.current
     val haze = remember { HazeState() }
     Box(modifier) {
@@ -155,7 +167,10 @@ fun SmBackdrop(modifier: Modifier = Modifier, blur: Boolean = true, windowBacked
                 onDrawBehind { for (f in fields) scale(1f, f.ratio, pivot = f.centre) { drawCircle(f.brush, f.rx, f.centre) } }
             })
         } else Box(back)
-        CompositionLocalProvider(LocalSmHaze provides (if (t.glass && blur) haze else null)) { content() }
+        CompositionLocalProvider(
+            LocalSmHasBackdrop provides true,
+            LocalSmHaze provides (if (t.glass && blur) haze else null),
+        ) { content() }
     }
 }
 
