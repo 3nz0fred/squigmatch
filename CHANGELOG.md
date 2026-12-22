@@ -17,56 +17,63 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [9.2.0-beta.5] - 2026-12-22
 
 ### Added
-- **Find Similar overhaul (Windows Qt6, Compose Desktop & Android)**: pick **Entire range** (`20 Hz – 10 kHz`, `20 Hz – 20 kHz`), a **specific band** (Sub-bass, Bass, Lower mids, Mids, Upper mids / Presence, Treble, Air), or a **custom Hz range**; live progress bar + scrollable step-by-step progress log + **Stop** button; bounded online fetch fallback when the local cache is sparse; auto-detected base curve kind (IEM vs headphone); working **Use as target in Match**; and a new **Find similar…** dialog in the shipping Windows Qt6 Compare tab.
-- **Android EQ Shapes**: added collapsible `EqShapesCard` (backed by shared `eq_shapes.json`) to the Android EQ editor with undo and auto-save support.
-- **Compose Desktop shortcuts & routing**: added `Ctrl+1..6` tab switching, kind-aware Compare → Match routing, and live **Push to APO** / **Listen (Play/Stop)** / **Original / EQ / Diff** in the shared EQ editor and floating Fit bar.
+- **Find Similar overhaul (Windows Qt6, Compose Desktop & Android)**: choose **Entire range** (`20 Hz – 10 kHz`, `20 Hz – 20 kHz`), one of **7 acoustic bands** (Sub-bass, Bass, Lower mids, Mids, Upper mids / Presence, Treble, Air), or a **custom Hz range**; live progress bar + scrollable 60-line step log + **Stop** button; bounded online fetch fallback when the local cache is sparse; auto-detected base curve kind (IEM vs headphone); working **Use as target in Match**; and a new `FindSimilarDialog` in the shipping Windows Qt6 Compare tab.
+- **Android EQ Shapes**: added collapsible `EqShapesCard` (backed by shared `eq_shapes.json`) to `EqEditorScreen` with undo and auto-save support.
+- **Compose Desktop shortcuts & live output wiring**: added `Ctrl+1..6` tab switching, kind-aware Compare → Match routing, and live **Push to APO** / **Listen (Play/Stop)** / **Original / EQ / Diff** in `SharedEqEditorScreen` and `FitCard`.
 
 ### Changed
-- **Android visual unification**: wrapped the entire app in a single `SmAppTheme` + `SmBackdrop` shell (enabling live Glass blur on the bottom bar and a single root snackbar) and migrated `AbCard`, `RigConverter`, `EqEditorScreen`, `PresetLibraryScreen`, `DeviceScreen`, `SettingsScreen`, `ThemeEditor`, `SharedPresetsScreen`, and `SharedDeviceParts` to unified `SmPhoneBar`, `SmPane` (opaque in Glass dialogs), `SmField`/`SmSearchField` (with leading icon & clear button), `SmButton`, `SmSegmented`, and `SmSwitch`/`SmSlider`. Fixed narrow-screen (`360dp`) cramping, Light-mode `DeviceCharts` colours, and `SmTokens`-accurate theme previews.
-- **Windows Qt6 polish**: added `QComboBox:focus` accent border, unified `#search` height with standard inputs/combos, kept Glass input hover/focus translucent without a dark top border, made lists/tables and `DeviceTab` pills Glass-aware, and wrapped `LibraryWindow` filters in a `Card` with clear buttons.
+- **Android `Sm*` visual unification**: wrapped the app in a single root `SmAppTheme` + `SmBackdrop` shell (enabling live Glass blur on `SmBottomBar` and a single root `SnackbarHost`), used opaque `SmPane` in Glass dialogs, unified `SmField`/`SmSearchField` with leading icon and clear button, and migrated `AbCard`, `RigConverter`, `EqEditorScreen`, `PresetLibraryScreen`, `DeviceScreen` (with Light-mode `DeviceCharts`), `SettingsScreen` (with `SmTokens` theme previews and `360dp`-safe rows), `ThemeEditor`, `SharedPresetsScreen`, and `SharedDeviceParts` to shared `Sm*` components.
+- **Windows Qt6 polish**: added `QComboBox:focus` accent border, uniform `#search` height with standard inputs/combos, translucent Glass input hover/focus without a dark top border, Glass-aware lists/tables and `DeviceTab` pills, and wrapped `LibraryWindow` filters in a `Card` with clear buttons.
 
 ### Fixed
-- **Find Similar crash & feedback**: fixed `cs.measurements` → `cs.loaded` lookup in `bridge.py`; restored Android Compare's IEM/Headphone switcher, Level Match, Smoothing, L/R/Avg Channel, and message/error/empty-state banners; wired `compareVm` messages and `converterChanged()` in Android `App.kt`.
-- **Android Presets**: refresh library automatically on tab open so newly saved presets from Match or the EQ editor appear immediately.
-- **Compose Desktop**: fixed `Ctrl+K` auto-focus & live filtering, unified `SettingsRepository` and `"flat"` style persistence, converted `SettingsDialog` to opaque `SmPane`, and replaced hardcoded dark-red error banner colours with `SmTokens`.
-- **Neon review hardening & CI**: fixed frozen sidecar `__main__` import and clean exit/BLE pool teardown, acquired `device_lock` before opening transports in `hw_desk_*`, fixed `hw_desk_probe` raw descriptor bytes, fixed `ab_desk_*` (`AudioEngine`, `.is_playing`, mode mapping, locking), offline URL-quoted cache reads in `similar.py`, JVM 17 target on `:app`, deadlock-free `SidecarBridge` restart, device-switch guards in `SharedDeviceViewModel`, `previewJob` cancellation in `SharedPresetsViewModel`, `tests.yml` `beta` trigger + `pytest` + `setup-java@v5`, MSI stale-output cleanup, and flaky Qt `offscreen` teardown (`dark_title_bar` + `aboutToQuit` `QPixmap` cache clear).
+- **Find Similar & Android Compare parity**: fixed `cs.measurements` → `cs.loaded` lookup in `bridge.py`; restored Android Compare's IEM/Headphone switcher, Level Match, Smoothing, L/R/Avg Channel, and message/error/empty-state banners; wired `compareVm` messages and `converterChanged()` in Android `App.kt`.
+- **Android Presets**: refresh library automatically on tab open so newly saved presets appear immediately.
+- **Compose Desktop**: fixed `Ctrl+K` auto-focus and live filtering, unified `SettingsRepository` and `"flat"` style persistence, switched `SettingsDialog` to opaque `SmPane`, and replaced hardcoded error banner colours with `SmTokens`.
+- **Neon review hardening & CI**: fixed frozen sidecar `__main__` import and clean exit/BLE pool teardown; acquired `device_lock` before open in `hw_desk_*`; fixed raw descriptor bytes in `hw_desk_probe`; fixed `ab_desk_*` (`AudioEngine`, `.is_playing`, mode mapping, locking); fixed offline URL-quoted cache reads in `similar.py`; pinned JVM 17 target on `:app`; made `SidecarBridge` restart deadlock-free; added device-switch guards in `SharedDeviceViewModel` and `previewJob` cancellation in `SharedPresetsViewModel`; added `beta` trigger, `pytest`, and `setup-java@v5` in `tests.yml`; added MSI stale-output cleanup; and fixed flaky Qt `offscreen` teardown (`dark_title_bar` + `aboutToQuit` `QPixmap` cache clear).
 
 ## [9.2.0-beta.4] - 2026-12-22
 
 ### Added
-- **Compose Desktop packaging (Phase 8 prep)**: bundled sidecar discovery (`SidecarBridge.findBundledSidecar`), `jpackage` `nativeDistributions` (`Msi`/`Exe`), `packaging/build_compose_desktop.py` (with ML/GUI excludes so the frozen sidecar stays lean), saved startup appearance in `Main.kt`, and uncached `kotlin-tests` job in `tests.yml`.
+- **Compose Desktop packaging prep**: added bundled sidecar discovery (`SidecarBridge.findBundledSidecar`), `jpackage` `nativeDistributions` (`Msi`/`Exe`), `packaging/build_compose_desktop.py` (with ML/GUI excludes to keep the frozen sidecar lean), and saved startup appearance + `-Dsquigmatch.home` override in `Main.kt`.
 
 ### Fixed
-- **Release notes**: removed duplicated `## [Unreleased]` heading that prevented `Publish` from extracting release notes on `9.2.0-beta.3`.
+- **Release notes extraction**: removed the duplicated `## [Unreleased]` heading that broke `9.2.0-beta.3` release-notes extraction.
 
 ## [9.2.0-beta.3] - 2026-12-21
 
+### Added
+- **CI**: added an uncached `kotlin-tests` job in `tests.yml` covering `:app`, `:shared`, and `:desktop`.
+
 ### Fixed
-- **Retro Nano Bluetooth LE (Windows)**: try cached WinRT GATT services on the first connect attempt before falling back to uncached discovery.
-- **Android release CI**: pin Kotlin `jvmTarget = 17` across `:shared` and `:desktop` and install JDK 17 explicitly in `release.yml`.
+- **Retro Nano Bluetooth LE (Windows)**: try cached WinRT GATT services first before falling back to uncached discovery on retry.
+- **Android release CI**: pinned Kotlin `jvmTarget = 17` across `:shared` and `:desktop` and installed Temurin JDK 17 explicitly in `release.yml`.
 
 ## [9.2.0-beta.2] - 2026-12-21
 
 ### Added
-- **Compose Multiplatform desktop & shared screens (`:shared` & `:desktop`)**:
-  - **Match v2 polish**: title-bar quick search (`Ctrl+K`), `IEM | Target curve` hero toggle, 1440×900 zero-scroll fit, compact phone summary/sheet and scroll-aware floating bar, 20 kHz chart, numbered markers, region tiles, and `Filters | Stacks | APO text` views.
-  - **Compare & Find similar**: shared dual-pane Compare screen (Wide & Narrow) with offline-safe `find_similar` ranking, typed Tilt controls, library browser, and share/sets/CSV dialogs.
-  - **EQ editor & EQ shapes**: shared `eq_shapes.json` library (6 range shapes, 6 overall shapes, 6 ready-made presets, reverse/stack/amount/band budget), interactive drag response chart, Knobs / Faders / Table views.
-  - **Device EQ (desktop sidecar bridge & shared UI)**: `hw_desk_*` Python transport wrappers (USB HID & Windows Bluetooth), shared Wide/Narrow Device EQ UI matching the reference design, live title-bar device chip, `Send to device` with `autoWriteKey`, and Device PEQ export problem check.
-  - **Presets, Settings & desktop output bar**: shared Presets library (`My Library`, `Favourites`, `Discover online`), live desktop `Settings & Appearance` dialog (Dark/Black/Light × Flat/Glass, all 7 bundled colour themes, start-up defaults), Equalizer APO push (`apo_desk_*`), and A/B Listen preview (`ab_desk_*`).
-
-### Fixed
-- Fit EQ only offers a USB or Bluetooth device that is connected right now; a paired device that is switched off no longer shows as connected (Windows and Android).
-- Retro Nano Bluetooth LE error message now includes the exception class name instead of empty `()` when the underlying timeout error has no text.
+- **Compose Multiplatform transition (`:shared` KMP & `:desktop`)**:
+  - **Foundation & design system (Phase 1–2)**: added `:shared` (KMP) and `:desktop` modules, Python sidecar bridge (`squigmatch_mobile/sidecar.py`), theme & chart core in `:shared`, 64 MB DX12 Skia GPU resource cache cap, Reference Design 2 tokens/components/icons/fonts, custom desktop window chrome with native Windows JNA & Mica, and Android Match on the shared design system.
+  - **Platform services & Match v2 (Phase 3)**: added platform services (settings, file picker, clipboard, share, URLs), shared `MatchViewModel` parity (profiles, defaults, import/export, device lock, hand-off events), and shared Match v2 on Android & Desktop (Headphones tab, title-bar `Ctrl+K` quick search, `IEM | Target curve` hero toggle, 1440×900 fit, phone summary/sheet/floating bar, 20 kHz chart, numbered markers, region tiles, `Filters | Stacks | APO text` views, `SmBottomBar`, and Material colour bridge).
+  - **Compare & Find similar (Phase 4)**: added the `squigmatch/similar.py` engine, shared Compare + Find similar (Wide & Narrow), typed Tilt controls, and library browser.
+  - **EQ editor & EQ shapes (Phase 5)**: added `eq_shapes.json` / `eq_shapes.py` (6 range shapes, 6 overall shapes, 6 ready-made presets, reverse/stack/amount/band budget) and the shared EQ editor with interactive drag response chart (Wide & Narrow).
+  - **Device EQ (Phase 6)**: added desktop `hw_desk_*` sidecar bridge wrappers (USB HID & Windows Bluetooth), shared Device EQ UI (Wide & Narrow), live title-bar device chip, `Send to device` with `autoWriteKey`, `Edit in EQ editor`, and Device PEQ export problem check.
+  - **Presets, Settings & output bar (Phase 7)**: added shared Presets library (`My Library`, `Favourites`, `Discover online`), desktop `Settings & Appearance` dialog (Dark/Black/Light × Flat/Glass, all 7 bundled themes, start-up defaults), Equalizer APO push (`apo_desk_*`), and A/B Listen (`ab_desk_*`).
 
 ### Changed
-- Fit EQ: picking a device greys out the settings it fixes and sets them to suit it; switching away puts your own values back (Windows and Android).
+- **Device lock (Fit EQ, Windows & Android)**: picking a device greys out the Fit settings it fixes and sets them to suit it; leaving restores your own values.
+
+### Fixed
+- **Live-connected device filtering (Fit EQ, Windows & Android)**: only offer a USB or Bluetooth device that is connected right now; a paired device that is switched off no longer shows as connected, and unreadable status ages out.
+- **Live fit preview chart**: stopped the live fit preview from re-easing the chart every tick (preventing desktop memory drift).
+- **Retro Nano Bluetooth LE error message**: falls back to the exception class name (`type(last).__name__`) instead of empty `()` when the underlying timeout error has no text.
 
 ## [9.2.0-beta.1] - 2026-12-17
 
 ### Added
-- Fit EQ (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit respects its exact limits, with Send to device to write it.
-  On Android it follows the Device tab's selected device and is taken away again (restoring your previous choice) when it goes.
+- **Fit EQ connected device (Windows & Android)**: a connected USB or Bluetooth EQ device appears at the top of the Device list so fits respect its exact limits, with **Send to device** to write it. Includes a rescan-before-write check verifying the same device is still connected.
+
+### Fixed
+- **Connected device lifecycle & startup**: handled disconnects by removing the device and restoring the user's previous selection (keeping the shelves preference off unless the device supports both `LSC` and `HSC`), added Windows startup scan retry, and ensured the Android startup gate is always released.
 
 ## [9.1.0] - 2026-12-15
 
