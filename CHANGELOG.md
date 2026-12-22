@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- **Device EQ backup**: on a device that can't report which slot is playing (SnowSky Melody), the backup taken before a write could hold a different slot's EQ, so the overwritten one was lost. The slot being written is now selected and confirmed before it is backed up; if the device doesn't confirm it, nothing is written.
+
 ## [9.1.0] - 2026-12-15
 
 ### Added

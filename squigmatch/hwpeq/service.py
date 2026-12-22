@@ -748,23 +748,28 @@ def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
     """Back up the slot's current EQ, write `eq` to it, read it back and compare.
 
     Returns {"backup": path, "verified": bool, "diffs": [text, ...]}. Errors from the device (DeviceTimeout ...)
-    propagate; if reading the old EQ fails nothing has been written. The slot is selected first so that what is
-    backed up is what is about to be overwritten.
+    propagate; if reading the old EQ fails nothing has been written. The target slot is selected and confirmed
+    first, so that what is backed up is what is about to be overwritten.
     """
     with device_lock(info.key):
         active = driver.read_slot()
-        switched = active is not None and active != slot
-        if switched:
-            driver.select_slot(slot)
+        # A slot_echo model can't say what plays: read_slot() is only what SquigMatch last selected (or None),
+        # and the user may have changed slots on the device since. Never trust it for what read_eq() will return.
+        select = active is None or active != slot or bool(info.params.get("slot_echo"))
         try:
-            if switched and slot is not None and len(info.slots) > 1:
-                got = driver.read_slot()
-                if got is not None and got != slot:
-                    raise DeviceUnsupported(f"Slot {slot} isn't available on this unit.")
+            if select:
+                driver.select_slot(slot)
+                if len(info.slots) > 1:
+                    got = driver.read_slot()
+                    if got is None:
+                        raise DeviceUnsupported(f"The device didn't confirm slot {slot}. Nothing was written.")
+                    if got != slot:
+                        raise DeviceUnsupported(f"Slot {slot} isn't available on this unit. Nothing was written.")
             current = driver.read_eq()
             check_preamp_read_only(info, eq, current.pregain)
         except BaseException:
-            if switched:
+            # put back what was playing; when that isn't known, leave the device where it is
+            if select and active is not None and active != slot:
                 try:
                     if active == info.disabled_slot:
                         set_enabled(driver, info, False)
