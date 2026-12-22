@@ -14,6 +14,23 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.2.0-beta.5] - 2026-12-22
+
+### Added
+- **Find Similar overhaul (Windows Qt6, Compose Desktop & Android)**: pick **Entire range** (`20 Hz – 10 kHz`, `20 Hz – 20 kHz`), a **specific band** (Sub-bass, Bass, Lower mids, Mids, Upper mids / Presence, Treble, Air), or a **custom Hz range**; live progress bar + scrollable step-by-step progress log + **Stop** button; bounded online fetch fallback when the local cache is sparse; auto-detected base curve kind (IEM vs headphone); working **Use as target in Match**; and a new **Find similar…** dialog in the shipping Windows Qt6 Compare tab.
+- **Android EQ Shapes**: added collapsible `EqShapesCard` (backed by shared `eq_shapes.json`) to the Android EQ editor with undo and auto-save support.
+- **Compose Desktop shortcuts & routing**: added `Ctrl+1..6` tab switching, kind-aware Compare → Match routing, and live **Push to APO** / **Listen (Play/Stop)** / **Original / EQ / Diff** in the shared EQ editor and floating Fit bar.
+
+### Changed
+- **Android visual unification**: wrapped the entire app in a single `SmAppTheme` + `SmBackdrop` shell (enabling live Glass blur on the bottom bar and a single root snackbar) and migrated `AbCard`, `RigConverter`, `EqEditorScreen`, `PresetLibraryScreen`, `DeviceScreen`, `SettingsScreen`, `ThemeEditor`, `SharedPresetsScreen`, and `SharedDeviceParts` to unified `SmPhoneBar`, `SmPane` (opaque in Glass dialogs), `SmField`/`SmSearchField` (with leading icon & clear button), `SmButton`, `SmSegmented`, and `SmSwitch`/`SmSlider`. Fixed narrow-screen (`360dp`) cramping, Light-mode `DeviceCharts` colours, and `SmTokens`-accurate theme previews.
+- **Windows Qt6 polish**: added `QComboBox:focus` accent border, unified `#search` height with standard inputs/combos, kept Glass input hover/focus translucent without a dark top border, made lists/tables and `DeviceTab` pills Glass-aware, and wrapped `LibraryWindow` filters in a `Card` with clear buttons.
+
+### Fixed
+- **Find Similar crash & feedback**: fixed `cs.measurements` → `cs.loaded` lookup in `bridge.py`; restored Android Compare's IEM/Headphone switcher, Level Match, Smoothing, L/R/Avg Channel, and message/error/empty-state banners; wired `compareVm` messages and `converterChanged()` in Android `App.kt`.
+- **Android Presets**: refresh library automatically on tab open so newly saved presets from Match or the EQ editor appear immediately.
+- **Compose Desktop**: fixed `Ctrl+K` auto-focus & live filtering, unified `SettingsRepository` and `"flat"` style persistence, converted `SettingsDialog` to opaque `SmPane`, and replaced hardcoded dark-red error banner colours with `SmTokens`.
+- **Neon review hardening & CI**: fixed frozen sidecar `__main__` import and clean exit/BLE pool teardown, acquired `device_lock` before opening transports in `hw_desk_*`, fixed `hw_desk_probe` raw descriptor bytes, fixed `ab_desk_*` (`AudioEngine`, `.is_playing`, mode mapping, locking), offline URL-quoted cache reads in `similar.py`, JVM 17 target on `:app`, deadlock-free `SidecarBridge` restart, device-switch guards in `SharedDeviceViewModel`, `previewJob` cancellation in `SharedPresetsViewModel`, `tests.yml` `beta` trigger + `pytest` + `setup-java@v5`, MSI stale-output cleanup, and flaky Qt `offscreen` teardown (`dark_title_bar` + `aboutToQuit` `QPixmap` cache clear).
+
 ## [9.2.0-beta.4] - 2026-12-22
 
 ### Added
