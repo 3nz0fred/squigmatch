@@ -7,11 +7,8 @@ approximations when a device does not support shelves, clamping frequencies/gain
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from . import dsp
-
-DATA_FILE = Path(__file__).resolve().parent / "data" / "eq_shapes.json"
+from . import data_files, dsp
 
 _CACHE: dict | None = None
 
@@ -19,7 +16,7 @@ _CACHE: dict | None = None
 def load_library() -> dict:
     global _CACHE
     if _CACHE is None:
-        _CACHE = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+        _CACHE = json.loads(data_files.read_text("eq_shapes.json"))
     return _CACHE
 
 

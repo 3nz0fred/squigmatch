@@ -50,6 +50,18 @@ def failing_pairs(spec: dict | None) -> list[str]:
 # ---------------------------------------------------------------- thumbnails
 THUMB_RENDERS = 0                         # counts real renders (tests: a repaint with the same key must not render again)
 _thumbs: dict[tuple, QPixmap] = {}
+_thumbs_quit_hooked = False
+
+
+def _hook_thumbs_quit() -> None:
+    """Drop cached thumbnail QPixmaps before QApplication teardown."""
+    global _thumbs_quit_hooked
+    if _thumbs_quit_hooked:
+        return
+    app = QApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(_thumbs.clear)
+        _thumbs_quit_hooked = True
 
 
 def paint_thumbnail(p: QPainter, rect: QRectF, spec: dict | None, material: str, mode: str) -> None:
@@ -124,6 +136,7 @@ def paint_thumbnail(p: QPainter, rect: QRectF, spec: dict | None, material: str,
 def thumbnail(theme_id: str, spec: dict | None, material: str, mode: str, size: QSize, dpr: float) -> QPixmap:
     """The painted thumbnail of a theme, cached per (theme, material, mode, look serial, size)."""
     global THUMB_RENDERS
+    _hook_thumbs_quit()
     key = (theme_id, material, mode, style.LOOK_SERIAL, size.width(), size.height(), dpr)
     pm = _thumbs.get(key)
     if pm is None:

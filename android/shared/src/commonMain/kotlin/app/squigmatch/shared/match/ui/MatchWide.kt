@@ -233,7 +233,7 @@ private fun OutputBar(vm: MatchViewModel, slots: MatchResultSlots, message: Stri
     val formats = vm.exportFormats
     val shown = vm.error ?: vm.notice ?: message
     val modeKeys = listOf("orig", "eq", "diff")
-    val modeIdx = modeKeys.indexOf(slots.listenMode).coerceAtLeast(1)
+    val modeIdx = modeKeys.indexOf(slots.listenMode).let { if (it < 0) 1 else it }
     SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)

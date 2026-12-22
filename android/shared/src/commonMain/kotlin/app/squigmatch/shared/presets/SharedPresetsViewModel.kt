@@ -54,6 +54,7 @@ class SharedPresetsViewModel(
 
     private var localJob: Job? = null
     private var searchJob: Job? = null
+    private var previewJob: Job? = null
 
     fun load() {
         scope.launch { refreshLocal() }
@@ -61,6 +62,7 @@ class SharedPresetsViewModel(
 
     fun setTab(tab: SharedPresetTab) {
         if (tab == _ui.value.tab) return
+        previewJob?.cancel()
         _ui.update { it.copy(tab = tab, error = null) }
         if (tab != SharedPresetTab.Online) {
             scope.launch { refreshLocal() }
@@ -102,12 +104,14 @@ class SharedPresetsViewModel(
     }
 
     fun selectLocal(preset: PresetDto) {
-        _ui.update { it.copy(selectedPreset = preset, selectedOnline = null, previewInLibrary = true) }
+        previewJob?.cancel()
+        _ui.update { it.copy(selectedPreset = preset, selectedOnline = null, previewInLibrary = true, loading = false) }
     }
 
     fun selectOnline(item: OnlineResultDto) {
+        previewJob?.cancel()
         _ui.update { it.copy(selectedOnline = item, selectedPreset = null, previewInLibrary = false, loading = true, error = null) }
-        scope.launch {
+        previewJob = scope.launch {
             try {
                 val preview = withContext(io) { engine.onlinePreview(item.raw) }
                 _ui.update { st ->
@@ -115,7 +119,10 @@ class SharedPresetsViewModel(
                     else st.copy(loading = false)
                 }
             } catch (e: Exception) {
-                _ui.update { it.copy(loading = false, error = e.message ?: "Couldn't preview preset.") }
+                _ui.update { st ->
+                    if (st.selectedOnline?.raw == item.raw) st.copy(loading = false, error = e.message ?: "Couldn't preview preset.")
+                    else st
+                }
             }
         }
     }
@@ -132,7 +139,7 @@ class SharedPresetsViewModel(
         }
     }
 
-    fun saveFromFit(kind: String, name: String, presetKind: String) {
+    fun saveFromFit(kind: String, name: String, presetKind: String, onResult: ((Boolean, String) -> Unit)? = null) {
         scope.launch {
             try {
                 val saved = withContext(io) {
@@ -140,10 +147,14 @@ class SharedPresetsViewModel(
                     val json = Engine.json.encodeToString(EqDocument.serializer(), doc)
                     engine.presetsSave(name, json, presetKind)
                 }
-                _ui.update { it.copy(selectedPreset = saved, previewInLibrary = true, message = "Saved \u201c${saved.name}\u201d to My Library.") }
+                val msg = "Saved \u201c${saved.name}\u201d to My Library."
+                _ui.update { it.copy(selectedPreset = saved, previewInLibrary = true, message = msg) }
+                onResult?.invoke(true, msg)
                 refreshLocal()
             } catch (e: Exception) {
-                _ui.update { it.copy(error = e.message ?: "Couldn't save preset.") }
+                val err = e.message ?: "Couldn't save preset."
+                _ui.update { it.copy(error = err) }
+                onResult?.invoke(false, err)
             }
         }
     }
@@ -187,10 +198,8 @@ class SharedPresetsViewModel(
             try {
                 withContext(io) { engine.presetsRename(preset.idArg, clean) }
                 _ui.update { st ->
-                    st.copy(
-                        selectedPreset = st.selectedPreset?.copy(name = clean),
-                        message = "Renamed to \u201c$clean\u201d.",
-                    )
+                    val updated = st.selectedPreset?.let { if (it.key == preset.key) it.copy(name = clean) else it }
+                    st.copy(selectedPreset = updated, message = "Renamed to \u201c$clean\u201d.")
                 }
                 refreshLocal()
             } catch (e: Exception) {

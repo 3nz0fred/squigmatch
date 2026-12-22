@@ -94,12 +94,16 @@ class SidecarBridge(
         ?: timeoutsMs.entries.filter { it.key.endsWith("*") && fn.startsWith(it.key.dropLast(1)) }.maxByOrNull { it.key.length }?.value
         ?: defaultTimeoutMs
 
-    /** Stops the worker (it starts again on the next call). Never waits for a lock or a reply, so a shutdown hook cannot hang. */
+    /** Stops the worker (it starts again on the next call). Gives stdin EOF a brief moment for Bluetooth/audio cleanup. */
     override fun close() {
         val w = worker
         worker = null
         live.remove(this)
-        if (w != null) kill(w, "The engine was closed.")
+        if (w != null) {
+            runCatching { synchronized(writeLock) { w.out.close() } }
+            runCatching { w.process.waitFor(300, TimeUnit.MILLISECONDS) }
+            kill(w, "The engine was closed.")
+        }
     }
 
     /** For tests: kills the worker process as if it had crashed. */
@@ -111,21 +115,27 @@ class SidecarBridge(
         val mine: Worker
         val restart: Boolean
         val gen: Int
+        val waitFor: Worker?
         synchronized(lifecycle) {   // short: spawning only, never waiting for a reply
             val cur = worker
             if (cur != null && !cur.dead && cur.process.isAlive) {
                 if (cur.starter === Thread.currentThread()) return cur
-                return waitReady(cur)
+                waitFor = cur
+                mine = cur; restart = false; gen = generation
+            } else {
+                waitFor = null
+                if (recovering.get() == true) throw Engine.EngineError("The engine stopped again while it was being restored.")
+                cur?.let { kill(it, "The engine stopped.") }
+                mine = spawn()
+                mine.starter = Thread.currentThread()
+                worker = mine
+                restart = generation > 0
+                generation += 1
+                gen = generation
             }
-            if (recovering.get() == true) throw Engine.EngineError("The engine stopped again while it was being restored.")
-            cur?.let { kill(it, "The engine stopped.") }
-            mine = spawn()
-            mine.starter = Thread.currentThread()
-            worker = mine
-            restart = generation > 0
-            generation += 1
-            gen = generation
         }
+        // Wait OUTSIDE synchronized(lifecycle) so onRestart() calls on the starter thread never deadlock.
+        if (waitFor != null) return waitReady(waitFor)
         live.add(this)
         try {
             try {

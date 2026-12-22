@@ -687,7 +687,8 @@ def apply_look(app, material: str, mode: str, theme_id: str = "") -> None:
 def dark_title_bar(widget) -> None:
     """Windows 11: the title bar follows the theme. Dark and true black darken it (coloured like the window);
     the light theme asks for the normal light frame, so it does not stay dark when the system is dark."""
-    if sys.platform != "win32":
+    import os
+    if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         return
     try:
         import ctypes

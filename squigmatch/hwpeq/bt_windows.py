@@ -272,9 +272,11 @@ class BleGaiaTransport(PacketLog):
                 if attempt + 1 < tries:
                     if stop is not None and stop():
                         raise DeviceError("Bluetooth connection cancelled.") from e
-                    time.sleep(CONNECT_WAIT_S)
-                    if stop is not None and stop():
-                        raise DeviceError("Bluetooth connection cancelled.") from e
+                    deadline = time.monotonic() + CONNECT_WAIT_S
+                    while time.monotonic() < deadline:
+                        if stop is not None and stop():
+                            raise DeviceError("Bluetooth connection cancelled.") from e
+                        time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         detail = str(last).strip() or type(last).__name__
         raise DeviceError(f"Couldn't connect to the Retro Nano over Bluetooth LE ({detail}). Make sure it is on, in "
                           "range and paired in Windows (including its LE side: see Settings > Bluetooth). If it "
@@ -468,7 +470,8 @@ class SppGaiaTransport(PacketLog):
                         if stop is not None and stop():
                             raise DeviceError("Bluetooth connection cancelled.") from e
                         time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
-        raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({last}). Make sure it is on, paired "
+        detail = str(last).strip() or type(last).__name__
+        raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({detail}). Make sure it is on, paired "
                           "and connected in Windows, and that no other program (FiiO Control) is using it.")
 
     def write(self, report_id: int, payload: bytes) -> None:
@@ -611,8 +614,17 @@ def candidate(info) -> UsbCandidate:
                         f"{int(bool(p.get('needs_audio')))}", -1, 0)
 
 
+_bt_list_lock = threading.Lock()
+
+
 def list_bluetooth(force: bool = False) -> list:
     """[(UsbCandidate, DeviceInfo)] for every paired FiiO device (cached for a few seconds: the tab polls)."""
+    global _cache, _fail_since
+    with _bt_list_lock:
+        return _list_bluetooth_locked(force)
+
+
+def _list_bluetooth_locked(force: bool = False) -> list:
     global _cache, _fail_since
     now = _clock()
     if not force and _cache is not None and now - _cache[0] < CACHE_S:

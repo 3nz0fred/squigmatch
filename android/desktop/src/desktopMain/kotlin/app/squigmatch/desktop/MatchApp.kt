@@ -62,23 +62,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * What only the desktop adds to the shared Match result: the rig converter control (pure engine work behind the same
- * acknowledgement as Android: Load while none is installed, Remove once one is), and nothing else yet. A/B listening is a disabled placeholder until phase 7, so there is no [MatchResultSlots.abCard].
- */
-/** What the window answers to a hand-off it has no destination for. */
-const val NOT_ON_DESKTOP = "Not on desktop yet"
-
 private class Said(val seq: Long, val text: String)
 
-fun desktopMatchSlots(engine: Engine): MatchResultSlots = MatchResultSlots(
-    loadConverter = { onChanged -> ConverterControl(engine, onChanged) },
-)
-
 /**
- * The whole Match window: the title bar (with the IEMs and Headphones tabs), then the shared Match screen at desktop density in its
- * wide layout (Reference design 2, desktop). [mica]: the window is transparent over the system backdrop. The app collects each view model's
- * messages once here, and shows the latest in the output bar.
+ * The whole Match window: the title bar (IEMs, Headphones, Compare, EQ editor, Device EQ, Presets) and the active
+ * shared screen at desktop density in its wide layout. [mica]: the window is transparent over the system backdrop.
  */
 @Composable
 fun MatchApp(
@@ -148,14 +136,17 @@ fun MatchApp(
         iem.setConnectedDevice(offerRaw)
         headphones.setConnectedDevice(offerRaw)
     }
-    // Load Quick-Load presets/history & quietly poll device presence only in the real app (never in injected unit/render tests).
+    // Load Quick-Load presets/history & quietly poll device presence only in the real app and while NOT on the Device EQ tab
+    // (tab 4 does descriptor-aware list refreshes).
+    val currentTab by androidx.compose.runtime.rememberUpdatedState(tab)
+    val deviceWorking by androidx.compose.runtime.rememberUpdatedState(deviceUi.working)
     LaunchedEffect(deviceViewModel) {
         if (deviceViewModel != null) return@LaunchedEffect
         deviceVm.loadQuickLoadAndCatalogue()
         deviceVm.refresh(presenceOnly = true)
         while (true) {
             delay(5_000)
-            deviceVm.refresh(presenceOnly = true)
+            if (currentTab != 4 && !deviceWorking) deviceVm.refresh(presenceOnly = true)
         }
     }
     // Refresh device list with descriptors once when opening the Device EQ tab.
@@ -198,8 +189,7 @@ fun MatchApp(
                 tab = 3
             }
             is MatchEvent.SavePreset -> {
-                presetsVm.saveFromFit(event.kind, event.name, event.presetKind)
-                onSay("Saved \u201c${event.name}\u201d to Presets.")
+                presetsVm.saveFromFit(event.kind, event.name, event.presetKind) { _, msg -> onSay(msg) }
             }
             is MatchEvent.SendToDevice -> {
                 scope.launch {
@@ -237,8 +227,9 @@ fun MatchApp(
                         runCatching {
                             val doc = engine.eqFromFit(mvm.kind)
                             val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
-                            val label = mvm.state?.summary?.take(48) ?: "SquigMatch ${mvm.kind}"
-                            engine.apoDeskPush(json, label)
+                            val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
+                            val tgt = mvm.state?.side("target")?.short?.ifBlank { "Target" } ?: "Target"
+                            engine.apoDeskPush(json, "$src to $tgt")
                         }
                     }
                     sayMsg(res.getOrNull()?.get("message")?.jsonPrimitive?.contentOrNull ?: res.exceptionOrNull()?.message ?: "Push to APO failed.")
@@ -248,8 +239,7 @@ fun MatchApp(
                 val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
                 val tgt = mvm.state?.side("target")?.short?.ifBlank { "Target" } ?: "Target"
                 val name = "$src to $tgt"
-                presetsVm.saveFromFit(mvm.kind, name, mvm.kind)
-                sayMsg("Saved \u201c$name\u201d to Presets.")
+                presetsVm.saveFromFit(mvm.kind, name, mvm.kind) { _, msg -> sayMsg(msg) }
             },
             onToggleListen = { mvm ->
                 scope.launch {
@@ -365,9 +355,7 @@ fun MatchApp(
                             5 -> SharedPresetsScreen(
                                 vm = presetsVm,
                                 onOpenInEditor = { doc, name ->
-                                    eqVm.importFile(name, doc.bands.joinToString("\n") { b ->
-                                        "Filter: ON ${b.type} Fc ${b.fc} Hz Gain ${b.gain} dB Q ${b.q}"
-                                    }.let { "Preamp: ${doc.preamp} dB\n$it" })
+                                    eqVm.loadDocument(doc, name)
                                     tab = 3
                                 },
                                 onSendToDevice = { doc, name ->
@@ -385,6 +373,7 @@ fun MatchApp(
                         appearance = liveAppearance,
                         onAppearanceChange = { next ->
                             liveAppearance = next
+                            chrome?.setDarkTitle(!next.mode.isLight)
                             settingsRepo.update {
                                 it.copy(
                                     themeId = next.spec.id ?: "ocean",

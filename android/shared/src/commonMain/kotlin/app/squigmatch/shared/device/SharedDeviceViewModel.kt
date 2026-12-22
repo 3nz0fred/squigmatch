@@ -33,6 +33,7 @@ data class SharedPlanUi(
     val plan: HwPlanDto,
     val slot: Int,
     val slotName: String,
+    val deviceName: String = "",
 )
 
 data class SharedDeviceOutcome(
@@ -143,9 +144,10 @@ class SharedDeviceViewModel(
     private var autoReadKey: String? = null
 
     fun refresh(reread: Boolean = false, presenceOnly: Boolean = false) {
+        if (presenceOnly && _ui.value.working) return
         scanJob?.cancel()
         scanJob = scope.launch {
-            val found = withContext(io) {
+            val rawFound = withContext(io) {
                 try {
                     if (presenceOnly) client.presence() else client.list(readDescriptors = true)
                 } catch (e: Exception) {
@@ -154,6 +156,16 @@ class SharedDeviceViewModel(
                 }
             } ?: return@launch
             val cur = _ui.value
+            // During quiet presence polls, keep already descriptor-resolved paths for the same device key so
+            // multi-interface USB DACs (e.g. FiiO BTR17) are never clobbered back to an unprobed usage-page interface.
+            val existingByKey = if (presenceOnly) cur.devices.filter { it.info.key.isNotBlank() }.associateBy { it.info.key } else emptyMap()
+            val found = if (presenceOnly && existingByKey.isNotEmpty()) {
+                rawFound.map { item ->
+                    val prev = existingByKey[item.info.key]
+                    if (prev != null && !item.bluetooth && prev.path != item.path) prev.copy(connected = item.connected, audio = item.audio)
+                    else item
+                }
+            } else rawFound
             val beforeNames = cur.devices.map { it.name }.toSet()
             val afterNames = found.map { it.name }.toSet()
             val same = sameDevices(cur.devices.map { it.sig }, found.map { it.sig })
@@ -308,6 +320,7 @@ class SharedDeviceViewModel(
         val r = client.readSlot(d, slotId)
         val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
         _ui.update { st ->
+            if (st.device?.name != d.name) return@update st
             st.copy(
                 activeSlot = r.slot ?: st.activeSlot,
                 shownSlot = slotId,
@@ -316,7 +329,7 @@ class SharedDeviceViewModel(
                 dac = r.dac,
                 freqs = r.freqs.ifEmpty { known.freqs.ifEmpty { st.freqs } },
                 known = known.slots.associateBy { it.slot },
-                missing = r.missing.toSet(),
+                missing = r.missing.ifEmpty { known.missing }.toSet(),
                 message = "Read ${st.slotName(slotId)}.",
             )
         }
@@ -325,6 +338,7 @@ class SharedDeviceViewModel(
     private fun applyRead(d: SharedDeviceEntry, r: HwReadDto, message: String? = null) {
         val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
         _ui.update { st ->
+            if (st.device?.name != d.name) return@update st
             val active = r.slot ?: st.activeSlot
             val shown = st.shownSlot?.takeIf { id -> r.slots.isEmpty() || r.slots.any { it.id == id } }
                 ?: active ?: defaultTargetSlot(d.info, active)
@@ -336,7 +350,7 @@ class SharedDeviceViewModel(
                 dac = r.dac,
                 freqs = r.freqs.ifEmpty { known.freqs.ifEmpty { st.freqs } },
                 known = known.slots.associateBy { it.slot },
-                missing = r.missing.toSet(),
+                missing = r.missing.ifEmpty { known.missing }.toSet(),
                 message = message ?: "Read ${d.title}.",
             )
         }
@@ -360,6 +374,7 @@ class SharedDeviceViewModel(
             val r = client.select(d, slotId)
             val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
             _ui.update { st ->
+                if (st.device?.name != d.name) return@update st
                 val undo = if (recordUndo && prev != null && prev != slotId) {
                     st.undo.push(UndoEntry(d.info.key, backToText(prev, d.info.disabledSlot) { prevName ?: "slot $it" }, UndoAction.GoBackTo(prev)))
                 } else st.undo
@@ -384,6 +399,7 @@ class SharedDeviceViewModel(
             val r = client.enable(d, on)
             val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
             _ui.update { st ->
+                if (st.device?.name != d.name) return@update st
                 val undo = if (recordUndo) {
                     val action = if (prev != null && d.info.disabledSlot != null) UndoAction.GoBackTo(prev) else UndoAction.SetEnabled(!on)
                     val label = if (on) "turn EQ back off" else "turn EQ back on"
@@ -409,8 +425,10 @@ class SharedDeviceViewModel(
             _ui.update { it.copy(message = "${d.title} isn't supported for writing yet.") }
             return
         }
-        val slot = slotId ?: targetSlot(d.info, _ui.value.shownSlot, _ui.value.activeSlot) ?: return
-        val slotName = _ui.value.slotName(slot)
+        val cur = _ui.value
+        val resolvedInfo = d.info.copy(slots = cur.resolvedSlots())
+        val slot = slotId ?: targetSlot(resolvedInfo, cur.shownSlot, cur.activeSlot) ?: return
+        val slotName = cur.slotName(slot)
         planJob?.cancel()
         planJob = scope.launch {
             _ui.update { it.copy(planning = "Checking how it fits ${d.title}…", errorBanner = null, autoWriteKey = fromAutoWriteKey) }
@@ -418,7 +436,10 @@ class SharedDeviceViewModel(
                 val plan = withContext(io) {
                     engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), eq), d.raw)
                 }
-                _ui.update { it.copy(planning = null, plan = SharedPlanUi(label, plan, slot, slotName)) }
+                _ui.update { st ->
+                    if (st.device?.name != d.name) st.copy(planning = null, autoWriteKey = null)
+                    else st.copy(planning = null, plan = SharedPlanUi(label, plan, slot, slotName, d.name))
+                }
             } catch (e: Exception) {
                 _ui.update { it.copy(planning = null, errorBanner = e.message ?: "Couldn't plan write.", autoWriteKey = null) }
             }
@@ -431,6 +452,10 @@ class SharedDeviceViewModel(
 
     fun confirmWrite() {
         val p = _ui.value.plan ?: return
+        if (p.deviceName.isNotEmpty() && _ui.value.device?.name != p.deviceName) {
+            _ui.update { it.copy(plan = null, autoWriteKey = null, errorBanner = "Selected device changed before writing; please preview again.") }
+            return
+        }
         val prevActive = _ui.value.activeSlot
         _ui.update { it.copy(plan = null, autoWriteKey = null) }
         runDeviceOp("Writing ${p.slotName}…") { d ->
@@ -439,6 +464,7 @@ class SharedDeviceViewModel(
             val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
             val history = runCatching { engine.eqHistoryList() }.getOrDefault(_ui.value.recentHistory)
             _ui.update { st ->
+                if (st.device?.name != d.name) return@update st
                 val undo = st.undo.push(UndoEntry(d.info.key, "restore ${p.slotName} backup", UndoAction.RestoreBackup(prevActive)))
                 st.copy(
                     activeSlot = res.slot ?: p.slot,
@@ -479,6 +505,7 @@ class SharedDeviceViewModel(
         val res = client.restore(d, thenSlot)
         val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
         _ui.update { st ->
+            if (st.device?.name != d.name) return@update st
             st.copy(
                 activeSlot = res.active ?: res.slot,
                 shownSlot = res.slot,
@@ -502,6 +529,7 @@ class SharedDeviceViewModel(
         runDeviceOp("Updating $name…") { d ->
             val updated = client.setDac(d, name, valueJson)
             _ui.update { st ->
+                if (st.device?.name != d.name) return@update st
                 val undo = if (recordUndo && oldVal != null && oldVal != valueJson) {
                     val label = st.dacSpecs[name]?.label ?: name
                     st.undo.push(UndoEntry(d.info.key, "revert $label", UndoAction.DacBack(name, oldVal)))
@@ -553,7 +581,9 @@ class SharedDeviceViewModel(
 
     fun dumpForSupport() = runDeviceOp("Collecting support dump…") { d ->
         val out = client.probe(d)
-        _ui.update { it.copy(dump = out.text) }
+        _ui.update { st ->
+            if (st.device?.name != d.name) st else st.copy(dump = out.text)
+        }
     }
 
     fun dismissDump() = _ui.update { it.copy(dump = null) }

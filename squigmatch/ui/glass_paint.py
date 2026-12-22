@@ -15,8 +15,21 @@ from . import glass_spec, style
 
 _CACHE_MAX = 4
 _cache: dict[tuple, QPixmap] = {}
+_quit_hooked = False
 _SETTLE_MS = 150      # a resize drag re-renders at most once per this long
 _KEYS = ("GLASS_PRIMARY", "GLASS_SECONDARY", "GLASS_TERTIARY", "BG")
+
+
+def _hook_quit() -> None:
+    """Drop cached QPixmaps before QApplication teardown (prevents sporadic exit access violations on Windows)."""
+    global _quit_hooked
+    if _quit_hooked:
+        return
+    from PyQt6.QtCore import QCoreApplication
+    app = QCoreApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(_cache.clear)
+        _quit_hooked = True
 
 
 def blob_colour_key(role: str) -> str:
@@ -91,6 +104,7 @@ def _render(size: QSize, colours: dict, values: dict) -> QPixmap:
 
 def backdrop_pixmap(size: QSize, colours: dict, values: dict) -> QPixmap:
     """The backdrop for a window of `size`, cached by (width, height, colours); the cache holds at most 4 sizes."""
+    _hook_quit()
     key = _key(size.width(), size.height(), colours, values)
     pm = _cache.get(key)
     if pm is None:

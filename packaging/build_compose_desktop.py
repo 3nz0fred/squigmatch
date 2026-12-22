@@ -24,6 +24,7 @@ SIDECAR_DIST = ROOT / "dist" / "sidecar"
 SIDECAR_WORK = ROOT / "build" / "sidecar"
 APP_RES_WINDOWS = ANDROID / "desktop" / "app-resources" / "windows" / "sidecar"
 GRADLE_DIST_OUT = ANDROID / "desktop" / "build" / "compose" / "binaries" / "main" / "app" / "SquigMatch"
+GRADLE_MSI_OUT = ANDROID / "desktop" / "build" / "compose" / "binaries" / "main" / "msi"
 
 
 def dir_size_mb(path: Path) -> float:
@@ -59,6 +60,7 @@ def build_sidecar(dry_run: bool = False) -> Path:
         "--onedir",
         "--console",
         "--name", "squigmatch-sidecar",
+        "--paths", str(ROOT),
         "--distpath", str(SIDECAR_DIST),
         "--workpath", str(SIDECAR_WORK),
         "--specpath", str(SIDECAR_WORK),
@@ -88,12 +90,26 @@ def build_sidecar(dry_run: bool = False) -> Path:
         "--exclude-module", "scipy.spatial.tests",
         "--exclude-module", "numpy.tests",
         "--hidden-import", "squigmatch_mobile.bridge",
-        "--hidden-import", "squigmatch.hwpeq.bt_windows",
         "--hidden-import", "hid",
         "--hidden-import", "sounddevice",
         "--hidden-import", "soundfile",
-        str(ROOT / "squigmatch_mobile" / "sidecar.py"),
+        "--collect-submodules", "squigmatch.hwpeq",
     ]
+    for pkg in (
+        "bleak",
+        "winrt.windows.devices.bluetooth",
+        "winrt.windows.devices.bluetooth.rfcomm",
+        "winrt.windows.devices.bluetooth.genericattributeprofile",
+        "winrt.windows.enumeration",
+        "winrt.windows.foundation",
+        "winrt.windows.foundation.collections",
+        "winrt.windows.networking",
+        "winrt.windows.networking.sockets",
+        "winrt.windows.storage.streams",
+    ):
+        cmd += ["--hidden-import", pkg]
+    cmd += ["--collect-submodules", "bleak", "--collect-binaries", "winrt", "--collect-submodules", "winrt"]
+    cmd.append(str(ROOT / "squigmatch_mobile" / "sidecar.py"))
     run(cmd, dry_run=dry_run)
     built = SIDECAR_DIST / "squigmatch-sidecar"
     if not dry_run:
@@ -110,12 +126,16 @@ def build_desktop(msi: bool = False, dry_run: bool = False) -> None:
     task = ":desktop:packageMsi" if msi else ":desktop:createDistributable"
     gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     env = dict(os.environ)
-    if not dry_run and not msi and GRADLE_DIST_OUT.exists():
+    if not dry_run:
         # Force jpackage to re-copy newly staged app-resources/windows/sidecar (Gradle can otherwise mark it UP-TO-DATE).
-        _rm_tree(GRADLE_DIST_OUT)
+        out_dir = GRADLE_MSI_OUT if msi else GRADLE_DIST_OUT
+        if out_dir.exists():
+            _rm_tree(out_dir)
     run([str(gradlew), "--no-daemon", task], cwd=ANDROID, dry_run=dry_run, env=env)
     if not dry_run and not msi and GRADLE_DIST_OUT.exists():
         print(f"Distributable ready ({dir_size_mb(GRADLE_DIST_OUT):.1f} MB) -> {GRADLE_DIST_OUT}")
+    elif not dry_run and msi and GRADLE_MSI_OUT.exists():
+        print(f"MSI output ready ({dir_size_mb(GRADLE_MSI_OUT):.1f} MB) -> {GRADLE_MSI_OUT}")
 
 
 def main() -> int:

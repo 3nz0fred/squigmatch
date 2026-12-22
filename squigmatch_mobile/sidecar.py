@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     stdin = sys.stdin.buffer
     os.environ["SQUIGMATCH_HOME"] = args.home
 
-    from . import bridge             # cheap; the engine itself is imported by bridge.start(home)
+    from squigmatch_mobile import bridge   # absolute import so frozen __main__ builds work too
     bridge.start(args.home)
 
     write_lock = threading.Lock()
@@ -83,7 +83,16 @@ def main(argv: list[str] | None = None) -> int:
                 reply({"id": None, "ok": False, "error": f"bad request: {e}"})
                 continue
             pool.submit(handle, req)
-        # stdin closed: the app is gone. Exit now, even if a call is hung, so no orphan worker stays alive.
+        # stdin closed: the app is gone. Best-effort Bluetooth/audio cleanup, then exit even if a call is hung.
+        try:
+            bridge.ab_desk_stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from squigmatch.hwpeq import bt_windows
+            bt_windows.POOL.close_all()
+        except Exception:  # noqa: BLE001
+            pass
         out.flush()
         sys.stderr.flush()
         os._exit(0)

@@ -187,7 +187,7 @@ class SharedEqEditorViewModel(
         return io { engine.eqExport(json, format) }
     }
 
-    private fun loadDocument(doc: EqDocument, title: String) {
+    fun loadDocument(doc: EqDocument, title: String) {
         val editable = doc.bands.filter { it.type in EQ_BAND_TYPES }.take(EQ_MAX_BANDS).map {
             SharedEqBand(it.type, it.fc, it.gain, it.q, it.enabled).clamped()
         }

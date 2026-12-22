@@ -419,6 +419,7 @@ class GalleryTests(unittest.TestCase):
                     from squigmatch.ui import glass_paint
                     assert not any(glass_paint.has_backdrop(w) for w in dlg.findChildren(QPushButton)), (material, name)
                     dlg.reject()
+                    dlg.deleteLater(); app.processEvents()
             print("OK")
         """, pre=self.PRE + "from PyQt6.QtWidgets import QApplication, QPushButton\n")
 

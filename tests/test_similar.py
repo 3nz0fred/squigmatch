@@ -136,3 +136,35 @@ def test_find_similar_timing_budget_for_top_5_fits():
     dt = time.monotonic() - t0
     assert len(out["similar"]) == 5
     assert dt < 15.0  # generous CI budget for 5 fast 8-band fits
+
+
+def test_default_cached_loader_uses_quoted_cache_without_network(tmp_path, monkeypatch):
+    monkeypatch.setattr(squig, "MEASUREMENT_CACHE", tmp_path)
+
+    def _no_network(*_a, **_k):
+        raise AssertionError("network download must never be called by find_similar")
+
+    monkeypatch.setattr(squig, "download_measurement", _no_network)
+    base_url = "https://example.test/data/"
+    fname = "My Test IEM"
+    cache_file = squig._cache_path(squig._url(base_url, fname + " L.txt"))
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    freqs = np.geomspace(20.0, 20000.0, 32)
+    cache_file.write_text("\n".join(f"{f:.1f} {60.0 + 0.01 * i:.2f}" for i, f in enumerate(freqs)) + "\n", encoding="utf-8")
+
+    entry = {
+        "model": "My Test IEM",
+        "reviewer": "RevA",
+        "rig": "711",
+        "base_url": base_url,
+        "variants": [{"name": "Default", "file": fname}],
+    }
+    assert similar._entry_is_cached(entry) is True
+    loaded = similar._default_cached_loader(entry)
+    assert loaded is not None
+    assert loaded.model == "My Test IEM"
+    assert loaded.channels == 1
+
+    missing_entry = dict(entry, model="Not Cached", variants=[{"name": "Default", "file": "Missing IEM"}])
+    assert similar._entry_is_cached(missing_entry) is False
+    assert similar._default_cached_loader(missing_entry) is None

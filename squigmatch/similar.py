@@ -62,30 +62,67 @@ def _resample_display(y: np.ndarray) -> list[float]:
     return [round(float(v), 2) for v in vals]
 
 
-def _entry_is_cached(entry: dict) -> bool:
-    """True when at least the primary variant's measurement file(s) already exist in the local cache."""
+def _cached_candidate_urls(entry: dict) -> list[str]:
+    """Candidate measurement URLs (properly quoted via squig._url) for the primary variant."""
     variants = entry.get("variants") or ()
     if not variants:
-        return False
+        return []
     fname = str(variants[0].get("file", "")).strip()
     if not fname:
-        return False
+        return []
     base = entry.get("base_url", "")
     if fname.lower().endswith(".txt"):
-        return squig._cache_path(base + fname).exists()
-    return (
-        squig._cache_path(base + fname + " L.txt").exists()
-        or squig._cache_path(base + fname + " R.txt").exists()
-        or squig._cache_path(base + fname + ".txt").exists()
-    )
+        return [squig._url(base, fname)]
+    return [squig._url(base, fname + suffix) for suffix in (" L.txt", " R.txt", " L1.txt", " R1.txt", ".txt")]
+
+
+def _entry_is_cached(entry: dict) -> bool:
+    """True when at least one primary-variant measurement file already exists in the local disk cache."""
+    return any(squig._cache_path(u).exists() for u in _cached_candidate_urls(entry))
 
 
 def _default_cached_loader(entry: dict):
-    """Loads an entry only if its measurement files are already cached on disk."""
-    if not _entry_is_cached(entry):
+    """Loads an entry strictly from disk cache — never performs network requests."""
+    variants = entry.get("variants") or ()
+    if not variants:
         return None
+    fname = str(variants[0].get("file", "")).strip()
+    if not fname:
+        return None
+    base = entry.get("base_url", "")
+
+    def read_cached(name: str):
+        p = squig._cache_path(squig._url(base, name))
+        if not p.exists():
+            return None
+        try:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            return dsp.parse_fr_text(text)
+        except Exception:
+            return None
+
     try:
-        return squig.download_measurement(entry, entry["variants"][0], use_cache=True)
+        if fname.lower().endswith(".txt"):
+            named = [("", read_cached(fname))]
+        else:
+            l1 = read_cached(fname + " L.txt") or read_cached(fname + " L1.txt")
+            r1 = read_cached(fname + " R.txt") or read_cached(fname + " R1.txt")
+            named = [("L", l1), ("R", r1)] if (l1 or r1) else [("", read_cached(fname + ".txt"))]
+        named = [(ch, c) for ch, c in named if c is not None]
+        if not named:
+            return None
+        channels = [c for _ch, c in named]
+        spl = np.mean([c[0] for c in channels], axis=0)
+        valid = np.logical_and.reduce([c[1] for c in channels])
+        vname = entry["variants"][0].get("name", squig.DEFAULT_VARIANT)
+        label = entry["model"] + (f" [{vname}]" if vname != squig.DEFAULT_VARIANT else "") + f" \u2014 {entry['reviewer']}"
+        return squig.Measurement(
+            spl=spl, valid=valid, label=label, model=entry["model"], reviewer=entry["reviewer"],
+            rig=entry["rig"], variant=vname, channels=len(channels),
+            brand=entry.get("brand", ""), short=entry.get("short") or entry["model"],
+            base_url=base, file=fname, channels_db=[np.array(c[0]) for c in channels],
+            channel_names=[ch for ch, _c in named],
+        )
     except Exception:
         return None
 

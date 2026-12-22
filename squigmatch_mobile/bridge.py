@@ -1462,93 +1462,87 @@ def hw_desk_presence() -> str:
     return _dump([_desk_entry_json(c, info, audio_names, audio_ids) for c, info in found])
 
 
+def _with_desk_transport(path: str, info_json, fn):
+    """Acquires service.device_lock(info.key) BEFORE opening the desktop transport, runs fn(transport), and closes."""
+    from squigmatch.hwpeq import service
+    key = _hw_info(info_json).key
+    with service.device_lock(key):
+        t = _desk_open(path, info_json)
+        try:
+            return fn(t)
+        finally:
+            t.close()
+
+
 def hw_desk_read(path: str, info_json) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_read(t, info_json)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_read(t, info_json))
 
 
 def hw_desk_read_all(path: str, info_json) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_read_all(t, info_json)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_read_all(t, info_json))
 
 
 def hw_desk_read_slot(path: str, info_json, slot_id: int) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_read_slot(t, info_json, slot_id)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_read_slot(t, info_json, slot_id))
 
 
 def hw_desk_write(path: str, info_json, eq_json, slot: int, label: str = "") -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_write(t, info_json, eq_json, slot, label)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_write(t, info_json, eq_json, slot, label))
 
 
 def hw_desk_select(path: str, info_json, slot: int) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_select(t, info_json, slot)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_select(t, info_json, slot))
 
 
 def hw_desk_enable(path: str, info_json, on: bool) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_enable(t, info_json, on)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_enable(t, info_json, on))
 
 
 def hw_desk_restore(path: str, info_json, then_slot=None) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_restore(t, info_json, then_slot)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_restore(t, info_json, then_slot))
 
 
 def hw_desk_dac(path: str, info_json) -> str:
-    t = _desk_open(path, info_json)
-    try:
-        return hw_dac(t, info_json)
-    finally:
-        t.close()
+    return _with_desk_transport(path, info_json, lambda t: hw_dac(t, info_json))
 
 
 def hw_desk_set_dac(path: str, info_json, name: str, value_json: str) -> str:
-    t = _desk_open(path, info_json)
+    return _with_desk_transport(path, info_json, lambda t: hw_set_dac(t, info_json, name, value_json))
+
+
+def _read_raw_descriptor(path: str) -> bytes | None:
+    """Best-effort raw HID report descriptor bytes for probe.dump (never parsed dicts)."""
     try:
-        return hw_set_dac(t, info_json, name, value_json)
-    finally:
-        t.close()
+        import hid
+        dev = hid.device()
+        try:
+            dev.open_path(path if isinstance(path, bytes) else str(path).encode())
+            raw = dev.get_report_descriptor()
+            return bytes(raw) if raw else None
+        finally:
+            try:
+                dev.close()
+            except OSError:
+                pass
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def hw_desk_probe(path: str, info_json) -> str:
     """Read-only support dump for a desktop USB HID or Bluetooth device."""
-    from squigmatch.hwpeq import bt_windows, discovery, probe
+    from squigmatch.hwpeq import bt_windows, probe, service
     d = _hw_info_fields(info_json)
-    desc = None
-    if not str(path).startswith(bt_windows.PATH_PREFIX):
-        desc = discovery._read_descriptor_reports(path)
-    t = _desk_open(path, info_json)
-    try:
-        cand = {k: d.get(k) for k in ("vid", "pid", "product", "manufacturer", "serial", "interface", "usage_page")
-                if d.get(k) is not None}
-        out = probe.dump(cand, desc or [], t)
-        return _dump({"text": out["text"], "suggestion": out["suggestion"]})
-    finally:
-        t.close()
+    key = _hw_info(d).key
+    with service.device_lock(key):
+        desc = None if str(path).startswith(bt_windows.PATH_PREFIX) else _read_raw_descriptor(path)
+        t = _desk_open(path, info_json)
+        try:
+            cand = {k: d.get(k) for k in ("vid", "pid", "product", "manufacturer", "serial", "interface", "usage_page")
+                    if d.get(k) is not None}
+            out = probe.dump(cand, desc, t)
+            return _dump({"text": out["text"], "suggestion": out["suggestion"]})
+        finally:
+            t.close()
 
 
 def hw_identify(vid: int, pid: int, product: str, manufacturer: str, serial: str) -> str:
@@ -2146,71 +2140,82 @@ def apo_desk_push(eq_json, name: str, output_guid=None, config_dir_override=None
 # ---------------------------------------------------------------------------------------------- desktop A/B Listen
 _ab_lock = threading.Lock()
 _ab_player = None
+_AB_TO_ENGINE = {"orig": "bypass", "bypass": "bypass", "eq": "eq", "diff": "delta", "delta": "delta"}
+_AB_FROM_ENGINE = {"bypass": "orig", "eq": "eq", "delta": "diff"}
 
 
-def _get_ab_player():
+def _get_ab_player_locked():
     global _ab_player
-    with _ab_lock:
-        if _ab_player is None:
-            from squigmatch import audio
-            _ab_player = audio.AuditionEngine()
-            import atexit
-            atexit.register(lambda: _ab_player and _ab_player.stop())
-        return _ab_player
+    if _ab_player is None:
+        from squigmatch import audio
+        _ab_player = audio.AudioEngine()
+        import atexit
+        atexit.register(lambda: _ab_player and _ab_player.stop())
+    return _ab_player
 
 
-def ab_desk_state() -> str:
+def _ab_state_locked() -> str:
     from squigmatch import audio
+    eng_mode = getattr(_ab_player, "mode", "eq") if _ab_player is not None else "eq"
     return _dump({
         "available": bool(audio.AUDIO_AVAILABLE),
         "error": str(audio.AUDIO_ERROR or ""),
         "sources": list(audio.SOURCES),
-        "playing": bool(_ab_player is not None and getattr(_ab_player, "running", False)),
-        "mode": getattr(_ab_player, "mode", "eq") if _ab_player is not None else "eq",
+        "playing": bool(_ab_player is not None and _ab_player.is_playing),
+        "mode": _AB_FROM_ENGINE.get(eng_mode, "eq"),
         "source": getattr(_ab_player, "source", "pink_noise") if _ab_player is not None else "pink_noise",
         "loudness_match": bool(getattr(_ab_player, "loudness_match", True)) if _ab_player is not None else True,
     })
 
 
+def ab_desk_state() -> str:
+    with _ab_lock:
+        return _ab_state_locked()
+
+
 def ab_desk_start(eq_json, mode: str = "eq", source: str = "pink_noise", loudness_match: bool = True) -> str:
     from squigmatch import dsp
-    player = _get_ab_player()
-    if not player.available:
-        raise RuntimeError("Audio preview isn't available on this PC (sounddevice / soundfile missing).")
-    eq = _hw_eq_from_any(eq_json)
-    filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
-    player.set_filters(filters, float(eq.pregain))
-    player.mode = mode if mode in ("orig", "eq", "diff") else "eq"
-    player.loudness_match = bool(loudness_match)
-    if source and source != "custom_file":
-        player.source = source
-    player.start()
-    return ab_desk_state()
+    with _ab_lock:
+        player = _get_ab_player_locked()
+        if not player.available:
+            raise RuntimeError("Audio preview isn't available on this PC (sounddevice / soundfile missing).")
+        eq = _hw_eq_from_any(eq_json)
+        filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+        player.set_filters(filters, float(eq.pregain))
+        player.mode = _AB_TO_ENGINE.get(mode, "eq")
+        player.loudness_match = bool(loudness_match)
+        if source and source != "custom_file":
+            player.source = source
+        player.start()
+        return _ab_state_locked()
 
 
 def ab_desk_set(eq_json=None, mode=None, source=None, loudness_match=None) -> str:
     from squigmatch import dsp
-    player = _get_ab_player()
-    if eq_json is not None:
-        eq = _hw_eq_from_any(eq_json)
-        filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
-        player.set_filters(filters, float(eq.pregain))
-    if mode in ("orig", "eq", "diff"):
-        player.mode = mode
-    if source and source != "custom_file":
-        player.source = source
-    if loudness_match is not None:
-        player.loudness_match = bool(loudness_match)
-    return ab_desk_state()
+    with _ab_lock:
+        player = _get_ab_player_locked()
+        if eq_json is not None:
+            eq = _hw_eq_from_any(eq_json)
+            filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
+            player.set_filters(filters, float(eq.pregain))
+        if mode in _AB_TO_ENGINE:
+            player.mode = _AB_TO_ENGINE[mode]
+        if source and source != "custom_file":
+            player.source = source
+        if loudness_match is not None:
+            player.loudness_match = bool(loudness_match)
+        return _ab_state_locked()
 
 
 def ab_desk_load_file(path: str) -> str:
-    player = _get_ab_player()
-    player.load_file(path)
-    return ab_desk_state()
+    with _ab_lock:
+        player = _get_ab_player_locked()
+        player.load_file(path)
+        return _ab_state_locked()
 
 
 def ab_desk_stop() -> str:
-    if _ab_player is not None:
-        _ab_player.stop()
-    return ab_desk_state()
+    with _ab_lock:
+        if _ab_player is not None:
+            _ab_player.stop()
+        return _ab_state_locked()

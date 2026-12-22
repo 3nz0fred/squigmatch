@@ -133,12 +133,19 @@ def test_hw_desk_probe_uses_read_only_dump(monkeypatch):
     ka15 = _ka15_cand()
     info = registry.identify(ka15)
     raw = bridge.hw_identify(ka15.vid, ka15.pid, ka15.product, ka15.manufacturer, ka15.serial)
+    seen = {}
 
-    monkeypatch.setattr(discovery, "_read_descriptor_reports", lambda path: [])
+    monkeypatch.setattr(bridge, "_read_raw_descriptor", lambda path: b"\x06\x00\xFF")
     monkeypatch.setattr(bridge, "_desk_open", lambda path, info_json: bridge._DesktopTransport(fake, info.key))
     import squigmatch.hwpeq.probe as probe_mod
-    monkeypatch.setattr(probe_mod, "dump", lambda cand, desc, t: {"text": "ok dump", "suggestion": None})
+
+    def _fake_dump(cand, desc, t):
+        seen["desc"] = desc
+        return {"text": "ok dump", "suggestion": None}
+
+    monkeypatch.setattr(probe_mod, "dump", _fake_dump)
 
     out = json.loads(bridge.hw_desk_probe("fake://ka15", raw))
     assert out == {"text": "ok dump", "suggestion": None}
+    assert seen["desc"] == b"\x06\x00\xFF"
     assert fake.closed is True
