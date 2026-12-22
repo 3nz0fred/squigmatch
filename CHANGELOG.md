@@ -14,13 +14,18 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
-## [9.2.0-beta.3] - 2026-12-21
-
-## [Unreleased]
+### Added
+- **Compose Desktop packaging (Phase 8 prep)**: bundled sidecar discovery (`SidecarBridge.findBundledSidecar`), `jpackage` `nativeDistributions` (`Msi`/`Exe`), `packaging/build_compose_desktop.py` (with ML/GUI excludes so the frozen sidecar stays lean), saved startup appearance in `Main.kt`, and uncached `kotlin-tests` job in `tests.yml`.
 
 ### Fixed
 - **Retro Nano Bluetooth LE (Windows)**: try cached WinRT GATT services on the first connect attempt before falling back to uncached discovery, avoiding hangs during service enumeration.
 - **Android release CI**: pin Kotlin `jvmTarget = 17` across `:shared` and `:desktop` and install JDK 17 explicitly in `release.yml`, fixing the `INLINE_FROM_HIGHER_PLATFORM` (JVM 25 into JVM 17) build failure from `9.2.0-beta.2`.
+
+## [9.2.0-beta.3] - 2026-12-21
+
+### Fixed
+- **Retro Nano Bluetooth LE (Windows)**: try cached WinRT GATT services on the first connect attempt before falling back to uncached discovery.
+- **Android release CI**: pin Kotlin `jvmTarget = 17` across `:shared` and `:desktop` and install JDK 17 explicitly in `release.yml`.
 
 ## [9.2.0-beta.2] - 2026-12-21
 

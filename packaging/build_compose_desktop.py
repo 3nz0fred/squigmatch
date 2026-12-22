@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -37,7 +38,20 @@ def run(cmd: list[str], cwd: Path = ROOT, dry_run: bool = False, env: dict | Non
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
+def _rm_tree(path: Path) -> None:
+    def _on_err(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if path.exists():
+        shutil.rmtree(path, onerror=_on_err)
+
+
 def build_sidecar(dry_run: bool = False) -> Path:
+    """Freeze squigmatch_mobile/sidecar.py with PyInstaller.
+
+    Note: run from a clean venv built from requirements-lock.txt so unrelated global packages (e.g. torch/CUDA DLLs)
+    are not swept into Extra DLL search directories.
+    """
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
@@ -49,6 +63,30 @@ def build_sidecar(dry_run: bool = False) -> Path:
         "--workpath", str(SIDECAR_WORK),
         "--specpath", str(SIDECAR_WORK),
         "--add-data", f"{ROOT / 'squigmatch' / 'data'}{os.pathsep}squigmatch/data",
+        "--exclude-module", "matplotlib",
+        "--exclude-module", "PyQt6",
+        "--exclude-module", "PySide6",
+        "--exclude-module", "pyqtgraph",
+        "--exclude-module", "pytest",
+        "--exclude-module", "tkinter",
+        "--exclude-module", "IPython",
+        "--exclude-module", "PIL",
+        "--exclude-module", "torch",
+        "--exclude-module", "torchvision",
+        "--exclude-module", "torchaudio",
+        "--exclude-module", "cupy",
+        "--exclude-module", "cupy_backends",
+        "--exclude-module", "llvmlite",
+        "--exclude-module", "numba",
+        "--exclude-module", "cv2",
+        "--exclude-module", "nvidia",
+        "--exclude-module", "transformers",
+        "--exclude-module", "tokenizers",
+        "--exclude-module", "pandas",
+        "--exclude-module", "lxml",
+        "--exclude-module", "pyarrow",
+        "--exclude-module", "scipy.spatial.tests",
+        "--exclude-module", "numpy.tests",
         "--hidden-import", "squigmatch_mobile.bridge",
         "--hidden-import", "squigmatch.hwpeq.bt_windows",
         "--hidden-import", "hid",
@@ -61,8 +99,7 @@ def build_sidecar(dry_run: bool = False) -> Path:
     if not dry_run:
         if not (built / "squigmatch-sidecar.exe").is_file():
             raise FileNotFoundError(f"Expected sidecar binary missing: {built / 'squigmatch-sidecar.exe'}")
-        if APP_RES_WINDOWS.exists():
-            shutil.rmtree(APP_RES_WINDOWS)
+        _rm_tree(APP_RES_WINDOWS)
         APP_RES_WINDOWS.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(built, APP_RES_WINDOWS)
         print(f"Staged sidecar ({dir_size_mb(APP_RES_WINDOWS):.1f} MB) -> {APP_RES_WINDOWS}")
@@ -73,6 +110,9 @@ def build_desktop(msi: bool = False, dry_run: bool = False) -> None:
     task = ":desktop:packageMsi" if msi else ":desktop:createDistributable"
     gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     env = dict(os.environ)
+    if not dry_run and not msi and GRADLE_DIST_OUT.exists():
+        # Force jpackage to re-copy newly staged app-resources/windows/sidecar (Gradle can otherwise mark it UP-TO-DATE).
+        _rm_tree(GRADLE_DIST_OUT)
     run([str(gradlew), "--no-daemon", task], cwd=ANDROID, dry_run=dry_run, env=env)
     if not dry_run and not msi and GRADLE_DIST_OUT.exists():
         print(f"Distributable ready ({dir_size_mb(GRADLE_DIST_OUT):.1f} MB) -> {GRADLE_DIST_OUT}")
