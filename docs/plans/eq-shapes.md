@@ -1,5 +1,7 @@
 # EQ editor: presets and shape adjusters (plan, 2026-12-19)
 
+**Built** in 9.2.0-beta.2 (new Windows app, in the source only) and 9.2.0-beta.5 (Android). The released Windows app does not have it. The code is `squigmatch/eq_shapes.py` and `EqShapes.kt` in `android/shared/`.
+
 **The user's idea:** a list of default EQs on the EQ page, plus "shape adjusters". These boost or cut a range (sub-bass, bass, treble, air,
 male vocals, female vocals, each one reversible) or apply a generic shape (V, strong V, W, L). Each result can be edited, sent to the device,
 or exported.

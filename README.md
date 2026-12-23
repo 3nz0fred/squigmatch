@@ -8,6 +8,15 @@ that turns one frequency response into the other. Use it in Equalizer APO, Wavel
 portable app, command line, Android app and a single-file Python script. Free and open source ([MIT](LICENSE)).
 Project page: <https://3nz0fred.github.io/squigmatch/>.
 
+## New in 9.2.0 (beta)
+
+You are reading the `beta` branch. The stable version is on the [`main` branch](https://github.com/3nz0fred/squigmatch/tree/main), and the download links here give the stable release. Beta builds are the pre-releases on the [releases page](https://github.com/3nz0fred/squigmatch/releases), or choose the Beta channel in Settings.
+
+* **Find similar** (Compare, on Windows and Android): lists the IEMs or headphones closest to a curve you have loaded, over the whole range, one frequency band or your own range.
+* **EQ shapes** (EQ editor, on Android): ready-made bass, vocal, treble and V shapes with an adjustable amount. The current Windows app does not have them.
+* **Connected device in Fit EQ** (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit stays within its limits, and **Send to device** writes it.
+* **A new Windows app** is in development (Compose for Desktop, in `android/desktop/`, with shared screens in `android/shared/`). It is not in any download: the Windows files on the releases page, betas included, are still the PyQt6 app. To build the new one, run `python packaging/build_compose_desktop.py`.
+
 ![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
 
 <p>
@@ -110,7 +119,7 @@ folder, self-test the installed copy and uninstall it again).
 
 `SquigMatch.apk` is a native Android app (Kotlin, Jetpack Compose, Material 3 Expressive) on the same matching
 engine as the PC app. It follows your phone's light/dark setting and wallpaper colours (Android 12+). A bar at the
-bottom has five tabs, **Match**, **Compare**, **Editor**, **Presets** and **Device**; each keeps its place while you visit another,
+bottom has five tabs, **Match**, **Compare**, **Editor**, **Device** and **Presets**; each keeps its place while you visit another,
 and Back returns to where you came from. **Match** walks you through three numbered steps:
 
 1. **Pick what you have and what you want:** search squig.link (results appear as you type) or load from your saved
@@ -122,8 +131,8 @@ and Back returns to where you came from. **Match** walks you through three numbe
 2. **Fit:** 1–100 bands with presets (placebo mode included), a device profile and *Max out*; shelves,
    level match, rig conversion and tilt / bass / treble / ear-gain preferences sit under *More options*. The **Fit EQ**
    bar stays at the bottom of the screen (a normal-sized button, with progress and *Stop* beside it while it runs) and
-   says what is still missing. The step you are in is pinned at the top as you scroll, and a tiny graph by the
-   settings gear jumps to the result.
+   says what is still missing. The step you are in is pinned at the top as you scroll, and a tiny graph in
+   the top bar jumps to the result.
 3. **Result:** the response graph with the EQ and error underneath (drag sideways or press and hold on it to read
    values), the error before and after, the filter list and a **Listen** card (loudness-matched A/B with test sounds
    or your own music, as on the PC). Then **Next steps**: *Send to DAC*, *Edit in editor* and *Save as preset*, and
@@ -137,7 +146,7 @@ when you plug a DAC in) lets you choose what to write: the editor EQ, the last I
 
 **Compare** puts up to 10 curves on one chart, like a squig.link graph: add IEMs or headphones by search, *Browse* or an imported file, plus target curves (dashed). Normalise by loudness, at a frequency or by phon, set any curve as the baseline to see differences, smooth, switch between average, left and right channels (a red "!" flags a left/right mismatch), and drag on the chart to read every curve at that frequency. Each curve has a sheet for colour, level offset, pin, hide and remove, and *Use as source / target* sends it to Match; Match sides have a *Compare* button too. *Share* gives a code (and a squig.link address when every curve is from one site), sets can be saved and opened, and the visible curves export as CSV. Your last comparison is restored when the app starts. **References** (their own section, up to 4) are dashed target curves behind your curves, with their own colours; they stay when you clear the list, and a **Tilt** panel at the bottom applies squig.link's tilt, bass, treble and ear-gain adjustments to them (and to compared target curves), shown in the legend.
 
-Equalizer APO push and the command line are PC-only. Settings (the gear on Match) has themes, start-up defaults,
+Equalizer APO push and the command line are PC-only. Settings (in the menu at the top of Match) has themes, start-up defaults,
 profiles and the one-click updater.
 
 **Appearance & colour themes** (Settings, on Windows and Android): choose **Flat** or **Glass** style, Light, Dark or True Black mode, a preset (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), or build your own from a seed colour (optional secondary and tertiary colours, contrast level) and save, load, rename, duplicate and delete your themes. Everything updates live with no restart. On Android 12 and newer, *Wallpaper colours* takes the colours from your wallpaper instead (choosing a colour theme turns it off). Presets live in one file, `squigmatch/data/themes.json`, shared by both apps.
@@ -214,7 +223,7 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (public).
 * **Cutting a beta** is done from the `beta` branch: `python packaging/release.py cut 8.2.0-beta.1 --push`. Stable
   releases are cut from `main`, and `cut` refuses the wrong combination (a beta on `main`, or a stable version on `beta`).
 * **Day to day:** commit changes as usual and describe each one under `## [Unreleased]` in the changelog. Every
-  push to `main` runs the tests on GitHub (the *Tests* workflow).
+  push to `main` or `beta` runs the tests on GitHub (the *Tests* workflow).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
   the new version, sets the version in `squigmatch/__init__.py` (the Android build reads it from there too),
   commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe`, `SquigMatch.py`,
@@ -334,7 +343,7 @@ one side's average.
 ## Device EQ
 
 The **Device EQ** tab reads and writes the parametric EQ stored *inside* supported USB DACs/dongles (FiiO, WalkPlay and
-KT Micro families — including verified FiiO KA15, FiiO BTR17, SnowSky Retro Nano, TRN Black Pearl v1/v2, Tanchjim Bunny G DSP, Moondrop CHU II DSP, and KT Micro dongles) and paired Bluetooth DACs (FiiO Retro Nano full 10-band PEQ over BLE, FiiO BTR17 10-band fixed EQ over GAIA/SPP), so a fit plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then use **Load EQ to slot** (`Current`, `Saved Presets`, or `Recent` history) or promoted actions (**Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, **Restore backup**). Every write is fitted to the device's limits, confirmed, backed up first and read back afterwards. Planned devices using unsupported protocols (such as Moondrop Dawn Pro 2) are recognised and listed with the reason.
+KT Micro families — including verified FiiO KA15, FiiO BTR17, SnowSky Melody, SnowSky Retro Nano, TRN Black Pearl v1/v2, CrinEar Protocol Max, Tanchjim Bunny G DSP and Moondrop CHU II DSP) and paired Bluetooth DACs (FiiO Retro Nano full 10-band PEQ over BLE, FiiO BTR17 10-band fixed EQ over GAIA/SPP), so a fit plays on any phone or computer the dongle is plugged into. Pick a device, pick a slot, then use **Load EQ to slot** (`Current`, `Saved Presets`, or `Recent` history) or promoted actions (**Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, **Restore backup**). Every write is fitted to the device's limits, confirmed, backed up first and read back afterwards. Planned devices using unsupported protocols (such as Moondrop Dawn Pro 2) are recognised and listed with the reason.
 **Copy device report** collects what is needed for a bug report, and **Dump for support** (Windows and Android) reads,
 never writes, what is needed to add a device that isn't listed yet: USB ids, the HID report descriptor, read-only
 probes of the protocols the device exposes, and a suggested schema-2 device-list entry. It needs the optional `hidapi`

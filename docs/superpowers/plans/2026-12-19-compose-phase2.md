@@ -1,5 +1,7 @@
 # Compose transition — Phase 2: foundations and the shared design system
 
+**Done** (9.2.0-beta.2). The unticked boxes below are not open work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** fix the trial's open problems, which are DX12 memory growth, Android-only engine types, package names, icons and window chrome. Then

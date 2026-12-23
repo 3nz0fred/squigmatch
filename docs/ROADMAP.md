@@ -15,8 +15,21 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 | 6 | Device PEQ: FiiO, WalkPlay, KT Micro over USB (PC + Android) | 8.6.0-beta.1 |
 | – | Target curves, Equalizer APO profile per output device, colour schemes, Air region, loading screen, Device EQ redesign (slot cards, fit preview, undo, every slot read), faster editor | 9.0.0 (stable) |
 | – | Windows installer (`SquigMatch-Setup.exe`), third-party notices and privacy notes | 9.0.0 (stable) |
+| – | Compare tab, theme gallery and Glass style, Load EQ to slot, device EQ over Bluetooth (FiiO Retro Nano and BTR17), rig converter (711 ↔ 5128), more supported DACs | 9.1.0 (stable) |
+| – | Safer backup before a device write (9.1.1); saved lists, settings, comparisons and presets are protected from damaged files and a second window, safer share codes and downloads (9.1.2) | 9.1.2 (stable) |
+| – | Connected device in Fit EQ with matching limits, new Match and Compare screens and EQ shapes on Android, Find similar on Windows and Android | 9.2.0-beta.5 (beta) |
 
 ## Next
+
+1. **9.2.0-beta.6**: safer device writes, undo and restore; safer Equalizer APO profiles; the redesigned Match and
+   Compare screens on the phone. It comes out after write tests on real devices.
+2. **New Windows app**: built from the same screens as the Android app. It is in the source on the `beta` branch, not in
+   the downloads yet. Still to do: custom theme editor, building a rig converter from two databases, Equalizer APO
+   profile per output, About and updates, preset export, default device, packaging and start-up time.
+3. **9.2.0 stable**: the new Windows app next to the current one.
+4. The current Windows app is retired only when the new one does everything it does.
+
+## Earlier plans
 
 ### 8.5 – Hardening (from the [8.4 review](review-8.4-response.md)) — done in 8.5.0-beta.1, except where noted
 
@@ -49,7 +62,7 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
    - Superseded tasks stopped; shutdown with one deadline.
    - One User-Agent built from the version.
 
-### R1 – Rust core spike (time-boxed, then go/no-go)
+### R1 – Rust core spike (time-boxed, then go/no-go) — deferred, see the [feasibility study](plans/rust-feasibility.md)
 
 - Port `dsp` and `optimizer` to a `squigmatch-core` crate, with analytical gradients.
 - Bind it to the desktop through PyO3 and to Android through UniFFI.
@@ -62,8 +75,8 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 
 ### 6 – Device PEQ and DAC settings — done (8.6.0-beta.1, polished in 9.0.0)
 
-Shipped: FiiO, WalkPlay and KT Micro over USB on PC and Android, DAC settings on WalkPlay, and an Equalizer APO
-profile per output device (9.0.0). Still open: Qudelix (needs Bluetooth LE) and Topping. The original plan:
+Shipped: FiiO, WalkPlay and KT Micro over USB on PC and Android, DAC settings on WalkPlay, an Equalizer APO
+profile per output device (9.0.0), and the FiiO Retro Nano and BTR17 over Bluetooth (9.1.0). Still open: Qudelix (needs Bluetooth LE) and Topping. The original plan:
 
 - Hardware parametric EQ:
   - read and write;

@@ -161,7 +161,7 @@ at the cost of numpy-level work only. That is the fair comparison for any Rust g
 ### 2.4 Reproduce
 
 ```
-cd "%USERPROFILE%\Documents\Claude Squig"
+cd <repository folder>
 # index / search / fit / compare numbers (script kept outside the repo, in the session scratchpad):
 #   uses squig.load_cached_index, search_index, download_measurement (network stubbed off so only cached
 #   files load), optimizer.fit(src.spl, tgt.spl, OptimizerConfig(n_bands=10), valid=src.valid & tgt.valid),

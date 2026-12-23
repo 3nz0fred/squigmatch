@@ -62,7 +62,7 @@ is slot 4, so give it `"factory": []`) or an explicit `[[id, name], ...]`.
 
 ## Publishing
 
-The lead publishes; nothing here signs or uploads by itself.
+Pushing a change of either file to `main` signs and publishes both lists.
 
 1. Edit `catalogue-v2.json` (bump `version`; keep `schema` at 2). Run
    `py -3.10 -m pytest -q tests/test_hwpeq_catalogue_v2.py` and `tests/test_hwpeq_catalogue.py`.

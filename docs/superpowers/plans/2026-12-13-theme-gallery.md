@@ -1,5 +1,7 @@
 # Theme Gallery Implementation Plan
 
+**Done:** released in 9.1.0. The unticked boxes below are not open work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A live, always-readable Appearance gallery (Flat/Glass × Dark/Black/Light × themes subtle → colourful), a hint of depth, and the Windows polish pass, with Android at parity on the shared data.

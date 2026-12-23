@@ -2,6 +2,8 @@
 
 Research date: 2026-12-02. No code in any repo was changed. All sources were read from local shallow clones.
 
+These notes were written before the drivers. For what SquigMatch supports now, see [device-peq.md](device-peq.md).
+
 Primary sources (both read in full where relevant):
 
 | Source | URL | Commit read | Licence |
@@ -248,7 +250,7 @@ Confidence: medium (works per author but write-only; 0xB307B0 magic and 4-sample
 ## 5. Topping D90 MQA  (verdict: no documented USB control or PEQ)
 
 - devicePEQ contains **no D90 reference**. Its Topping support is a single handler for the **DX1 II** (VID 0x152A, PID 0x8750; also E50 II, DX5 II in config) using a 16-byte framed protocol (`22 33 ... 66 77`, CRC-16/MODBUS, 11 bands, PK/LP/HP/LS/HS = codes 1..5, preamp raw = round(2^25 x 10^(dB/20)), per-profile `0x9cxx`/`0x9xxx` registers). Source: `devicePEQ/toppingUsbHidHandler.js` plus `testing/protocol-docs/TOPPING_*.md` (0BSD, reverse-engineered from Topping Home web JS; Topping detection is currently disabled in devicePEQ because the VID is shared with Fosi).
-- Topping's own software (Topping Home app/web, Topping Tune) is marketed for newer models (E50 II, DX5 II, DX1 II, D900 reviews mention Tune PEQ). Search results do not show D90 MQA in that list, and there is no public report of PEQ on the original D90 MQA. The D90 is controlled by remote/front panel/Bluetooth app on some revisions and has no USB PEQ in anything reviewed. **Your expectation (no) is supported by absence of evidence, not by a definitive vendor statement.** Confirm by plugging it in and listing HID interfaces (any vendor-page HID collection on VID 0x152A would be worth probing).
+- Topping's own software (Topping Home app/web, Topping Tune) is marketed for newer models (E50 II, DX5 II, DX1 II, D900 reviews mention Tune PEQ). Search results do not show D90 MQA in that list, and there is no public report of PEQ on the original D90 MQA. The D90 is controlled by remote/front panel/Bluetooth app on some revisions and has no USB PEQ in anything reviewed. **This rests on absence of evidence, not on a definitive vendor statement.** Confirm by plugging it in and listing HID interfaces (any vendor-page HID collection on VID 0x152A would be worth probing).
 
 Sources: https://github.com/jeromeof/devicePEQ/blob/master/devicePEQ/toppingUsbHidHandler.js, https://www.toppingaudio.com/download/topping-home-app, https://toppingaudio.com/download/topping-tune-peq-tuning-software (not fetched in full; search snippets only).
 

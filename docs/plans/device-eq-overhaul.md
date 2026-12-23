@@ -79,7 +79,7 @@
 |---|---|---|
 | **FiiO KA15** (`2972:0104`) | USB HID | **PASS** — 10/10 slots resolved (`USERS_B` `160..162`, `alt_off=240`), write + verify + restore passed |
 | **SnowSky Retro Nano** (`0A12:4007`) | USB HID | **PASS** — 10/10 slots read, write + verify + restore passed |
-| **SnowSky Retro Nano** (`40:ED:98:00:00:01`) | Bluetooth LE (GAIA v1) | GATT `00001100-...` probed; BLE radio returned `UNREACHABLE` while Classic was active on desk |
+| **SnowSky Retro Nano** | Bluetooth LE (GAIA v1) | GATT `00001100-...` probed; BLE radio returned `UNREACHABLE` while Classic was active on desk |
 | **TRN Black Pearl v1** (`3302:43E8`) | USB HID | **PASS** — 3/3 consecutive live write + verify + restore roundtrips passed (with auto-retry) |
-| **FiiO BTR17** (`40:ED:98:00:00:02`) | Bluetooth Classic (GAIA v3) | **PASS** — dual `"GAIA"` RFCOMM fallback opened in `0.80 s`, read in `0.08 s`, clean shutdown |
-| **FiiO BTR11** (`40:ED:98:00:00:03`) | Bluetooth | **Confirmed unsupported** — Classic-only `BESOTA` (`66666666-...`), no GAIA or LE EQ channel |
+| **FiiO BTR17** | Bluetooth Classic (GAIA v3) | **PASS** — dual `"GAIA"` RFCOMM fallback opened in `0.80 s`, read in `0.08 s`, clean shutdown |
+| **FiiO BTR11** | Bluetooth | **Confirmed unsupported** — Classic-only `BESOTA` (`66666666-...`), no GAIA or LE EQ channel |

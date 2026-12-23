@@ -17,21 +17,23 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ## [9.2.0-beta.5] - 2026-12-22
 
 ### Added
-- **Find Similar overhaul (Windows Qt6, Compose Desktop & Android)**: choose **Entire range** (`20 Hz – 10 kHz`, `20 Hz – 20 kHz`), one of **7 acoustic bands** (Sub-bass, Bass, Lower mids, Mids, Upper mids / Presence, Treble, Air), or a **custom Hz range**; live progress bar + scrollable 60-line step log + **Stop** button; bounded online fetch fallback when the local cache is sparse; auto-detected base curve kind (IEM vs headphone); working **Use as target in Match**; and a new `FindSimilarDialog` in the shipping Windows Qt6 Compare tab.
+- **Find Similar overhaul (Windows Qt6, Compose Desktop & Android)**: choose **Entire range** (`20 Hz – 10 kHz`, `20 Hz – 20 kHz`), one of **7 acoustic bands** (Sub-bass, Bass, Low mids, Mids, Presence, Treble, Air), or a **custom Hz range**; live progress bar + scrollable 60-line step log + **Stop** button; bounded online fetch fallback when the local cache is sparse; auto-detected base curve kind (IEM vs headphone); working **Use as target in Match**; and a new `FindSimilarDialog` in the shipping Windows Qt6 Compare tab.
 - **Android EQ Shapes**: added collapsible `EqShapesCard` (backed by shared `eq_shapes.json`) to `EqEditorScreen` with undo and auto-save support.
-- **Compose Desktop shortcuts & live output wiring**: added `Ctrl+1..6` tab switching, kind-aware Compare → Match routing, and live **Push to APO** / **Listen (Play/Stop)** / **Original / EQ / Diff** in `SharedEqEditorScreen` and `FitCard`.
+- **New Windows app (in the source, not in the downloads yet)**: added `Ctrl+1..6` tab switching, kind-aware Compare → Match routing, and live **Push to APO** / **Listen (Play/Stop)** / **Original / EQ / Diff** in `SharedEqEditorScreen` and `FitCard`.
 
 ### Changed
-- **Android `Sm*` visual unification**: wrapped the app in a single root `SmAppTheme` + `SmBackdrop` shell (enabling live Glass blur on `SmBottomBar` and a single root `SnackbarHost`), used opaque `SmPane` in Glass dialogs, unified `SmField`/`SmSearchField` with leading icon and clear button, and migrated `AbCard`, `RigConverter`, `EqEditorScreen`, `PresetLibraryScreen`, `DeviceScreen` (with Light-mode `DeviceCharts`), `SettingsScreen` (with `SmTokens` theme previews and `360dp`-safe rows), `ThemeEditor`, `SharedPresetsScreen`, and `SharedDeviceParts` to shared `Sm*` components.
+- **One look for every Android screen**: the EQ editor, Device EQ, Presets, Settings and theme editor use the same fields, buttons and sliders as Match and Compare. Glass blurs behind the bottom bar, Glass dialogs are opaque, search fields have an icon and a clear button, the Device EQ graphs are readable in Light mode, and Settings rows fit narrow phones.
 - **Windows Qt6 polish**: added `QComboBox:focus` accent border, uniform `#search` height with standard inputs/combos, translucent Glass input hover/focus without a dark top border, Glass-aware lists/tables and `DeviceTab` pills, and wrapped `LibraryWindow` filters in a `Card` with clear buttons.
 
 ### Fixed
-- **Find Similar & Android Compare parity**: fixed `cs.measurements` → `cs.loaded` lookup in `bridge.py`; restored Android Compare's IEM/Headphone switcher, Level Match, Smoothing, L/R/Avg Channel, and message/error/empty-state banners; wired `compareVm` messages and `converterChanged()` in Android `App.kt`.
+- **Find similar and Compare on Android**: Find similar no longer fails when looking up a loaded curve. The IEM / Headphone switch, level match, smoothing, L / R / average choice and the messages are back in Compare.
 - **Android Presets**: refresh library automatically on tab open so newly saved presets appear immediately.
 - **Compose Desktop**: fixed `Ctrl+K` auto-focus and live filtering, unified `SettingsRepository` and `"flat"` style persistence, switched `SettingsDialog` to opaque `SmPane`, and replaced hardcoded error banner colours with `SmTokens`.
-- **Neon review hardening & CI**: fixed frozen sidecar `__main__` import and clean exit/BLE pool teardown; acquired `device_lock` before open in `hw_desk_*`; fixed raw descriptor bytes in `hw_desk_probe`; fixed `ab_desk_*` (`AudioEngine`, `.is_playing`, mode mapping, locking); fixed offline URL-quoted cache reads in `similar.py`; pinned JVM 17 target on `:app`; made `SidecarBridge` restart deadlock-free; added device-switch guards in `SharedDeviceViewModel` and `previewJob` cancellation in `SharedPresetsViewModel`; added `beta` trigger, `pytest`, and `setup-java@v5` in `tests.yml`; added MSI stale-output cleanup; and fixed flaky Qt `offscreen` teardown (`dark_title_bar` + `aboutToQuit` `QPixmap` cache clear).
+- **Review fixes and CI**: fixed frozen sidecar `__main__` import and clean exit/BLE pool teardown; acquired `device_lock` before open in `hw_desk_*`; fixed raw descriptor bytes in `hw_desk_probe`; fixed `ab_desk_*` (`AudioEngine`, `.is_playing`, mode mapping, locking); fixed offline URL-quoted cache reads in `similar.py`; pinned JVM 17 target on `:app`; made `SidecarBridge` restart deadlock-free; added device-switch guards in `SharedDeviceViewModel` and `previewJob` cancellation in `SharedPresetsViewModel`; added `beta` trigger, `pytest`, and `setup-java@v5` in `tests.yml`; added MSI stale-output cleanup; and fixed flaky Qt `offscreen` teardown (`dark_title_bar` + `aboutToQuit` `QPixmap` cache clear).
 
 ## [9.2.0-beta.4] - 2026-12-22
+
+The first published build with the changes of 9.2.0-beta.2 and 9.2.0-beta.3.
 
 ### Added
 - **Compose Desktop packaging prep**: added bundled sidecar discovery (`SidecarBridge.findBundledSidecar`), `jpackage` `nativeDistributions` (`Msi`/`Exe`), `packaging/build_compose_desktop.py` (with ML/GUI excludes to keep the frozen sidecar lean), and saved startup appearance + `-Dsquigmatch.home` override in `Main.kt`.
@@ -41,6 +43,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [9.2.0-beta.3] - 2026-12-21
 
+Tagged but never published: the release build failed. These changes were first published in 9.2.0-beta.4.
+
 ### Added
 - **CI**: added an uncached `kotlin-tests` job in `tests.yml` covering `:app`, `:shared`, and `:desktop`.
 
@@ -49,6 +53,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - **Android release CI**: pinned Kotlin `jvmTarget = 17` across `:shared` and `:desktop` and installed Temurin JDK 17 explicitly in `release.yml`.
 
 ## [9.2.0-beta.2] - 2026-12-21
+
+Tagged but never published: the release build failed. These changes were first published in 9.2.0-beta.4. On Android
+that means the new Match and Compare screens and Find similar; the desktop parts belong to the new Windows app, which is
+in the source but not in the downloads.
 
 ### Added
 - **Compose Multiplatform transition (`:shared` KMP & `:desktop`)**:
@@ -75,15 +83,40 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ### Fixed
 - **Connected device lifecycle & startup**: handled disconnects by removing the device and restoring the user's previous selection (keeping the shelves preference off unless the device supports both `LSC` and `HSC`), added Windows startup scan retry, and ensured the Android startup gate is always released.
 
+## [9.1.2] - 2026-12-23
+
+Stable release, made after 9.2.0-beta.5. That beta does not have these fixes yet.
+
+### Fixed
+- **Presets**: with two SquigMatch windows open, saving in one no longer erases what the other saved.
+- **Themes (Android)**: duplicating a theme with a long name no longer freezes the app, and saved themes are no longer reset when their file can't be read for a moment.
+- **A busy settings file**: if ui.json can't be read when the app starts, your saved EQ and comparison are no longer lost, and the window says so without freezing. If you make a new one meanwhile, a copy of the old file is kept next to it.
+- **My IEMs, Favourites, settings, themes, profiles and saved comparisons**: a damaged or busy file, or a second window, no longer wipes them. A damaged file is kept as a copy and one that can't be read is never saved over.
+- **IEM index**: a poor connection no longer replaces a full index with a partial one; databases that don't answer keep their entries, the status says how many answered, and an old index is used when offline. One badly formed database no longer stops the others.
+- **Share codes**: at most 10 curves are loaded, addresses must be known databases or public https sites, and damaged codes and files give a plain message.
+- **Measurement, target curve and online preset downloads** now have a size limit and an overall time limit.
+- **Names from share codes and imported presets** are shown as plain text in the Qt app, never as HTML.
+- **Online presets**: an OPRA result always opens the EQ you picked, even if the index was downloaded again in between.
+- **Target curves**: names with non-English letters are no longer garbled.
+- **Build a converter from two databases** (Qt app): equal addresses, too little coverage or no shared IEM are refused with the reason, and a missing final slash no longer matters.
+- **Importing a share code** in the Qt app keeps a baseline that is a reference curve.
+
+## [9.1.1] - 2026-12-22
+
+Stable release, made after 9.2.0-beta.5. That beta does not have this fix yet.
+
+### Fixed
+- **Device EQ backup**: on a device that can't report which slot is playing (SnowSky Melody), the backup taken before a write could hold a different slot's EQ, so the overwritten one was lost. The slot being written is now selected and confirmed before it is backed up; if the device doesn't confirm it, nothing is written.
+
 ## [9.1.0] - 2026-12-15
 
 ### Added
-- **Compare tab (Windows & Android)**: squig.link-style multi-curve comparison (up to 10 curves) with IEM/headphone/target/file loading, **References** (dashed target overlays with Tilt/bass/treble/ear-gain adjustments), loudness/frequency/phon level matching, baseline, smoothing, L/R/average channels with imbalance indicator, share codes (`sm2:` / `squig.link`), PNG/CSV export, saved sets, and one-click handoff to Match.
+- **Compare tab (Windows & Android)**: squig.link-style multi-curve comparison (up to 10 curves) with IEM/headphone/target/file loading, **References** (dashed target overlays with Tilt/bass/treble/ear-gain adjustments), loudness/frequency/phon level matching, baseline, smoothing, L/R/average channels with imbalance indicator, share codes (`sm2:` / `squig.link`), CSV export (and PNG on Windows), saved sets, and one-click handoff to Match.
 - **Appearance gallery & Glass style (Windows & Android)**: live theme gallery with **Flat** and **Glass** styles, Dark / Black / Light modes, built-in presets (**Graphite**, **Slate**, **Colourful**, **Ocean**, **Forest**, **Sunset**, **High contrast**), custom seed-colour generator, and **Sunrise** / **Randomise** band-colour schemes.
 - **Device EQ Quick-Load & UX Overhaul (Windows & Android)**: **Load EQ to slot** panel (`Current`, `Saved Presets`, `Recent` matches and verified DAC writes with persisted `eq_history.json`), promoted **Edit in EQ editor**, **Copy EQ**, **Paste EQ**, **Reset to flat**, **Undo**, and **Restore backup** actions, fast active-slot initial reads, lazy per-slot reads, inline dismissible error banner with Retry, and schema-2 `catalogue-v2.json` suggestions in *Dump for support*.
 - **Device EQ over Bluetooth (Windows & Android)**: paired **FiiO Retro Nano** (full 10-band PEQ, preamp, on/off over BLE with pooled silent audio keep-alive) and **FiiO BTR17** (10-band fixed EQ gains over GAIA/SPP).
 - **Schema-2 Device Catalogue (`devices/catalogue-v2.json`, v3)** & verified hardware support: per-device limits, shelf/preamp ranges, quirks, and verified live roundtrip support for **FiiO BTR17** (USB 10-band PEQ), **Tanchjim Bunny G DSP** (USB WalkPlay 8-band `PK`/`LSC`/`HSC` @ 96 kHz), **FiiO KA15** (dual-bank `USERS_A`/`USERS_B`), **SnowSky Retro Nano** (USB & BLE), and **TRN Black Pearl v1**.
-- **Rig converter (`711 ↔ 5128`)**: load or build average rig converters in Match and Compare (Windows & Android), with target curves no longer hard-blocking cross-rig fits.
+- **Rig converter (`711 ↔ 5128`)**: load an average rig converter in Match and Compare (Windows & Android), or build one from two databases (Windows), with target curves no longer hard-blocking cross-rig fits.
 
 ### Changed
 - **Windows Material UI parity**: unified palette, pill buttons, Material switches/sliders/checkboxes, and app font on graphs to match Android.
@@ -95,6 +128,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - **Bluetooth & Stability**: `TransportPool` + pooled `SilencePlayer`, GATT/RFCOMM connect & frame validation fixes, Android warm-plug `singleTop` USB intents, API 24 Base64 compatibility, lossless mobile bridge EQ serialization, clean Windows shutdown without hanging downloads, and bundled theme presets in packaged Windows/Android builds.
 
 ## [9.1.0-beta.11] - 2026-12-15
+
+Tagged but never published: the release build failed. These changes were first published in 9.1.0.
 
 ### Added
 - Device EQ (Windows & Android): **Quick-Load ("Load EQ to slot")** panel with `Current`, `Saved Presets`, and `Recent` (recent matches and verified DAC writes) tabs, persisted EQ history (`eq_history.json`), and lazy per-slot reading without switching playing audio.
@@ -162,6 +197,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - Android release build: the shared colour-theme presets are copied before every lint step. 9.1.0-beta.2 was tagged but never published because of this; 9.1.0-beta.3 contains the same changes.
 
 ## [9.1.0-beta.2] - 2026-12-05
+
+Tagged but never published: the release build failed. These changes were first published in 9.1.0-beta.3.
 
 ### Added
 - EQ editor, both platforms: a new default band-colour scheme, **Sunrise** (violet, magenta, coral, orange, warm yellow). It applies to new installs and to anyone who never picked a scheme; a scheme you chose or saved is kept.
@@ -799,11 +836,14 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.2.0-beta.4...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.2.0-beta.5...HEAD
+[9.2.0-beta.5]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.5
 [9.2.0-beta.4]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.4
 [9.2.0-beta.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.3
 [9.2.0-beta.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.2
 [9.2.0-beta.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.2.0-beta.1
+[9.1.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.2
+[9.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.1
 [9.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0
 [9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
 [9.1.0-beta.10]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.10

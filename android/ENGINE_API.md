@@ -79,7 +79,8 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 (`{"source"|"target": {"lo", "hi"}}` curve arrays for a side with several reviewers), `ranges` (the By frequency
 range table rows), `history` (error after each band count of the last fit), and `notes` (hints such as "Press Fit
 EQ ..."). `settings` also has `limits`, `effective_limits` (Max out's own while it is on), `limit_bounds`,
-`smoothing`, `agreement`, `rig_comp`, `norm_mode`, `norm_hz` and `target_curve`.
+`smoothing`, `agreement`, `rig_comp`, `norm_mode`, `norm_hz`, `norm_hz_range`, `limit_defaults`, `locked` (settings the
+chosen device fixes), `wish` (the user's own values for them), `band_cap` and `target_curve`.
 
 Curve arrays are dB values on `freqs` (level-matched exactly as the PC app shows them); `null` when that
 curve doesn't exist yet (`eq` is null with no filters; `post`/`err` null until both sides are loaded).
@@ -95,6 +96,10 @@ Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, pream
 |---|---|---|
 | `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. The editor's "Import file…" reads the picked file and sends its text through this same call. |
 | `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Raises `ValueError` for an unknown format. |
+| `eq_export_named(json_eq, name, fmt)` | JSON `{"name", "text"}` | As `eq_export`, with the file named after `name` (`<name>.txt`, or `<name> (Wavelet).txt`). |
+| `eq_history_list()` | JSON list `[{"id", "label", "kind", "source", "created", "band_count", "preamp", "eq"}]` | Recent EQs, newest first (at most 30). |
+| `eq_history_record(label, eq_json, source, kind="")` | JSON entry | `source`: `"match"`, `"device_write"` or `"editor"`. |
+| `eq_history_clear()` | `"[]"` | Empties the history. |
 | `eq_from_fit(kind)` | JSON `{"preamp", "bands", "warnings"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. A fit with more than 12 filters opens with its 12 strongest (largest |gain|) and a note in `warnings`. |
 
 ## Presets (library and online search)
@@ -163,6 +168,10 @@ the channel switch), `"smoothings"`, `"norm_hz_range"`, `"norm_phon_range"`, `"o
 | `cmp_sets_load(set_id, cap=None)` | JSON `{"notes", "state"}` | *blocking*. Replaces the comparison. |
 | `cmp_sets_delete(set_id)` | JSON list (as `cmp_sets_list`) | |
 | `cmp_to_match(curve_id, kind, side)` | JSON state of `kind` | Loads the curve on that side of Match like a normal load (a target curve only as `"target"`; a measurement found in the index keeps its variant list). The comparison is unchanged. |
+| `find_similar(kind, curve_id, n=25, range_key="10k", rig_policy="same", treble_half=True, lo_hz=None, hi_hz=None, fetch_online=True)` | JSON `{"freqs", "base", "range_key", "lo_hz", "hi_hz", "rig_policy", "treble_half", "checked", "stopped", "fetched_online", "note", "similar": [...]}` | *blocking*. Ranks measurements by level-matched closeness. `curve_id` is a compare curve id, an index id or a negative saved id. At most 25 results. `range_key`: `full`, `10k`, `sub_bass`, `bass`, `low_mids`, `mids`, `presence`, `treble`, `air`. `rig_policy`: `same` or `compensated`. |
+| `find_similar_progress()` | JSON `{"running", "fraction", "stage", "log", "checked", "total"}` | Poll during `find_similar`. |
+| `find_similar_stop()` | JSON `{"stopped": true}` | Stops the running search. |
+| `shape_bands(shapes_json, amount=4.0, reverse=False, device_json=None)` | JSON list of bands | Bands for the given EQ shape ids, optionally within device limits. |
 
 ### References, tilt and the rig converter
 
@@ -225,24 +234,29 @@ after, and run one call at a time (all of these block on the device; errors are 
 
 | Function | Returns | Notes |
 |---|---|---|
-| `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
+| `hw_identify(vid, pid, product, manufacturer, serial)` | JSON device | `{"key", "vid", "pid", "product", "manufacturer", "serial", "family", "model", "supported", "note", "types", "disabled_slot", "max_bands", "slots": [{"id", "name", "writable"}], "pregain_min", "pregain_max", "gain_min", "gain_max", "q_min", "q_max", "fc_min", "fc_max", "interface", "usage_page", "can_disable"}`. Never raises: an unknown device has `supported: false` and a `note` saying why. Names and serial need USB permission on Android; identify after it is granted. |
 | `hw_identify_bt(name, address)` | JSON device or `null` | One bonded Bluetooth device (`BluetoothDevice.name`, `.address`): `null` when it isn't a FiiO device, else the `hw_identify` JSON (vid and pid 0, family `gaia1` / `gaia3` / `unsupported`, `key` `bt:<address lowercase, no colons>`) plus `"bt"` (`"ble"` = Retro Nano, GAIA v1 over BLE GATT; `"spp"` = BTR17, GAIA v3 over classic RFCOMM; empty when there is no channel, e.g. BTR11 with `supported: false` and a `note`), `"address"` and `"needs_audio"` (the DSP only answers while audio plays: Kotlin streams silence for the whole operation). Pass the JSON back to every other `hw_*` call: infos with `bt`/`address` are re-identified through `squigmatch.hwpeq.bluetooth.identify_bluetooth(product, address)` instead of the USB registry. Needs no transport. |
 | `hw_catalogue_status()` | JSON `{"version", "source", "devices", "checked", "error", "skipped"}` | The signed device list that adds or overrides device definitions without an app release. `source` is `built-in` (version 0) or `downloaded`; `devices` is the number of valid entries; `checked` is the ISO-8601 time of the last completed download check or null; `error` is plain words or null; `skipped` lists why individual entries were ignored. Never raises. No transport. |
 | `hw_catalogue_refresh(force)` | same JSON as `hw_catalogue_status` | Downloads and verifies (Ed25519, same key as app updates) a newer list; without `force` at most once per 24 h. Blocks on the network (up to ~30 s), so call it off the main thread, e.g. at start when update checks are on and from a "Check for new devices" button with `force` true. Never raises: a failure is in `error`. The next `hw_identify` uses the new list; compare `version` before and after to know whether to re-identify. |
-| `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain", "freqs", "curve_db"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB; `curve_db` is the device curve (dB, no pre-gain) at `freqs` (~256 log-spaced points). Also remembers the EQ as what that slot holds (`source` "read"; see `hw_known`). |
+| `hw_read(transport, info_json)` | JSON `{"slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots", "disabled_slot"}` | Active slot id (null if unknown); `eq` is the editor shape plus `warnings` (bands the editor can't show, a positive pre-gain shown as 0); `pregain` is the device's own value in dB; `curve_db` is the device curve (dB, no pre-gain) at `freqs` (~256 log-spaced points). Also remembers the EQ as what that slot holds (`source` "read"; see `hw_known`). |
 | `hw_fit(eq_json, info_json)` | JSON `{"eq", "warnings"}` | What the device would store (strongest bands kept, values clamped and rounded, pre-gain without clipping). Raises with the reason for a filter type the device can't store. No transport. |
 | `hw_plan(eq_json, info_json)` | JSON `{"eq", "warnings", "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db", "device_db"}` | The fit preview (`service.plan_fit`), no transport; 3 to 7 s when the EQ must be re-fitted, so run it off the main thread. `eq` is what the device would store (write that, not the original: a re-fit differs from a plain trim). `method` is `direct` / `trimmed` / `refit`; `reasons` are plain-English bullets; `rms_db`/`max_db`/`max_at_hz` say how far the device curve is from the asked one (mean level removed); `exact` is true when nothing had to change. `original_db` and `device_db` are dB at `freqs` (~256 points). Raises only for an unsupported device. |
-| `hw_known(info_json)` | JSON `{"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}]}` | What each slot last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time, `source` is `read`, `written` or `restored`. Slots never seen are absent. No transport. |
+| `hw_known(info_json)` | JSON `{"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}], "missing": [ids]}` | What each slot last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time, `source` is `read`, `written` or `restored`. Slots never seen are absent. No transport. |
 | `hw_remember(info_json, slot, eq_json, source)` | `"{}"` | Notes what `slot` holds; `eq_json` is an editor EQ or a device EQ (`{"pregain", "bands"}`). `hw_read`, `hw_write` and `hw_restore` already do this, so Kotlin rarely needs to. |
 | `hw_audio(info_json)` | `"true"` / `"false"` | Does it look like a DAC, dongle or headphone amp rather than a mouse or keyboard receiver (registry, then product-name rules; no sound-device list on Android)? The screen hides the rest unless "Show all USB devices" is on, and also counts a USB audio-class interface as audio. No transport. |
 | `hw_write(transport, info_json, eq_json, slot)` | JSON `{"backup", "verified", "diffs", "warnings"}` | Fits, backs up the slot, writes, reads back and compares. Raises (nothing written) for an unwritable slot or an EQ that can't be fitted. `warnings` are the fit's. |
-| `hw_select(transport, info_json, slot)` | JSON `{"slot"}` | Makes `slot` active; the slot is read back. |
-| `hw_enable(transport, info_json, on)` | JSON `{"enabled", "slot"}` | EQ on or off (off may be a special slot: `disabled_slot`). |
+| `hw_select(transport, info_json, slot)` | `hw_read` JSON | Makes `slot` active; the slot is read back. |
+| `hw_enable(transport, info_json, on)` | `hw_read` JSON plus `{"enabled"}` | EQ on or off (off may be a special slot: `disabled_slot`). |
 | `hw_restore(transport, info_json, then_slot=None)` | JSON `{"restored", "slot", "verified", "diffs", "active"}` | Writes the newest backup back, verified. `slot` is the slot it went into; with `then_slot` (a slot id, or `disabled_slot` for "EQ off") that slot is made active afterwards (Undo of a write puts back the slot that was playing); `active` is the active slot read back at the end. Raises when there is no backup. |
 | `hw_dac(transport, info_json)` | JSON object | DAC settings, name to value; `{}` when none. |
 | `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
 | `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |
-| `hw_probe(transport, info_json, descriptor_b64)` | JSON `{"text": str, "suggestion": object\|null}` | "Dump for support" for ANY plugged-in USB device, supported or not. `info_json` is what the other `hw_*` calls take (only `vid` and `pid` are required, so a device `hw_identify` called unsupported works); `descriptor_b64` is the HID report descriptor of the interface the `transport` is open on, base64, or `""` when unknown (the probes are then chosen by USB vendor id). Sends only whitelisted READ packets (WalkPlay band and pre-gain reads, FiiO GET band count / slot / pre-gain / band, KT Micro register reads), never a write, save or reset. Takes up to ~15 s: call it off the main thread. `text` is the human-readable dump to copy, share or save (USB ids and strings, parsed descriptor, every packet sent and received, the registry's verdict, the suggested entry); `suggestion` is a `devices/catalogue.json` entry draft (`family`, `vid`, `pid`, `name`, ..., `verified: false`, `note`) or `null` when nothing answered. Never raises for a silent device. |
+| `hw_read_all(transport, info_json)` | `hw_read` JSON plus `{"read", "missing"}` | Selects and reads every slot, then selects the playing one again. `missing` lists slot ids this unit refuses. |
+| `hw_read_slot(transport, info_json, slot_id)` | `hw_read` JSON plus `{"slot_id", "slot_eq", "read", "missing"}` | Reads one slot and restores the playing one. |
+| `hw_dac_labels()` | JSON `{setting: {"label", "options": [{"value", "label"}]}}` | Labels for the `hw_dac` settings. No transport. |
+| `hw_names(info_json)` | JSON `{slot id: name}` | The user's slot names, kept locally. No transport. |
+| `hw_rename(info_json, slot, name)` | as `hw_names` | Empty `name` goes back to the device's own. No transport. |
+| `hw_probe(transport, info_json, descriptor_b64)` | JSON `{"text": str, "suggestion": object\|null}` | "Dump for support" for ANY plugged-in USB device, supported or not. `info_json` is what the other `hw_*` calls take (only `vid` and `pid` are required, so a device `hw_identify` called unsupported works); `descriptor_b64` is the HID report descriptor of the interface the `transport` is open on, base64, or `""` when unknown (the probes are then chosen by USB vendor id). Sends only whitelisted READ packets (WalkPlay band and pre-gain reads, FiiO GET band count / slot / pre-gain / band, KT Micro register reads), never a write, save or reset. Takes up to ~15 s: call it off the main thread. `text` is the human-readable dump to copy, share or save (USB ids and strings, parsed descriptor, every packet sent and received, the registry's verdict, the suggested entry); `suggestion` is a `devices/catalogue-v2.json` entry draft (`family`, `vid`, `pid`, `name`, ..., `verified: false`, `note`) or `null` when nothing answered. Never raises for a silent device. |
 
 ### Bluetooth transports
 Same three methods as `UsbHidTransport` (the `device/DeviceTransport.kt` interface; the report id is always 0), so every
@@ -268,7 +282,20 @@ only bonded devices are used, nothing is scanned). Open one per operation, close
 
 ## The desktop worker process (`squigmatch_mobile/sidecar.py`)
 
-The Windows desktop app calls the same `bridge.py` functions through a Python worker process:
+The Compose desktop app (not part of the releases; the released Windows app is PyQt6 and does not use this) calls the
+same `bridge.py` functions through a Python worker process. Besides the functions above it uses:
+
+- `hw_desk_list(read_descriptors=True)`, `hw_desk_presence()`: USB and paired Bluetooth devices, as
+  `[{"path", "vid", "pid", "product", "audio", "bluetooth", "connected", "info", ...}]`.
+- `hw_desk_read`, `hw_desk_read_all`, `hw_desk_read_slot`, `hw_desk_write`, `hw_desk_select`, `hw_desk_enable`,
+  `hw_desk_restore`, `hw_desk_dac`, `hw_desk_set_dac`, `hw_desk_probe`: the matching `hw_*` call, with the device's
+  `path` in place of `transport`.
+- `ab_desk_state()`, `ab_desk_start(eq_json, mode="eq", source="pink_noise", loudness_match=True)`,
+  `ab_desk_set(eq_json=None, mode=None, source=None, loudness_match=None)`, `ab_desk_load_file(path)`,
+  `ab_desk_stop()`: Listen. Each returns `{"available", "error", "sources", "playing", "mode", "source",
+  "loudness_match"}`; `mode` is `orig`, `eq` or `diff`.
+
+The worker is started with:
 `py -3.10 -m squigmatch_mobile.sidecar --home <dir>` (run from the repo root). `--home` is the engine's data folder (it calls `bridge.start(home)`).
 
 - stdin, one JSON object per line: `{"id": 1, "fn": "search", "args": ["iem", "Blessing 2"]}`.

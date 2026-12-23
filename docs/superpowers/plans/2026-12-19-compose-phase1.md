@@ -1,5 +1,7 @@
 # Compose transition — Phase 1: scaffolding + desktop trial
 
+**Done** (9.2.0-beta.2). The unticked boxes below are not open work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** add the `:shared` (Kotlin Multiplatform) and `:desktop` (Compose for Desktop) modules beside `:app`, move the theme and chart core into

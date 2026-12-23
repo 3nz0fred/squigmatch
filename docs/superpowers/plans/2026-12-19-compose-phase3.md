@@ -1,5 +1,7 @@
 # Compose transition — Phase 3: Match parity on both platforms
 
+**Done** (9.2.0-beta.2). The unticked boxes below are not open work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** one shared Match implementation (the view model plus screens) runs the IEM and Headphones tabs on both Android and Windows, with every

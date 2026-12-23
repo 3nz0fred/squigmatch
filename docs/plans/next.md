@@ -1,6 +1,8 @@
 # Work in progress (hand-off notes)
 
-Last updated: 2026-12-20 ~23:10. `origin` = 3nz0fred/squigmatch.
+**Published:** `9.1.2` stable (2026-12-23) and `9.2.0-beta.5` beta (2026-12-22). What comes next is in [ROADMAP.md](../ROADMAP.md).
+
+**Older notes (2026-12-20), kept for history.** `origin` = 3nz0fred/squigmatch.
 - `main` = `f411da2` (9.1.0 stable). `origin/beta` = `0ee67fd` (9.2.0-beta.1, 2026-12-17).
 - Local `beta` = local `compose-transition`: Fit EQ live devices + device lock, roadmap, and **Compose phases 1, 2 and 3 complete**. **Not pushed.**
 
@@ -120,12 +122,11 @@ The Antigravity material is described in memory `antigravity-plans`: copies in `
   (0xC0000005) about 1 run in 5, measured 3/15 on both `main` (`f411da2`) and beta.
 
 ### Moondrop TWS (waiting on the user)
-
-  "Moondrop U.C.T.S. No public EQ protocol found. Fit-only works today.
+- No public EQ protocol found for the earbuds. Fit-only works today.
 - The user confirmed (2026-12-17): the TWS set is the **MOONDROP MIRAGE**. Moondrop's app has a 5-band PEQ for some TWS
   (Space Travel 2, Pudding), saved in the buds; no source says the Mirage has it.
 - Needed from the user: does the MOONDROP app show custom PEQ (bands) for the Mirage, or only presets?
-  Writing EQ would need an Android HCI snoop log. Never send anything to the earbuds without the user's say-so.
+  Never send anything to the earbuds without the user's say-so.
 
 ### Housekeeping done 2026-12-17
 - Every local side branch (`worktree-agent-*`, `editor-colours`, `themes-rework`) was already in beta and was deleted.
@@ -206,7 +207,7 @@ pushed or released.
 - GitHub Pages: **live (`built`)** at <https://3nz0fred.github.io/squigmatch/> (`main /docs`), repo homepage URL updated.
 - CI run `49198673859` (<https://github.com/3nz0fred/squigmatch/actions/runs/49198673859>) on `beta` (`fcc264e`): `engine-on-android-versions` passed (1m28s); `test` and `test-single-file` running in parallel with 30m timeouts.
 - Verified local artifacts in `dist/new/`: `SquigMatch.exe` (89 MB, smoke-tested), `squigmatch-cli.exe` (88 MB, smoke-tested), `SquigMatch.py` (1,247 KB, smoke-tested), `SquigMatch.apk` (129 MB).
-- Latest `--builds` backup: `%USERPROFILE%\Documents\SquigMatch Backups\2026-12-14_0159_beta-59c415e` (314.1 MB).
+- Latest `--builds` backup: `2026-12-14_0159_beta-59c415e` (314.1 MB), in the local backup folder.
 
 **Pickup checklist:**
 1. Check CI run `49198673859`: `gh run view 49198673859` (confirm `test`, `test-single-file`, `engine-on-android-versions` all green).

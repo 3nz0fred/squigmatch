@@ -1,6 +1,23 @@
 # SquigMatch roadmap: tiers and target list
 
-Last updated: 2026-12-19. This file merges three sources:
+Last updated: 2026-12-23. Published: `9.1.2` stable, `9.2.0-beta.5` beta.
+
+## Now and next (2026-12-23)
+
+👤 = only the user can do it.
+
+| Step | What | State |
+|---|---|---|
+| 1. `9.1.2` stable | Saved lists, settings, comparisons and presets can't be wiped; safer shared codes; search works offline; Android theme freeze. Bug fixes only. | **done**, published on 2026-12-23 |
+| 2. Beta fixes | Device undo, BTR17 preset, Android closing during a write, and the same data fixes | **done**: fixed, reviewed and tested; comes with `9.2.0-beta.6` |
+| 3. Design round (v2 boards) | Match, Compare, EQ editor, Device EQ, deep blue light mode | **done**; comes with `9.2.0-beta.6`. In progress: Android Device EQ screen to the v2 layout |
+| 4. First write tests | KA15, then BTR17, Retro Nano (re-pair first), Black Pearl | 👤 needs a build of steps 2 and 3 |
+| 5. `9.2.0-beta.6` | Everything above | 👤 OK to push and publish, then the phone test |
+| 6. Finish the new Windows app | Custom theme editor; rig converter from two databases; Equalizer APO per output; About and updates; preset export; default device; icon; clean packaging; start-up time; sleep and resume | not started |
+| 7. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 6 |
+| 8. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
+
+The tiers below keep their numbers and history. They merge three sources:
 
 - **Our roadmap (Claude):**
   - phases 1–6;
@@ -29,30 +46,30 @@ Last updated: 2026-12-19. This file merges three sources:
 
 | ID | Target | Platforms | Status |
 |---|---|---|---|
-| T0.1 | Fit EQ offers only a device that is connected right now. A paired BTR17 that is switched off must not show as "(connected)". Refresh about every 5 s while Device EQ is hidden. | Win + Android | in progress (worker) |
-| T0.2 | Device lock: picking a device greys out the Fit settings it fixes (bands, boost/cut, Q, frequency range, shelves) and sets them to suit it. Switching away restores your values. Profiles save your values, not the forced ones. | Win + Android | in progress (worker) |
-| T0.3 | Flaky test `test_make_your_own_opens_no_stray_windows`: a Qt crash on shutdown about 1 run in 5 (3 of 15 on both main and beta). | Win tests | open |
+| T0.1 | Fit EQ offers only a device that is connected right now. A paired BTR17 that is switched off must not show as "(connected)". Refresh about every 5 s while Device EQ is hidden. | Win + Android | **done** (`beta.2`) |
+| T0.2 | Device lock: picking a device greys out the Fit settings it fixes (bands, boost/cut, Q, frequency range, shelves) and sets them to suit it. Switching away restores your values. Profiles save your values, not the forced ones. | Win + Android | **done** (`beta.2`) |
+| T0.3 | Flaky test `test_make_your_own_opens_no_stray_windows`: a Qt crash on shutdown about 1 run in 5 (3 of 15 on both main and beta). | Win tests | **done** (`beta.5`: offscreen `dark_title_bar` guard + `aboutToQuit` `QPixmap` cache clear + `deleteLater()`) |
 
 ## Tier 1: the visual overhaul (Antigravity's plan)
 
 | ID | Target | Status |
 |---|---|---|
-| T1.1 | **Decided on 2026-12-19: Compose Multiplatform** (the user chose "if so lets execute everything and start the transition"). The design and phases are in `docs/superpowers/specs/2026-12-19-compose-transition-design.md`. Work happens on the `compose-transition` branch and is merged into beta at the end of each phase. | **decided** |
-| T1.2 | **Proof of concept (2–3 days)** on a branch: <br>- move Theme, Glass, ResponseChart and the Match screen into `commonMain`; <br>- open a desktop window; <br>- connect it to `squigmatch_mobile/bridge.py` through a local Python worker. <br>Go/no-go checks: <br>- smooth on Windows; <br>- the installer size is acceptable; <br>- start-up time; <br>- the Python worker survives sleep and resume; <br>- device access (HID, WinRT Bluetooth) and the APO push work through the worker. | after T1.1 |
-| T1.3 | Migrate the screens in this order: Match (IEM/Headphone), Compare, EQ editor, Device EQ (desktop adapters), Presets and Settings. The Qt app keeps shipping until the new UI matches it. | after T1.2 |
-| T1.4 | **Visual target: Reference design 1 and Reference design 2** (version 2, frozen on 2026-12-19 in `.design/overhaul/reference-2/`: Match, Compare + Find similar, Device EQ, EQ editor, phone layout, theme engine). Reference design 1 (approved by the user on 2026-12-19, frozen in `.design/overhaul/reference-1/`, git-ignored). It is a hybrid of Fluent and Instrument: <br>- a full-width match area at the top (Source ⇄ Target, the result, a big Fit EQ button); <br>- numbered steps; <br>- lifted surfaces and Fluent-style controls that look pressable; <br>- sentence-case Segoe UI, with mono only for numbers; <br>- the ±1 dB target band, the regions strip and numbered filters; <br>- Glass on by default; <br>- the shared theme engine (Dark, Black and Light, the 7 themes plus Amber, legibility and curve-colour rules). <br>It supersedes Antigravity's revision 2 mockup. Later refinements go in `.design/overhaul/hybrid.html`. | with T1.3 |
-| T1.5 | Packaging and CI: <br>- jpackage, or the existing installer, plus the Python sidecar; <br>- signed updates kept (never regenerate the keys); <br>- the Android Kotlin unit tests run in CI (saved for later by the user, and needed by then anyway). | with T1.3 |
-| T1.6 | Android theme tidy: square solid boxes on the Save and backup page that ignore the theme. The user said "later". It comes almost free with T1.3; otherwise it's a small Compose fix. | later |
+| T1.1 | **Decided on 2026-12-19: Compose Multiplatform** (`docs/superpowers/specs/2026-12-19-compose-transition-design.md`). Merged into `beta` through `v9.2.0-beta.5`. | **done** |
+| T1.2 | **Proof of concept** (`:shared` KMP + `:desktop`, Python sidecar, DX12 64 MB GPU cache cap, Windows chrome/Mica). | **done** (`beta.2`) |
+| T1.3 | Migrate Match (IEM/Headphone), Compare, EQ editor, Device EQ (desktop adapters), Presets and Settings. All 6 desktop tabs live; Qt keeps shipping until sign-off and remaining parity gaps close (step 6 at the top). | **done** (`beta.2`–`beta.5`) |
+| T1.4 | **Visual target: Reference design 1 and Reference design 2** (frozen in `.design/overhaul/reference-2/`). Shared tokens, Glass/Flat, Dark/Black/Light, 7 bundled themes, Match v2 polish, `Ctrl+K`, `Ctrl+1..6`, live APO/A-B. | **done** (`beta.2`–`beta.5`) |
+| T1.5 | Packaging and CI: `jpackage` (`Msi`/`Exe`), `build_compose_desktop.py`, `SidecarBridge.findBundledSidecar`, uncached `kotlin-tests` & `beta` CI triggers green. Remaining: see step 6 at the top. | **mostly done** (`beta.3`–`beta.5`) |
+| T1.6 | Android visual unification: single `SmAppTheme` + `SmBackdrop` shell, live Glass blur on `SmBottomBar`, opaque Glass dialogs, unified `Sm*` fields/buttons/segmented/sliders across all 6 screens + `AbCard`/`RigConverter`/`ThemeEditor`, `360dp` & Light-mode fixes. | **done** (`beta.5`) |
 
 ## Tier 2: features
 
 | ID | Target | Notes | Status |
 |---|---|---|---|
-| T2.1 | **Compare: find similar.** <br>- When you add an IEM, offer "List IEMs that sound similar". <br>- It shows a ranked list of up to 25. <br>- 1 to 10 of them can be shown on the graph. <br>- Shown with the EQ of each one in the list. | Needs a short design first: <br>- the similarity measure, e.g. the level-matched difference over 20 Hz–10 kHz, maybe weighted, and same-rig only or 711↔5128 compensated; <br>- the data source: the squig index already downloaded; <br>- precomputing curves on a common grid for speed. <br>Build the engine in shared Python, then both UIs. | to design |
+| T2.1 | **Compare: find similar.** Overhauled in `beta.5`: Entire range (`10k`/`full`), 7 acoustic bands, custom Hz range, live progress bar + 60-line log + Stop, bounded online fallback, auto-detected kind, working "Use as target", live on **Android, Compose Desktop, and Qt6 Windows** (`FindSimilarDialog`). | Shared Python (`squigmatch/similar.py`) + bridge + Compose + Qt6. | **done** (`beta.2`, overhauled `beta.5`) |
 | T2.2 | **TWS datasheet import.** The user is building a datasheet (Mirage, U.C.T.S., Space Travel, Sparks…). | Fit-only profiles (bands, gain/Q/frequency limits, shelves) can be imported straight from the spec columns. Writing EQ directly needs a protocol driver per chip family; the datasheet alone doesn't give that. | waiting for the datasheet |
-| T2.3 | **Moondrop Mirage direct EQ.** | It needs to know whether the MOONDROP app gives the Mirage custom PEQ, plus an Android HCI snoop log. Read-only until the user says so. | waiting on the user |
-| T2.4 | Bluetooth follow-ups: Bluetooth LE mode, combo USB+BT dongles, the Retro Nano over BLE (UNREACHABLE while Classic was active). | Needs hardware on the desk. | open |
-| T2.5 | **EQ presets and shape adjusters** (the user's idea, 2026-12-19): range boost/cut (sub-bass, bass, male and female vocals, treble, air, all reversible), overall shapes (V, strong V, W, L, tilts), an amount control, stacking, and ready-made presets that can be sent or exported. | Plan: `docs/plans/eq-shapes.md`. Demo: `.design/overhaul/eq-shapes.html`. To be built with the Compose EQ editor (phase 5). | planned |
+| T2.3 | **Moondrop Mirage direct EQ.** | Waiting for information from the user. | waiting on the user |
+| T2.4 | Bluetooth follow-ups: Bluetooth LE mode, combo USB+BT dongles, Retro Nano over BLE (`use_cached_services=True` connects in 0.40 s, `start_notify` disconnects — needs unpair/re-pair on Windows). | Needs hardware on the desk. | open |
+| T2.5 | **EQ presets and shape adjusters**: range boost/cut (6 range shapes), overall shapes (6 shapes), 6 ready-made presets, amount control, stacking, reversible. | Shared `eq_shapes.json` / `eq_shapes.py` live on Desktop (`beta.2`) and Android (`EqShapesCard`, `beta.5`). | **done** (`beta.2` / `beta.5`) |
 
 ## Tier 3: polish and loose ends
 
@@ -62,12 +79,13 @@ Several of these are Qt-only. They lapse if T1 goes ahead.
 |---|---|---|
 | T3.1 | The sticky header can't show the subsection inside Fit ("2 Fit · More options"). | Android |
 | T3.2 | True Black turns wallpaper surfaces grey, and graph line colours don't follow the theme. Check whether the theme gallery fixed this. | both |
-| T3.3 | Squig tilt numbers on Android can only be set with the sliders, not typed in. | Android |
-| T3.4 | Windows Compare has no library-browser button; it only has search. | Windows (lapses under T1) |
-| T3.5 | Run Android Compare and the redesign on a real phone. | Android |
+| T3.3 | Squig tilt numbers on Android can only be set with the sliders, not typed in. **Done** (`beta.2`, shared Compare). | Android |
+| T3.9 | Desktop parity closed by the v2 design round: Compare PNG export and Match A to B, Save as preset and Show pair in the EQ editor. **Done** (comes with `beta.6`). | Windows |
+| T3.4 | Windows Compare has no library-browser button; it only has search. (Done in Compose Desktop; lapses if Qt6 retires.) | Windows |
+| T3.5 | Run Android `v9.2.0-beta.5` (`Sm*` unification, Find Similar, EQ Shapes, Compare parity) on a real phone. | Android |
 | T3.6 | DAC icons: photos with credit, or coloured stencils. | both (decide) |
-| T3.7 | A code shakedown from start to finish, plus an outside structure review (Gemini or Codex, run by the user). | both |
-| T3.8 | The Bands value after unplugging a few-band device. Fixed by T0.2. | both |
+| T3.7 | A code shakedown from start to finish, plus an outside structure review. **Done** (`beta.5`, Neon review + visual/feature audits). | both |
+| T3.8 | The Bands value after unplugging a few-band device. **Done** (`beta.2`, fixed by T0.2). | both |
 
 ## Tier 4: later or gated
 

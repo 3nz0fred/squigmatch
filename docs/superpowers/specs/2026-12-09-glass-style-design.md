@@ -1,6 +1,6 @@
 # Glass style (whole app, Windows + Android) — design
 
-Date: 2026-12-09. Status: draft for the user's approval.
+Date: 2026-12-09. Status: built and released in 9.1.0.
 
 ## Intent and the why
 

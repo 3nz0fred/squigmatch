@@ -1,5 +1,7 @@
 # Compose transition: full log and finish roadmap
 
+**Published:** `9.1.2` stable (2026-12-23) and `9.2.0-beta.5` beta (2026-12-22). What comes next is in [ROADMAP.md](../ROADMAP.md).
+
 Last updated: 2026-12-20, ~23:10. **Phase 3 is complete and merged into local `beta` (fast-forward, not pushed).** The next work is phase 4 (B4), starting with the phase 3 leftovers listed in B4.0.
 
 This document has two parts:
@@ -13,6 +15,8 @@ Read `docs/plans/next.md` → "PICK UP HERE" first. It points back here.
 # Part A: the log
 
 ## A1. Where the branches stand
+
+As of 2026-12-22. Since then `9.1.1` and `9.1.2` stable were published; current state: `docs/plans/roadmap.md`.
 
 | Ref | Commit | What it is |
 |---|---|---|
@@ -216,10 +220,12 @@ To view the HTML prototypes, run the launch config `design-mockups` (`py -m http
 
 # Part B: the finish roadmap
 
+Written at the end of phase 3. Phases 4 to 7 are since done (A2); what is still open is in `roadmap.md`.
+
 Conventions for every step:
 - Sonnet implements; Haiku only for pure transcription; Opus reviews.
 - Use the SDD skill scripts for briefs and review packages:
-  `%USERPROFILE%/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/rpm/e37f0504/443fdf0b/plugin_01JETPTMWTgidsotmEhVkQTG/skills/subagent-driven-development/scripts`.
+  the `scripts` folder of the subagent-driven-development skill.
 - Every worker brief includes these rules:
   - stop only its own PIDs, never kill by name;
   - never touch a real device;
@@ -352,7 +358,7 @@ Visual target: `reference-2/device.html` (the user's KA15 slots in `device.js`).
 
 ## B8. Phase 8: packaging and switch-over (needs the user's sign-off)
 1. **Desktop package:** jpackage (or the existing installer) plus the bundled Python sidecar runtime. Measure installer size and cold start against the phase 1 go/no-go numbers.
-2. **Signed updates:** the existing Ed25519 update key (`the key folder`: never print, read or copy key files; CI secrets already exist). Android signing key unchanged.
+2. **Signed updates:** the existing Ed25519 update key (never print, read or copy key files; CI secrets already exist). Android signing key unchanged.
 3. **CI:** build the Compose desktop app; run the Kotlin unit tests (uncached Gradle) in `tests.yml` (T1.5, the user's saved-for-later item); keep the Python and single-file jobs until retirement.
 4. Multi-monitor DPI and HWND recreation checks for the window chrome.
 5. **Switch-over:** the Compose app becomes the Windows app. Retire the Qt UI once the user signs off parity. Retire the one-file `SquigMatch.py` GUI (**ask the user first**; the CLI stays).

@@ -1,5 +1,7 @@
 # FiiO Bluetooth PEQ: feasibility research
 
+**Superseded:** Bluetooth PEQ for the Retro Nano and BTR17 is built (9.1.0); see [device-peq.md](../device-peq.md).
+
 Date: 2026-12-05. Research only; no code changed. Everything not tied to a URL is marked INFERRED.
 
 ## 1. Verdict
@@ -204,7 +206,7 @@ What to record: service UUID, TX/RX UUIDs, write type (with or without response)
 
 The first real device test was done from the PC with `bleak` 3.1.0 (WinRT). Only read (GET) commands were sent; nothing was written.
 
-- **Device:** FiiO Retro Nano, `40:ED:98:00:00:01`, Qualcomm/CSR chip (BT vendor id 0x000A; USB `0A12:4007`).
+- **Device:** FiiO Retro Nano, Qualcomm/CSR chip (BT vendor id 0x000A; USB `0A12:4007`).
 - **Pairing:** the classic audio pairing is not enough. Control writes fail with *Insufficient Authentication* until the LE side is paired as well. This needed the device in pairing mode, then a WinRT custom pairing (ConfirmOnly, Encryption).
 - **Transport:** the standard Qualcomm GAIA GATT service `00001100-d102-11e1-9b23-00025b00a5a5`.
   - Command (write) `...1101...`; response (notify) `...1102...`.
