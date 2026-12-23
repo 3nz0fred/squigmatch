@@ -108,11 +108,12 @@ def write(path, data: bytes, wait_s: float = REPLACE_WAIT_S) -> None:
 
 
 @contextmanager
-def editing(path, what: str, parse):
+def editing(path, what: str, parse, wait_s: float | None = None):
     """Change one file: locked, and freshly read. Gives (parse(bytes), bytes), or (None, None) when there is no file
-    or it was damaged (`parse` raised ValueError) and has been moved aside. `what` names it in messages."""
+    or it was damaged (`parse` raised ValueError) and has been moved aside. `what` names it in messages.
+    `wait_s` replaces the waits for the lock and for a busy file."""
     path = Path(path)
-    lock = locked(path)
+    lock = locked(path, LOCK_WAIT_S if wait_s is None else wait_s)
     try:
         lock.__enter__()
     except file_lock.LockTimeout:
@@ -121,7 +122,7 @@ def editing(path, what: str, parse):
         raise OSError(f"Could not save {what} ({e.strerror or e}).") from None
     try:
         try:
-            raw = read_bytes(path)
+            raw = read_bytes(path, READ_WAIT_S if wait_s is None else wait_s)
         except OSError as e:
             raise OSError(f"Could not read {what} ({e.strerror or e}); not saving over it.") from None
         data = None
@@ -140,9 +141,9 @@ def editing(path, what: str, parse):
         lock.__exit__(None, None, None)
 
 
-def save(path, what: str, data: bytes) -> None:
+def save(path, what: str, data: bytes, wait_s: float = REPLACE_WAIT_S) -> None:
     """write(), with a message for people."""
     try:
-        write(path, data)
+        write(path, data, wait_s)
     except OSError as e:
         raise OSError(f"Could not save {what} ({e.strerror or e}).") from None

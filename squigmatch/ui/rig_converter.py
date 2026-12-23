@@ -50,7 +50,7 @@ def install_file(parent, path, ask=None) -> bool:
     except (OSError, UnicodeDecodeError) as e:
         _error(parent, f"Could not read that file: {e}")
         return False
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         _error(parent, "That file is not valid JSON.")
         return False
     except ValueError as e:

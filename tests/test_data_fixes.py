@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import requests
 
-from squigmatch import compare, dsp, library, online_presets as op, presets, rigs, squig, target_curves
+from squigmatch import compare, dsp, library, online_presets as op, presets, rigs, safe_file, squig, target_curves
 from squigmatch.measurements import Measurement
 from squigmatch.ui import ui_settings
 from squigmatch_mobile import session as sm
@@ -524,6 +524,162 @@ print("DONE", flush=True)
 def test_foreign_text_and_share_import_in_qt():
     from tests.test_audio_and_ui import _run_qt_script
     r = _run_qt_script(QT_SCRIPT)
+    assert r.returncode == 0 and "DONE" in r.stdout, r.stderr[-4000:]
+
+
+def test_a_refusing_database_keeps_the_saved_index(monkeypatch):
+    for status in (401, 403):
+        monkeypatch.setattr(squig, "capped_get", lambda *a, _s=status: response(status=_s))
+        monkeypatch.setattr(squig, "http", lambda: None)
+        with pytest.raises(requests.HTTPError):
+            squig.fetch_phonebook(targets("a")[0])
+
+
+def test_an_almost_empty_answer_keeps_the_saved_index(monkeypatch):
+    old_index(phones("a", 200) + phones("b", 50), 4 * 86400)
+    got, said = index(monkeypatch, {"a": [], "b": phones("b", 3)})
+    assert len(got) == 250
+    assert "saved" in said and "250" in said
+    assert len(json.loads(squig.index_cache_path("iem").read_text(encoding="utf-8"))) == 250
+
+
+def test_a_small_first_index_still_works(monkeypatch):
+    got, said = index(monkeypatch, {"a": phones("a", 3)})
+    assert len(got) == 3 and "Ready" in said
+
+
+def test_local_files_do_not_use_up_the_share_limit():
+    cs = compare.CompareSet()
+    for n in range(3):
+        cs.add(compare.CurveRef(id="", kind="local", name=f"L{n}", file=f"L{n}.txt"))
+    for n in range(9):
+        cs.add(compare.CurveRef(id="", model=f"M{n}", base_url="https://a.squig.link/data/", file=f"M{n}"))
+    got, notes = sm.CompareSession({}).parse_share(compare.encode_share(cs), 10)
+    assert [c.model for c in got.curves] == [f"M{n}" for n in range(9)], notes
+
+
+@pytest.mark.parametrize("raw", ["  Padded  ", "x" * 60])
+def test_a_theme_with_an_untidy_name_can_be_renamed_and_deleted(raw):
+    name = raw.strip()[:40]
+    ui_settings.save_ui({"custom_themes": {raw: {"seed": "#123456"}}})
+    assert list(ui_settings.load_custom_themes()) == [name]
+    assert ui_settings.rename_custom_theme(name, "New") == ""
+    assert list(ui_settings.load_ui()["custom_themes"]) == ["New"]
+    ui_settings.save_ui({"custom_themes": {raw: {"seed": "#123456"}, name: {"seed": "#654321"}}})
+    assert ui_settings.delete_custom_theme(name)
+    assert ui_settings.load_ui()["custom_themes"] == {}
+
+
+def test_a_deeply_nested_converter_file_gives_the_plain_message(home, monkeypatch):
+    from squigmatch.ui import rig_converter
+    shown = []
+    monkeypatch.setattr(rig_converter, "_error", lambda _parent, text: shown.append(text))
+    path = home / "deep.json"
+    path.write_text("[" * 100000, encoding="utf-8")
+    assert rig_converter.install_file(None, path) is False
+    assert shown == ["That file is not valid JSON."]
+
+
+# ------------------------------------------------------------------------------------------ a held ui.json
+def test_after_a_failed_read_or_lock_wait_the_next_tries_do_not_wait(monkeypatch):
+    saved_ui()
+    held = busy(monkeypatch, ui_settings.ui_path())
+    started = time.monotonic()
+    for _ in range(20):
+        assert ui_settings.load_ui() == {}
+        assert ui_settings.set_setting("theme", "light") is False
+    assert time.monotonic() - started < 1.0
+    held["on"] = False
+    with safe_file.locked(ui_settings.ui_path()):
+        ui_settings._failed.clear()
+        started = time.monotonic()
+        for _ in range(20):
+            assert ui_settings.set_setting("theme", "light") is False
+        assert time.monotonic() - started < 1.0
+    assert ui_settings.set_setting("theme", "light") is True      # an attempt is still made
+
+
+def test_the_look_is_saved_in_one_write(monkeypatch):
+    writes, real = [], safe_file.write
+    monkeypatch.setattr(safe_file, "write", lambda *a, **k: (writes.append(a[0]), real(*a, **k)))
+    assert ui_settings.save_look("glass", "light", "")
+    assert len(writes) == 1
+    assert (ui_settings.load_style(), ui_settings.load_theme(), ui_settings.load_theme_id()) == ("glass", "light", "")
+
+
+HELD_SCRIPT = r"""
+import os, sys, tempfile, json
+from pathlib import Path
+home = Path(tempfile.mkdtemp())
+os.environ["SQUIGMATCH_HOME"] = str(home)
+case = os.environ["HELD_CASE"]
+import requests
+def offline(*a, **k):
+    raise requests.ConnectionError("offline")
+requests.Session.request = offline
+from squigmatch import compare
+cs = compare.CompareSet()
+cs.add(compare.CurveRef(id="", model="Kept", base_url="https://a.squig.link/data/", file="Kept"))
+ui = home / "ui.json"
+ui.write_text(json.dumps({"check_updates": False, "compare_last": cs.to_dict(), "manual_eq": {"preamp": -3.0,
+    "bands": [{"type": "PK", "fc": 100.0, "gain": 3.0, "q": 1.0, "enabled": True}]}}), encoding="utf-8")
+before = ui.read_bytes()
+real, held = Path.read_bytes, [True]
+def read_bytes(self):
+    if held[0] and self.name == "ui.json":
+        raise PermissionError(13, "The file is in use")
+    return real(self)
+Path.read_bytes = read_bytes
+from PyQt6.QtWidgets import QApplication, QMessageBox
+app = QApplication(sys.argv)
+shown = []
+QMessageBox.warning = staticmethod(lambda *a, **k: shown.append(a[1:3]))
+from squigmatch.ui import compare_tab, main_window, ui_settings
+compare_tab.CompareTab._start_load = lambda *a, **k: None
+main_window.MainWindow._check_for_update = lambda self: None
+main_window.catalogue.refresh = lambda **k: None
+w = main_window.MainWindow()
+ed, ct = w.eq_editor, w.compare_tab
+ct.ensure_restored()
+for _ in range(5):
+    app.processEvents()
+assert not ed.model.bands and not ct.cset.curves
+assert len(shown) == 1 and shown[0][0] == "Settings" and "nothing will be saved over" in shown[0][1], shown
+
+def new_work():
+    ed.model.add(2000.0, "PK", -2.0, 1.0)
+    ed.save_now()
+    ct.cset.add(compare.CurveRef(id="", model="New", base_url="https://a.squig.link/data/", file="New"))
+    ct._changed()
+
+if case.startswith("new"):
+    new_work()
+    assert real(ui) == before                       # still held: nothing is saved
+if case != "new-still-held":
+    held[0] = False
+    ui_settings._failed.clear()
+if case == "shown":
+    ed.set_active(True)
+    ct.ensure_restored()
+    assert [b.fc for b in ed.model.bands] == [100.0] and [c.model for c in ct.cset.curves] == ["Kept"]
+w.close()
+copies = [real(p) for p in home.glob("ui.json*.bak")]
+if case == "new":
+    data = json.loads(real(ui))
+    assert [b["fc"] for b in data["manual_eq"]["bands"]] == [2000.0], data["manual_eq"]
+    assert [c["model"] for c in data["compare_last"]["curves"]] == ["New"], data["compare_last"]
+    assert before in copies, len(copies)
+else:
+    assert real(ui) == before and not copies, (copies, real(ui))
+assert len(shown) == 1, shown
+print("DONE", flush=True)
+"""
+
+
+@pytest.mark.parametrize("case", ["closed", "shown", "new", "new-still-held"])
+def test_a_window_started_while_ui_json_is_held_saves_nothing_over_it(case):
+    from tests.test_audio_and_ui import _run_qt_script
+    r = _run_qt_script(HELD_SCRIPT, HELD_CASE=case, SQUIGMATCH_NO_DEVICE_SCAN="1")
     assert r.returncode == 0 and "DONE" in r.stdout, r.stderr[-4000:]
 
 

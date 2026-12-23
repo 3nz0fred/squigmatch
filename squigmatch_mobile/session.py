@@ -794,10 +794,10 @@ class CompareSession:
         t = str(text).strip()
         if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset, notes = compare.decode_share(t), []
-            notes += compare.limit_curves(cset, cap)
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
                 notes.append(f"'{c.label or c.name}' was a local file, which cannot be shared.")
+            notes += compare.limit_curves(cset, cap)
             if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                 cset.baseline_id = None
             return cset, notes

@@ -372,11 +372,10 @@ class AppearanceGallery(QWidget):
             return
         if not themes.readable(ui_settings.find_theme(theme_id), material, mode):
             theme_id = SLATE_ID                                   # the chosen theme does not read in this look
-        saved = [ui_settings.save_style(material), ui_settings.set_setting("theme", mode),
-                 ui_settings.save_theme_id(theme_id)]
+        saved = ui_settings.save_look(material, mode, theme_id)
         style.apply_look(QApplication.instance(), material, mode, theme_id)
         self.sync()
-        if not all(saved):
+        if not saved:
             QMessageBox.warning(self, "Appearance", "The look could not be saved: ui.json is busy or cannot be "
                                 "written. It lasts until SquigMatch is closed.")
 

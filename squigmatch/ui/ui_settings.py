@@ -9,6 +9,7 @@ import colorsys
 import json
 import random
 import re
+import time
 from pathlib import Path
 
 from .. import safe_file, squig
@@ -29,24 +30,55 @@ def _parse(raw: bytes) -> dict:
     return data
 
 
+# A window reads and saves on its own thread, many times for one click: after a read that failed or a save that was
+# refused, further tries within RETRY_QUIET_S try once and don't wait.
+RETRY_QUIET_S = 2.0
+_failed: dict = {}       # path -> when it last failed
+
+
+def _wait(normal):
+    return 0.0 if time.monotonic() - _failed.get(ui_path(), float("-inf")) < RETRY_QUIET_S else normal
+
+
+def read_ui() -> dict | None:
+    """load_ui(), but None when the file is there and can't be read (so "nothing saved" is not assumed)."""
+    try:
+        raw = safe_file.read_bytes(ui_path(), _wait(safe_file.READ_WAIT_S))
+        return {} if raw is None else _parse(raw)
+    except OSError:
+        _failed[ui_path()] = time.monotonic()
+        return None
+    except ValueError:
+        return {}
+
+
 def load_ui() -> dict:
     """The whole ui.json as a dict; anything unreadable or not a JSON object gives {}."""
+    return read_ui() or {}
+
+
+def keep_copy() -> bool:
+    """Keep a numbered copy of ui.json as it is now. False when that couldn't be done."""
     try:
-        raw = safe_file.read_bytes(ui_path())
-        return {} if raw is None else _parse(raw)
-    except (OSError, ValueError):
-        return {}
+        raw = safe_file.read_bytes(ui_path(), _wait(safe_file.READ_WAIT_S))
+        if raw is not None:
+            safe_file.keep_copy(ui_path(), raw)
+        return True
+    except OSError:
+        return False
 
 
 def update_ui(change) -> bool:
     """Apply `change(data)` to what ui.json holds now and save it. False (nothing changed) when it couldn't."""
     try:
-        with safe_file.editing(ui_path(), "ui.json", _parse) as (data, _raw):
+        with safe_file.editing(ui_path(), "ui.json", _parse, _wait(None)) as (data, _raw):
             data = {} if data is None else data
             change(data)
-            safe_file.save(ui_path(), "ui.json", json.dumps(data, indent=2).encode("utf-8"))
+            safe_file.save(ui_path(), "ui.json", json.dumps(data, indent=2).encode("utf-8"),
+                           _wait(safe_file.REPLACE_WAIT_S))
         return True
     except OSError:
+        _failed[ui_path()] = time.monotonic()
         return False
 
 
@@ -127,6 +159,12 @@ def save_style(name: str) -> bool:
     return name in ("flat", "current", "glass") and set_setting("style", "glass" if name == "glass" else "flat")
 
 
+def save_look(material: str, mode: str, theme_id: str) -> bool:
+    """The material, the mode and the colour theme, saved in one write."""
+    material = "glass" if material == "glass" else "flat"
+    return update_ui(lambda data: data.update(style=material, theme=mode, theme_id=theme_id))
+
+
 # ---- colour themes: the choice is "theme_id" ("" = the standard colours, a preset's id, or "custom:<name>");
 # custom themes are saved in ui.json under "custom_themes" as {name: spec} (see themes.clean_spec)
 CUSTOM_PREFIX = "custom:"
@@ -202,6 +240,11 @@ def store_custom_theme(name: str, spec: dict) -> str:
     return "" if _edit_dict("custom_themes", lambda custom: custom.__setitem__(name, kept)) else NOT_SAVED
 
 
+def _keys_of(custom: dict, name: str) -> list:
+    """The keys in the file that are listed as `name` (themes.clean_spec trims and cuts a name)."""
+    return [key for key in custom if str(key).strip()[:40] == name]
+
+
 def rename_custom_theme(old: str, new: str) -> str:
     """Rename a custom theme (and the saved choice when it was the chosen one). Returns "" or a plain reason."""
     custom = load_custom_themes()
@@ -211,8 +254,11 @@ def rename_custom_theme(old: str, new: str) -> str:
         return f'A theme called "{new}" already exists. Pick another name.'
 
     def change(themes_):
-        if old in themes_:
-            themes_[new] = themes_.pop(old)
+        items = [(key, themes_.pop(key)) for key in _keys_of(themes_, old)]
+        shown = [item for key, item in items
+                 if isinstance(item, dict) and themes.clean_spec(dict(item, name=key))]
+        if items:
+            themes_[new] = shown[-1] if shown else items[-1][1]      # the one the list showed
     if not _edit_dict("custom_themes", change):
         return NOT_SAVED
     if get_setting("theme_id") == CUSTOM_PREFIX + old:
@@ -222,7 +268,10 @@ def rename_custom_theme(old: str, new: str) -> str:
 
 def delete_custom_theme(name: str) -> bool:
     """Delete a custom theme; when it was the chosen one the choice goes back to the standard colours."""
-    if not _edit_dict("custom_themes", lambda custom: custom.pop(name, None)):
+    def change(custom):
+        for key in _keys_of(custom, name):
+            del custom[key]
+    if not _edit_dict("custom_themes", change):
         return False
     if get_setting("theme_id") == CUSTOM_PREFIX + name:
         save_theme_id("")

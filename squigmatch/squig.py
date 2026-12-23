@@ -473,7 +473,7 @@ def parse_phonebook(data, db: DBTarget) -> list[dict]:
 def fetch_phonebook(db: DBTarget) -> list[dict]:
     """[] when the database says it has none; an exception when it didn't give an answer."""
     r = capped_get(http(), db.base_url + "phone_book.json", 8)
-    if r.status_code in (401, 403, 404, 410):
+    if r.status_code in (404, 410):      # 401 and 403 are often a network filter: not an answer
         return []
     if r.status_code != 200:
         raise requests.HTTPError(f"HTTP {r.status_code}")
@@ -553,6 +553,10 @@ def build_index(force_refresh=False, progress=None, max_workers=16, kind: str = 
     total = len(targets) + len(unasked)
     partial = answered < total
     entries.sort(key=lambda e: e["label"].lower())
+    if len(entries) <= 50 and len(old) > len(entries):
+        say(f"squig.link gave only {len(entries):,} {noun}: using the saved index of {len(old):,}, which may be out of "
+            "date.")
+        return old
     if len(entries) > 50:
         _atomic_write(index_cache_path(kind), json.dumps(entries))
         _atomic_write(_index_info_path(kind), json.dumps({"answered": answered, "total": total}))

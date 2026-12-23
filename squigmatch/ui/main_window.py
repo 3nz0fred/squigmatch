@@ -1,7 +1,7 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent, QTimer, Qt
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
@@ -109,11 +109,15 @@ class MainWindow(QMainWindow):
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
         self.compare_tab = CompareTab(self.workspaces, show_workspace=self.show_workspace_tab)
+        self._said_unread = False
+        self.compare_tab.settings_unread.connect(self._say_unread)
         self.tabs.addTab(self.compare_tab, "Compare")
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         progress("editor")
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
+        if self.eq_editor.unread:
+            self._say_unread()
         self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
         self.tabs.addTab(self.device_tab, "Device EQ")
         for ws in self.workspaces.values():
@@ -138,6 +142,15 @@ class MainWindow(QMainWindow):
             # new list is picked up by its next poll; nothing to call here.
             self.update_runner.start("devices", lambda _report, _stop: catalogue.refresh(force=False),
                                      lambda _status: None, lambda _msg: None)
+
+    def _say_unread(self):
+        """Once: ui.json couldn't be read, and nothing will be saved over it."""
+        if self._said_unread:
+            return
+        self._said_unread = True
+        QTimer.singleShot(0, lambda: QMessageBox.warning(      # shown once the window is up
+            self, "Settings", "SquigMatch could not read your settings (ui.json): another program may be using the "
+            "file. Your saved settings are safe: nothing will be saved over them while they can't be read."))
 
     # ------------------------------------------------------------------ tabs and the top-right corner
     def current_kind(self) -> str | None:

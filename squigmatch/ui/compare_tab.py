@@ -355,6 +355,8 @@ class CurveRow(QWidget):
 
 # ------------------------------------------------------------------------------------------ the tab
 class CompareTab(QWidget):
+    settings_unread = pyqtSignal()   # the saved comparison couldn't be read
+
     def __init__(self, workspaces: dict, show_workspace=None, store: compare.SetStore | None = None, parent=None):
         super().__init__(parent)
         self.workspaces = workspaces                 # kind -> Workspace: indexes, target curves and the hand-offs
@@ -366,6 +368,8 @@ class CompareTab(QWidget):
         self.state: dict[str, str] = {}              # curve id -> "loading" or an error message
         self.result: dict = {}
         self._restored = False
+        self._unread = False           # the saved comparison couldn't be read: read again before saving
+        self._as_read = None           # what was shown from the file afterwards: not saved back
         self._index_sig = None
         self._build_ui()
         self.poll = QTimer(self)                     # picks up the workspaces' indexes when they finish loading
@@ -561,6 +565,8 @@ class CompareTab(QWidget):
         super().hideEvent(ev)
 
     def shutdown(self):
+        if self._unread and self.cset.to_dict() != self._pristine:
+            self._save_last()          # not saved yet: the file couldn't be read when it was made
         self.poll.stop()
         self.runner.shutdown()
 
@@ -576,25 +582,65 @@ class CompareTab(QWidget):
         """First time only: bring back the comparison from last time (curves and settings; the files are fetched
         again, from the 30-day cache when possible)."""
         if self._restored:
+            if self._unread and self.cset.to_dict() == self._pristine:
+                self._read_again()
             return
         self._restored = True
-        raw = ui_settings.load_ui().get(LAST_KEY)
-        if not isinstance(raw, dict) or self.cset.curves:
+        stored = ui_settings.read_ui()
+        if stored is None:
+            self._unread, self._pristine = True, self.cset.to_dict()
+            self.settings_unread.emit()
             return
+        saved = self._saved_set(stored)
+        if saved is not None and not self.cset.curves:
+            self._install(saved, replace=True)
+
+    @staticmethod
+    def _saved_set(stored: dict) -> compare.CompareSet | None:
+        """The comparison ui.json holds, or None when there is nothing in it to bring back."""
+        raw = stored.get(LAST_KEY)
+        if not isinstance(raw, dict):
+            return None
         try:
             cset = compare.CompareSet.from_dict(raw)
         except ValueError:
-            return
+            return None
         if cset.curves or cset.references or cset.baseline_id or compare.tilt_active(cset.tilt):
-            self._install(cset, replace=True)
+            return cset
+        return None
+
+    def _read_again(self) -> bool:
+        """The first read failed: read before the first save. True when the comparison may be saved."""
+        stored = ui_settings.read_ui()
+        if stored is None:
+            return False
+        if self.cset.to_dict() != self._pristine:       # something new: keep a copy of what it replaces
+            if LAST_KEY in stored and not ui_settings.keep_copy():
+                return False
+            self._unread = False
+            return True
+        self._unread = False
+        saved = self._saved_set(stored)                 # nothing of the user's yet: show what the file holds
+        self._as_read = self._to_save(saved or self.cset)
+        if saved is not None:
+            self._install(saved, replace=True)
+        return False
+
+    @staticmethod
+    def _to_save(cset) -> dict:
+        data = cset.to_dict()
+        data["curves"] = [c for c in data["curves"] if c["kind"] != "local"]   # a local file cannot be found again
+        if cset.baseline_id and not any(c["id"] == cset.baseline_id for c in data["curves"]):
+            data["baseline_id"] = None
+        return data
 
     def _save_last(self):
-        if not self._restored:
+        if not self._restored or (self._unread and not self._read_again()):
             return
-        data = self.cset.to_dict()
-        data["curves"] = [c for c in data["curves"] if c["kind"] != "local"]   # a local file cannot be found again
-        if self.cset.baseline_id and not any(c["id"] == self.cset.baseline_id for c in data["curves"]):
-            data["baseline_id"] = None
+        data = self._to_save(self.cset)
+        if data == self._as_read:
+            return
+        self._as_read = None
         ui_settings.set_setting(LAST_KEY, data)
 
     # ------------------------------------------------------------------ search and adding
@@ -1022,10 +1068,10 @@ class CompareTab(QWidget):
         notes: list[str] = []
         if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset = compare.decode_share(t)
-            notes += compare.limit_curves(cset)
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
                 notes.append(f"'{c.label or c.name}' was a local file, which cannot be shared.")
+            notes += compare.limit_curves(cset)
             if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                 cset.baseline_id = None
         else:
