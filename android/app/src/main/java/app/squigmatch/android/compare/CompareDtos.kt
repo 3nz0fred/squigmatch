@@ -157,8 +157,8 @@ data class CmpImport(val notes: List<String> = emptyList(), val state: CmpState 
 data class CmpSetRow(
     val id: String,
     val name: String,
-    val created: String = "",
-    val updated: String = "",
+    val created: Double = 0.0,
+    val updated: Double = 0.0,
     val curves: Int = 0,
 )
 

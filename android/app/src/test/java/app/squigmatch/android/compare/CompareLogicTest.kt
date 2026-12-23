@@ -87,7 +87,7 @@ class CompareLogicTest {
         val imp = parseCmpImport("""{"notes": ["one missing"], "state": $GET_JSON}""")
         assertEquals(listOf("one missing"), imp.notes)
         assertEquals(2, imp.state.curves.size)
-        val sets = parseCmpSets("""[{"id": "s1", "name": "Mine", "created": "2026-12-05", "updated": "2026-12-05", "curves": 3}]""")
+        val sets = parseCmpSets("""[{"id": "s1", "name": "Mine", "created": 1766500000.25, "updated": 1766500001.5, "curves": 3}]""")
         assertEquals("Mine", sets.single().name)
         assertEquals(3, sets.single().curves)
     }

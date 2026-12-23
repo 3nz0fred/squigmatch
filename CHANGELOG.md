@@ -14,6 +14,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+### Fixed
+- **Saved comparisons (Android)**: Compare lists and opens your saved comparisons again, and your last comparison comes back when the app starts. They were being saved all along, but the app could not read the list (since 9.1.0).
+
 ## [9.1.2] - 2026-12-23
 
 ### Fixed
