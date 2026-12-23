@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.3] - 2026-12-23
+
 ### Security
 - **Push to Equalizer APO as administrator (Windows)**: a specially made profile name, for example from a measurement or curve named by someone else, could run a command with administrator rights once you accepted Windows' prompt. File names are now never read as commands. Names with a curly apostrophe (’) can now be pushed as administrator too.
 
@@ -769,7 +771,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.2...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.3...HEAD
+[9.1.3]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.3
 [9.1.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.2
 [9.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.1
 [9.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0
