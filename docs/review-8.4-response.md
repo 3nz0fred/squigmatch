@@ -1,5 +1,7 @@
 # Response to the 8.4.0-beta review
 
+**Historical:** this describes 8.4.0-beta.1, not today's code. The hardening shipped in 8.5.0-beta.1, with the exceptions noted in [ROADMAP.md](ROADMAP.md).
+
 Each point in the external review of 8.4.0-beta.1 was checked against the code before deciding what to do with it.
 Verdicts:
 

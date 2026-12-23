@@ -16,7 +16,7 @@
   <meta property="og:image" content="https://3nz0fred.github.io/squigmatch/og-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="SquigMatch v9.1.0 desktop app preview showing frequency response matching, EQ curve, and feature summary">
+  <meta property="og:image:alt" content="SquigMatch desktop app preview showing frequency response matching, EQ curve, and feature summary">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SquigMatch — Parametric EQ &amp; Frequency Response Matcher for IEMs and Headphones">
@@ -28,8 +28,8 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "SquigMatch",
-    "softwareVersion": "9.1.0",
-    "dateModified": "2026-12-15",
+    "softwareVersion": "9.1.2",
+    "dateModified": "2026-12-23",
     "description": "Free, open-source parametric EQ fitting app for Windows, Android, and CLI that matches one IEM or headphone frequency response to another using squig.link databases or local measurement files.",
     "url": "https://3nz0fred.github.io/squigmatch/",
     "downloadUrl": "https://github.com/3nz0fred/squigmatch/releases/latest",
@@ -87,7 +87,7 @@
         "name": "Is SquigMatch free and private?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads public squig.link indexes and measurements, the signed device catalogue, and app updates when requested."
+          "text": "Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads: squig.link data, AutoEq and OPRA presets, the signed device list and app updates. Checking for updates at start can be turned off in Settings."
         }
       }
     ]
@@ -337,7 +337,7 @@
       <div class="grid">
         <article class="card">
           <h3>Every squig.link database</h3>
-          <p>Search roughly 23,000 IEMs and 3,000 headphones across squig.link reviewers at once, stack measurements into a median, or load your own `.txt` / `.csv` files.</p>
+          <p>Search roughly 23,000 IEMs and 3,000 headphones across squig.link reviewers at once, stack measurements into a median, or load your own <code>.txt</code> / <code>.csv</code> files.</p>
         </article>
         <article class="card">
           <h3>1–100 band parametric EQ</h3>
@@ -423,7 +423,7 @@
       <div class="faq-list">
         <article class="faq-item">
           <h3>How does SquigMatch compare to Squiglink AutoEQ?</h3>
-          <p>Squiglink is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases in one place, stacks measurements across reviewers, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, and writes directly to Equalizer APO or supported USB DACs offline on Windows and Android.</p>
+          <p>Squiglink is a browser graph tool where each reviewer hosts a separate site. SquigMatch searches all squig.link databases in one place, stacks measurements across reviewers, fits 1–100 parametric bands with taste preferences and device limits, includes loudness-matched A/B listening, and writes directly to Equalizer APO on Windows or to supported USB and Bluetooth DACs on Windows and Android.</p>
         </article>
         <article class="faq-item">
           <h3>How does SquigMatch compare to Jaakkopasanen's AutoEq?</h3>
@@ -435,7 +435,7 @@
         </article>
         <article class="faq-item">
           <h3>Is SquigMatch free and private?</h3>
-          <p>Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads public squig.link indexes/measurements, the signed device catalogue, and app updates when requested.</p>
+          <p>Yes. SquigMatch's own source code is MIT-licensed, requires no account, and sends no telemetry. It only downloads: squig.link data, AutoEq and OPRA presets, the signed device list and app updates. Checking for updates at start can be turned off in Settings.</p>
         </article>
       </div>
     </section>

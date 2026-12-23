@@ -1,20 +1,24 @@
-# Phase 6: device PEQ (hardware EQ on USB DACs and dongles)
+# Device EQ (hardware PEQ on DACs and dongles)
 
 SquigMatch reads and writes the parametric EQ that is stored *inside* USB DACs and dongles. A fit or a manual EQ
 can then play on any phone or computer the dongle is plugged into. Protocols come from
 [docs/device-protocols-research.md](device-protocols-research.md). They are ported from devicePEQ (0BSD) and
 fiio-k13-control (MIT); no vendor bundle is copied. Both projects are credited in the README and in THIRD_PARTY_NOTICES.md.
 
-## Scope of this release (9.0.0)
+## Supported devices
 
 | Family | Devices (examples) | Read | Write | Slots | DAC settings |
 |---|---|---|---|---|---|
 | FiiO HID | KA15, KA17, BTR13/17, Retro Nano, SnowSky Melody, QX13, K13/K15/K17/K19, JA11 | yes | yes | user slots, select, EQ off | – |
-| WalkPlay HID | Moondrop Dawn Pro 2, CrinEar Protocol Max, EPZ TP13/TP35, Tanchjim, NiceHCK, Truthear KeyX… | yes | yes | one "Custom" slot, EQ on/off | DAC filter, gain mode (high/low) |
+| WalkPlay HID | TRN Black Pearl, CrinEar Protocol Max, EPZ TP13/TP35, Tanchjim, NiceHCK, Truthear KeyX… | yes | yes | one "Custom" slot, EQ on/off | DAC filter, gain mode (high/low) |
 | KT Micro HID | KT02H20 / Kiwi Ears / Chu2 / Tanchjim One/Bunny/Fission | yes | yes | Custom on/off | – |
+| FiiO Bluetooth, BLE | Retro Nano (full 10-band PEQ; needs audio playing, silence is enough) | yes | yes | one "Custom" slot, EQ on/off | – |
+| FiiO Bluetooth, serial | BTR17 (gains of ten fixed bands only) | yes | yes | one "Custom" slot, EQ on/off | – |
 
 Not supported, with the reason shown in the app:
-- **FiiO BTR5 2021 and BTR11:** no USB PEQ is known (their EQ is Bluetooth only).
+- **FiiO BTR5 2021 and BTR11:** no USB PEQ is known, and SquigMatch has no Bluetooth channel for them (the BTR11 has no Bluetooth control channel at all).
+- **Moondrop Dawn Pro 2, FreeDSP Mini and DUSK-SP:** recognised, but their protocols have no driver yet.
+- **Kiwi Ears Chorus and S-Link:** not written to, because their register table is only partly documented.
 - **Qudelix 5K:** needs Bluetooth LE.
 - **Topping D90 MQA:** has no PEQ.
 - **Conexant:** write-only, so we can't read back what was written.
@@ -27,7 +31,9 @@ The protocols (FiiO, WalkPlay, KT Micro) are code and ship with the app; which U
 parameters is data. Besides the tables built into each family module, the app downloads a signed **device list**
 (`devices/catalogue.json` in this repository, published as the `devices` GitHub release, not an app release) whose
 entries add devices or override built-in ones. **Adding a device on a supported chip means editing
-`devices/catalogue.json` and pushing to `main`; a new protocol needs an app release.**
+`devices/catalogue-v2.json` and pushing to `main`; a new protocol needs an app release.** Its fields are described in
+[devices/README.md](../devices/README.md). Current versions read `catalogue-v2.json` first. The example below is the
+older schema 1 format of `catalogue.json`, which is kept for installed apps.
 
 ```json
 {"schema": 1, "version": 2, "min_app": "9.0.4", "devices": [
@@ -46,10 +52,10 @@ entries add devices or override built-in ones. **Adding a device on a supported 
 - An exact vid+pid entry wins over the built-in tables; then entries matched by `tokens`. An entry is only looked at
   in its own family's `match`, so it cannot move a device from one family to another.
 - The `Device list` workflow (`.github/workflows/devices.yml`) validates the file, signs it with the release signing
-  key (`packaging/sign_catalogue.py`) and uploads `catalogue.json` and `catalogue.json.sig`. Test a change locally
+  key (`packaging/sign_catalogue.py`) and uploads `catalogue.json`, `catalogue-v2.json` and their `.sig` files. Test a change locally
   with `python -c "from squigmatch.hwpeq import catalogue; print(catalogue.parse(open('devices/catalogue.json','rb').read(), check_app=False)[2])"`:
   an empty list means every entry is valid.
-- In the app (`squigmatch/hwpeq/catalogue.py`): the list is cached as `device-catalogue.json` + `.sig` in the config
+- In the app (`squigmatch/hwpeq/catalogue.py`): the lists are cached as `device-catalogue-v2.json` and `device-catalogue.json`, each with a `.sig`, in the config
   folder, verified against the update key every time it is loaded, and refreshed at most once a day (start-up, when
   update checks are on) or on demand ("Check for new devices" in Settings; `hw_catalogue_refresh` on Android). A
   bad signature, another `schema`, a too-new `min_app` or a file over 256 KB ignores the whole list; a single invalid
@@ -67,16 +73,16 @@ reads), never a write, save, slot switch or reset.
 The dump has the USB ids and strings, the HID interfaces, the HID report descriptor parsed into report ids (a
 protocol is only tried when the descriptor, or without one the USB vendor id, says the device can take it), every
 packet sent and received with what it means, SquigMatch's verdict for the id, and, when the device answered, a
-**suggested entry** for `devices/catalogue.json` (`verified` is false; the `note` says how sure the guess is, for
+**suggested entry** for `devices/catalogue-v2.json` (`verified` is false; the `note` says how sure the guess is, for
 example which WalkPlay scheme the band count and filter types match). To add the device, put that entry in
-`devices/catalogue.json` as described above (or send the dump with an issue). Code: `squigmatch/hwpeq/probe.py`;
+`devices/catalogue-v2.json` as described above (or send the dump with an issue). Code: `squigmatch/hwpeq/probe.py`;
 Android: `hw_probe` in `android/ENGINE_API.md`.
 
-## What you see on the PC and on Android (9.0.0)
+## What you see on the PC and on Android
 
-* **Every slot is read on connect.** When you plug a DAC in, or choose it while the Device EQ tab is open,
-  SquigMatch reads each slot in turn, then puts the playing slot back. The **refresh button** looks for devices
-  again and re-reads every slot.
+* **The playing slot is read on connect.** When you plug a DAC in, or choose it while the Device EQ tab is open,
+  SquigMatch reads only the active slot, so the audio is not switched. Other slots are read when you ask for them.
+  The **refresh button** looks for devices again and re-reads every slot.
 * **Slots a unit doesn't have are hidden.** The registry lists the slots a model can have (the SnowSky Melody's
   lists USER1 to USER10), but a unit may have fewer (say three). A slot the device refuses to answer for is hidden.
 * **Slot cards.** Each slot shows a thumbnail of its curve. Click a slot to see its EQ on the graph and compare
@@ -91,15 +97,15 @@ Android: `hw_probe` in `android/ENGINE_API.md`.
   **Restore backup** button and **Reset slot to flat**.
 * **Any device with an audio output** is listed, even if its name doesn't say "DAC". Mice, keyboards and other
   non-audio USB devices are hidden ("Show all USB devices" brings them back).
-* On Android the same applies: the device is read slot by slot when attached or chosen, refresh re-reads every
-  slot, and slots the unit doesn't have are hidden.
+* On Android the same applies: only the active slot is read when a USB device is attached or chosen (a Bluetooth
+  device is read only when you ask), refresh re-reads every slot, and slots the unit doesn't have are hidden.
 
 ## Safety rules (all families)
 
 1. **Never send** WalkPlay `0x05` / `0x17` (erase flash, factory reset), FiiO `0x1C` (reset all), or any command
    not listed in the research doc.
 2. **Back up before every write.** Read the slot first and save it to
-   `CONFIG_DIR/device-backups/<vid>-<pid>-<serial or name>/<timestamp>-<slot>.json`. "Restore last backup" writes it
+   `CONFIG_DIR/device-backups/<vid>-<pid>-<serial or name>/<timestamp>-<slot>.json`. **Restore backup** writes it
    back.
 3. **Verify after every write.** Read the slot again and compare each value within the device's rounding step.
    A mismatch is reported as an error showing both values; it never fails silently.
@@ -138,7 +144,7 @@ class DeviceInfo:
     key: str              # stable id for backups and settings: f"{vid:04x}:{pid:04x}:{serial or product}"
     vid: int; pid: int
     product: str          # USB product string
-    family: str           # "fiio" | "walkplay" | "ktmicro" | "unsupported"
+    family: str           # "fiio" | "walkplay" | "ktmicro" | "gaia1" | "gaia3" | "unsupported"
     model: str            # friendly name: "FiiO KA15"
     profile: DeviceProfile          # from squigmatch/devices.py: bands, gain/Q/fc ranges, shelves, steps
     types: tuple[str, ...]          # filter types it can store
@@ -156,7 +162,7 @@ class Transport(Protocol):
 class FakeTransport:     # tests: records writes; replies come from a callable(report_id, payload) -> list of replies
 class HidapiTransport:   # desktop: `hid` package (hidapi). Opens by path, pads to the report length, report id first.
 
-# discovery.py
+# discovery.py (identify() is in registry.py)
 @dataclass(frozen=True)
 class UsbCandidate:       # what the platform reports for one USB HID interface
     vid: int; pid: int; product: str; manufacturer: str; serial: str
@@ -201,12 +207,11 @@ for the maths.
 - **Slots:** a list, active slot marked. **Rename** stores names locally per device key, since most devices can't
   store names. **Activate**, **EQ on/off**.
 - **Current EQ:** graph + band table read from the device. Actions:
-  - **Open in EQ editor:** loads it as the manual EQ.
-  - **Write EQ editor → slot:** the editor's current EQ, fitted with warnings shown, confirm, backup, write,
-    verify.
-  - **Write last fit → slot:** from the IEM or headphone workspace.
-  - **Copy / Paste:** a local clipboard of one HwEq, so a slot can be copied to another slot or another device.
-  - **Restore backup.**
+  - **Edit in EQ editor:** loads it as the manual EQ.
+  - **Load EQ to slot:** from **Current** (the EQ editor, the last IEM or headphone fit, or the clipboard),
+    **Saved Presets** or **Recent**; fitted with warnings shown, confirm, backup, write, verify.
+  - **Copy EQ / Paste EQ:** a local clipboard of one EQ, so a slot can be copied to another slot or another device.
+  - **Reset to flat**, **Undo** and **Restore backup**.
 - **DAC settings** (WalkPlay only): DAC filter, gain mode.
 - All device I/O runs on `TaskRunner` (never the GUI thread), one operation at a time.
 - `hidapi` becomes an optional dependency. Without it, the tab says how to get it (the exe bundles it).
@@ -225,7 +230,7 @@ for the maths.
   - `hw_write(transport, info_json, eq_json, slot)` returns `{backup, verified, diffs, warnings}`
   - `hw_select(…)`, `hw_enable(…)`, `hw_restore(…)`, `hw_fit(eq_json, info_json)`
   - `hw_dac(…)` / `hw_set_dac(…)`
-- **Compose:** a "Device EQ" screen reached from the top bar.
+- **Compose:** the **Device** tab in the bottom bar.
   - It shows the same actions as the PC tab.
   - It reacts to the USB device-attached intent filter.
   - It covers the Material 3 Expressive look, a confirmation sheet before writing, and a result sheet showing the
@@ -242,6 +247,6 @@ for the maths.
 - **`fit_for_device` tests:** too many bands, a shelf on a device with no shelves, clamping, pregain.
 - **Service tests:** a backup file is written before any write packet; a verify mismatch is reported.
 - **Android:** a unit test for the Kotlin transport's report framing; bridge tests on the Python side.
-- **On real hardware:** done by the user on their own devices (FiiO KA15, BTR17, Retro Nano, Melody and the
-  dongles) from the beta. The app's "Copy device report" button copies the VID/PID, interfaces, report sizes and the
+- **On real hardware:** FiiO KA15, FiiO BTR17, SnowSky Melody, SnowSky Retro Nano, TRN Black Pearl, Tanchjim Bunny G
+  DSP, CrinEar Protocol Max and Moondrop CHU II DSP. The app's "Copy device report" button copies the VID/PID, interfaces, report sizes and the
   last 20 packets each way, for bug reports.

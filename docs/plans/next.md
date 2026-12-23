@@ -1,5 +1,7 @@
 # Work in progress (hand-off notes)
 
+**Old notes (2026-12-14), kept for history.** For what was released since, see [CHANGELOG.md](../../CHANGELOG.md) and [ROADMAP.md](../ROADMAP.md); current working notes are in `docs/plans/` on the `beta` branch.
+
 Last updated: 2026-12-14 02:38Z. `origin` = 3nz0fred/squigmatch. Branch: `beta` (`fcc264e`, pushed; `9.1.0-beta.10` ready to cut once CI `49198673859` is green). `main` = `782160b` (`9.0.5` + GitHub Pages/SEO).
 
 ## Done and released in 9.1.0-beta.1
@@ -75,7 +77,7 @@ pushed or released.
 - GitHub Pages: **live (`built`)** at <https://3nz0fred.github.io/squigmatch/> (`main /docs`), repo homepage URL updated.
 - CI run `49198673859` (<https://github.com/3nz0fred/squigmatch/actions/runs/49198673859>) on `beta` (`fcc264e`): `engine-on-android-versions` passed (1m28s); `test` and `test-single-file` running in parallel with 30m timeouts.
 - Verified local artifacts in `dist/new/`: `SquigMatch.exe` (89 MB, smoke-tested), `squigmatch-cli.exe` (88 MB, smoke-tested), `SquigMatch.py` (1,247 KB, smoke-tested), `SquigMatch.apk` (129 MB).
-- Latest `--builds` backup: `%USERPROFILE%\Documents\SquigMatch Backups\2026-12-14_0159_beta-59c415e` (314.1 MB).
+- Latest `--builds` backup: `2026-12-14_0159_beta-59c415e` (314.1 MB), in the local backup folder.
 
 **Pickup checklist:**
 1. Check CI run `49198673859`: `gh run view 49198673859` (confirm `test`, `test-single-file`, `engine-on-android-versions` all green).

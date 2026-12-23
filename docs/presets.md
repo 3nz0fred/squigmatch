@@ -1,4 +1,4 @@
-# Presets and the preset library (phase 5)
+# Presets and the preset library
 
 Save EQs you like, keep favourites, and find ready-made EQs for your headphones or IEMs online. Works the same on
 PC and Android (the library and online search live in the Python engine; Android calls it through the bridge).
@@ -20,7 +20,7 @@ filters, "fits N bands" for a given limit (the editor's 12, or a device's), sour
 
 ## Discover online (`squigmatch/online_presets.py`)
 * **OPRA** — https://github.com/opra-project/OPRA, data CC BY-SA 4.0 (credit shown in the app with a link).
-  Download `http://opra.roonlabs.net/database_v1.jsonl` (the mirror OPRA asks open-source apps to use), ~12.6 MB,
+  Download `https://opra.roonlabs.net/database_v1.jsonl` (the mirror OPRA asks open-source apps to use), ~12.6 MB,
   cached 7 days as a compact index in `CONFIG_DIR/cache/opra_index.json`. Each JSONL line is one record
   `{"type": "vendor"|"product"|"eq", "id", "data"}`, in any order: an EQ's `data.product_id` names its product, a
   product's `vendor_id` its vendor; the bands are in `data.parameters.bands`.
@@ -34,13 +34,13 @@ filters, "fits N bands" for a given limit (the editor's 12, or a device's), sour
   `results/<path>/<Name> ParametricEQ.txt` (URL-encode each path part) and parses it with `ManualEq.from_text`.
   Kind from the path (`in-ear` → iem, `over-ear` / `on-ear` → headphone).
 * `search(query, source="all"|"autoeq"|"opra", kind=None, limit=100)` — every word of the query must match
-  (case-insensitive) the name/vendor/author/details; results sorted by relevance (name starts with query first).
+  (case-insensitive) the name/vendor/author/details/rig; results sorted by relevance (name starts with query first).
 * `fetch(result)` → a `Preset` (source "autoeq"/"opra"), **also saved to My Library** when the user opens it in the
-  editor or saves it (as the design says: "Opening an online preset also saves a copy to My Library").
-* Network: `requests` with User-Agent "SquigMatch", timeouts 30 s, errors raised with plain messages; never at
+  editor or saves it.
+* Network: `requests` with User-Agent `SquigMatch/<version>`, timeouts 30 s, errors raised with plain messages; never at
   import time. All tests use fakes — no network.
 
-## Bridge (Android) — JSON in/out, add to `squigmatch_mobile/bridge.py` and `android/ENGINE_API.md`
+## Bridge (Android): JSON in and out (`squigmatch_mobile/bridge.py`, see `android/ENGINE_API.md`)
 `presets_list(filter, query)`, `presets_save(name, eq_json, kind)`, `presets_rename(id, name)`,
 `presets_delete(id)`, `presets_favourite(id, on)`, `presets_duplicate(id)`, `presets_export(id, fmt)` → {name,text},
 `presets_import_text(name, text)`, `presets_export_all(which)` → {name,text}, `presets_import_all(text)`,
@@ -55,6 +55,8 @@ tab), kind chips **All · IEMs · Headphones**, a list of results/presets (name,
 star). Right (PC) / below or a detail page (Android): name, author, **Curve | Bands** toggle (EQ curve with
 numbered nodes like the editor / a band table), stat tiles **Preamp · Filters · Fits 12 bands (Yes/No) · Source**,
 and buttons **Open in editor** (primary), **Save to My Library** (online) or Rename / Duplicate / Delete /
-Favourite (mine), open it in the editor, then write it to a device slot from the Device EQ tab (see [device-peq.md](device-peq.md)).
+Favourite (mine), and **Send to DAC**, which opens the preset in the editor so you can write it to a device slot from
+the Device EQ tab (see [device-peq.md](device-peq.md)).
 Footer credits: "Online presets from AutoEQ (MIT) and OPRA (CC BY-SA 4.0)" with links.
-Entry points: EQ editor (**Presets** button and **Save as preset…**), and the main window / top bar.
+Entry points: the EQ editor (**Presets** and **Save as preset…**), the **Presets** button on the PC main window, and the
+**Presets** tab on Android.

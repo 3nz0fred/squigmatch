@@ -1,4 +1,4 @@
-# Manual EQ editor (phase 4)
+# Manual EQ editor
 
 Edit a parametric EQ by hand, up to **12 bands**, on PC and Android, with the graph updating instantly.
 A fitted EQ can be opened in the editor and refined; an edited EQ is used for listening, exports and pushing to
@@ -21,7 +21,7 @@ Equalizer APO exactly like a fitted one.
 ## Look (both apps; dark first, follows the app theme)
 * **Graph**: log 20 Hz–20 kHz, ±12 dB (grows to ±24 when a band needs it), faint grid, region names along the top.
   The total EQ curve is a thick accent line. Each band is a **numbered circle in its band colour**. Colours
-  follow frequency order, not band number: they are sampled along the chosen scheme (Spectrum, Ocean, Sunset,
+  follow frequency order, not band number: they are sampled along the chosen scheme (Sunrise by default, Spectrum, Ocean, Sunset,
   Aurora, Ember, Orchid, Mono accent, a custom 2–5 swatch gradient, or a saved scheme; the **Colours** dropdown in
   the EQ curve header), then given a lightness ramp so low bands are darker and high bands lighter, and no two bands
   share a colour. Schemes are kept in `band-colours.json`. The **selected band** gets a halo and its own curve drawn and
@@ -50,13 +50,15 @@ Equalizer APO exactly like a fitted one.
   reset button. Undo brings back removed or cleared bands with their settings.
 * **Preamp** row: slider (−30…0 dB) + value; a warning "Clipping risk — x.x dB over" when the curve + preamp > 0 dB,
   and an **Avoid clipping** button.
-* **Tools** menu: Undo, Redo, Load from fit, Flatten, Sort by frequency, Import file…, Paste from clipboard,
-  Export / Copy (APO, AutoEQ, Wavelet), Reset.
+* **Buttons**: Undo, Redo, Restore, Reset, and on PC Load from fit. **Tools** menu: Flatten, Zero all gains, Sort by
+  frequency, Clear all bands, Import file…, Paste from clipboard; on PC also Save as preset… and Export / Copy (APO,
+  AutoEQ, Wavelet). On Android, Load IEM fit / Load headphone fit are in the Tools menu, and Save as preset, Export and
+  Send to DAC are in the top bar.
 
 ## Where it lives
-* **PC**: a third top tab **EQ editor** next to IEMs and Headphones. "Open in editor" on a workspace copies its EQ in.
+* **PC**: the **EQ editor** top tab. **Load from fit** copies the IEM or headphone fit into it.
   Push to Equalizer APO and the A/B player use the editor's EQ while that tab is active.
-* **Android**: an **EQ editor** screen opened from the Result card ("Edit by hand") or the top bar; Save / Share /
+* **Android**: the **Editor** tab in the bottom bar, or **Edit in editor** on a match result; Save / Share /
   Copy export the edited EQ. The curve maths runs in Kotlin (instant while dragging); import/export text goes
   through the Python bridge so both apps read and write identical files.
 

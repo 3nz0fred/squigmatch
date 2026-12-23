@@ -17,6 +17,7 @@ packages to be installed separately.
 | [Python](https://www.python.org/) 3.10 | The interpreter inside the exes | PSF License (Python Software Foundation) |
 | [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) 6.11 | The windows and widgets | GPL v3 (a commercial licence also exists; this project uses the GPL one) |
 | [Qt 6](https://www.qt.io/) (PyQt6-Qt6 6.11) | The toolkit PyQt6 wraps, shipped as DLLs | LGPL v3 (some Qt modules are GPL v3 or other open licences, as listed in Qt's own notices) |
+| [PyQt6-sip](https://github.com/Python-SIP/sip) 13.13 | The binding module PyQt6 needs | BSD 2-Clause |
 | [NumPy](https://numpy.org/) 2.2 | Number crunching | BSD 3-Clause (the wheel also bundles OpenBLAS and parts of GCC's runtime, under BSD and GPL-with-GCC-exception terms) |
 | [SciPy](https://scipy.org/) 1.15 | The optimiser and filters | BSD 3-Clause (also bundles OpenBLAS and the GCC runtime) |
 | [pyqtgraph](https://www.pyqtgraph.org/) 0.14 | Graphs | MIT |
@@ -44,6 +45,7 @@ the projects' own websites and from PyPI, under the same versions.
 | [Python](https://www.python.org/) 3.10 (built by Chaquopy) | The interpreter inside the app | PSF License |
 | NumPy 1.23.3 and SciPy 1.8.1 | The engine's maths (the versions Chaquopy publishes for Python 3.10) | BSD 3-Clause |
 | requests | Downloads (same as above) | Apache 2.0 |
+| [Haze](https://github.com/chrisbanes/haze) 2.2 | Blur behind the Glass style | Apache 2.0 |
 | [Jetpack Compose](https://developer.android.com/jetpack/compose) (UI, Material 3, extended icons), AndroidX Activity and Lifecycle | The interface | Apache 2.0 |
 | [Kotlin](https://kotlinlang.org/), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | Language and libraries | Apache 2.0 |
 
