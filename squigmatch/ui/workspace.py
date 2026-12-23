@@ -1205,7 +1205,7 @@ class Workspace(QWidget):
     def _fail(self, title):
         def handler(msg):
             self.status_lbl.setText(f"{title}: {msg}")
-            QMessageBox.warning(self, title, msg)
+            QMessageBox.warning(self, title, plain(msg))
         return handler
 
     def _resolve(self, text):
@@ -1817,7 +1817,7 @@ class Workspace(QWidget):
             QMessageBox.information(self, f"Load both {self.noun_plural}", f"Load a source and a target {self.noun} first.")
             return
         if not c["fit_ok"]:
-            QMessageBox.warning(self, "Different rigs", c["warn"])
+            QMessageBox.warning(self, "Different rigs", plain(c["warn"]))
             return
         cfg = self._config()
         src, tgt, valid = c["src"], c["tgt_fit"], c["valid"]

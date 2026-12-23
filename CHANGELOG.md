@@ -20,7 +20,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 - **My IEMs, Favourites, settings, themes, profiles and saved comparisons**: a damaged or busy file, or a second window, no longer wipes them. A damaged file is kept as a copy and one that can't be read is never saved over.
 - **IEM index**: a poor connection no longer replaces a full index with a partial one; databases that don't answer keep their entries, the status says how many answered, and an old index is used when offline. One badly formed database no longer stops the others.
 - **Share codes**: at most 10 curves are loaded, addresses must be known databases or public https sites, and damaged codes and files give a plain message.
-- **Downloads** now have a size limit and an overall time limit.
+- **Measurement, target curve and online preset downloads** now have a size limit and an overall time limit.
 - **Names from share codes and imported presets** are shown as plain text in the Qt app, never as HTML.
 - **Online presets**: an OPRA result always opens the EQ you picked, even if the index was downloaded again in between.
 - **Target curves**: names with non-English letters are no longer garbled.

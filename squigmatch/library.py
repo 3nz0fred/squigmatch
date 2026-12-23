@@ -239,14 +239,12 @@ class Library:
         return True
 
     def toggle(self, kind: str, name: str, item: LibraryItem) -> bool:
-        """Returns True if the item is in the list afterwards."""
+        """Returns True if the item is in the list afterwards. It turns round what this window showed: when another
+        window has already made the same change, it stays made."""
+        there = self._has(kind, name, item)
         with self._change():
             lst = self._list(kind, name)
-            there = self._has(kind, name, item)
-            if there:
-                lst[:] = [i for i in lst if i.key != item.key]
-            else:
-                lst.append(item)
+            lst[:] = [i for i in lst if i.key != item.key] + ([] if there else [item])
         return not there
 
 

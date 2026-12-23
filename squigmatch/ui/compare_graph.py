@@ -91,7 +91,7 @@ class CompareGraph(QWidget):
         self.panel.fill = pg.mkBrush(style.hexa(style.CARD, 0.92))
         self.panel.border = pg.mkPen(style.SEPARATOR)
         self.panel.update()
-        self.plot.getAxis("left").setLabel(self.y_label(), color=style.TEXT_3)
+        self.plot.getAxis("left").setLabel(html.escape(self.y_label()), color=style.TEXT_3)
 
     # ------------------------------------------------------------------ view
     def _mark_zoomed(self):
@@ -122,7 +122,7 @@ class CompareGraph(QWidget):
             item.setZValue(5)
             self.items[s["id"]] = item
         self.zero_line.setValue(float(self._result.get("y_center", 0.0)))
-        self.plot.getAxis("left").setLabel(self.y_label(), color=style.TEXT_3)
+        self.plot.getAxis("left").setLabel(html.escape(self.y_label()), color=style.TEXT_3)
         self.vline.setVisible(False)
         self.dots.clear()
         self.panel.setVisible(False)

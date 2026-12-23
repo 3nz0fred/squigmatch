@@ -462,6 +462,11 @@ g = compare_graph.CompareGraph()
 g.values_at = lambda f: [(IMG, "#ffffff", 1.0)]
 g.baseline_label = lambda: IMG
 assert "<img" not in g.hover_html(1000.0)
+g.y_label = lambda: "dB vs " + IMG
+g.set_result({})
+assert g.plot.getAxis("left").label.toPlainText().startswith("dB vs " + IMG), g.plot.getAxis("left").label.toPlainText()
+g.restyle()
+assert IMG in g.plot.getAxis("left").label.toPlainText()
 
 # the baseline of a share code may be a reference curve, and a long code is cut
 from squigmatch.ui.main_window import MainWindow
@@ -485,6 +490,18 @@ for name in ("warning", "information", "critical"):
     setattr(QMessageBox, name, staticmethod(lambda *a, **k: shown.append(a[2])))
 ct.add_reference({"name": IMG + " 711 to 5128", "rig": "711", "base_url": "u"})
 assert shown, "no message"
+safe(shown[-1])
+
+# messages of a match between shared curves
+ws = w.workspaces["iem"]
+now = ws._curves_now
+ws._curves_now = lambda: {"err": 0, "fit_ok": False, "warn": "Source is " + IMG}
+ws._start_fit()
+safe(shown[-1])
+assert "Source is" in shown[-1]
+ws._curves_now = now
+ws._fail("Download failed")(IMG + " is missing")
+assert "is missing" in shown[-1]
 safe(shown[-1])
 
 # a list that cannot be saved says so instead of failing
@@ -522,12 +539,30 @@ def test_a_damaged_saved_list_is_announced_once_the_window_is_up():
         from squigmatch import squig
         assert os.path.samefile(squig.CONFIG_DIR, home), squig.CONFIG_DIR
         shown = []
-        QMessageBox.warning = staticmethod(lambda *a, **k: shown.append(a[1:3]))
-        from squigmatch.ui.main_window import MainWindow
-        w = MainWindow()
-        for _ in range(5):
-            app.processEvents()
+        squig.build_index = lambda *a, **k: []      # the start must not wait for the network
+        import time
+        from squigmatch.ui import app as gui, loading
+        QMessageBox.warning = staticmethod(lambda parent, *a, **k: shown.append((*a[:2], parent.isVisible(),
+            [t for t in app.topLevelWidgets() if isinstance(t, loading.LoadingWindow) and t.isVisible()])))
+        w = gui._start_with_loading_window(app, index_wait_s=1)
+        assert not shown, "shown while the loading window was up"
+        end = time.monotonic() + 10
+        while not shown and time.monotonic() < end:
+            app.processEvents(); time.sleep(0.02)
         assert len(shown) == 1 and shown[0][0] == "Saved lists" and "damaged" in shown[0][1], shown
+        assert shown[0][2] and not shown[0][3], shown
         print("DONE", flush=True)
     """)
     assert r.returncode == 0 and "DONE" in r.stdout, r.stderr[-4000:]
+
+
+def test_a_star_never_undoes_what_another_window_just_did(tmp_path):
+    a, b = library.Library(tmp_path / "library.json"), library.Library(tmp_path / "library.json")
+    item = library.LibraryItem(kind="iem", model="M")
+    assert b.toggle("iem", library.FAVOURITES, item)
+    assert a.toggle("iem", library.FAVOURITES, item)            # a's star was still empty: the click means "add"
+    again = library.Library(tmp_path / "library.json")
+    assert again.contains("iem", library.FAVOURITES, item) and len(again.items["iem"][library.FAVOURITES]) == 1
+    assert not a.toggle("iem", library.FAVOURITES, item)
+    assert not b.toggle("iem", library.FAVOURITES, item)        # b's star was still full: "remove"
+    assert not library.Library(tmp_path / "library.json").contains("iem", library.FAVOURITES, item)

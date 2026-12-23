@@ -1,7 +1,7 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QTimer, Qt
+from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
@@ -89,8 +89,6 @@ class MainWindow(QMainWindow):
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
-        if self.library.problem:     # shown once the window is up
-            QTimer.singleShot(0, lambda: QMessageBox.warning(self, "Saved lists", plain(self.library.problem)))
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
@@ -251,6 +249,11 @@ class MainWindow(QMainWindow):
         self.update_btn.setVisible(True)
 
     # ------------------------------------------------------------------ window
+    def show_start_notices(self):
+        """What went wrong while starting, once the window is up and the loading window (always on top) has gone."""
+        if self.library.problem:
+            QMessageBox.warning(self, "Saved lists", plain(self.library.problem))
+
     def showEvent(self, event):
         super().showEvent(event)
         style.dark_title_bar(self)

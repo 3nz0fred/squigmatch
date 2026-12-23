@@ -56,6 +56,8 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     checklist, wait a little for the IEM database, then open the main window as the loading window fades."""
     import time
 
+    from PyQt6.QtCore import QTimer
+
     from .. import __version__
     from . import loading
 
@@ -79,6 +81,7 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     while ws is not None and ws.runner.is_running("index") and time.monotonic() < deadline:
         loader.pump(30)                   # offline or a slow first download: carry on, it finishes in the tab
     loader.finish(win)
+    QTimer.singleShot(400, win.show_start_notices)   # after the fade: the loading window stays on top until then
     _warm_up_later()
     return win
 
