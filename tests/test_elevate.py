@@ -26,6 +26,20 @@ class ElevateTests(unittest.TestCase):
             for path, data in files.items():
                 self.assertEqual(path.read_bytes(), data)
 
+    def test_no_quote_in_a_name_ends_the_path(self):
+        """PowerShell also takes the curly quotes as quotes: a profile name must never run as a command."""
+        for q in ("'", "\u2018", "\u2019", "\u201a", "\u201b", "\u201c", "\u201d"):
+            for name in (f"Bob{q}s IEM", f"x{q}+$(sc marker ran)+{q}", f"x{q}); sc marker ran; ({q}", "a $(sc marker ran) `b"):
+                with self.subTest(name=name), tempfile.TemporaryDirectory() as td:
+                    dest = Path(td) / f"{name}.txt"
+
+                    def run_here(exe, params, _timeout):
+                        return subprocess.run([exe, *params.split(" ")], cwd=td, capture_output=True, timeout=60).returncode
+
+                    elevate.write_files_as_admin({dest: b"ok"}, runner=run_here)
+                    self.assertEqual([p.name for p in Path(td).iterdir()], [dest.name])
+                    self.assertEqual(dest.read_bytes(), b"ok")
+
     def test_a_failed_copy_reports_why(self):
         with tempfile.TemporaryDirectory() as d:
             missing = Path(d) / "no such folder" / "x.txt"

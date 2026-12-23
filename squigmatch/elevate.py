@@ -35,8 +35,11 @@ def available() -> bool:
     return sys.platform == "win32"
 
 
-def _ps_quote(path) -> str:
-    return "'" + str(path).replace("'", "''") + "'"
+def _ps_path(path) -> str:
+    """A path as PowerShell reads it, sent as base64. A file name may hold any of PowerShell's quote characters (the
+    curly ones quote too), so a path is never written as quoted text: it would run as commands with admin rights."""
+    b64 = base64.b64encode(str(path).encode("utf-8")).decode("ascii")
+    return f"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}')))"
 
 
 EXIT_CHANGED = 2       # a staged file changed after it was written: nothing copied
@@ -47,13 +50,13 @@ def build_script(items) -> str:
     """PowerShell for [(staged, dest, sha256 hex)]: read and check every staged file, then write them all."""
     lines = ["$ErrorActionPreference = 'Stop'", "$sha = [Security.Cryptography.SHA256]::Create()", "$data = @()"]
     for staged, _dest, digest in items:
-        lines += [f"$b = [IO.File]::ReadAllBytes({_ps_quote(staged)})",
+        lines += [f"$b = [IO.File]::ReadAllBytes({_ps_path(staged)})",
                   "$h = ([BitConverter]::ToString($sha.ComputeHash($b))).Replace('-', '').ToLower()",
                   f"if ($h -ne '{digest}') {{ exit {EXIT_CHANGED} }}",
                   "$data += ,$b"]
     lines.append("try {")
     for n, (_staged, dest, _digest) in enumerate(items):
-        lines.append(f"    [IO.File]::WriteAllBytes({_ps_quote(dest)}, $data[{n}])")
+        lines.append(f"    [IO.File]::WriteAllBytes({_ps_path(dest)}, $data[{n}])")
     lines += ["} catch {", f"    exit {EXIT_COPY_FAILED}", "}", "exit 0"]
     return "\r\n".join(lines) + "\r\n"
 
