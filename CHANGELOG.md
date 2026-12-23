@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+## [9.1.2] - 2026-12-23
+
 ### Fixed
 - **Presets**: with two SquigMatch windows open, saving in one no longer erases what the other saved.
 - **Themes (Android)**: duplicating a theme with a long name no longer freezes the app, and saved themes are no longer reset when their file can't be read for a moment.
@@ -757,7 +759,8 @@ First version.
 - Exports for Equalizer APO (with one-click push), Wavelet (127-band GraphicEQ) and a minimum-phase FIR
   impulse (.wav).
 
-[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.1...HEAD
+[Unreleased]: https://github.com/3nz0fred/squigmatch/compare/v9.1.2...HEAD
+[9.1.2]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.2
 [9.1.1]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.1
 [9.1.0]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0
 [9.1.0-beta.11]: https://github.com/3nz0fred/squigmatch/releases/tag/v9.1.0-beta.11
