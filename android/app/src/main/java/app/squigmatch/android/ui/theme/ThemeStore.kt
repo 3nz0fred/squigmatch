@@ -16,20 +16,35 @@ data class StoredThemes(val themes: List<ThemeSpec>, val message: String? = null
 /**
  * The user's own colour themes, saved as one JSON file ("themes.json" in the app's files directory), the same way
  * the PC app keeps them in ui.json: `{"version": 1, "themes": [{name, seed, ...}]}`. Everything is validated on
- * load. A file that is not JSON at all is renamed to "themes.json.bad" and the list starts empty with a message;
- * single entries that are bad are skipped with a message.
+ * load. A file that is not JSON at all is moved aside to "themes.json.bad" (then ".bad2", ...) and the list starts
+ * empty with a message; single entries that are bad are skipped with a message, and the file is copied aside before
+ * the first save drops them. A file that can't be read is left alone: saving fails until a [load] has read it.
  */
 class ThemeStore(private val file: File) {
+    /** The last [load] could not read the file, so what is in it is not known. */
+    var unread = false
+        private set
+    /** The file on disk holds something that is in no copy yet. */
+    private var uncopied = false
+
     fun load(): StoredThemes {
+        unread = false
+        uncopied = false
         if (!file.exists()) return StoredThemes(emptyList())
-        val root = try {
-            JSON.parseToJsonElement(file.readText()) as? JsonObject
-        } catch (e: Exception) {
-            null
+        var text: String? = null
+        for (attempt in 1..3) {   // another program may hold the file for a moment
+            text = runCatching { file.readText() }.getOrNull()
+            if (text != null) break
+            Thread.sleep(100)
         }
+        if (text == null) {
+            unread = true
+            return StoredThemes(emptyList(), UNREAD_MESSAGE)
+        }
+        val root = runCatching { JSON.parseToJsonElement(text) as? JsonObject }.getOrNull()
         val list = root?.get("themes") as? JsonArray
         if (list == null) {
-            runCatching { file.renameTo(File(file.parentFile, file.name + ".bad")) }
+            uncopied = !runCatching { file.renameTo(aside()) }.getOrDefault(false)
             return StoredThemes(emptyList(), "Your saved themes could not be read, so they were reset.")
         }
         val seen = HashSet<String>()
@@ -38,10 +53,19 @@ class ThemeStore(private val file: File) {
             val spec = ThemeSpecs.clean(item)?.copy(id = null, legacy = false)      // an explicitly saved level stays
             if (spec == null || !seen.add(spec.name.lowercase()) || seen.size > MAX_THEMES) { skipped++; null } else spec
         }
+        uncopied = skipped > 0
         return StoredThemes(themes, if (skipped > 0) "$skipped saved theme(s) could not be read and were skipped." else null)
     }
 
-    fun save(themes: List<ThemeSpec>): Boolean = try {
+    /** Each damaged or incomplete file gets its own copy: an earlier one is never replaced. */
+    private fun aside(): File = generateSequence(1) { it + 1 }
+        .map { File(file.parentFile, file.name + if (it == 1) ".bad" else ".bad$it") }.first { !it.exists() }
+
+    fun save(themes: List<ThemeSpec>): Boolean = !unread && try {
+        if (uncopied) {
+            if (file.exists()) file.copyTo(aside())
+            uncopied = false
+        }
         val root = JsonObject(mapOf("version" to JsonPrimitive(1), "themes" to JsonArray(themes.map { it.toJson() })))
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(JSON.encodeToString(JsonObject.serializer(), root))
@@ -52,6 +76,7 @@ class ThemeStore(private val file: File) {
 
     companion object {
         const val MAX_THEMES = 50
+        const val UNREAD_MESSAGE = "Your saved themes could not be read, so nothing is saved over them."
         private val JSON = Json { ignoreUnknownKeys = true }
     }
 }
@@ -84,9 +109,11 @@ object ThemeLibrary {
     }
 
     fun duplicateName(themes: List<ThemeSpec>, base: String): String {
-        var name = clean("$base copy")
+        // The base is shortened, never the ending, so every number makes a new name.
+        fun named(ending: String) = clean(base).take(ThemeSpecs.MAX_NAME - ending.length).trimEnd() + ending
+        var name = named(" copy")
         var i = 2
-        while (nameTaken(themes, name)) name = clean("$base copy $i").also { i++ }
+        while (nameTaken(themes, name)) name = named(" copy ${i++}")
         return name
     }
 
@@ -124,6 +151,11 @@ class ThemeController(app: Application) {
 
     /** Applies [change] to the user's themes and saves them; false when it was refused or the disk failed. */
     fun update(change: (List<ThemeSpec>) -> List<ThemeSpec>?): Boolean {
+        if (store.unread) {   // read it again before changing anything
+            val stored = store.load()
+            _state.value = _state.value.copy(custom = stored.themes, message = stored.message)
+            if (store.unread) return false
+        }
         val next = change(_state.value.custom) ?: return false
         if (!store.save(next)) {
             _state.value = _state.value.copy(message = "The theme could not be saved.")

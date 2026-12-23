@@ -16,6 +16,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ### Fixed
 - **Presets**: with two SquigMatch windows open, saving in one no longer erases what the other saved.
+- **Themes (Android)**: duplicating a theme with a long name no longer freezes the app, and saved themes are no longer reset when their file can't be read for a moment.
 
 ## [9.1.1] - 2026-12-22
 

@@ -14,8 +14,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.function.ThrowingSupplier
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
@@ -212,6 +215,57 @@ class ThemeStoreTest {
         val loaded = ThemeStore(f).load()
         assertEquals(listOf("Good"), loaded.themes.map { it.name })
         assertTrue(loaded.message!!.startsWith("3 "))
+    }
+
+    @Test fun duplicatingALongNameAlwaysEnds() {
+        for (length in listOf(34, 35, 36, 40)) {
+            val base = "x".repeat(length)
+            var list = listOf(a.copy(name = base))
+            repeat(12) {
+                val name = assertTimeoutPreemptively(Duration.ofSeconds(2), ThrowingSupplier { ThemeLibrary.duplicateName(list, base) })
+                assertTrue(name.length <= ThemeSpecs.MAX_NAME && !ThemeLibrary.nameTaken(list, name), name)
+                list = list + a.copy(name = name)
+            }
+        }
+    }
+
+    /** A directory in the file's place: it is there, and reading it fails. */
+    @Test fun aFileThatCannotBeReadIsNeitherResetNorSavedOver() {
+        val f = File(dir, "themes.json")
+        assertTrue(f.mkdir())
+        val store = ThemeStore(f)
+        assertNotNull(store.load().message)
+        assertTrue(store.unread)
+        assertFalse(store.save(listOf(a)))
+        assertTrue(f.isDirectory && !File(dir, "themes.json.bad").exists())
+        assertTrue(f.delete())
+        f.writeText("""{"version":1,"themes":[{"name":"Kept","seed":"#112233"}]}""")
+        assertFalse(store.save(listOf(a)), "not before it has been read")
+        assertEquals(listOf("Kept"), store.load().themes.map { it.name })
+        assertFalse(store.unread)
+        assertTrue(store.save(listOf(a)))
+    }
+
+    @Test fun eachDamagedFileKeepsItsOwnCopy() {
+        val f = File(dir, "themes.json")
+        f.writeText("first {")
+        ThemeStore(f).load()
+        f.writeText("second {")
+        ThemeStore(f).load()
+        assertEquals("first {", File(dir, "themes.json.bad").readText())
+        assertEquals("second {", File(dir, "themes.json.bad2").readText())
+    }
+
+    @Test fun skippedThemesAreCopiedAsideBeforeTheFirstSave() {
+        val f = File(dir, "themes.json")
+        val text = """{"version":1,"themes":[{"name":"Good","seed":"#112233"},{"name":"Bad","seed":"blue"}]}"""
+        f.writeText(text)
+        val store = ThemeStore(f)
+        val loaded = store.load()
+        assertTrue(store.save(loaded.themes))
+        assertTrue(store.save(loaded.themes + a))
+        assertEquals(text, File(dir, "themes.json.bad").readText())
+        assertFalse(File(dir, "themes.json.bad2").exists())
     }
 
     @Test fun libraryOperations() {
