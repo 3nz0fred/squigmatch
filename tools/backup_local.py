@@ -1,6 +1,6 @@
 """Local backup of SquigMatch: code (every branch, full history), progress notes, design files and a transition log.
 
-Usage:  py -3.10 tools/backup_local.py [--dest "%USERPROFILE%/Documents/SquigMatch Backups"] [--builds]
+Usage:  py -3.10 tools/backup_local.py [--dest "<folder>"] [--builds]
 
 Each run makes one folder  <dest>/<YYYY-MM-DD_HHMM>_<branch>-<sha>/  laid out as:
 
@@ -22,13 +22,14 @@ Each run makes one folder  <dest>/<YYYY-MM-DD_HHMM>_<branch>-<sha>/  laid out as
 
 <dest>/INDEX.md gets one line per backup.
 
-Never copied: the signing keys (the key folder), bundle_*.txt, build caches, worktrees' build output.
+Never copied: the signing keys (kept outside the repository), bundle_*.txt, build caches, worktrees' build output.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import hashlib
+import re
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-MEMORY = Path.home() / ".claude/projects/project/memory"
+MEMORY = Path.home() / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(REPO)) / "memory"
 DEFAULT_DEST = Path.home() / "Documents" / "SquigMatch Backups"
 
 
@@ -181,10 +182,10 @@ git remote set-url origin https://github.com/3nz0fred/squigmatch.git       # the
 git apply ../01-code/uncommitted.patch            # if it isn't empty
 ```
 Unzip `untracked-files.zip` into the clone, copy `03-design/` back to `.design/`, and copy
-`02-progress/claude-memory/` to `%USERPROFILE%/.claude/projects/project/memory/`.
+`02-progress/claude-memory/` to the project's `memory` folder under `%USERPROFILE%/.claude/projects/`.
 
 ## Not included on purpose
-- The release signing keys in `the key folder`. Back those up separately, offline,
+- The release signing keys, which are kept outside the repository. Back those up separately, offline,
   and never regenerate them (installed apps only trust updates signed with them).
 - `bundle_*.txt`, build caches and worktree build output.
 """
