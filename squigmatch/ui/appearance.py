@@ -606,7 +606,7 @@ class MakeYourOwn(QDialog):
         if problem:
             self.status.setText(problem)
             return False
-        name = self.name_edit.text().strip()[:40]
+        name = self.name_edit.text().strip()[:40].strip()
         if not name:
             self.status.setText("Give your theme a name.")
             return False
@@ -631,7 +631,7 @@ class MakeYourOwn(QDialog):
         if not self._orig_name:
             return
         new, ok = QInputDialog.getText(self, "Rename theme", "Name", text=self._orig_name)
-        new = new.strip()[:40]
+        new = new.strip()[:40].strip()
         if not ok or not new or new == self._orig_name:
             return
         problem = ui_settings.rename_custom_theme(self._orig_name, new)

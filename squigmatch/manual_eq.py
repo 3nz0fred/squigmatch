@@ -209,6 +209,11 @@ class ManualEq:
         self._restore(self._redo.pop())
         return True
 
+    def forget_history(self) -> None:
+        """Nothing to undo or redo: the EQ as it is now is where the user starts."""
+        self._undo.clear()
+        self._redo.clear()
+
     @property
     def can_undo(self) -> bool:
         return bool(self._undo)

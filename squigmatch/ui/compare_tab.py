@@ -12,7 +12,7 @@ import urllib.parse
 from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QSize, Qt, QTimer
+from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication
 from PyQt6.QtWidgets import (
     QAbstractItemView, QApplication, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout,

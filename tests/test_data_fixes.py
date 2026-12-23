@@ -643,14 +643,18 @@ ed, ct = w.eq_editor, w.compare_tab
 ct.ensure_restored()
 for _ in range(5):
     app.processEvents()
+assert not shown, "before the window is up"
+w.show_start_notices()
 assert not ed.model.bands and not ct.cset.curves
 assert len(shown) == 1 and shown[0][0] == "Settings" and "nothing will be saved over" in shown[0][1], shown
 
 def new_work():
-    ed.model.add(2000.0, "PK", -2.0, 1.0)
-    ed.save_now()
-    ct.cset.add(compare.CurveRef(id="", model="New", base_url="https://a.squig.link/data/", file="New"))
-    ct._changed()
+    if case != "new-comparison":
+        ed.model.add(2000.0, "PK", -2.0, 1.0)
+        ed.save_now()
+    if case != "new-eq":
+        ct.cset.add(compare.CurveRef(id="", model="New", base_url="https://a.squig.link/data/", file="New"))
+        ct._changed()
 
 if case.startswith("new"):
     new_work()
@@ -662,12 +666,14 @@ if case == "shown":
     ed.set_active(True)
     ct.ensure_restored()
     assert [b.fc for b in ed.model.bands] == [100.0] and [c.model for c in ct.cset.curves] == ["Kept"]
+    assert not ed.model.can_undo and not ed.undo_btn.isEnabled()
 w.close()
 copies = [real(p) for p in home.glob("ui.json*.bak")]
-if case == "new":
+if case in ("new", "new-eq", "new-comparison"):
     data = json.loads(real(ui))
-    assert [b["fc"] for b in data["manual_eq"]["bands"]] == [2000.0], data["manual_eq"]
-    assert [c["model"] for c in data["compare_last"]["curves"]] == ["New"], data["compare_last"]
+    eq, model = 100.0 if case == "new-comparison" else 2000.0, "Kept" if case == "new-eq" else "New"
+    assert [b["fc"] for b in data["manual_eq"]["bands"]] == [eq], data["manual_eq"]
+    assert [c["model"] for c in data["compare_last"]["curves"]] == [model], data["compare_last"]
     assert before in copies, len(copies)
 else:
     assert real(ui) == before and not copies, (copies, real(ui))
@@ -676,7 +682,7 @@ print("DONE", flush=True)
 """
 
 
-@pytest.mark.parametrize("case", ["closed", "shown", "new", "new-still-held"])
+@pytest.mark.parametrize("case", ["closed", "shown", "new", "new-eq", "new-comparison", "new-still-held"])
 def test_a_window_started_while_ui_json_is_held_saves_nothing_over_it(case):
     from tests.test_audio_and_ui import _run_qt_script
     r = _run_qt_script(HELD_SCRIPT, HELD_CASE=case, SQUIGMATCH_NO_DEVICE_SCAN="1")

@@ -88,7 +88,10 @@ class MainWindow(QMainWindow):
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
+        self._start_notices: list | None = []          # None once they have been shown
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
+        if self.library.problem:
+            self._notice("Saved lists", self.library.problem)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
@@ -148,9 +151,15 @@ class MainWindow(QMainWindow):
         if self._said_unread:
             return
         self._said_unread = True
-        QTimer.singleShot(0, lambda: QMessageBox.warning(      # shown once the window is up
-            self, "Settings", "SquigMatch could not read your settings (ui.json): another program may be using the "
-            "file. Your saved settings are safe: nothing will be saved over them while they can't be read."))
+        self._notice("Settings", "SquigMatch could not read your settings (ui.json): another program may be using the "
+                     "file. Your saved settings are safe: nothing will be saved over them while they can't be read.")
+
+    def _notice(self, title: str, text: str):
+        """A message for the user; one from the start-up waits for show_start_notices()."""
+        if self._start_notices is None:
+            QTimer.singleShot(0, lambda: QMessageBox.warning(self, title, plain(text)))
+        else:
+            self._start_notices.append((title, text))
 
     # ------------------------------------------------------------------ tabs and the top-right corner
     def current_kind(self) -> str | None:
@@ -264,8 +273,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ window
     def show_start_notices(self):
         """What went wrong while starting, once the window is up and the loading window (always on top) has gone."""
-        if self.library.problem:
-            QMessageBox.warning(self, "Saved lists", plain(self.library.problem))
+        notices, self._start_notices = self._start_notices or [], None
+        for title, text in notices:
+            QMessageBox.warning(self, title, plain(text))
 
     def showEvent(self, event):
         super().showEvent(event)

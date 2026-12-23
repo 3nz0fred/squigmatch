@@ -1180,6 +1180,8 @@ class EqEditor(QWidget):
         if isinstance(data, dict):                      # nothing of the user's yet: show what the file holds
             try:
                 self._replace(ManualEq.from_dict(data))
+                self.model.forget_history()         # as after a normal start: Undo must not bring the empty editor back
+                self.refresh()
             except Exception:  # noqa: BLE001 - a damaged entry, as in _restore
                 pass
         self._as_read = self.model.to_dict()
