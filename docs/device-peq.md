@@ -13,7 +13,7 @@ fiio-k13-control (MIT); no vendor bundle is copied. Both projects are credited i
 | WalkPlay HID | TRN Black Pearl, CrinEar Protocol Max, EPZ TP13/TP35, Tanchjim, NiceHCK, Truthear KeyX… | yes | yes | one "Custom" slot, EQ on/off | DAC filter, gain mode (high/low) |
 | KT Micro HID | KT02H20 / Kiwi Ears / Chu2 / Tanchjim One/Bunny/Fission | yes | yes | Custom on/off | – |
 | FiiO Bluetooth, BLE | Retro Nano (full 10-band PEQ; needs audio playing, silence is enough) | yes | yes | one "Custom" slot, EQ on/off | – |
-| FiiO Bluetooth, serial | BTR17 (gains of ten fixed bands only) | yes | yes | one "Custom" slot, EQ on/off | – |
+| FiiO Bluetooth, serial | BTR17 (gains of ten fixed bands only) | yes | yes | one "Custom" slot, no EQ off | – |
 
 Not supported, with the reason shown in the app:
 - **FiiO BTR5 2021 and BTR11:** no USB PEQ is known, and SquigMatch has no Bluetooth channel for them (the BTR11 has no Bluetooth control channel at all).
