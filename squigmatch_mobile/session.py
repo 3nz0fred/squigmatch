@@ -788,12 +788,13 @@ class CompareSession:
     def share(self) -> dict:
         return {"code": compare.encode_share(self.set), "squig_link": compare.squig_link(self.set)}
 
-    def parse_share(self, text: str):
+    def parse_share(self, text: str, cap=None):
         """(CompareSet, notes) from a SquigMatch code or a squig.link `?share=` link. Local files cannot travel and
         are dropped with a note; a link's names are looked up in the loaded index. Nothing is downloaded."""
         t = str(text).strip()
         if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset, notes = compare.decode_share(t), []
+            notes += compare.limit_curves(cset, cap)
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
                 notes.append(f"'{c.label or c.name}' was a local file, which cannot be shared.")
@@ -805,6 +806,10 @@ class CompareSession:
             raise ValueError("Paste a SquigMatch share code (sm2:...) or a squig.link link that has ?share= in it.")
         site, names = link
         cset, notes = compare.CompareSet(), []
+        limit = compare.SHARE_CURVES if cap is None else int(cap)
+        if len(names) > limit:
+            notes.append(f"Only the first {limit} of {len(names)} curves were kept.")
+            names = names[:limit]
         for name in names:
             ref = self._resolve_name(site, name.strip())
             if ref is None:
@@ -833,12 +838,13 @@ class CompareSession:
     @staticmethod
     def fetch(ref: compare.CurveRef):
         """Blocking: the Measurement for a ref (no index needed). FileNotFoundError / OSError when it cannot be had."""
-        if ref.kind == "measurement":
-            entry = compare.entry_from_ref(ref)
-            return squig.download_measurement(entry, entry["variants"][0])
-        if ref.kind == "target":
-            return target_curves.download_curve(target_curves.curve_from_saved(
-                ref.name, ref.reviewer, ref.rig, ref.base_url, squig.KIND_IEM, ref.url))
+        with squig.untrusted():       # the address may come from a share code
+            if ref.kind == "measurement":
+                entry = compare.entry_from_ref(ref)
+                return squig.download_measurement(entry, entry["variants"][0])
+            if ref.kind == "target":
+                return target_curves.download_curve(target_curves.curve_from_saved(
+                    ref.name, ref.reviewer, ref.rig, ref.base_url, squig.KIND_IEM, ref.url))
         raise FileNotFoundError(f"'{ref.label or ref.name}' is a local file: add it again on this device.")
 
     @classmethod

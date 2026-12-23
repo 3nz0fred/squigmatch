@@ -30,6 +30,8 @@ AUTOEQ_INDEX_URL = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/maste
 AUTOEQ_RESULTS_URL = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/"
 CACHE_TTL_S = 7 * 86400
 TIMEOUT_S = 30
+DEADLINE_S = 300.0
+OPRA_MAX_BYTES = 100_000_000
 USER_AGENT = squig.USER_AGENT
 SOURCES = ("autoeq", "opra")
 LABELS = {"opra": "OPRA", "autoeq": "AutoEQ"}
@@ -145,9 +147,9 @@ def parse_opra_lines(lines) -> list[dict]:
         elif kind == "product":
             products[str(rec.get("id"))] = data
         elif kind == "eq" and data.get("type", "parametric_eq") == "parametric_eq":
-            eqs.append(data)
+            eqs.append((rec.get("id"), data))
     entries: list[dict] = []
-    for data in eqs:
+    for eq_id, data in eqs:
         product = products.get(str(data.get("product_id")))
         if product is None:
             continue
@@ -164,7 +166,7 @@ def parse_opra_lines(lines) -> list[dict]:
         entries.append({"source": "opra", "id": str(len(entries)), "label": f"{vendor} {name}".strip(),
                         "vendor": vendor, "name": name, "author": author, "details": details,
                         "kind": _OPRA_KINDS.get(subtype, ""), "notes": "; ".join(warnings),
-                        "eq": eq.to_dict()})
+                        "eq": eq.to_dict(), "eq_id": str(eq_id or "")})
     return entries
 
 
@@ -213,14 +215,14 @@ def _session() -> requests.Session:
     return s
 
 
-def _get(url: str) -> requests.Response:
-    r = _session().get(url, timeout=TIMEOUT_S)
+def _get(url: str, cap: int | None = None) -> requests.Response:
+    r = squig.capped_get(_session(), url, TIMEOUT_S, cap, DEADLINE_S)
     r.raise_for_status()
     return r
 
 
 def download_opra_lines() -> list[str]:
-    return _get(OPRA_URL).content.decode("utf-8", errors="replace").splitlines()
+    return _get(OPRA_URL, OPRA_MAX_BYTES).content.decode("utf-8", errors="replace").splitlines()
 
 
 def download_autoeq_index_text() -> str:
@@ -347,11 +349,17 @@ def _opra_entry(result: dict) -> dict:
     if isinstance(result.get("eq"), dict):
         return result
     index = load_index("opra")
+    if result.get("eq_id"):       # OPRA's own id: the position changes when the index is downloaded again
+        entry = next((e for e in index if e.get("eq_id") == result["eq_id"]
+                      and e.get("label") == result.get("label")), None)
+        if entry is not None:
+            return entry
+        raise OnlineError("This preset is no longer in the index. Search again.")
     try:
         entry = index[int(result["id"])]
     except (KeyError, IndexError, TypeError, ValueError):
         raise OnlineError("This preset is no longer in the index. Search again.") from None
-    if entry.get("label") != result.get("label"):
+    if any(entry.get(k) != result.get(k) for k in ("label", "author", "details")):
         raise OnlineError("The OPRA index has changed since this search. Search again.")
     return entry
 

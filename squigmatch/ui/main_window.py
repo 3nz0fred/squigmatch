@@ -1,8 +1,8 @@
 """SquigMatch main window: an IEM tab and a headphone tab, each a full Workspace."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtCore import QEvent, QTimer, Qt
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
@@ -13,6 +13,7 @@ from .eq_editor import EqEditor
 from .preset_window import PresetWindow
 from .settings_window import SettingsWindow
 from .tasks import TaskRunner
+from .widgets import plain
 from .workspace import Workspace
 
 
@@ -88,6 +89,8 @@ class MainWindow(QMainWindow):
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
+        if self.library.problem:     # shown once the window is up
+            QTimer.singleShot(0, lambda: QMessageBox.warning(self, "Saved lists", plain(self.library.problem)))
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")

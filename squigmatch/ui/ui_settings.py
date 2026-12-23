@@ -1,19 +1,17 @@
 """Per-user interface settings, kept in CONFIG_DIR/ui.json (pure Python, no Qt).
 
-A missing or corrupt file means defaults; writes go to a temp file that then replaces ui.json, so a crash
-mid-write never leaves a half-written file behind.
+A missing or unreadable file means defaults. Every change locks the file, re-reads it and replaces it in one step
+(safe_file): a file that can't be read is never saved over, and a damaged one is moved aside first.
 """
 from __future__ import annotations
 
 import colorsys
 import json
-import os
 import random
 import re
-import tempfile
 from pathlib import Path
 
-from .. import squig
+from .. import safe_file, squig
 from . import style, themes
 
 GRAPH_KEYS = ("target", "source", "post", "eq", "error")
@@ -24,33 +22,40 @@ def ui_path() -> Path:
     return Path(squig.CONFIG_DIR) / "ui.json"
 
 
+def _parse(raw: bytes) -> dict:
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict):
+        raise ValueError("not a settings file")
+    return data
+
+
 def load_ui() -> dict:
     """The whole ui.json as a dict; anything unreadable or not a JSON object gives {}."""
     try:
-        data = json.loads(ui_path().read_text(encoding="utf-8"))
+        raw = safe_file.read_bytes(ui_path())
+        return {} if raw is None else _parse(raw)
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+
+
+def update_ui(change) -> bool:
+    """Apply `change(data)` to what ui.json holds now and save it. False (nothing changed) when it couldn't."""
+    try:
+        with safe_file.editing(ui_path(), "ui.json", _parse) as (data, _raw):
+            data = {} if data is None else data
+            change(data)
+            safe_file.save(ui_path(), "ui.json", json.dumps(data, indent=2).encode("utf-8"))
+        return True
+    except OSError:
+        return False
 
 
 def save_ui(data: dict) -> bool:
-    """Write ui.json atomically (temp file, then os.replace). Returns False if the disk refused."""
-    path = ui_path()
-    tmp = None
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".ui-", suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2)
-        os.replace(tmp, path)
-        return True
-    except OSError:
-        if tmp is not None:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        return False
+    """Replace the whole of ui.json. Returns False if it couldn't."""
+    def change(current):
+        current.clear()
+        current.update(data)
+    return update_ui(change)
 
 
 # ---- graph curve colours
@@ -77,9 +82,7 @@ def load_graph_colours() -> dict:
 
 
 def save_graph_colours(colours: dict) -> bool:
-    data = load_ui()
-    data["graph_colours"] = clean_graph_colours(colours)
-    return save_ui(data)
+    return set_setting("graph_colours", clean_graph_colours(colours))
 
 
 def random_graph_colours(rng: random.Random | None = None) -> dict:
@@ -106,9 +109,7 @@ def get_setting(key: str, default=None):
 
 
 def set_setting(key: str, value) -> bool:
-    data = load_ui()
-    data[key] = value
-    return save_ui(data)
+    return update_ui(lambda data: data.__setitem__(key, value))
 
 
 def load_theme() -> str:
@@ -178,14 +179,27 @@ def find_theme(theme_id: str) -> dict | None:
     return next((p for p in themes.load_presets() if p["id"] == theme_id), None)
 
 
+def _edit_dict(key: str, change) -> bool:
+    """change(the dict saved under `key`), as it is in the file now; entries we can't read stay in it."""
+    def apply(data):
+        value = data.get(key)
+        value = value if isinstance(value, dict) else {}
+        change(value)
+        data[key] = value
+    return update_ui(apply)
+
+
+NOT_SAVED = "The theme could not be saved (the disk refused the write)."
+
+
 def store_custom_theme(name: str, spec: dict) -> str:
     """Save `spec` as the custom theme `name` (replacing one of that name); every field is kept, "colourfulness" (the
     level Make your own chose) included. Returns "" or a plain reason it was refused."""
-    custom = load_custom_themes()
-    if name not in custom and len(custom) >= MAX_CUSTOM_THEMES:
+    known = load_custom_themes()
+    if name not in known and len(known) >= MAX_CUSTOM_THEMES:
         return "That is the most themes SquigMatch keeps. Delete one first."
-    custom[name] = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy")}
-    return "" if save_custom_themes(custom) else "The theme could not be saved (the disk refused the write)."
+    kept = {k: v for k, v in spec.items() if k not in ("name", "id", "legacy")}
+    return "" if _edit_dict("custom_themes", lambda custom: custom.__setitem__(name, kept)) else NOT_SAVED
 
 
 def rename_custom_theme(old: str, new: str) -> str:
@@ -195,9 +209,12 @@ def rename_custom_theme(old: str, new: str) -> str:
         return "That theme no longer exists."
     if new != old and new in custom:
         return f'A theme called "{new}" already exists. Pick another name.'
-    custom[new] = custom.pop(old)
-    if not save_custom_themes(custom):
-        return "The theme could not be saved (the disk refused the write)."
+
+    def change(themes_):
+        if old in themes_:
+            themes_[new] = themes_.pop(old)
+    if not _edit_dict("custom_themes", change):
+        return NOT_SAVED
     if get_setting("theme_id") == CUSTOM_PREFIX + old:
         save_theme_id(CUSTOM_PREFIX + new)
     return ""
@@ -205,9 +222,7 @@ def rename_custom_theme(old: str, new: str) -> str:
 
 def delete_custom_theme(name: str) -> bool:
     """Delete a custom theme; when it was the chosen one the choice goes back to the standard colours."""
-    custom = load_custom_themes()
-    custom.pop(name, None)
-    if not save_custom_themes(custom):
+    if not _edit_dict("custom_themes", lambda custom: custom.pop(name, None)):
         return False
     if get_setting("theme_id") == CUSTOM_PREFIX + name:
         save_theme_id("")
@@ -297,6 +312,11 @@ def load_profiles() -> dict:
 
 def save_profiles(profiles: dict) -> bool:
     return set_setting("profiles", clean_profiles(profiles))
+
+
+def edit_profiles(change) -> bool:
+    """change(profiles) on the profiles in the file now."""
+    return _edit_dict("profiles", change)
 
 
 def load_update_channel() -> str:

@@ -170,6 +170,7 @@ class LibraryWindow(QDialog):
 
         btns = QHBoxLayout()
         self.count_lbl = QLabel("")
+        self.count_lbl.setTextFormat(Qt.TextFormat.PlainText)
         btns.addWidget(self.count_lbl, stretch=1)
         for text, slot, name in (("→ Source", lambda: self.send("source"), None),
                                  ("→ Target", lambda: self.send("target"), None),
@@ -313,16 +314,20 @@ class LibraryWindow(QDialog):
             self.count_lbl.setText(f"A target curve can be a favourite, not one of {title}.")
             return
         saved = [i for i in self.ws.library.get(self.kind, name) if _Rows.entry_key(i) == _Rows.entry_key(item)]
-        if whole and saved:
-            # The row is marked because some variant of it is saved: switching it off removes them all.
-            for i in saved:
-                self.ws.library.remove(self.kind, name, i)
-            what = saved[0].display() if len(saved) == 1 else f"{len(saved)} variants of {item.model}"
-            self.ws.status_lbl.setText(f"Removed {what} from {title}.")
-        else:
-            now_in = self.ws.library.toggle(self.kind, name, item)
-            self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
-                                       f"{'to' if now_in else 'from'} {title}.")
+        try:
+            if whole and saved:
+                # The row is marked because some variant of it is saved: switching it off removes them all.
+                for i in saved:
+                    self.ws.library.remove(self.kind, name, i)
+                what = saved[0].display() if len(saved) == 1 else f"{len(saved)} variants of {item.model}"
+                self.ws.status_lbl.setText(f"Removed {what} from {title}.")
+            else:
+                now_in = self.ws.library.toggle(self.kind, name, item)
+                self.ws.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
+                                           f"{'to' if now_in else 'from'} {title}.")
+        except OSError as e:
+            self.count_lbl.setText(str(e))
+            self.ws.status_lbl.setText(str(e))
         self.ws.refresh_library_views()
 
     def showEvent(self, event):  # noqa: N802 - Qt API

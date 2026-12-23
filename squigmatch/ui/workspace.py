@@ -27,7 +27,7 @@ from ..dsp import FREQ_GRID, PEQFilter
 from . import plot_style, glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, repolish, toolbar_frame
+from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, plain, repolish, toolbar_frame
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
@@ -568,6 +568,7 @@ class Workspace(QWidget):
         for side in SIDES:
             card = Card()
             self._side_titles[side] = card.title_lbl
+            card.title_lbl.setTextFormat(Qt.TextFormat.RichText)
             card.title_lbl.setText(self._side_title(side))
             card.body.addLayout(card.header)
             rig = label("", "pill")
@@ -1336,7 +1337,7 @@ class Workspace(QWidget):
         try:
             m = squig.load_local_measurement(path)
         except (OSError, ValueError) as e:
-            QMessageBox.critical(self, "Import failed", str(e))
+            QMessageBox.critical(self, "Import failed", plain(str(e)))
             return
         replace_stack = True
         if self.stacks[side] and not (side == "target" and self.target_curve() is not None):
@@ -1366,8 +1367,8 @@ class Workspace(QWidget):
         for m in ms:
             rigs_in = {x.rig for x in stack} - {"unknown"}
             if rigs_in and m.rig != "unknown" and m.rig not in rigs_in:
-                QMessageBox.warning(self, "Different rig", f"{m.label} was measured on a {m.rig} rig, but the {side} "
-                                    f"average uses {rigs_in.pop()}. Averaging across rigs would smear the treble, so it was not added.")
+                QMessageBox.warning(self, "Different rig", plain(f"{m.label} was measured on a {m.rig} rig, but the {side} "
+                                    f"average uses {rigs_in.pop()}. Averaging across rigs would smear the treble, so it was not added."))
                 continue
             ident = self._identity(m)
             if ident is not None and any(self._identity(x) == ident for x in stack):
@@ -1448,7 +1449,11 @@ class Workspace(QWidget):
         if item.is_curve and name == library.OWNED:
             self.status_lbl.setText(f"A target curve can be a favourite (☆), not one of {self.list_title(name)}.")
             return
-        now_in = self.library.toggle(self.kind, name, item)
+        try:
+            now_in = self.library.toggle(self.kind, name, item)
+        except OSError as e:
+            self.status_lbl.setText(str(e))
+            return
         self.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
                                 f"{'to' if now_in else 'from'} {self.list_title(name)}.")
         self.refresh_library_views()

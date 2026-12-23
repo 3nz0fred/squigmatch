@@ -248,7 +248,7 @@ class SettingsWindow(QDialog):
         head = QHBoxLayout()
         head.addWidget(label(f"SquigMatch {__version__}", "cardTitle"))
         head.addStretch(1)
-        link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption")
+        link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption", rich=True)
         link.setOpenExternalLinks(True)
         self.about_link = link
         style.on_look(self, self._relink)
@@ -351,8 +351,8 @@ class SettingsWindow(QDialog):
         if name in profiles:
             if QMessageBox.question(self, "Replace profile", f"Replace the profile “{name}”?") != QMessageBox.StandardButton.Yes:
                 return
-        profiles[name] = self.workspace.settings_snapshot()
-        if ui_settings.save_profiles(profiles):
+        snapshot = self.workspace.settings_snapshot()
+        if ui_settings.edit_profiles(lambda p: p.__setitem__(name, snapshot)):
             self._refresh_profiles(select=name)
             self._say(f"Saved “{name}”.")
         else:
@@ -383,10 +383,15 @@ class SettingsWindow(QDialog):
         if new in profiles:
             QMessageBox.warning(self, "Rename profile", f"There is already a profile called “{new}”.")
             return
-        renamed = {(new if k == name else k): v for k, v in profiles.items()}
-        if ui_settings.save_profiles(renamed):
+        def rename(p):
+            renamed = {(new if k == name else k): v for k, v in p.items()}
+            p.clear()
+            p.update(renamed)
+        if ui_settings.edit_profiles(rename):
             self._refresh_profiles(select=new)
             self._say(f"Renamed to “{new}”.")
+        else:
+            self._say("Could not write ui.json; the profile was not renamed.")
 
     def _delete_profile(self) -> None:
         name = self._selected_name()
@@ -396,11 +401,11 @@ class SettingsWindow(QDialog):
         if QMessageBox.question(self, "Delete profile", f"Delete the profile “{name}”? This cannot be undone.") \
                 != QMessageBox.StandardButton.Yes:
             return
-        profiles = self._profiles()
-        profiles.pop(name, None)
-        if ui_settings.save_profiles(profiles):
+        if ui_settings.edit_profiles(lambda p: p.pop(name, None)):
             self._refresh_profiles()
             self._say(f"Deleted “{name}”.")
+        else:
+            self._say("Could not write ui.json; the profile was not deleted.")
 
     # ------------------------------------------------------------------ updates
     def _set_busy(self, busy: bool) -> None:

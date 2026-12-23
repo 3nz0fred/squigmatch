@@ -76,11 +76,16 @@ def derive_rig_compensation(base_url_711: str, base_url_5128: str, max_pairs=60,
     """Median (5128 - 711) over IEMs one reviewer measured on both rigs -> (freqs, db, n_pairs)."""
     from . import squig
     say = progress or (lambda _m: None)
+    base_url_711, base_url_5128 = (u.strip().rstrip("/") + "/" for u in (base_url_711, base_url_5128))
+    if base_url_711.casefold() == base_url_5128.casefold():
+        raise RuntimeError("Both addresses are the same database: give one measured on a 711 and one on a 5128.")
     db711 = squig.DBTarget("rig 711", "711", base_url_711)
     db5128 = squig.DBTarget("rig 5128", "5128", base_url_5128)
     pb711 = {e["model"].lower(): e for e in squig.fetch_phonebook(db711)}
     pb5128 = {e["model"].lower(): e for e in squig.fetch_phonebook(db5128)}
     common = sorted(set(pb711) & set(pb5128))[:max_pairs]
+    if not common:
+        raise RuntimeError(f"No IEM is in both databases ({len(pb711)} in the 711 one, {len(pb5128)} in the 5128 one).")
     say(f"{len(common)} IEMs measured on both rigs; downloading...")
 
     def pair(key):
@@ -96,8 +101,15 @@ def derive_rig_compensation(base_url_711: str, base_url_5128: str, max_pairs=60,
         diffs = [d for d in pool.map(pair, common) if d is not None]
     if not diffs:
         raise RuntimeError(f"None of the {len(common)} paired IEMs could be downloaded from both databases.")
-    med = np.nanmedian(np.vstack(diffs), axis=0)
-    med = dsp.smooth_octave(np.nan_to_num(med), 1 / 6)
+    stack = np.vstack(diffs)
+    covered = np.isfinite(stack).any(axis=0)
+    lo, hi = (dsp.FREQ_GRID[covered][[0, -1]] if covered.any() else (0.0, 0.0))
+    if not covered.any() or lo > 100.0 or hi < 10000.0:
+        raise RuntimeError(f"The pairs only share measurements from {lo:.0f} to {hi:.0f} Hz: the converter needs at "
+                           "least 100 Hz to 10 kHz.")
+    # frequencies no pair covers hold the nearest measured value: 0 dB there would be a step in the curve
+    med = np.interp(dsp.LOG2_GRID, dsp.LOG2_GRID[covered], np.nanmedian(stack[:, covered], axis=0))
+    med = dsp.smooth_octave(med, 1 / 6)
     med -= dsp.band_mean(med, 300.0, 3000.0)
     # store at 1/12-octave resolution
     freqs = 20.0 * 2.0 ** (np.arange(0, int(12 * math.log2(1000)) + 1) / 12.0)
@@ -165,7 +177,7 @@ def validate_compensation(data) -> tuple[list, list, str]:
     if not MIN_POINTS <= len(f) <= MAX_POINTS:
         raise ValueError(f"The converter needs between {MIN_POINTS} and {MAX_POINTS} points (this one has {len(f)}).")
     for name, arr in (("freqs", f), ("db", db)):
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in arr):
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not -1e12 < v < 1e12 for v in arr):
             raise ValueError(f"\"{name}\" must contain only finite numbers.")
     fa, da = np.asarray(f, float), np.asarray(db, float)
     if np.any(fa <= 0) or np.any(np.diff(fa) <= 0):
@@ -194,7 +206,7 @@ def install_converter(data, user_acknowledged: bool, source: str | None = None):
 def install_converter_text(text: str, user_acknowledged: bool, source: str | None = None):
     try:
         data = json.loads(str(text).lstrip("﻿"))
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise ValueError("That file is not valid JSON.") from e
     return install_converter(data, user_acknowledged, source)
 

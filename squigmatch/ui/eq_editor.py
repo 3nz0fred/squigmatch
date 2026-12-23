@@ -36,7 +36,7 @@ from . import glass_paint, glass_spec, plot_style, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import (
-    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, repolish,
+    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, plain, repolish,
 )
 from .workspace import push_profile, shield_icon
 
@@ -1147,9 +1147,7 @@ class EqEditor(QWidget):
     def save_now(self) -> None:
         """Write the editor's state to ui.json (also runs a little after each change)."""
         self._save_timer.stop()
-        data = ui_settings.load_ui()
-        data["manual_eq"] = self.model.to_dict()
-        ui_settings.save_ui(data)
+        ui_settings.set_setting("manual_eq", self.model.to_dict())
 
     # ------------------------------------------------------------------ building the widgets
     def _build(self) -> None:
@@ -1959,7 +1957,7 @@ class EqEditor(QWidget):
         try:
             text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
         except OSError as e:
-            QMessageBox.critical(self, "Could not read", str(e))
+            QMessageBox.critical(self, "Could not read", plain(str(e)))
             return
         self._load_text(text, Path(path).name)
 

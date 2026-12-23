@@ -22,7 +22,7 @@ from ..presets import Preset
 from . import style
 from .eq_editor import EqGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, button, label, refresh_links, repolish
+from .widgets import Card, Segmented, StatTile, button, label, plain, refresh_links, repolish
 
 ROLE_FIELDS = Qt.ItemDataRole.UserRole + 1   # (title, detail, badge, starred): read by the row delegate
 ROLE_TOKEN = Qt.ItemDataRole.UserRole + 2    # ("local", preset id) or ("online", result key)
@@ -175,7 +175,7 @@ class PresetWindow(QDialog):
         outer.addWidget(split, stretch=1)
         self.status_lbl = label("", "caption", wrap=True)
         outer.addWidget(self.status_lbl)
-        credits = label(ONLINE_CREDITS, "caption")
+        credits = label(ONLINE_CREDITS, "caption", rich=True)
         credits.setOpenExternalLinks(True)
         self.credits_lbl = credits
         outer.addWidget(credits)
@@ -520,7 +520,7 @@ class PresetWindow(QDialog):
     def _failed(self, message: str) -> None:
         text = message.removeprefix("OnlineError: ")
         self._say(text, error=True)
-        QMessageBox.warning(self, "Preset library", text)
+        QMessageBox.warning(self, "Preset library", plain(text))
 
     def _say(self, text: str, error: bool = False) -> None:
         self.status_lbl.setText(text)
@@ -604,7 +604,7 @@ class PresetWindow(QDialog):
         if pid is None or preset is None:
             return
         answer = QMessageBox.question(
-            self, "Delete preset", f"Delete “{preset.name}” from My Library? This cannot be undone.",
+            self, "Delete preset", plain(f"Delete “{preset.name}” from My Library? This cannot be undone."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return

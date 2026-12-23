@@ -5,18 +5,22 @@ Two kinds of database are indexed separately: IEMs (711 / 5128 couplers) and hea
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import requests
+import urllib3
 
 from . import __version__, dsp
 from .measurements import Measurement
@@ -26,6 +30,10 @@ CONFIG_DIR = Path(os.environ.get("SQUIGMATCH_HOME", Path.home() / ".squigmatch")
 INDEX_VERSION = 9  # bump whenever parse_phonebook changes what an entry looks like
 MEASUREMENT_CACHE = CONFIG_DIR / "measurements"
 INDEX_TTL_S = 3 * 86400
+PARTIAL_INDEX_TTL_S = 3 * 3600        # an index some database didn't answer for is rebuilt soon
+MAX_BYTES = 20_000_000                # one measurement, phone book, directory or config.js
+DOWNLOAD_DEADLINE_S = 60.0            # for a whole download (the timeouts only bound each wait)
+MAX_REDIRECTS = 5
 MEASUREMENT_TTL_S = 30 * 86400
 MISSING_TTL_S = 86400
 DIRECTORY_URL = "https://squig.link/squigsites.json"
@@ -97,6 +105,103 @@ def _close_other_sessions() -> None:
         s.close()
 
 
+# ---- addresses from a share code or a saved set, and size limits
+
+class NotAllowed(requests.RequestException):
+    pass
+
+
+class TooLarge(requests.RequestException):
+    pass
+
+
+@contextmanager
+def untrusted():
+    """Downloads of this thread use addresses somebody else wrote (a share code): squig.link databases and public
+    https hosts only, redirects included."""
+    before = guarded()
+    _tls.untrusted = True
+    try:
+        yield
+    finally:
+        _tls.untrusted = before
+
+
+def guarded() -> bool:
+    return getattr(_tls, "untrusted", False)
+
+
+def _check_address(url: str) -> None:
+    refused = NotAllowed(f"That address is not allowed here (only public https sites): {url[:120]}")
+    try:
+        parts = urllib3.util.parse_url(requests.utils.requote_uri(url))   # as the download will read it
+    except (ValueError, urllib3.exceptions.HTTPError):
+        raise refused from None
+    host = (parts.host or "").strip("[]").rstrip(".").lower()
+    if (parts.scheme or "").lower() != "https" or not host:
+        raise refused
+    if host == "squig.link" or host.endswith(".squig.link"):
+        return
+    try:
+        found = socket.getaddrinfo(host.split("%")[0], 443, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        raise requests.ConnectionError(f"Could not find {host}.") from None
+    for info in found:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not ip.is_global or ip.is_multicast:
+            raise refused
+
+
+def _load_body(r, cap: int, deadline: float) -> None:
+    """Read a streamed response into r.content, refusing one over `cap` bytes or slower than the deadline."""
+    big = TooLarge(f"The download is too large (over {cap // 1_000_000} MB).")
+    declared = str(r.headers.get("Content-Length", ""))
+    if declared.isdigit() and int(declared) > cap:
+        raise big
+    read1 = getattr(r.raw, "read1", None)           # urllib3 2: returns what has arrived, so a trickle is timed
+    if read1 is None or not isinstance(r.raw, urllib3.response.HTTPResponse):
+        chunks = r.iter_content(16384)
+    else:
+        chunks = iter(lambda: read1(65536, decode_content=True), b"")
+    got, size = [], 0
+    try:
+        for chunk in chunks:
+            size += len(chunk)
+            if size > cap:
+                raise big
+            if time.monotonic() > deadline:
+                raise requests.Timeout("The download took too long.")
+            got.append(chunk)
+    except (urllib3.exceptions.HTTPError, OSError) as e:
+        if isinstance(e, requests.RequestException):
+            raise
+        raise requests.ConnectionError(str(e)) from None
+    r._content, r._content_consumed = b"".join(got), True
+
+
+def capped_get(session, url: str, timeout, cap: int | None = None, total_s: float | None = None):
+    """session.get with a size limit and an overall deadline; inside untrusted() every hop's address is checked."""
+    cap = MAX_BYTES if cap is None else cap
+    deadline = time.monotonic() + (DOWNLOAD_DEADLINE_S if total_s is None else total_s)
+    checked = guarded()
+    for _hop in range(MAX_REDIRECTS + 1):
+        if checked:
+            _check_address(url)
+        r = session.get(url, timeout=timeout, stream=True, **({"allow_redirects": False} if checked else {}))
+        if checked and r.status_code in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+            url = urllib.parse.urljoin(url, r.headers["Location"])
+            r.close()
+            continue
+        if isinstance(r, requests.Response):
+            try:
+                _load_body(r, cap, deadline)
+            finally:
+                r.close()
+        return r
+    raise requests.TooManyRedirects("Too many redirects.")
+
+
 def _cache_path(url: str) -> Path:
     return MEASUREMENT_CACHE / (hashlib.sha1(url.encode("utf-8")).hexdigest() + ".txt")
 
@@ -111,7 +216,7 @@ def cached_get_text(url: str, timeout=8.0, use_cache=True):
             return p.read_text(encoding="utf-8", errors="ignore")
         if miss.exists() and now - miss.stat().st_mtime < MISSING_TTL_S:
             return None
-    r = http().get(url, timeout=timeout)
+    r = capped_get(http(), url, timeout)
     if r.status_code in (401, 403):
         raise PermissionError(f"This database does not allow measurement downloads (HTTP {r.status_code}).")
     if r.status_code == 404:
@@ -182,7 +287,10 @@ def parse_directory(sites, kind: str = KIND_IEM) -> list[DBTarget]:
         if not isinstance(site, dict):
             continue
         name = str(site.get("name") or site.get("username") or "Unknown")
-        for db in site.get("dbs", []) or []:
+        dbs = site.get("dbs")
+        for db in dbs if isinstance(dbs, list) else []:
+            if not isinstance(db, dict):
+                continue
             db_type = str(db.get("type", "IEMs"))
             if db_kind(site, db) != kind:
                 continue
@@ -196,17 +304,22 @@ def parse_directory(sites, kind: str = KIND_IEM) -> list[DBTarget]:
     return out
 
 
-def fetch_directory(kind: str = KIND_IEM) -> list[DBTarget]:
-    targets = []
+def _directory(kind: str = KIND_IEM) -> tuple[list[DBTarget], bool]:
+    """(databases, whether squig.link's directory answered)."""
+    targets, listed = [], False
     try:
-        r = http().get(DIRECTORY_URL, timeout=8)
+        r = capped_get(http(), DIRECTORY_URL, 8)
         r.raise_for_status()
-        targets = parse_directory(r.json(), kind)
-    except (requests.RequestException, ValueError):
+        targets, listed = parse_directory(r.json(), kind), True
+    except Exception:  # noqa: BLE001 - offline, or a strange reply: the built-in list still works
         targets = []
     seen = {t.base_url for t in targets}
     targets += [t for t in FALLBACK_DBS if t.kind == kind and t.base_url not in seen]
-    return targets
+    return targets, listed
+
+
+def fetch_directory(kind: str = KIND_IEM) -> list[DBTarget]:
+    return _directory(kind)[0]
 
 
 # ------------------------------------------------------------------------------------------
@@ -312,7 +425,8 @@ def parse_phonebook(data, db: DBTarget) -> list[dict]:
         b_name = str(brand.get("name", "")).strip()
         b_suffix = str(brand.get("suffix", "")).strip()
         full_brand = f"{b_name} {b_suffix}".strip()
-        for phone in brand.get("phones", []) or []:
+        phones_of = brand.get("phones")
+        for phone in phones_of if isinstance(phones_of, list) else []:
             if not isinstance(phone, dict):
                 continue
             p_name = str(phone.get("name", "")).strip()
@@ -357,55 +471,96 @@ def parse_phonebook(data, db: DBTarget) -> list[dict]:
 
 
 def fetch_phonebook(db: DBTarget) -> list[dict]:
-    r = http().get(db.base_url + "phone_book.json", timeout=8)
+    """[] when the database says it has none; an exception when it didn't give an answer."""
+    r = capped_get(http(), db.base_url + "phone_book.json", 8)
+    if r.status_code in (401, 403, 404, 410):
+        return []
     if r.status_code != 200:
-        return []
-    try:
-        data = r.json()
-    except ValueError:
-        return []
-    return parse_phonebook(data, db)
+        raise requests.HTTPError(f"HTTP {r.status_code}")
+    return parse_phonebook(r.json(), db)
 
 
-def load_cached_index(kind: str = KIND_IEM):
-    path = index_cache_path(kind)
+def _index_info_path(kind: str) -> Path:
+    return index_cache_path(kind).with_suffix(".info.json")
+
+
+def _index_info(kind: str) -> dict:
+    """{"answered", "total"} of a cached index that is partial, else {}."""
     try:
-        if path.exists() and time.time() - path.stat().st_mtime < INDEX_TTL_S:
-            cached = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(cached, list) and len(cached) > 50 and "variants" in cached[0]:
-                return cached
-    except (OSError, ValueError):
+        info = json.loads(_index_info_path(kind).read_text(encoding="utf-8"))
+        return info if int(info["answered"]) < int(info["total"]) else {}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
+def _read_index(kind: str) -> list | None:
+    """The cached index whatever its age."""
+    try:
+        cached = json.loads(index_cache_path(kind).read_text(encoding="utf-8"))
+        if isinstance(cached, list) and len(cached) > 50 and "variants" in cached[0]:
+            return cached
+    except (OSError, ValueError, TypeError, RecursionError):
         pass
     return None
 
 
+def load_cached_index(kind: str = KIND_IEM):
+    """The cached index while it is fresh: 3 days, or 3 hours when some database had not answered."""
+    try:
+        age = time.time() - index_cache_path(kind).stat().st_mtime
+    except OSError:
+        return None
+    if age >= (PARTIAL_INDEX_TTL_S if _index_info(kind) else INDEX_TTL_S):
+        return None
+    return _read_index(kind)
+
+
 def build_index(force_refresh=False, progress=None, max_workers=16, kind: str = KIND_IEM) -> list[dict]:
-    """Index every squig.link database of one kind. `progress(msg)` is called as work proceeds."""
+    """Index every squig.link database of one kind. `progress(msg)` is called as work proceeds. A database that does
+    not answer keeps its entries from the last index."""
     say = progress or (lambda _m: None)
     noun = KIND_NOUN[kind]
     if not force_refresh:
         cached = load_cached_index(kind)
         if cached:
-            say(f"Loaded {len(cached):,} {noun} from cache.")
+            info = _index_info(kind)
+            note = f" ({info['answered']} of {info['total']} databases answered)" if info else ""
+            say(f"Loaded {len(cached):,} {noun} from cache{note}.")
             return cached
+    old = _read_index(kind) or []
     say(f"Fetching squig.link directory ({noun})...")
-    targets = fetch_directory(kind)
-    entries, done = [], 0
+    targets, listed = _directory(kind)
+    entries, done, failed = [], 0, set()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {pool.submit(fetch_phonebook, t): t for t in targets}
         for fut in as_completed(futures):
             done += 1
             try:
                 entries.extend(fut.result())
-            except (requests.RequestException, ValueError):
-                pass
+            except Exception:  # noqa: BLE001 - one bad site never stops the others
+                failed.add(futures[fut].base_url)
             if done % 10 == 0 or done == len(targets):
                 say(f"Indexed {done}/{len(targets)} databases ({len(entries):,} {noun})...")
     _close_other_sessions()
+    answered = len(targets) - len(failed)
+    if not answered and old:
+        say(f"Could not reach squig.link: using the saved index of {len(old):,} {noun}, which may be out of date.")
+        return old
+    asked = {t.base_url for t in targets}
+    # without the directory the databases it lists can't be asked, so their saved entries stay too
+    unasked = set() if listed else {e.get("base_url") for e in old} - asked
+    entries += [e for e in old if e.get("base_url") in failed or e.get("base_url") in unasked]
+    total = len(targets) + len(unasked)
+    partial = answered < total
     entries.sort(key=lambda e: e["label"].lower())
     if len(entries) > 50:
         _atomic_write(index_cache_path(kind), json.dumps(entries))
-    say(f"Ready: {len(entries):,} {noun} from {len(targets)} databases.")
+        _atomic_write(_index_info_path(kind), json.dumps({"answered": answered, "total": total}))
+    if partial:
+        say(f"Ready: {len(entries):,} {noun}. Only {answered} of {total} databases answered; the others keep their "
+            "saved entries.")
+    else:
+        say(f"Ready: {len(entries):,} {noun} from {len(targets)} databases.")
     return entries
 
 

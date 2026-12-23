@@ -629,7 +629,7 @@ def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
         raise ValueError(f"unknown mode {mode!r}")
     cs, lock = _cmp()
     with lock:
-        cset, notes = cs.parse_share(text)
+        cset, notes = cs.parse_share(text, cap)
     got, failed = cs.fetch_all(cset.all_refs())   # blocking, no lock held
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), mode == "replace")
@@ -685,6 +685,9 @@ def cmp_sets_load(set_id: str, cap=None) -> str:
         cset.curves = [c for c in cset.curves if c.kind != "local"]
         if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
             cset.baseline_id = None
+    if cap is not None:
+        from squigmatch import compare
+        notes += compare.limit_curves(cset, cap)     # before any download
     got, failed = cs.fetch_all(cset.all_refs())
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), True)

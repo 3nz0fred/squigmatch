@@ -7,6 +7,7 @@ differences ("vs <baseline>").
 """
 from __future__ import annotations
 
+import html
 import math
 
 import numpy as np
@@ -180,12 +181,12 @@ class CompareGraph(QWidget):
         head = f"{f / 1000:.2f} kHz" if f >= 1000 else f"{f:.0f} Hz"
         base = self.baseline_label()
         if base:
-            head += f" &nbsp;<span style='color:{style.TEXT_3}'>vs {base}</span>"
+            head += f" &nbsp;<span style='color:{style.TEXT_3}'>vs {html.escape(base)}</span>"
         rows = [f"<div style='color:{style.TEXT}; font-weight:600'>{head}</div>"]
         for label, colour, db in self.values_at(f):
             rows.append(f"<div><span style='color:{colour}'>●</span> "
                         f"<span style='color:{style.TEXT}'>{db:+.1f} dB</span> "
-                        f"<span style='color:{style.TEXT_3}'>{label}</span></div>")
+                        f"<span style='color:{style.TEXT_3}'>{html.escape(label)}</span></div>")
         return "".join(rows)
 
     def _on_mouse(self, pos):

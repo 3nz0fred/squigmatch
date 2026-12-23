@@ -7,7 +7,14 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
+from pathlib import Path
+
+from . import safe_file
+
+WHAT = "your saved lists"
 
 OWNED, FAVOURITES = "owned", "favourites"
 LISTS = (OWNED, FAVOURITES)
@@ -97,28 +104,61 @@ def item_from_measurement(m, kind: str, entry: dict | None = None) -> LibraryIte
     return item
 
 
+def _parse(raw: bytes) -> dict:
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), dict):
+        raise ValueError("not a library file")
+    return data
+
+
 class Library:
+    """My IEMs and Favourites. Two SquigMatch windows can share the file: each change locks it and re-reads first."""
+
     def __init__(self, path):
-        self.path = path
+        self.path = Path(path)
         self.items: dict[str, dict[str, list[LibraryItem]]] = {}
+        self.problem = ""          # why the file couldn't be used when it was loaded, for the window to show
+        self._lock = threading.RLock()
+        self._seen = None          # the file's bytes as last loaded or saved
+        self._dropped = False      # the file holds entries that couldn't be read: saving would lose them
         self.load()
 
     # ---- persistence
     def load(self):
-        self.items = {}
+        self.items, self.problem, self._seen, self._dropped = {}, "", None, False
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
+            raw = safe_file.read_bytes(self.path)
+        except OSError as e:
+            self.problem = f"Could not read {WHAT} ({e.strerror or e}); nothing will be saved over them."
             return
-        # A hand-edited or damaged file must never stop the app: keep every item that is still usable.
+        if raw is None:
+            return
+        try:
+            self._adopt(_parse(raw), raw)
+        except ValueError:
+            try:
+                with safe_file.editing(self.path, WHAT, _parse) as (data, fresh):
+                    if data is None:
+                        self.problem = ("The file with your saved lists was damaged. A copy of it was kept next to "
+                                        f"it ({self.path.name}.bak).")
+                    else:
+                        self._adopt(data, fresh)
+            except OSError as e:
+                self.problem = str(e)
+
+    def _adopt(self, data: dict, raw_bytes: bytes):
+        # A hand-edited file must never stop the app: keep every item that is still usable.
+        self.items, self._seen, self._dropped = {}, raw_bytes, False
         allowed = set(LibraryItem.__dataclass_fields__) - {"kind"}
-        kinds = data.get("items") if isinstance(data, dict) else None
-        for kind, lists in (kinds.items() if isinstance(kinds, dict) else ()):
+        for kind, lists in data["items"].items():
             for name in LISTS:
-                raws = lists.get(name) if isinstance(lists, dict) else None
-                for raw in raws if isinstance(raws, list) else ():
+                raws = lists.get(name, []) if isinstance(lists, dict) else None
+                if not isinstance(raws, list):
+                    self._dropped = True
+                    continue
+                for raw in raws:
                     if not (isinstance(raw, dict) and raw.get("model") and isinstance(raw["model"], str)):
+                        self._dropped = True
                         continue
                     fields = {k: v for k, v in raw.items() if k in allowed}
                     if not isinstance(fields.get("variants", []), list):
@@ -126,50 +166,88 @@ class Library:
                     fields["variants"] = [v for v in fields.get("variants", []) if isinstance(v, dict)]
                     if all(isinstance(v, str) for k, v in fields.items() if k != "variants"):
                         self._list(kind, name).append(LibraryItem(kind=kind, **fields))
+                    else:
+                        self._dropped = True
 
-    def save(self):
+    def _catch_up(self):
+        """Before reading: show the other window's changes, or what we have if the file can't be had now."""
+        try:
+            raw = safe_file.read_bytes(self.path, 0.0)
+            if raw is not None and raw != self._seen:
+                self._adopt(_parse(raw), raw)
+        except (OSError, ValueError):
+            pass
+
+    @contextmanager
+    def _change(self):
+        """Hold the file, up to date, around one change and save it. OSError (a message for people) if it can't."""
+        with self._lock, safe_file.editing(self.path, WHAT, _parse) as (data, raw):
+            if data is not None and raw != self._seen:
+                self._adopt(data, raw)
+            before = {k: {n: list(v) for n, v in lists.items()} for k, lists in self.items.items()}
+            try:
+                yield
+                self._save(raw)
+            except BaseException:
+                self.items = before       # a change that wasn't saved didn't happen
+                raise
+
+    def _save(self, raw):
+        if self._dropped and raw is not None:
+            try:
+                safe_file.keep_copy(self.path, raw)
+            except OSError as e:
+                raise OSError(f"Could not keep a copy of {WHAT} ({e.strerror or e}); not saving over them.") from None
+            self._dropped = False
         data = {"version": 1, "items": {
             kind: {name: [asdict(i) for i in lists.get(name, [])] for name in LISTS}
             for kind, lists in self.items.items()}}
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-        tmp = f"{self.path}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1)
-        os.replace(tmp, self.path)
+        written = json.dumps(data, indent=1).encode("utf-8")
+        safe_file.save(self.path, WHAT, written)
+        self._seen = written
 
     # ---- queries
     def _list(self, kind, name) -> list[LibraryItem]:
         return self.items.setdefault(kind, {}).setdefault(name, [])
 
     def get(self, kind: str, name: str) -> list[LibraryItem]:
-        return list(self._list(kind, name))
+        with self._lock:
+            self._catch_up()
+            return list(self._list(kind, name))
 
     def contains(self, kind: str, name: str, item: LibraryItem) -> bool:
+        return any(i.key == item.key for i in self.get(kind, name))
+
+    # ---- edits (each saves immediately; OSError with a message when it can't)
+    def _has(self, kind, name, item) -> bool:
         return any(i.key == item.key for i in self._list(kind, name))
 
-    # ---- edits (each saves immediately)
     def add(self, kind: str, name: str, item: LibraryItem) -> bool:
         if self.contains(kind, name, item):
             return False
-        self._list(kind, name).append(item)
-        self.save()
+        with self._change():
+            if not self._has(kind, name, item):
+                self._list(kind, name).append(item)
         return True
 
     def remove(self, kind: str, name: str, item: LibraryItem) -> bool:
-        lst = self._list(kind, name)
-        before = len(lst)
-        lst[:] = [i for i in lst if i.key != item.key]
-        if len(lst) != before:
-            self.save()
-            return True
-        return False
+        if not self.contains(kind, name, item):
+            return False
+        with self._change():
+            lst = self._list(kind, name)
+            lst[:] = [i for i in lst if i.key != item.key]
+        return True
 
     def toggle(self, kind: str, name: str, item: LibraryItem) -> bool:
         """Returns True if the item is in the list afterwards."""
-        if self.remove(kind, name, item):
-            return False
-        self.add(kind, name, item)
-        return True
+        with self._change():
+            lst = self._list(kind, name)
+            there = self._has(kind, name, item)
+            if there:
+                lst[:] = [i for i in lst if i.key != item.key]
+            else:
+                lst.append(item)
+        return not there
 
 
 # ------------------------------------------------------------------------------------------

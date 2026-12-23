@@ -7,6 +7,7 @@ a slow file never blocks the screen and shows as "loading…" on its row, or an 
 """
 from __future__ import annotations
 
+import html
 import urllib.parse
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from . import rig_converter, style, ui_settings
 from .compare_graph import CompareGraph
 from .compare_refs import RefRow, TiltPanel
 from .tasks import TaskRunner
-from .widgets import Card, button, glass_strip, label, repolish, toolbar_frame
+from .widgets import Card, button, glass_strip, label, plain, repolish, toolbar_frame
 
 LAST_KEY = "compare_last"          # the working comparison, kept in ui.json (curves and settings, never downloads)
 KIND_TITLES = ((squig.KIND_IEM, "IEMs"), (squig.KIND_HEADPHONE, "Headphones"))
@@ -48,6 +49,14 @@ def ref_for_entry(entry: dict, variant_index: int = 0) -> compare.CurveRef:
 
 
 # ------------------------------------------------------------------------------------------ small dialogs
+def _guarded(download):
+    """A worker job for a ref with no index entry: its address may come from a share code."""
+    def job(_report, _stop):
+        with squig.untrusted():
+            return download()
+    return job
+
+
 class ShareDialog(QDialog):
     """Shows the SquigMatch code (always) and the squig.link link (when every curve is on one site), with Copy."""
 
@@ -178,7 +187,11 @@ class SetsDialog(QDialog):
 
     def _fill(self):
         self.list.clear()
-        rows = self.store.list()
+        try:
+            rows = self.store.list()
+        except OSError as e:
+            QMessageBox.warning(self, "Saved comparisons", plain(str(e)))
+            rows = []
         for r in rows:
             item = QListWidgetItem(f"{r['name']}  ·  {r['curves']} curve{'s' if r['curves'] != 1 else ''}")
             item.setData(Qt.ItemDataRole.UserRole, r["id"])
@@ -204,6 +217,8 @@ class SetsDialog(QDialog):
                 self.store.delete(sid)
             except ValueError:
                 pass
+            except OSError as e:
+                QMessageBox.warning(self, "Saved comparisons", plain(str(e)))
             self._fill()
 
 
@@ -221,7 +236,7 @@ class CurveRow(QWidget):
 
     @staticmethod
     def _error_html(state) -> str:
-        return f"<span style='color:{style.ERROR_TEXT}'>{state}</span>"
+        return f"<span style='color:{style.ERROR_TEXT}'>{html.escape(str(state))}</span>"
 
     def restyle(self) -> None:
         """The look changed: the swatch rim, the "!" and an error message take the new theme's colours."""
@@ -251,8 +266,8 @@ class CurveRow(QWidget):
         name = ref.model or ref.name or ref.label
         if ref.variant and ref.variant != squig.DEFAULT_VARIANT and ref.kind == "measurement":
             name += f" [{ref.variant}]"
-        self.name_lbl = QLabel(name + ("  (target)" if ref.kind == "target" else ""))
-        self.name_lbl.setToolTip(ref.label or name)
+        self.name_lbl = label(name + ("  (target)" if ref.kind == "target" else ""))
+        self.name_lbl.setToolTip(plain(ref.label or name))
         self.name_lbl.setMinimumWidth(40)
         self.name_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(self.name_lbl, stretch=1)
@@ -274,14 +289,13 @@ class CurveRow(QWidget):
         who = " · ".join(x for x in (ref.reviewer, ref.rig) if x)
         if converted:
             who += f" · {converted}"      # the rig converter was applied to this curve
-        self.state_lbl = QLabel()
-        self.state_lbl.setObjectName("caption")
+        self.state_lbl = label("", "caption")
         if state == "loading":
             self.state_lbl.setText("loading…")
         elif state:
-            self.state_lbl.setText(self._error_html(state))
             self.state_lbl.setTextFormat(Qt.TextFormat.RichText)
-            self.state_lbl.setToolTip(state)
+            self.state_lbl.setText(self._error_html(state))
+            self.state_lbl.setToolTip(plain(state))
         else:
             self.state_lbl.setText(who)
         self._state = state
@@ -581,9 +595,7 @@ class CompareTab(QWidget):
         data["curves"] = [c for c in data["curves"] if c["kind"] != "local"]   # a local file cannot be found again
         if self.cset.baseline_id and not any(c["id"] == self.cset.baseline_id for c in data["curves"]):
             data["baseline_id"] = None
-        ui = ui_settings.load_ui()
-        ui[LAST_KEY] = data
-        ui_settings.save_ui(ui)
+        ui_settings.set_setting(LAST_KEY, data)
 
     # ------------------------------------------------------------------ search and adding
     def _kind(self) -> str:
@@ -626,12 +638,13 @@ class CompareTab(QWidget):
         """A function for the worker thread that returns the Measurement for `ref` (everything it needs is resolved
         here, in the GUI thread)."""
         if ref.kind == "measurement":
-            entry = entry or compare.entry_from_ref(ref)
-            variant = variant or entry["variants"][0]
-            return lambda _r, _s: squig.download_measurement(entry, variant)
+            if entry is not None:
+                return lambda _r, _s: squig.download_measurement(entry, variant or entry["variants"][0])
+            saved = compare.entry_from_ref(ref)
+            return _guarded(lambda: squig.download_measurement(saved, saved["variants"][0]))
         if ref.kind == "target":
             curve = self._target_entry(ref)
-            return lambda _r, _s: target_curves.download_curve(curve)
+            return _guarded(lambda: target_curves.download_curve(curve))
         raise FileNotFoundError(f"'{ref.label or ref.name}' is a local file: add it again with Add file…")
 
     def _target_entry(self, ref) -> dict:
@@ -698,14 +711,14 @@ class CompareTab(QWidget):
         """Add a target curve as a reference. Conversion / difference curves are refused (they are not targets)."""
         self.ensure_restored()
         if target_curves.is_rig_conversion(curve["name"]) or target_curves.is_delta(curve["name"]):
-            QMessageBox.information(self, "Reference", f"{curve['name']} is a conversion or difference curve, not a target. "
-                                    "Use Load converter for a 711↔5128 conversion.")
+            QMessageBox.information(self, "Reference", plain(f"{curve['name']} is a conversion or difference curve, not a target. "
+                                    "Use Load converter for a 711↔5128 conversion."))
             return None
         ref = compare.ref_from_target(curve)
         try:
             ref = self.cset.add_reference(ref)
         except ValueError as e:
-            QMessageBox.information(self, "Reference", str(e))
+            QMessageBox.information(self, "Reference", plain(str(e)))
             return None
         if ref.id not in self.loaded and self.state.get(ref.id) != "loading":
             self._start_load(ref, lambda c=curve: (lambda _r, _s: target_curves.download_curve(c)))
@@ -762,14 +775,14 @@ class CompareTab(QWidget):
             try:
                 self.add_local(squig.load_local_measurement(p))
             except (OSError, ValueError) as e:
-                QMessageBox.critical(self, "Could not load file", f"{Path(p).name}: {e}")
+                QMessageBox.critical(self, "Could not load file", plain(f"{Path(p).name}: {e}"))
 
     # ------------------------------------------------------------------ editing the set
     def _patch(self, patch: dict) -> bool:
         try:
             self.cset.apply_patch(patch)
         except ValueError as e:
-            QMessageBox.warning(self, "Compare", str(e))
+            QMessageBox.warning(self, "Compare", plain(str(e)))
             return False
         return True
 
@@ -830,7 +843,7 @@ class CompareTab(QWidget):
             return
         twin = self.cset.find(new)
         if twin is not None and twin is not ref:
-            QMessageBox.information(self, "Compare", f"{new.label} is already in the list.")
+            QMessageBox.information(self, "Compare", plain(f"{new.label} is already in the list."))
             self._rebuild_rows()
             return
         ref.variant, ref.file, ref.label = new.variant, new.file, new.label
@@ -996,10 +1009,10 @@ class CompareTab(QWidget):
             try:
                 notes = self.import_text(dlg.text.toPlainText(), dlg.mode.currentData())
             except ValueError as e:
-                QMessageBox.warning(self, "Import", str(e))
+                QMessageBox.warning(self, "Import", plain(str(e)))
                 return
             if notes:
-                QMessageBox.information(self, "Import", "\n".join(notes))
+                QMessageBox.information(self, "Import", plain("\n".join(notes)))
 
     def import_text(self, text: str, mode: str = "replace") -> list[str]:
         """Load a SquigMatch code or a squig.link `?share=` link (names are looked up in the loaded indexes).
@@ -1009,10 +1022,11 @@ class CompareTab(QWidget):
         notes: list[str] = []
         if t.startswith(tuple(compare.SHARE_PREFIXES)):
             cset = compare.decode_share(t)
+            notes += compare.limit_curves(cset)
             for c in [c for c in cset.curves if c.kind == "local"]:
                 cset.curves.remove(c)
                 notes.append(f"'{c.label or c.name}' was a local file, which cannot be shared.")
-            if cset.baseline_id is not None and cset.get(cset.baseline_id) is None:
+            if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
                 cset.baseline_id = None
         else:
             link = compare.parse_squig_link(t)
@@ -1020,6 +1034,9 @@ class CompareTab(QWidget):
                 raise ValueError("Paste a SquigMatch share code (sm2:…) or a squig.link link that has ?share= in it.")
             site, names = link
             cset = compare.CompareSet()
+            if len(names) > compare.SHARE_CURVES:
+                notes.append(f"Only the first {compare.SHARE_CURVES} of {len(names)} curves were kept.")
+                names = names[:compare.SHARE_CURVES]
             for name in names:
                 ref = self._resolve_name(site, name.strip())
                 if ref is None:
@@ -1085,7 +1102,7 @@ class CompareTab(QWidget):
             try:
                 self.export_csv(path)
             except OSError as e:
-                QMessageBox.warning(self, "Export", str(e))
+                QMessageBox.warning(self, "Export", plain(str(e)))
 
     def save_set_dialog(self):
         name, ok = QInputDialog.getText(self, "Save set", "Name for this comparison:")
@@ -1093,15 +1110,15 @@ class CompareTab(QWidget):
             try:
                 self.store.save(name, self.cset)
             except (ValueError, OSError) as e:
-                QMessageBox.warning(self, "Save set", str(e))
+                QMessageBox.warning(self, "Save set", plain(str(e)))
 
     def open_set_dialog(self):
         dlg = SetsDialog(self.store, self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen:
             try:
                 self.open_set(dlg.chosen)
-            except ValueError as e:
-                QMessageBox.warning(self, "Open set", str(e))
+            except (ValueError, OSError) as e:
+                QMessageBox.warning(self, "Open set", plain(str(e)))
 
     def open_set(self, set_id: str):
         self._install(self.store.load(set_id), replace=True)
@@ -1123,7 +1140,7 @@ class CompareTab(QWidget):
         if ref is None:
             return None
         if m is None:
-            QMessageBox.information(self, "Compare", f"{ref.label or ref.name} has not finished loading.")
+            QMessageBox.information(self, "Compare", plain(f"{ref.label or ref.name} has not finished loading."))
             return None
         return ref, m
 
@@ -1138,8 +1155,8 @@ class CompareTab(QWidget):
         ws = self.workspaces[kind]
         if ref.kind == "target":
             if side != "target":
-                QMessageBox.information(self, "Compare", "A target curve can only be the target: there is no "
-                                                         f"{ws.noun} to EQ.")
+                QMessageBox.information(self, "Compare", plain("A target curve can only be the target: there is no "
+                                                         f"{ws.noun} to EQ."))
                 return None
             ws.load_curve(ws._resolve_curve(ref.name, ref.reviewer, ref.rig, ref.base_url, ref.url))
             return kind

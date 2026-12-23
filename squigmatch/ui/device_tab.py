@@ -39,7 +39,7 @@ from ..manual_eq import BAND_TYPES
 from . import glass_paint, style, ui_settings
 from .eq_editor import EqGraph
 from .fit_dialog import EDITOR, WRITE, FitDialog
-from .widgets import Card, Segmented, StatTile, Switch, button, label, repolish
+from .widgets import Card, Segmented, StatTile, Switch, button, label, plain, repolish
 
 CHANNEL = "device"
 SCAN_CHANNEL = "device-scan"  # the background device scan, apart from device operations
@@ -1064,7 +1064,7 @@ class DeviceTab(QWidget):
 
     def _fail(self, message: str) -> None:
         self.status(message)
-        QMessageBox.warning(self, "Device EQ", message)
+        QMessageBox.warning(self, "Device EQ", plain(message))
 
     def _show_banner(self, message: str, retry_fn=None) -> None:
         self._retry_fn = retry_fn
@@ -1097,9 +1097,7 @@ class DeviceTab(QWidget):
 
     def _set_show_all(self, on: bool) -> None:
         self.show_all = bool(on)
-        data = ui_settings.load_ui()
-        data[SHOW_ALL_KEY] = self.show_all
-        ui_settings.save_ui(data)
+        ui_settings.set_setting(SHOW_ALL_KEY, self.show_all)
         self._scan(quiet=True)
 
     def _scan(self, quiet: bool) -> None:
@@ -2111,7 +2109,7 @@ class DeviceTab(QWidget):
             msg = ("The EQ was written, but the device reports different values:\n- " + "\n- ".join(r["diffs"])
                    + f"\n\nThe previous EQ is saved in {r['backup']} (use Restore backup).")
             self.status("Written, but the check found differences.")
-            QMessageBox.warning(self, "Device EQ", msg)
+            QMessageBox.warning(self, "Device EQ", plain(msg))
 
     def restore(self, confirm: bool = True, then_slot: int | None = None, backup_path: str | None = None,
                 on_success=None) -> None:

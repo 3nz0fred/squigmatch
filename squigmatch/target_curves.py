@@ -194,15 +194,26 @@ def curve_url(base_url: str, name: str) -> str:
     return base_url + urllib.parse.quote(file)
 
 
+def _utf8(r) -> str:
+    """config.js is UTF-8, but sent as text/javascript without a charset it would be read as Latin-1."""
+    raw = getattr(r, "content", None)
+    if isinstance(raw, bytes):
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            pass
+    return r.text
+
+
 def fetch_config(db: squig.DBTarget, timeout=TIMEOUT_S) -> str | None:
     """The database's config.js text (either place), or None. Never raises."""
     site = site_url(db.base_url)
     for path in CONFIG_PATHS:
         try:
-            r = squig.http().get(site + path, timeout=timeout)
+            r = squig.capped_get(squig.http(), site + path, timeout)
         except Exception:  # noqa: BLE001 - any network problem means "no curves from this site"
             continue
-        text = r.text if r.status_code == 200 else ""
+        text = _utf8(r) if r.status_code == 200 else ""
         if text and not text.lstrip().startswith("<") and _TARGETS_RE.search(text):
             return text
     return None

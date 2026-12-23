@@ -31,7 +31,8 @@ def show_error(title: str, message: str):
     try:
         from PyQt6.QtWidgets import QApplication, QMessageBox
         if isinstance(QApplication.instance(), QApplication):  # widgets need a QApplication, not QCoreApplication
-            QMessageBox.critical(QApplication.activeWindow(), title, message)
+            from .widgets import plain
+            QMessageBox.critical(QApplication.activeWindow(), title, plain(message))
     except Exception:  # noqa: BLE001 - the error dialog itself must never raise
         pass
 

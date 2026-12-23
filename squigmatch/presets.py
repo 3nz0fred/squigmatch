@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import export, file_lock, squig
+from . import export, file_lock, safe_file, squig
 from .manual_eq import Band, ManualEq, _clean
 
 SOURCES = ("mine", "autoeq", "opra")
@@ -51,6 +51,8 @@ def eq_from_dict(d) -> ManualEq:
         preamp = float(d.get("preamp", 0.0))
     except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"a band is missing a field ({e})") from None
+    except (OverflowError, RecursionError):
+        raise ValueError("a number is too large") from None
     eq = ManualEq([], preamp)
     eq.bands = bands
     return eq
@@ -100,7 +102,7 @@ class Preset:
         try:
             created = float(d.get("created") or now)
             updated = float(d.get("updated") or now)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError("a date is not a number") from None
         return cls(id=pid, name=name, eq=eq, source=source if source in SOURCES else "mine",
                    author=_text(d.get("author")), details=_text(d.get("details")),
@@ -152,7 +154,7 @@ class Library:
         """Take the file's presets. A damaged file is moved aside (or, without `move_damaged`, left alone) and
         what is in memory is kept."""
         try:
-            data = json.loads(raw_bytes.decode("utf-8"))
+            data = safe_file.parse_json(raw_bytes)
             raw = data.get("presets") if isinstance(data, dict) else None
             if not isinstance(raw, list):
                 raise ValueError("not a preset library")
@@ -183,12 +185,11 @@ class Library:
     def _shared(self):
         """Hold the library across processes, up to date with the file."""
         with self._lock:
+            lock = safe_file.locked(self.path, LOCK_WAIT_S)
             try:
-                fd = file_lock.acquire(self.path.with_name(self.path.name + ".lock"), LOCK_WAIT_S)
+                lock.__enter__()
             except file_lock.LockTimeout:
                 raise OSError("Another SquigMatch window is busy with the preset library. Try again.") from None
-            except file_lock.LockUnsupported:
-                fd = None       # a drive without file locks: saving still works, unguarded against other windows
             except OSError as e:
                 raise OSError(f"Could not save the preset library ({e.strerror or e}).") from None
             try:
@@ -200,8 +201,7 @@ class Library:
                     self.presets = before      # a change that wasn't saved didn't happen
                     raise
             finally:
-                if fd is not None:
-                    file_lock.release(fd)
+                lock.__exit__(None, None, None)
 
     def _catch_up(self) -> None:
         """Before reading: show the other window's changes, or what we have if the file can't be had now. No file
@@ -226,25 +226,16 @@ class Library:
         return out
 
     def _move_damaged_aside(self) -> None:
-        bak = self.path.with_name(self.path.name + ".bak")
-        if bak.exists():
-            bak = self.path.with_name(f"{self.path.name}.{int(_now())}.bak")
         try:
-            os.replace(self.path, bak)
+            safe_file.move_aside(self.path)
         except OSError as e:
             # could not keep the damaged file: refuse to save rather than overwrite it
             self._blocked = f"The preset library is damaged and could not be moved aside ({e.strerror or e})."
 
     def _copy_aside(self) -> None:
         """Keep the file as it is before a save drops the presets in it that couldn't be read."""
-        stem = f"{self.path.name}.{int(_now())}"
-        names = [f"{self.path.name}.bak", f"{stem}.bak", *(f"{stem}-{n}.bak" for n in range(2, 100))]
-        bak = next((p for p in map(self.path.with_name, names) if not p.exists()), None)
         try:
-            if bak is None:
-                raise OSError("too many copies")
-            with open(bak, "xb") as fh:
-                fh.write(self._seen)
+            safe_file.keep_copy(self.path, self._seen)
         except OSError as e:
             raise OSError(f"Could not keep a copy of the preset library ({e.strerror or e}); not saving over "
                           "it.") from None
@@ -258,33 +249,10 @@ class Library:
         data = {"version": FILE_VERSION, "presets": [p.to_dict() for p in self.presets]}
         written = json.dumps(data, indent=2, ensure_ascii=False).replace("\n", os.linesep).encode("utf-8")
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            # not mkstemp: in a folder that refuses new files, Windows has it try other names practically for ever
-            tmp = str(self.path.with_name(f".presets-{uuid.uuid4().hex}.tmp"))
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-            try:
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(written)
-                self._swap_in(tmp)
-                self._seen = written      # not read back: another window may have replaced it already
-            except BaseException:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                raise
+            safe_file.write(self.path, written, REPLACE_WAIT_S)
         except OSError as e:
             raise OSError(f"Could not save the preset library ({e.strerror or e}).") from None
-
-    def _swap_in(self, tmp: str) -> None:
-        deadline = time.monotonic() + REPLACE_WAIT_S
-        while True:
-            try:
-                return os.replace(tmp, self.path)
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.02)
+        self._seen = written      # not read back: another window may have replaced it already
 
     # ------------------------------------------------------------------ lookup
     def _ids(self) -> set[str]:
@@ -406,7 +374,7 @@ class Library:
         Returns {"added", "skipped", "warnings"}."""
         try:
             data = json.loads(str(text))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise ValueError("This is not a SquigMatch preset file (the JSON could not be read).") from None
         raw = data.get("presets") if isinstance(data, dict) else data
         if not isinstance(raw, list):
