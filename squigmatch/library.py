@@ -238,10 +238,10 @@ class Library:
             lst[:] = [i for i in lst if i.key != item.key]
         return True
 
-    def toggle(self, kind: str, name: str, item: LibraryItem) -> bool:
-        """Returns True if the item is in the list afterwards. It turns round what this window showed: when another
-        window has already made the same change, it stays made."""
-        there = self._has(kind, name, item)
+    def toggle(self, kind: str, name: str, item: LibraryItem, shown: bool | None = None) -> bool:
+        """Returns True if the item is in the list afterwards. It turns round what this window showed (`shown`: what
+        the button said; else the list in memory): when another window has already made the same change, it stays made."""
+        there = self._has(kind, name, item) if shown is None else shown
         with self._change():
             lst = self._list(kind, name)
             lst[:] = [i for i in lst if i.key != item.key] + ([] if there else [item])

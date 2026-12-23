@@ -17,7 +17,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 ### Fixed
 - **Presets**: with two SquigMatch windows open, saving in one no longer erases what the other saved.
 - **Themes (Android)**: duplicating a theme with a long name no longer freezes the app, and saved themes are no longer reset when their file can't be read for a moment.
-- **A busy settings file**: if ui.json can't be read when the app starts, your saved EQ and comparison are no longer saved over, and the window says so without freezing.
+- **A busy settings file**: if ui.json can't be read when the app starts, your saved EQ and comparison are no longer lost, and the window says so without freezing. If you make a new one meanwhile, a copy of the old file is kept next to it.
 - **My IEMs, Favourites, settings, themes, profiles and saved comparisons**: a damaged or busy file, or a second window, no longer wipes them. A damaged file is kept as a copy and one that can't be read is never saved over.
 - **IEM index**: a poor connection no longer replaces a full index with a partial one; databases that don't answer keep their entries, the status says how many answered, and an old index is used when offline. One badly formed database no longer stops the others.
 - **Share codes**: at most 10 curves are loaded, addresses must be known databases or public https sites, and damaged codes and files give a plain message.

@@ -504,6 +504,16 @@ ws._fail("Download failed")(IMG + " is missing")
 assert "is missing" in shown[-1]
 safe(shown[-1])
 
+# an empty star means "add", also when another window has added it since
+item = library.LibraryItem(kind="iem", model="M")
+now_item, ws.current_item = ws.current_item, lambda side: item
+ws._update_list_buttons()
+assert library.Library(ws.library.path).toggle("iem", library.FAVOURITES, item)
+assert ws.library.contains("iem", library.FAVOURITES, item)
+ws._toggle_list("source", library.FAVOURITES)
+assert ws.status_lbl.text().startswith("Added"), ws.status_lbl.text()
+ws.current_item = now_item
+
 # a list that cannot be saved says so instead of failing
 ws = w.workspaces["iem"]
 def refuse(*a, **k):
@@ -728,3 +738,45 @@ def test_a_star_never_undoes_what_another_window_just_did(tmp_path):
     assert not a.toggle("iem", library.FAVOURITES, item)
     assert not b.toggle("iem", library.FAVOURITES, item)        # b's star was still full: "remove"
     assert not library.Library(tmp_path / "library.json").contains("iem", library.FAVOURITES, item)
+    assert b.toggle("iem", library.FAVOURITES, item)
+    assert a.contains("iem", library.FAVOURITES, item)          # read again, but a's button still shows an empty star
+    assert a.toggle("iem", library.FAVOURITES, item, shown=False)
+    assert library.Library(tmp_path / "library.json").contains("iem", library.FAVOURITES, item)
+
+
+@pytest.mark.parametrize("close_ms,slow_s", [(350, 0), (50, 0.6)])
+def test_closing_before_the_start_up_messages_still_ends_the_app(close_ms, slow_s):
+    from tests.test_audio_and_ui import _run_qt_script
+    r = _run_qt_script(r"""
+        import os, tempfile, time
+        home = os.environ["SQUIGMATCH_HOME"] = tempfile.mkdtemp()
+        for name in ("library.json", "ui.json"):
+            with open(os.path.join(home, name), "w", encoding="utf-8") as f:
+                f.write("{ not json")
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        app = QApplication(sys.argv)
+        from squigmatch import squig
+        squig.build_index = lambda *a, **k: []
+        from squigmatch.ui import app as gui, main_window
+        slow, stop = float(os.environ["SLOW_S"]), main_window.MainWindow.closeEvent
+        def close_event(self, event):
+            stop(self, event)
+            end = time.monotonic() + slow
+            while time.monotonic() < end:
+                app.processEvents(); time.sleep(0.01)
+        main_window.MainWindow.closeEvent = close_event
+        w = gui._start_with_loading_window(app, index_wait_s=1)
+        late = []
+        def give_up():
+            late.append(1)
+            for box in app.topLevelWidgets():
+                if isinstance(box, QMessageBox):
+                    box.done(0)
+            app.exit(3)
+        QTimer.singleShot(int(os.environ["CLOSE_MS"]), w.close)
+        QTimer.singleShot(6000, give_up)
+        assert app.exec() == 0 and not late, "the app was still running"
+        print("DONE", flush=True)
+    """, CLOSE_MS=str(close_ms), SLOW_S=str(slow_s))
+    assert r.returncode == 0 and "DONE" in r.stdout, r.stderr[-4000:]

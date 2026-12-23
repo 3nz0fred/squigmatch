@@ -1450,7 +1450,8 @@ class Workspace(QWidget):
             self.status_lbl.setText(f"A target curve can be a favourite (☆), not one of {self.list_title(name)}.")
             return
         try:
-            now_in = self.library.toggle(self.kind, name, item)
+            button = (self.fav_btn if name == library.FAVOURITES else self.mine_btn)[side]
+            now_in = self.library.toggle(self.kind, name, item, shown=button.property("on"))
         except OSError as e:
             self.status_lbl.setText(str(e))
             return

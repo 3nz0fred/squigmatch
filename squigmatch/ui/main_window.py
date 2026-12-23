@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
+        self._closing = False
         self._start_notices: list | None = []          # None once they have been shown
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
         if self.library.problem:
@@ -157,7 +158,7 @@ class MainWindow(QMainWindow):
     def _notice(self, title: str, text: str):
         """A message for the user; one from the start-up waits for show_start_notices()."""
         if self._start_notices is None:
-            QTimer.singleShot(0, lambda: QMessageBox.warning(self, title, plain(text)))
+            QTimer.singleShot(0, lambda: self._closing or QMessageBox.warning(self, title, plain(text)))
         else:
             self._start_notices.append((title, text))
 
@@ -275,6 +276,8 @@ class MainWindow(QMainWindow):
         """What went wrong while starting, once the window is up and the loading window (always on top) has gone."""
         notices, self._start_notices = self._start_notices or [], None
         for title, text in notices:
+            if self._closing:        # a message now would keep the app running without a window
+                return
             QMessageBox.warning(self, title, plain(text))
 
     def showEvent(self, event):
@@ -282,6 +285,7 @@ class MainWindow(QMainWindow):
         style.dark_title_bar(self)
 
     def closeEvent(self, event):
+        self._closing = True
         self.eq_editor.save_now()   # first: nothing below may delay or prevent saving the user's edits
         self.update_runner.shutdown(timeout_ms=16000)
         if self.presets_window is not None:
