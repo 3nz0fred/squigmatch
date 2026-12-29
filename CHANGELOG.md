@@ -20,6 +20,7 @@ The Windows download is still the Qt app. Most entries about the PC, the desktop
 the new Windows app, which is in the source but not in the downloads yet. All fixes in 9.1.2 and 9.1.3 are included.
 
 ### Added
+- **Own data folder for the new Windows app**: it keeps its settings in `%APPDATA%\SquigMatch`, apart from the current app's, and offers once to copy what you saved in the trial version. After an update it first keeps a copy of your files from the version before (the last three copies stay). A version that is too old for your saved data says so and changes nothing.
 - **Device EQ over Bluetooth for more FiiO models**: among others the BTR7, BTR13, BTR15, BTR19, BTR25, K7, K9, K13, Q7, Q15, BT11, Air Link, EH11, EH13, SA1, FW3, FW5 and UTWS5. The BTR17 and Retro Nano now have full bands and all their user slots. Most of these are not tested on a real device yet; every write is backed up, read back and checked.
 - **Device EQ over USB for Moondrop DACs** (Dawn Pro 2, Moonriver 3, FreeDSP Pro and Mini, Rays, Marigold, DHA15, MM3A, GM01 Pro and others) and more FiiO, SnowSky and JadeAudio models. Not tested on real devices yet.
 - **Slot names and slot choice**: on devices that can store a name for a slot, SquigMatch shows it and can set it (Auto, Manual or Off). The Fit window lists every writable slot and writes to the one you choose.

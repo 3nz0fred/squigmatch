@@ -39,12 +39,6 @@ import java.io.File
 /** DWM system backdrop behind the transparent window: 4 is Mica Alt (the default: a flatter, more neutral base under the panels), 2 is Mica (`-Dsquigmatch.backdrop=2` to compare). */
 val MICA_BACKDROP: Int = System.getProperty("squigmatch.backdrop")?.toIntOrNull() ?: 4
 
-/** The data folder of the desktop trial window: not the user's real ~/.squigmatch (override with -Dsquigmatch.home=<dir>). */
-fun trialHome(): String {
-    System.getProperty("squigmatch.home")?.takeIf { it.isNotBlank() }?.let { return File(it).also { d -> d.mkdirs() }.path }   // an unusable folder is reported by openHome
-    return File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "SquigMatch-desktop-trial").also { it.mkdirs() }.path
-}
-
 private val trace = System.getenv("SQUIGMATCH_STARTUP_TRACE")?.let { File(it) }
 
 private fun mark(stage: String) {
@@ -54,11 +48,18 @@ private fun mark(stage: String) {
 fun main() {
     mark("main")
     val t0 = System.nanoTime()
-    val home = trialHome()
+    val folder = dataFolder()
+    val home = folder.dir.path
     // one window per home folder; the lock is held until the process ends
     val instance = openHome(File(home)) {
         javax.swing.JOptionPane.showMessageDialog(null, it, "SquigMatch", javax.swing.JOptionPane.INFORMATION_MESSAGE)
     } ?: return
+    val ready = prepareDataFolder(
+        folder.dir, System.getProperty("squigmatch.version") ?: "development", folder.trial,
+        say = { javax.swing.JOptionPane.showMessageDialog(null, it, "SquigMatch", javax.swing.JOptionPane.WARNING_MESSAGE) },
+        ask = { javax.swing.JOptionPane.showConfirmDialog(null, it, "SquigMatch", javax.swing.JOptionPane.YES_NO_OPTION) == javax.swing.JOptionPane.YES_OPTION },
+    )
+    if (!ready) return instance.close()
     mark("lock")
     val bridge = SidecarBridge(home)
     val engine = Engine(bridge)

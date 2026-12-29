@@ -34,3 +34,26 @@
 Cost: after the copy, changes made in one app do not appear in the other.
 
 Not tested: both real windows open on one folder, the installed app, and a device restore on hardware.
+
+## Built, 29 December 2026
+
+The user chose the app's own folder. `DataFolder.kt` holds the rules above. An installed app uses `%APPDATA%/SquigMatch`; a run from the source uses `SquigMatch-dev` in the temporary folder.
+
+### Different versions: one folder, one number
+
+Not a folder per version: every update would start empty or need another copy, and changes would split between copies. Not a file per version either: the same problem, per file.
+
+`data-folder.json` holds `format` (the whole folder's format, now 1) and `app` (the last version that used it).
+
+| What opens the folder | What happens |
+|---|---|
+| Same version | Nothing extra |
+| Another version, format known | The user's files are copied to `backups/<other version>/` first. The three newest copies stay |
+| A version older than the format | It says so and ends. Nothing is changed |
+| No mark, or a damaged one | A copy goes to `backups/unknown/`, then it is used |
+
+Copies hold presets, lists, settings, themes, history, comparisons, colours, slot names and remembered slots. Downloads are left out, and so are device backups, which are never rewritten.
+
+**When to raise `DATA_FORMAT`:** only when an older version could misread or damage what this one writes. A new file or a new optional field does not need it. The step that converts the old format belongs in `prepareDataFolder`, after the copy, and must not go on if the copy failed.
+
+Going back to an older version keeps the current data as long as the format is the same. There is no button yet to restore a copy: close the app and copy the files back by hand.

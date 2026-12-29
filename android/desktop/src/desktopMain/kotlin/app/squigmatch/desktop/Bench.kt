@@ -25,7 +25,7 @@ object BenchMain {
 
     @JvmStatic fun main(args: Array<String>) {
         val stateOut = args.getOrNull(0)?.let { File(it) }
-        val home = args.getOrNull(1) ?: trialHome()
+        val home = args.getOrNull(1) ?: dataFolder().dir.path
         val jvmStart = ManagementFactory.getRuntimeMXBean().startTime
         println("bench: home=$home")
         SidecarBridge(home).use { bridge ->
@@ -48,7 +48,7 @@ object BenchMain {
             println("bench: Python RSS (MB) " + powershell("Get-CimInstance Win32_Process | Where-Object { \$_.Name -like 'python*' -and \$_.CommandLine -like '*squigmatch_mobile.sidecar*' } | ForEach-Object { \$_.Name + ' pid ' + \$_.ProcessId + ' parent ' + \$_.ParentProcessId + ' ' + [math]::Round(\$_.WorkingSetSize/1MB,1) + ' MB' }"))
         }
         // warm index: a new worker on the same home reads the cached index
-        SidecarBridge(args.getOrNull(1) ?: trialHome()).use { bridge ->
+        SidecarBridge(args.getOrNull(1) ?: dataFolder().dir.path).use { bridge ->
             val engine = Engine(bridge)
             engine.progress("iem")
             println("bench: load_index warm (cached) ${ms { engine.loadIndex("iem") }} ms")

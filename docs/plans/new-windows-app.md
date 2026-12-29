@@ -402,6 +402,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C9. Final data folder (M, SENSITIVE: user data)
 
+**Built locally, 29 December 2026.** The app has its own folder. See [the findings and version rules](c9-data-folder.md).
+
 - **Today:** `trialHome()` uses `-Dsquigmatch.home` or a trial folder, and ignores `SQUIGMATCH_HOME`.
 - **Files:** `Main.kt`, `SingleInstance.kt`, `safe_file` users.
 - **Steps:** order: `-Dsquigmatch.home`, then `SQUIGMATCH_HOME`, then the folder the user agrees to. Development runs always use a temporary folder. Keep Compose-only files under names Qt does not use. Offer to copy trial data; never move or delete it.
