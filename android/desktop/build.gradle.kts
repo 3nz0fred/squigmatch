@@ -45,7 +45,8 @@ compose.desktop {
     application {
         mainClass = "app.squigmatch.desktop.MainKt"
         // a bounded heap that gives memory back: the chart and the engine's JSON are the big allocators
-        jvmArgs += listOf("-Xmx512m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=15000")
+        // four visible processors keep the JVM's own pools small; this does not pin the app to four cores or limit the engine
+        jvmArgs += listOf("-Xmx256m", "-XX:+UseG1GC", "-XX:ActiveProcessorCount=4", "-XX:G1PeriodicGCInterval=15000")
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "SquigMatch"
