@@ -17,7 +17,7 @@ from ..devices import DeviceProfile
 from .discovery import UsbCandidate
 from .model import DeviceInfo, device_key
 
-FAMILY_MODULES = ("fiio", "walkplay", "ktmicro", "gaia1", "gaia3")   # gaia1/gaia3: Bluetooth only (bluetooth.py)
+FAMILY_MODULES = ("fiio", "moondrop", "qudelix", "walkplay", "ktmicro", "gaia1", "gaia3", "fiio_bt", "moondrop_bt", "tanchjim_bt")   # Bluetooth-only families matched in bluetooth.py
 
 TOPPING_VID = 0x152A
 CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
@@ -25,8 +25,10 @@ CONEXANT_MOONDROP = {(0x35D8, 0x1496), (0x35D8, 0x149B)}  # FreeDSP / ECHO-B
 def families() -> list:
     """The family modules, in FAMILY_MODULES order. Imported here rather than at the top because each family
     imports unsupported() from this module."""
-    from . import fiio, gaia1, gaia3, ktmicro, walkplay
-    by_name = {"fiio": fiio, "walkplay": walkplay, "ktmicro": ktmicro, "gaia1": gaia1, "gaia3": gaia3}
+    from . import fiio, fiio_bt, gaia1, gaia3, ktmicro, moondrop, moondrop_bt, qudelix, tanchjim_bt, walkplay
+    by_name = {"fiio": fiio, "moondrop": moondrop, "qudelix": qudelix, "walkplay": walkplay, "ktmicro": ktmicro,
+               "gaia1": gaia1, "gaia3": gaia3, "fiio_bt": fiio_bt, "moondrop_bt": moondrop_bt,
+               "tanchjim_bt": tanchjim_bt}
     return [by_name[n] for n in FAMILY_MODULES]
 
 
@@ -61,11 +63,13 @@ def identify(c: UsbCandidate) -> DeviceInfo:
         info = module.match(c)
         if info is not None:
             return info
+    from . import modules
+    mod_info = modules.identify_usb(c)
+    if mod_info is not None:
+        return mod_info
     name = c.product or "USB device"
     if c.vid == TOPPING_VID and "FOSI" not in c.product.upper():
         return unsupported(c, name, "Topping models like this have no PEQ.", audio=True)
-    if "QUDELIX" in c.product.upper():
-        return unsupported(c, name, "The Qudelix 5K needs Bluetooth LE for EQ, which isn't supported.", audio=True)
     if "CX3199" in c.product.upper():
         return unsupported(c, name, "This dongle uses a Conexant CX3199x chip. The only known Conexant EQ protocol "
                                     "is Moondrop's, which is write-only, so this one isn't supported.", audio=True)

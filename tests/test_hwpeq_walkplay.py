@@ -125,14 +125,12 @@ def test_identify_exact_pids():
     i = identify(wp_candidate(0x3302, 0x12CA))
     assert i.profile.max_bands == 8 and "HSC" not in i.types and "LPQ" in i.types
     i = identify(wp_candidate(0x35D8, 0x011C, "MOONDROP Marigold"))
-    assert i.family == "walkplay" and i.profile.max_bands == 8
+    assert i.family == "moondrop" and i.profile.max_bands == 8
     i = identify(wp_candidate(0x0661, 0x0881))
     assert i.types == ("PK",) and not i.profile.verified
 
 
 def test_identify_ranges_and_exact_beats_range():
-    assert identify(wp_candidate(0x3302, 0x2011)).profile.max_bands == 5     # scheme 17
-    assert identify(wp_candidate(0x3302, 0x2345)).profile.max_bands == 6     # scheme 19
     assert identify(wp_candidate(0x3302, 0x60C3)).params["probe_max"] == 10  # scheme 13
     assert identify(wp_candidate(0x3302, 0x1323)).types == ("PK",)           # exact scheme 20 beats 0x132x
     assert identify(wp_candidate(0x3302, 0x1322)).params["scheme"] == 13

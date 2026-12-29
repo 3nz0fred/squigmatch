@@ -36,12 +36,13 @@ import java.util.concurrent.TimeoutException
  * [IOException] with the reason. Not unit-testable (it needs a radio); the logic worth testing is in BluetoothLogic.kt.
  */
 @SuppressLint("MissingPermission")
-class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
+class BleGaiaTransport(context: Context, address: String, private val commandUuid: String = "") : DeviceTransport {
     private val appContext = context.applicationContext
     private val inbox = ReportQueue()
 
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var commandChar: BluetoothGattCharacteristic? = null
+    @Volatile private var responseUuid: UUID = RESPONSE
     @Volatile private var open = false
     private val gattLock = Any()
     /** The one operation the stack is working on; the callbacks complete it with Android's status. */
@@ -92,14 +93,14 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
 
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
             if (!isCurrentGatt(g)) return
-            if (ch.uuid == RESPONSE) inbox.offer(byteArrayOf(0) + value)
+            if (ch.uuid == responseUuid) inbox.offer(byteArrayOf(0) + value)
         }
 
         @Deprecated("Replaced by the overload with the value (API 33+); this one serves older Androids.")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
             if (!isCurrentGatt(g)) return
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ch.uuid == RESPONSE) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && ch.uuid == responseUuid) {
                 inbox.offer(byteArrayOf(0) + (ch.value ?: return))
             }
         }
@@ -162,9 +163,15 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         if (found != BluetoothGatt.GATT_SUCCESS) {
             throw GattStatusException(found, gattStatusText(found) ?: "Couldn't read the device's Bluetooth services (status $found).")
         }
-        val service = g.getService(SERVICE) ?: throw IOException("This device has no GAIA service over Bluetooth LE.")
-        val command = service.getCharacteristic(COMMAND) ?: throw IOException("The device's GAIA command characteristic is missing.")
-        val response = service.getCharacteristic(RESPONSE) ?: throw IOException("The device's GAIA response characteristic is missing.")
+        val matched = preferredFirst(KNOWN_BLE_SERVICES, commandUuid) { it.second.toString() }.firstNotNullOfOrNull { (svcId, cmdId, rspId) ->
+            val svc = g.getService(svcId) ?: return@firstNotNullOfOrNull null
+            val cmd = svc.getCharacteristic(cmdId) ?: return@firstNotNullOfOrNull null
+            val rsp = svc.getCharacteristic(rspId) ?: return@firstNotNullOfOrNull null
+            Triple(svc, cmd, rsp)
+        } ?: throw IOException("No supported Bluetooth LE EQ service was found on this device.")
+        val command = matched.second
+        val response = matched.third
+        responseUuid = response.uuid
         Thread.sleep(SETTLE_MS)
         if (!open) throw IOException("The Bluetooth link closed.")
 
@@ -323,6 +330,40 @@ class BleGaiaTransport(context: Context, address: String) : DeviceTransport {
         val SERVICE: UUID = UUID.fromString("00001100-d102-11e1-9b23-00025b00a5a5")
         val COMMAND: UUID = UUID.fromString("00001101-d102-11e1-9b23-00025b00a5a5")
         val RESPONSE: UUID = UUID.fromString("00001102-d102-11e1-9b23-00025b00a5a5")
+        val KNOWN_BLE_SERVICES: List<Triple<UUID, UUID, UUID>> = listOf(
+            // Qualcomm GAIA (FiiO)
+            Triple(SERVICE, COMMAND, RESPONSE),
+            // FiiO custom Bluetrum/Jieli BLE GATT (K13/K13 R2R/SA1/EH11/EH13/Retro Box/Trustblu/LEVEL 1)
+            Triple(
+                UUID.fromString("00001100-04a5-1000-1000-40ed981a04a5"),
+                UUID.fromString("00001101-04a5-1000-1000-40ed981a04a5"),
+                UUID.fromString("00001102-04a5-1000-1000-40ed981a04a5"),
+            ),
+            // Moondrop Link BLE EQ (Mirage, Space Travel 2, Robin, Golden Ages, Moca, Pill, Dots, Pudding)
+            Triple(
+                UUID.fromString("9ECA0000-7F3A-4F32-9A38-A91B2C6E0100"),
+                UUID.fromString("9ECA0001-7F3A-4F32-9A38-A91B2C6E0100"),
+                UUID.fromString("9ECA0003-7F3A-4F32-9A38-A91B2C6E0100"),
+            ),
+            // Jieli BLE (Moondrop Jieli TWS)
+            Triple(
+                UUID.fromString("0000ae00-0000-1000-8000-00805F9B34FB"),
+                UUID.fromString("0000ae01-0000-1000-8000-00805F9B34FB"),
+                UUID.fromString("0000ae02-0000-1000-8000-00805F9B34FB"),
+            ),
+            // Airoha BLE (Moondrop The Garden)
+            Triple(
+                UUID.fromString("5052494D-2DAB-0341-6972-6F6861424C45"),
+                UUID.fromString("43484152-2DAB-3141-6972-6F6861424C45"),
+                UUID.fromString("43484152-2DAB-3241-6972-6F6861424C45"),
+            ),
+            // Tanchjim BES / Excelpoint BLE (Mino, Revo, Rita, Echo, Sova, Fola)
+            Triple(
+                UUID.fromString("65786365-6c70-6f69-6e74-2e636f820000"),
+                UUID.fromString("65786365-6c70-6f69-6e74-2e636f820001"),
+                UUID.fromString("65786365-6c70-6f69-6e74-2e636f820002"),
+            ),
+        )
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private val DISCONNECTED_SENTINEL = ByteArray(0)
         private const val CONNECT_TRIES = 4

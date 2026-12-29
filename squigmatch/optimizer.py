@@ -31,6 +31,15 @@ REFRESH_EVERY = 10           # ...with a full re-polish every this many added ba
 LOCAL_NEIGHBOURS = 12        # bands (nearest in frequency, within LOCAL_OCTAVES) re-polished with a new one
 LOCAL_OCTAVES = 1.0
 _STEP = 1e-30  # complex-step size
+# Leading axis selects log frequency, gain or log Q. Broadcast across bands.
+_PERTURBATIONS = 1j * _STEP * np.eye(3)[:, None, :]
+
+
+def _coefficient_derivatives(p, codes, fs):
+    """Return real derivatives in (coefficient, parameter, band) order."""
+    pc = p + _PERTURBATIONS
+    coeffs = dsp.biquad_coeffs(10 ** pc[:, :, 0], pc[:, :, 1], 10 ** pc[:, :, 2], codes, fs)
+    return np.asarray(coeffs).imag / _STEP
 
 
 class StopRequested(Exception):
@@ -178,27 +187,70 @@ class _Problem:
         self.base_eq = np.zeros_like(self.delta) if base_eq is None else np.asarray(base_eq, dtype=np.float64)
         self.w = np.asarray(weights, dtype=np.float64)
         self.wsum = max(float(self.w.sum()), 1e-12)
-        self.codes = np.asarray(codes, dtype=np.int32)
+        # Own the codes so caller mutations cannot invalidate the cached decision.
+        self.codes = np.array(codes, dtype=np.int32, copy=True)
+        self.codes.setflags(write=False)
+        # A single peak code broadcasts over every band. Decide once per
+        # problem, including local fits whose frozen shelves are in base_eq.
+        self._coeff_codes = self.codes
+        if self.codes.size > 1 and (self.codes == dsp.TYPE_CODE["PK"]).all():
+            self._coeff_codes = self.codes[:1]
         self.cfg = cfg
-        self.z1, self.z2 = dsp.z_terms(FREQ_GRID, cfg.fs)
-        self.mid = dsp.band_mask(300.0, 3000.0)
-        self.cap = FREQ_GRID >= cfg.treble_cap_from_hz
-        self.n_cap = max(int(self.cap.sum()), 1)
+        z1, z2 = dsp.z_terms(FREQ_GRID, cfg.fs)
+        self._basis = np.array([np.ones_like(z1), z1, z2]).view(np.float64)
+        self.mid = slice(FREQ_GRID.searchsorted(300.0), FREQ_GRID.searchsorted(3000.0, side="right"))
+        self.cap = slice(FREQ_GRID.searchsorted(cfg.treble_cap_from_hz), None)
+        self.n_cap = max(FREQ_GRID.size - int(self.cap.start), 1)
         self.log_q_soft = math.log10(cfg.q_soft_max)
         self.should_stop = should_stop
         self.evals = 0
         self.best_loss, self.best_x = math.inf, None
 
-    def _poly(self, c0, c1, c2):
-        return c0[:, None] + c1[:, None] * self.z1 + c2[:, None] * self.z2
+    def _forward(self, coeffs):
+        """Return complex numerator, denominator and per-band response in dB."""
+        k = len(coeffs[0])
+        # Pair numerator and denominator by polynomial term, then evaluate both
+        # over the same interleaved real/imaginary frequency basis.
+        b0, b1, b2, a0, a1, a2 = coeffs
+        terms = np.array([b0, a0, b1, a1, b2, a2]).reshape(3, 2 * k)
+        values = np.einsum("tb,tf->bf", terms, self._basis)
+        nd = values.view(np.complex128).reshape(2, k, FREQ_GRID.size)
+        power = np.square(nd.real)
+        power += np.square(nd.imag)
+        np.maximum(power, _ABS2_FLOOR, out=power)
+        np.log(power, out=power)
+        # Keep both logarithms separate until subtraction to preserve rounding.
+        band_db, log_den = power
+        band_db -= log_den
+        band_db *= dsp.DB_PER_LN_POWER
+        return nd[0], nd[1], band_db
+
+    def _response_gradients(self, dc, inv_n, inv_d):
+        """Evaluate all three derivatives together for small banks, limiting scratch space for larger ones."""
+        k, points = inv_n.shape
+        # Flatten parameter and band into one row index for the polynomial.
+        # Large banks reuse a single pair of buffers across parameters.
+        batch = 3 if k <= 10 else 1
+        x = np.empty((batch, k, points), dtype=np.complex128)
+        y = np.empty_like(x)
+        x_out = x.view(np.float64).reshape(batch * k, 2 * points)
+        y_out = y.view(np.float64).reshape(batch * k, 2 * points)
+        jac = np.empty((3, k, points))
+        for start in range(0, 3, batch):
+            block = dc[:, start:start + batch].reshape(6, batch * k)
+            np.einsum("tb,tf->bf", block[:3], self._basis, out=x_out)
+            np.einsum("tb,tf->bf", block[3:], self._basis, out=y_out)
+            x *= inv_n
+            y *= inv_d
+            np.subtract(x.real, y.real, out=jac[start:start + batch])
+        jac *= 2.0 * dsp.DB_PER_LN_POWER
+        return jac
 
     def band_curves(self, x):
         """Each band's own dB response, shape (bands, grid); excludes base_eq."""
         p = np.asarray(x).reshape(-1, 3)
-        b0, b1, b2, a0, a1, a2 = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self.codes, self.cfg.fs)
-        n, d = self._poly(b0, b1, b2), self._poly(a0, a1, a2)
-        return dsp.DB_PER_LN_POWER * (np.log(np.maximum(dsp.abs2(n), _ABS2_FLOOR))
-                                      - np.log(np.maximum(dsp.abs2(d), _ABS2_FLOOR)))
+        coeffs = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self._coeff_codes, self.cfg.fs)
+        return self._forward(coeffs)[2]
 
     def eq_db(self, x):
         return self.band_curves(x).sum(axis=0)
@@ -210,10 +262,10 @@ class _Problem:
         r = eq - self.delta
         r = r - np.sum(self.w * r) / self.wsum
         loss = float(np.dot(self.w * r, r) / self.wsum)
-        ex = np.maximum(eq[self.cap] - eq[self.mid].mean() - cfg.treble_boost_cap_db, 0.0)
+        mid_level = float(eq[self.mid].mean())
+        ex = np.maximum(eq[self.cap] - mid_level - cfg.treble_boost_cap_db, 0.0)
         if ex.any():
             loss += cfg.cap_penalty * float(np.dot(ex, ex)) / self.n_cap
-        mid_level = float(eq[self.mid].mean())
         loss += cfg.level_penalty * mid_level * mid_level
         g = p[:, 1]
         loss += cfg.gain_penalty * float(np.dot(g, g))
@@ -227,11 +279,10 @@ class _Problem:
         cfg = self.cfg
         p = x.reshape(-1, 3)
         k = p.shape[0]
-        coeffs = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self.codes, cfg.fs)
-        n, d = self._poly(*coeffs[:3]), self._poly(*coeffs[3:])
-        band_db = dsp.DB_PER_LN_POWER * (np.log(np.maximum(dsp.abs2(n), _ABS2_FLOOR))
-                                         - np.log(np.maximum(dsp.abs2(d), _ABS2_FLOOR)))
-        eq = self.base_eq + band_db.sum(axis=0)
+        coeffs = dsp.biquad_coeffs(10 ** p[:, 0], p[:, 1], 10 ** p[:, 2], self._coeff_codes, cfg.fs)
+        n, d, band_db = self._forward(coeffs)
+        eq = self.base_eq + (band_db[0] if k == 1 else band_db.sum(axis=0))
+        del band_db  # Release the shared log-power buffer before allocating gradients.
 
         # closed-form level offset (envelope theorem: gradient needs no extra term)
         r = eq - self.delta
@@ -240,33 +291,31 @@ class _Problem:
         loss = float(np.dot(wr, r) / self.wsum)
 
         # exact d(band_db)/d(theta_j) via complex-step derivatives of the coefficients
-        inv_n, inv_d = 1.0 / n, 1.0 / d
-        jac = []
-        for j in range(3):
-            pc = p.astype(np.complex128)
-            pc[:, j] += 1j * _STEP
-            dc = [c.imag / _STEP for c in dsp.biquad_coeffs(10 ** pc[:, 0], pc[:, 1], 10 ** pc[:, 2], self.codes, cfg.fs)]
-            g_j = (2.0 * dsp.DB_PER_LN_POWER) * np.real(self._poly(*dc[:3]) * inv_n - self._poly(*dc[3:]) * inv_d)
-            jac.append(g_j)
+        inv_n, inv_d = np.divide(1.0, n, out=n), np.divide(1.0, d, out=d)
+        dc = _coefficient_derivatives(p, self._coeff_codes, cfg.fs)
+        jac = self._response_gradients(dc, inv_n, inv_d)
         grad = np.empty((k, 3))
         for j in range(3):
             grad[:, j] = (2.0 / self.wsum) * (jac[j] @ wr)
 
         # soft cap on treble boost relative to the EQ's own mid-band level
-        excess = eq[self.cap] - eq[self.mid].mean() - cfg.treble_boost_cap_db
+        mid_level = float(eq[self.mid].mean())
+        # Stack as (parameter, frequency, band) to preserve the reduction
+        # order of boolean indexing while averaging all three gradients.
+        mid_grad = np.array([g[:, self.mid].T for g in jac]).mean(axis=1).T
+        excess = eq[self.cap] - mid_level - cfg.treble_boost_cap_db
         ex = np.maximum(excess, 0.0)
         if ex.any():
             loss += cfg.cap_penalty * float(np.dot(ex, ex)) / self.n_cap
+            ex_sum = ex.sum()
             for j in range(3):
                 grad[:, j] += (2.0 * cfg.cap_penalty / self.n_cap) * (
-                    jac[j][:, self.cap] @ ex - ex.sum() * jac[j][:, self.mid].mean(axis=1))
+                    np.asfortranarray(jac[j][:, self.cap]) @ ex - ex_sum * mid_grad[:, j])
 
         # keep the EQ's mid-band level near 0 dB: a broadband shift is the free level offset's job,
         # and spending shelf gain on it only wastes preamp headroom
-        mid_level = float(eq[self.mid].mean())
         loss += cfg.level_penalty * mid_level * mid_level
-        for j in range(3):
-            grad[:, j] += 2.0 * cfg.level_penalty * mid_level * jac[j][:, self.mid].mean(axis=1)
+        grad += 2.0 * cfg.level_penalty * mid_level * mid_grad
 
         # regularisers
         g = p[:, 1]
@@ -475,13 +524,16 @@ def fit(source_spl, target_spl, cfg: OptimizerConfig | None = None, valid=None, 
             keep = [j for j in range(len(cds)) if j != worst]
             rest = p[keep].ravel()
             rest_codes = [cds[j] for j in keep]
-            x_new, n_ev = _best_insertion(delta, eq_for(rest, rest_codes), w, mask, cfg, should_stop)
-            evals += n_ev
-            if x_new is None:
-                break
-            trial = p.copy()
-            trial[worst] = x_new
-            trial = polish(trial.ravel(), cds, bnds, cfg.polish_iters)
+            try:
+                x_new, n_ev = _best_insertion(delta, eq_for(rest, rest_codes), w, mask, cfg, should_stop)
+                evals += n_ev
+                if x_new is None:
+                    break
+                trial = p.copy()
+                trial[worst] = x_new
+                trial = polish(trial.ravel(), cds, bnds, cfg.polish_iters)
+            except _Stopped as s:  # given up half way through a move: keep whichever is better, not the half move
+                raise _Stopped(s.x if s.x is not None and loss_of(s.x, cds) < best else xv)
             trial_loss = loss_of(trial, cds)
             if trial_loss < best * (1 - 1e-3):
                 xv, best = trial, trial_loss

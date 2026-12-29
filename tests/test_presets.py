@@ -191,6 +191,19 @@ class ImportExportTests(unittest.TestCase):
         self.assertEqual(r["added"], 1)
         self.assertEqual(len(r["warnings"]), 1)
 
+    def test_importing_the_same_file_again_adds_nothing_after_a_rename_or_without_ids(self):
+        ear = self.lib.save("Ear", eq_with(1))
+        _name, text = self.lib.export_library("all")
+        self.lib.rename(ear.id, "Ear edited")
+        results = [self.lib.import_library(text) for _ in range(3)]
+        self.assertEqual([(r["added"], r["skipped"]) for r in results], [(1, 0), (0, 1), (0, 1)])
+        self.assertEqual(sorted(p.name for p in self.lib.list()), ["Ear", "Ear edited"])
+        bare = json.dumps([{"name": "bare", "eq": eq_with(2)}])
+        self.assertEqual([self.lib.import_library(bare)["added"] for _ in range(2)], [1, 0])
+        # another author's preset of the same name and EQ is its own preset
+        other = json.dumps([{"name": "bare", "eq": eq_with(2), "author": "someone"}])
+        self.assertEqual(self.lib.import_library(other)["added"], 1)
+
     def test_favourites_export_and_bare_list_import(self):
         p = self.lib.save("fav", eq_with(1))
         self.lib.save("plain", eq_with(1))

@@ -52,11 +52,14 @@ data class AppSettings(
     val theme: String = "system",            // "system" | "light" | "dark" | "black"
     val dynamicColour: Boolean = true,
     val themeId: String = "default",         // colour theme: "default", a preset id, or "custom:<name>"
+    val themeChosen: Boolean = false,        // a colour theme has been saved: tells a chosen "default" (Slate) from never set
     val style: String = "current",           // visual style: "current" | "glass"
     val updateChannel: String = "stable",    // "stable" | "beta"
     val checkUpdatesOnStart: Boolean = true,
     val defaults: Defaults = Defaults(),
     val profiles: List<Profile> = emptyList(),
+    /** The Equalizer APO config folder the user chose (PC only); null: the installed one. */
+    val apoFolder: String? = null,
 ) {
     /** These settings with the visual style set to [name]; anything unknown becomes "current". */
     fun withStyle(name: String): AppSettings = copy(style = cleanStyle(name))
@@ -100,6 +103,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
             theme = prefs.getString(KEY_THEME)?.takeIf { it in THEMES } ?: "system",
             dynamicColour = prefs.getBoolean(KEY_DYNAMIC) ?: true,
             themeId = prefs.getString(KEY_THEME_ID)?.takeIf { it.isNotBlank() && it.length <= 60 } ?: "default",
+            themeChosen = !prefs.getString(KEY_THEME_ID).isNullOrBlank(),
             style = AppSettings.cleanStyle(prefs.getString(KEY_STYLE)),
             updateChannel = prefs.getString(KEY_CHANNEL)?.takeIf { it == "stable" || it == "beta" } ?: "stable",
             checkUpdatesOnStart = prefs.getBoolean(KEY_CHECK_START) ?: true,
@@ -113,6 +117,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
                 layer = prefs.getBoolean(KEY_LAYER),
             ),
             profiles = readProfiles(),
+            apoFolder = prefs.getString(KEY_APO_FOLDER)?.takeIf { it.isNotBlank() },
         )
     } catch (e: Exception) {
         AppSettings()
@@ -127,23 +132,32 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
         }
     }
 
-    /** Writes what differs between [a] and [b] (one file write per changed key on desktop, so not everything every time). */
+    /**
+     * Writes what differs between [a] and [b] (one file write per changed key on desktop, so not everything every time).
+     * A save that fails doesn't stop the other keys, so trying again has them all; the first failure is thrown.
+     */
     private fun write(a: AppSettings, b: AppSettings) {
-        if (a.theme != b.theme) prefs.putString(KEY_THEME, b.theme)
-        if (a.dynamicColour != b.dynamicColour) prefs.putBoolean(KEY_DYNAMIC, b.dynamicColour)
-        if (a.themeId != b.themeId) prefs.putString(KEY_THEME_ID, b.themeId)
-        if (a.style != b.style) prefs.putString(KEY_STYLE, b.style)
-        if (a.updateChannel != b.updateChannel) prefs.putString(KEY_CHANNEL, b.updateChannel)
-        if (a.checkUpdatesOnStart != b.checkUpdatesOnStart) prefs.putBoolean(KEY_CHECK_START, b.checkUpdatesOnStart)
+        var failed: Exception? = null
+        fun save(differs: Boolean, put: () -> Unit) {
+            if (differs) try { put() } catch (e: Exception) { if (failed == null) failed = e }
+        }
+        save(a.theme != b.theme) { prefs.putString(KEY_THEME, b.theme) }
+        save(a.dynamicColour != b.dynamicColour) { prefs.putBoolean(KEY_DYNAMIC, b.dynamicColour) }
+        save(a.themeId != b.themeId || a.themeChosen != b.themeChosen) { prefs.putString(KEY_THEME_ID, b.themeId) }
+        save(a.style != b.style) { prefs.putString(KEY_STYLE, b.style) }
+        save(a.updateChannel != b.updateChannel) { prefs.putString(KEY_CHANNEL, b.updateChannel) }
+        save(a.checkUpdatesOnStart != b.checkUpdatesOnStart) { prefs.putBoolean(KEY_CHECK_START, b.checkUpdatesOnStart) }
         // a null default removes its key: "leave the engine's own setting alone"
-        if (a.defaults.tab != b.defaults.tab) prefs.putString(KEY_TAB, b.defaults.tab)
-        if (a.defaults.smooth != b.defaults.smooth) prefs.putBoolean(KEY_SMOOTH, b.defaults.smooth)
-        if (a.defaults.bands != b.defaults.bands) prefs.putInt(KEY_BANDS, b.defaults.bands)
-        if (a.defaults.device != b.defaults.device) prefs.putString(KEY_DEVICE, b.defaults.device)
-        if (a.defaults.maxOut != b.defaults.maxOut) prefs.putBoolean(KEY_MAX_OUT, b.defaults.maxOut)
-        if (a.defaults.shelves != b.defaults.shelves) prefs.putBoolean(KEY_SHELVES, b.defaults.shelves)
-        if (a.defaults.layer != b.defaults.layer) prefs.putBoolean(KEY_LAYER, b.defaults.layer)
-        if (a.profiles != b.profiles) prefs.putString(KEY_PROFILES, JSON.encodeToString(ListSerializer(Profile.serializer()), b.profiles))
+        save(a.defaults.tab != b.defaults.tab) { prefs.putString(KEY_TAB, b.defaults.tab) }
+        save(a.defaults.smooth != b.defaults.smooth) { prefs.putBoolean(KEY_SMOOTH, b.defaults.smooth) }
+        save(a.defaults.bands != b.defaults.bands) { prefs.putInt(KEY_BANDS, b.defaults.bands) }
+        save(a.defaults.device != b.defaults.device) { prefs.putString(KEY_DEVICE, b.defaults.device) }
+        save(a.defaults.maxOut != b.defaults.maxOut) { prefs.putBoolean(KEY_MAX_OUT, b.defaults.maxOut) }
+        save(a.defaults.shelves != b.defaults.shelves) { prefs.putBoolean(KEY_SHELVES, b.defaults.shelves) }
+        save(a.defaults.layer != b.defaults.layer) { prefs.putBoolean(KEY_LAYER, b.defaults.layer) }
+        save(a.profiles != b.profiles) { prefs.putString(KEY_PROFILES, JSON.encodeToString(ListSerializer(Profile.serializer()), b.profiles)) }
+        save(a.apoFolder != b.apoFolder) { prefs.putString(KEY_APO_FOLDER, b.apoFolder) }
+        failed?.let { throw it }
     }
 
     companion object {
@@ -163,6 +177,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
         private const val KEY_SHELVES = "default_shelves"
         private const val KEY_LAYER = "default_layer"
         private const val KEY_PROFILES = "profiles"
+        private const val KEY_APO_FOLDER = "apo_folder"
         val THEMES = listOf("system", "light", "dark", "black")
         private val JSON = Json { ignoreUnknownKeys = true }
     }

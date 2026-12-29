@@ -22,6 +22,7 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -62,7 +63,9 @@ import app.squigmatch.shared.RangeRow
 @Composable
 fun matchChartColors(): ChartColors {
     val t = LocalSmTokens.current
-    return ChartColors.fromScheme().copy(target = t.tx, source = t.sourceCurve, post = t.acText, eq = t.acText, error = t.errorCurve)
+    return ChartColors.fromScheme().copy(
+        target = t.tx, source = t.sourceCurve, post = t.acText, eq = t.eqCurve, error = t.errorCurve, marker = t.ac, onMarker = t.onAc,
+    )
 }
 
 /**
@@ -82,6 +85,8 @@ class MatchResultSlots(
     val onSavePreset: ((MatchViewModel) -> Unit)? = null,
     val onToggleListen: ((MatchViewModel) -> Unit)? = null,
     val listenPlaying: Boolean = false,
+    /** Original and EQ are played at the same loudness (said in the Listen tooltip). */
+    val listenLevelMatched: Boolean = true,
     val listenMode: String = "eq",
     val onListenMode: ((String) -> Unit)? = null,
 )
@@ -95,8 +100,8 @@ class MatchResultSlots(
 @Composable
 fun ResultCard(
     vm: MatchViewModel, engine: EngineState, modifier: Modifier = Modifier, slots: MatchResultSlots = MatchResultSlots(),
-    /** The chart's height: the phone's 320 dp, or what the wide layout has room for. */
-    chartHeight: androidx.compose.ui.unit.Dp = 320.dp,
+    /** The chart's height: the phone's 260 dp, or what the wide layout has room for. */
+    chartHeight: androidx.compose.ui.unit.Dp = 260.dp,
     /** Show the filter list and the frequency ranges from the start (the wide layout has the room). */
     startExpanded: Boolean = false,
     /** Tighter padding/spacing so the desktop Result pane fits cleanly at 1440×900. */
@@ -112,7 +117,6 @@ fun ResultCard(
     var viewMode by rememberSaveable { mutableStateOf(0) } // 0 = Filters, 1 = Stacks, 2 = APO text
     var showFilters by rememberSaveable { mutableStateOf(startExpanded) }
     var showRanges by rememberSaveable { mutableStateOf(startExpanded) }
-    var showHistory by rememberSaveable { mutableStateOf(!compact) }
     var showColours by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overrides by remember { mutableStateOf(colourStore.load()) }
@@ -122,74 +126,55 @@ fun ResultCard(
     val toggle: (String) -> Unit = { k -> hidden = if (k in hidden) hidden - k else hidden + k }
 
     SmPane(modifier.fillMaxWidth(), contentPadding = if (compact) 10.dp else 14.dp, spacing = if (compact) 6.dp else 8.dp) {
-        if (compact) {
-            SmStepHeader(
-                "Result",
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it })
-                        SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
-                        SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
-                    }
-                },
-            )
-        } else {
-            SmStepHeader(
-                "Result",
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
-                        SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
-                    }
-                },
-            )
-            SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it }, Modifier.fillMaxWidth())
+        val legend: @Composable (Modifier) -> Unit = { m -> ChartLegend(chart, colors, hiddenSet, onToggle = toggle, modifier = m) }
+        val views: @Composable (Modifier) -> Unit = { m -> SmSegmented(listOf("Filters", "Stacks", "APO text"), viewMode, { viewMode = it }, m) }
+        val tools: @Composable () -> Unit = {
+            SmButton(null, { showColours = true }, icon = Icons.Rounded.Palette, contentDescription = "Curve colours")
+            SmButton(null, { fullscreen = true }, icon = Icons.Rounded.Fullscreen, contentDescription = "Full screen chart")
         }
-        ChartLegend(chart, colors, hiddenSet, onToggle = toggle)
-        ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet, animate = !vm.fitting)
+        val graph: @Composable () -> Unit = {
+            ResponseChart(chart, Modifier.fillMaxWidth().height(chartHeight), colors, hiddenSet, animate = !vm.fitting)
+        }
+        if (compact) {
+            // desktop: the legend and the view switch share a row when there is room
+            BoxWithConstraints {
+                val oneRow = maxWidth >= 720.dp
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        if (oneRow) legend(Modifier.weight(1f)) else Box(Modifier.weight(1f))
+                        views(Modifier)
+                        tools()
+                    }
+                    if (!oneRow) legend(Modifier.fillMaxWidth())
+                }
+            }
+            graph()
+        } else {
+            // phone: the graph first, so it is on the first screen; its switches follow
+            graph()
+            legend(Modifier.fillMaxWidth())
+            // beside the switch when there is room for all three of its choices, else on their own row
+            BoxWithConstraints {
+                if (maxWidth >= 344.dp) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    views(Modifier.weight(1f))
+                    tools()
+                } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    views(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End)) { tools() }
+                }
+            }
+        }
         if (!compact) vm.fitSeconds?.let { if (!vm.fitting && curves.filters.isNotEmpty()) SmText("Fitted in %.1f s".format(java.util.Locale.US, it), color = t.tx2, size = d.small) }
 
         when (viewMode) {
             1 -> StacksView(engine)
             2 -> ApoTextView(curves.preamp, curves.filters)
             else -> {
-                // Compact 7-region tiles (coloured by residual error severity)
+                // the seven regions: what the source needs there and the error left after the EQ
                 if (curves.ranges.isNotEmpty() && curves.ranges.first().src != null) {
-                    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-                        curves.ranges.forEach { r ->
-                            val err = r.err
-                            val col = if (err != null && curves.filters.isNotEmpty()) qualityColor(errorQuality(err)) else t.tx2
-                            val shape = RoundedCornerShape(8.dp)
-                            Column(
-                                Modifier.background(t.s2, shape).border(1.dp, t.line, shape).padding(horizontal = 8.dp, vertical = 5.dp),
-                            ) {
-                                SmText(r.name, color = t.tx2, size = d.small)
-                                SmText(
-                                    err?.let { "%.2f dB".format(it) } ?: r.needed.dbOrDash(),
-                                    color = col, size = d.small, weight = FontWeight.SemiBold, mono = true,
-                                )
-                            }
-                        }
-                    }
+                    RangeTiles(curves.ranges, hasEq = curves.filters.isNotEmpty())
                 }
-                // Compact numbered filter tiles
-                if (curves.filters.isNotEmpty()) {
-                    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-                        curves.filters.take(20).forEachIndexed { i, f ->
-                            val shape = RoundedCornerShape(8.dp)
-                            Row(
-                                Modifier.background(t.s2, shape).border(1.dp, t.line, shape).padding(horizontal = 7.dp, vertical = 4.dp),
-                                Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.size(18.dp).background(colors.eq, CircleShape), contentAlignment = Alignment.Center) {
-                                    SmText("${i + 1}", color = colors.background, size = d.small, weight = FontWeight.Bold, mono = true)
-                                }
-                                SmText("${f.type} %.0f".format(f.fc), size = d.small, mono = true)
-                                SmText("%+.1f".format(f.gain), color = t.tx2, size = d.small, mono = true)
-                            }
-                        }
-                    }
-                }
+                if (curves.filters.isNotEmpty()) FilterTiles(curves.filters, colors)
                 curves.notes.forEach { SmText(it, color = t.tx2, size = d.small, maxLines = 6) }
                 AnimatedVisibility(visible = curves.warn.isNotBlank()) {
                     val shape = RoundedCornerShape(d.radius)
@@ -210,7 +195,12 @@ fun ResultCard(
                 val hasRanges = curves.ranges.isNotEmpty() && curves.ranges.first().src != null
                 val hasFilters = curves.filters.isNotEmpty()
                 if (compact) {
-                    if (hasRanges || hasFilters || history.isNotEmpty()) {
+                    // the error by band count is always in sight; the two tables stay behind their buttons
+                    if (history.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        SmText("Error by number of bands", color = t.tx2, size = d.small)
+                        BandHistoryChart(history, engine.placeboBands, Modifier.weight(1f).height(46.dp))
+                    }
+                    if (hasRanges || hasFilters) {
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
                             if (hasRanges) SmButton(
                                 if (showRanges) "Hide ranges" else "By frequency range", { showRanges = !showRanges },
@@ -222,17 +212,6 @@ fun ResultCard(
                                 modifier = Modifier.weight(1f), icon = if (showFilters) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 horizontalPadding = 8.dp,
                             )
-                            if (history.isNotEmpty()) SmButton(
-                                if (showHistory) "Hide error chart" else "Error by bands", { showHistory = !showHistory },
-                                modifier = Modifier.weight(1f), icon = if (showHistory) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                horizontalPadding = 8.dp,
-                            )
-                        }
-                        if (history.isNotEmpty()) AnimatedVisibility(visible = showHistory) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SmText("Error by number of bands: where more bands stop helping", color = t.tx2, size = d.small, maxLines = 3)
-                                BandHistoryChart(history, engine.placeboBands)
-                            }
                         }
                         if (hasRanges) AnimatedVisibility(visible = showRanges) { RangeTable(curves.ranges, hasEq = hasFilters) }
                         if (hasFilters) AnimatedVisibility(visible = showFilters) {
@@ -298,6 +277,68 @@ fun ResultCard(
             onDismiss = { fullscreen = false },
             animate = !vm.fitting,
         )
+    }
+}
+
+/** One tile per region: its name, the dB the source needs there, and (after a fit) the error left, tinted by size. */
+@Composable
+private fun RangeTiles(rows: List<RangeRow>, hasEq: Boolean) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val across = if (maxWidth >= 420.dp) rows.size else 4
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.chunked(across).forEach { line ->
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                    line.forEach { r ->
+                        val shape = RoundedCornerShape(8.dp)
+                        val err = r.err?.takeIf { hasEq }
+                        Column(Modifier.weight(1f).background(t.s2, shape).border(1.dp, t.line, shape).padding(horizontal = 4.dp, vertical = 5.dp)) {
+                            SmText(r.name, color = t.tx2, size = d.small, maxLines = 1)
+                            // side by side when the tile is wide enough, else one under the other
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                SmText(r.needed.dbOrDash(), size = d.small, mono = true, maxLines = 1)
+                                if (err != null) SmText("%.2f".format(java.util.Locale.US, err), color = qualityColor(errorQuality(err)), size = d.small, weight = FontWeight.Bold, mono = true, maxLines = 1)
+                            }
+                        }
+                    }
+                    repeat(across - line.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** The numbered filters in a grid of up to five columns: type and frequency, then gain and Q. The first 20 show; the table lists all. */
+@Composable
+private fun FilterTiles(filters: List<app.squigmatch.shared.Filter>, colors: ChartColors) {
+    val t = LocalSmTokens.current
+    val d = LocalSmDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val across = (maxWidth / 116.dp).toInt().coerceIn(2, 5)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            filters.take(20).withIndex().chunked(across).forEach { line ->
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                    line.forEach { (i, f) ->
+                        val shape = RoundedCornerShape(8.dp)
+                        Row(
+                            Modifier.weight(1f).background(t.s2, shape).border(1.dp, t.line, shape).padding(horizontal = 6.dp, vertical = 4.dp),
+                            Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(18.dp).background(colors.markerFill, CircleShape), contentAlignment = Alignment.Center) {
+                                SmText("${i + 1}", color = colors.markerText, size = d.small, weight = FontWeight.Bold, mono = true)
+                            }
+                            Column {
+                                SmText("${f.type} ${hzLabel(Math.round(f.fc).toDouble())}", size = d.small, mono = true, maxLines = 1)
+                                SmText("%+.1f Q%.2f".format(java.util.Locale.US, f.gain, f.q), color = t.tx2, size = d.small, mono = true, maxLines = 1)
+                            }
+                        }
+                    }
+                    repeat(across - line.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+            if (filters.size > 20) SmText("${filters.size - 20} more in the filter table.", color = t.tx2, size = d.small)
+        }
     }
 }
 

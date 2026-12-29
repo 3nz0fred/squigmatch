@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 
 from PyQt6.QtCore import QEvent, QTimer, Qt
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QTabBar, QTabWidget, QVBoxLayout, QWidget
 
 from .. import __version__, audio, devices, library, squig, updates
 from ..hwpeq import catalogue
@@ -15,6 +15,7 @@ from .eq_editor import EqEditor
 from .preset_window import PresetWindow
 from .settings_window import SettingsWindow
 from .tasks import TaskRunner
+from .widgets import plain
 from .workspace import Workspace
 
 
@@ -89,7 +90,11 @@ class MainWindow(QMainWindow):
 
         self.audio = audio.AudioEngine()               # one sound device, shared by both tabs
         self.devices = devices.load_devices()
+        self._closing = False
+        self._start_notices: list | None = []          # None once they have been shown
         self.library = library.Library(squig.CONFIG_DIR / "library.json")
+        if self.library.problem:
+            self._notice("Saved lists", self.library.problem)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("root")
@@ -110,11 +115,15 @@ class MainWindow(QMainWindow):
             self.workspaces[kind] = ws
             self.tabs.addTab(ws, title)
         self.compare_tab = CompareTab(self.workspaces, show_workspace=self.show_workspace_tab)
+        self._said_unread = False
+        self.compare_tab.settings_unread.connect(self._say_unread)
         self.tabs.addTab(self.compare_tab, "Compare")
         self._last_kind = squig.KIND_IEM            # the workspace the EQ editor's "Show pair" reads
         progress("editor")
         self.eq_editor = EqEditor(self.audio, self.workspaces, pair_source=lambda: self.workspaces[self._last_kind])
         self.tabs.addTab(self.eq_editor, "EQ editor")
+        if self.eq_editor.unread:
+            self._say_unread()
         self.device_tab = DeviceTab(self.eq_editor, self.workspaces, open_editor=self.show_editor_tab)
         self.tabs.addTab(self.device_tab, "Device EQ")
         for ws in self.workspaces.values():
@@ -143,6 +152,21 @@ class MainWindow(QMainWindow):
             # new list is picked up by its next poll; nothing to call here.
             self.update_runner.start("devices", lambda _report, _stop: catalogue.refresh(force=False),
                                      lambda _status: None, lambda _msg: None)
+
+    def _say_unread(self):
+        """Once: ui.json couldn't be read, and nothing will be saved over it."""
+        if self._said_unread:
+            return
+        self._said_unread = True
+        self._notice("Settings", "SquigMatch could not read your settings (ui.json): another program may be using the "
+                     "file. Your saved settings are safe: nothing will be saved over them while they can't be read.")
+
+    def _notice(self, title: str, text: str):
+        """A message for the user; one from the start-up waits for show_start_notices()."""
+        if self._start_notices is None:
+            QTimer.singleShot(0, lambda: self._closing or QMessageBox.warning(self, title, plain(text)))
+        else:
+            self._start_notices.append((title, text))
 
     # ------------------------------------------------------------------ tabs and the top-right corner
     def current_kind(self) -> str | None:
@@ -230,9 +254,9 @@ class MainWindow(QMainWindow):
             again = (lambda: QTimer.singleShot(3000, lambda: self._startup_scan(False))) if retry else None
             self.device_tab._scan(quiet=True, dropped=again)
 
-    def _send_fit_to_device(self, kind: str) -> None:
+    def _send_fit_to_device(self, kind: str, slot_id: int | None = None) -> None:
         self.tabs.setCurrentWidget(self.device_tab)
-        self.device_tab.write_fit(kind)
+        self.device_tab.write_fit(kind, slot_id=slot_id)
 
     def show_workspace_tab(self, kind):
         """Compare's hand-offs: show the IEMs or Headphones workspace."""
@@ -265,11 +289,20 @@ class MainWindow(QMainWindow):
         self.update_btn.setVisible(True)
 
     # ------------------------------------------------------------------ window
+    def show_start_notices(self):
+        """What went wrong while starting, once the window is up and the loading window (always on top) has gone."""
+        notices, self._start_notices = self._start_notices or [], None
+        for title, text in notices:
+            if self._closing:        # a message now would keep the app running without a window
+                return
+            QMessageBox.warning(self, title, plain(text))
+
     def showEvent(self, event):
         super().showEvent(event)
         style.dark_title_bar(self)
 
     def closeEvent(self, event):
+        self._closing = True
         self.eq_editor.save_now()   # first: nothing below may delay or prevent saving the user's edits
         self.update_runner.shutdown(timeout_ms=16000)
         if self.presets_window is not None:

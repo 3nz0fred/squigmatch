@@ -28,6 +28,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,32 +89,35 @@ fun SmPhoneBar(
     title: String,
     modifier: Modifier = Modifier,
     chip: (@Composable () -> Unit)? = null,
+    /** Stands where the title would (a switch that already says what the screen shows). */
+    lead: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        SmText(title, Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold)
+        if (lead != null) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { lead() }
+        else SmText(title, Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold)
         if (chip != null) chip()
         actions()
     }
 }
 
 /**
- * The action bar that floats above the bottom navigation: a pill with a shadow. Glass: blurred and tinted (Haze on
- * Android); Flat: a solid raised fill. [content] is laid out in a row, 58 dp high.
+ * The action bar that floats above the bottom navigation: a solid pill with a shadow; Glass only changes its edge.
+ * [content] is laid out in a row, 58 dp high.
  */
 @Composable
 fun SmFloatingBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val t = LocalSmTokens.current
-    val hasHaze = LocalSmHaze.current != null
     val shape = RoundedCornerShape(29.dp)
-    val glassAlpha = if (hasHaze) 0.82f else 0.94f
-    val look = if (t.glass) Modifier.clip(shape).smGlass().background(t.s2.copy(alpha = glassAlpha)).border(1.dp, t.glassLine, shape)
-    else Modifier.clip(shape).background(t.s2, shape).border(1.dp, t.line2, shape)
-    Row(
-        modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = t.shadow, spotColor = t.shadow).then(look)
-            .heightIn(min = 58.dp).padding(start = 16.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
-        Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content = content,
-    )
+    // solid in both materials: the page's cards are not a blur source, so anything see-through here shows their text behind the bar's
+    val look = Modifier.clip(shape).background(t.s2, shape).border(1.dp, if (t.glass) t.glassLine else t.line2, shape)
+    CompositionLocalProvider(LocalSmPillButtons provides true) {
+        Row(
+            modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = t.shadow, spotColor = t.shadow).then(look)
+                .heightIn(min = 58.dp).padding(start = 16.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content = content,
+        )
+    }
 }
 
 /** A small caption above a control ("Max boost"). */

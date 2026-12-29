@@ -209,6 +209,11 @@ class ManualEq:
         self._restore(self._redo.pop())
         return True
 
+    def forget_history(self) -> None:
+        """Nothing to undo or redo: the EQ as it is now is where the user starts."""
+        self._undo.clear()
+        self._redo.clear()
+
     @property
     def can_undo(self) -> bool:
         return bool(self._undo)
@@ -357,8 +362,8 @@ class ManualEq:
         return self._edit(self._do_avoid)
 
     def _do_avoid(self) -> float:
-        target = -self.curve_peak_db()
-        rounded = math.floor(target * 10.0 + 1e-9) / 10.0
+        target = -(self.curve_peak_db() - 0.001)  # +5.0 gives -5.0, not -5.1 for a hair of rounding
+        rounded = math.floor(target * 10.0) / 10.0
         self.preamp = min(PREAMP_RANGE[1], max(PREAMP_RANGE[0], rounded))
         return self.preamp
 
@@ -437,12 +442,17 @@ class ManualEq:
                           for b in self.bands]}
 
     @classmethod
-    def from_dict(cls, d: dict):
+    def from_dict(cls, d: dict, capped: bool = True):
+        """`capped=False` takes more than MAX_BANDS bands: for writing out a preset that holds them, not editing."""
         # A field left out takes the Android app's default (EqBandDto): a serializer may omit default values.
         bands = [Band(str(b.get("type", "PK")), float(b.get("fc", 1000.0)), float(b.get("gain", 0.0)),
                       float(b.get("q", 1.0)), bool(b.get("enabled", True)))
                  for b in d.get("bands", [])]
-        return cls(bands, float(d.get("preamp", 0.0)))
+        if capped:
+            return cls(bands, float(d.get("preamp", 0.0)))
+        eq = cls([], float(d.get("preamp", 0.0)))
+        eq.bands = [_clean(b) for b in bands]
+        return eq
 
 
 def _value_after(rest: str, key: str, default, n: int):

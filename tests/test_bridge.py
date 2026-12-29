@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +74,60 @@ class BridgeTests(unittest.TestCase):
         self.bridge.start("/somewhere/else")
         self.assertIs(self.bridge._ctx, ctx)
         self.assertEqual(os.environ["SQUIGMATCH_HOME"], self.home)
+
+    def test_band_colours_share_the_pc_apps_file(self):
+        from squigmatch import band_colours as bc
+        b, path = self.bridge, bc.state_path()
+        path.unlink(missing_ok=True)
+        got = json.loads(b.band_colours_get())
+        self.assertEqual((got["scheme"], got["names"]), ("Sunrise", [*bc.BUILTIN_SCHEMES, "Custom"]))
+        self.assertEqual(got["stops"]["Ocean"], list(bc.BUILTIN_SCHEMES["Ocean"]))
+        self.assertEqual(got["editing"], bc.stops_for_editing(bc.load_state()))
+
+        qt = bc.load_state()                                  # a file the PC app wrote
+        bc.save_scheme(qt, "Qt pair", ["#112233", "#445566"])
+        qt["custom"] = ["#000000", "#FFFFFF"]
+        self.assertTrue(bc.save_state(qt))
+        got = json.loads(b.band_colours_get())
+        self.assertEqual((got["scheme"], got["stops"]["Qt pair"], got["stops"]["Custom"]),
+                         ("Qt pair", ["#112233", "#445566"], ["#000000", "#FFFFFF"]))
+
+        got = json.loads(b.band_colours_save("  Mine  ", json.dumps(["#abcdef", "#123456", "#654321"])))
+        self.assertEqual((got["scheme"], got["stops"]["Mine"]), ("Mine", ["#ABCDEF", "#123456", "#654321"]))
+        self.assertEqual(json.loads(b.band_colours_choose("Ocean"))["scheme"], "Ocean")
+        qt = bc.load_state()                                  # and the PC app reads what was written
+        self.assertEqual((qt["scheme"], list(qt["saved"]), qt["custom"]),
+                         ("Ocean", ["Qt pair", "Mine"], ["#000000", "#FFFFFF"]))
+
+        before = path.read_bytes()
+        for bad in (["#123456"], ["red", "#123456"], ["#123456"] * 6, "#123456", [1, 2]):
+            with self.assertRaises(ValueError, msg=bad):
+                b.band_colours_save("Bad", json.dumps(bad))
+        for name in ("", "Ocean", "custom"):
+            with self.assertRaises(ValueError, msg=name):
+                b.band_colours_save(name, json.dumps(["#111111", "#222222"]))
+        with self.assertRaises(ValueError):
+            b.band_colours_choose("Nothing of the sort")
+        with self.assertRaises(ValueError):
+            b.band_colours_delete("Ocean")
+        self.assertEqual(path.read_bytes(), before)
+
+        b.band_colours_choose("Mine")
+        got = json.loads(b.band_colours_delete("Mine"))       # the one in use: back to the default
+        self.assertEqual(got["scheme"], "Sunrise")
+        self.assertNotIn("Mine", got["names"])
+        self.assertEqual(json.loads(b.band_colours_delete("Mine"))["scheme"], "Sunrise")   # gone already: no error
+
+    def test_band_colours_preview_is_the_engines_ramp(self):
+        from squigmatch import band_colours as bc
+        stops = ["#1D4ED8", "#6EE7B7"]
+        for light in (False, True):
+            got = json.loads(self.bridge.band_colours_preview(json.dumps(stops), 4, light))["colours"]
+            self.assertEqual(got, bc.gradient_colours(stops, 4, light))
+        self.assertEqual(json.loads(self.bridge.band_colours_preview(json.dumps(stops), 0, False)), {"colours": []})
+        self.assertEqual(len(json.loads(self.bridge.band_colours_preview(json.dumps(stops), 10_000, False))["colours"]), 100)
+        with self.assertRaises(ValueError):
+            self.bridge.band_colours_preview('["nope"]', 3, False)
 
     def test_load_index_and_search(self):
         self.assertEqual(json.loads(self.bridge.load_index("iem")), {"count": len(self.T.INDEX)})
@@ -330,14 +385,14 @@ class BridgeTests(unittest.TestCase):
         self.assertAlmostEqual(again["preamp"], -3.2)
 
     def test_manual_eq_from_fit(self):
-        self.assertEqual(json.loads(self.bridge.eq_from_fit("iem")), {"preamp": 0.0, "bands": [], "warnings": []})
+        self.assertEqual(json.loads(self.bridge.eq_from_fit("iem")), {"preamp": 0.0, "bands": [], "warnings": [], "filters": 0})
         self.load_pair(1)
         self.bridge.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 3.0}}))
         res = json.loads(self.bridge.fit("iem"))
         self.assertTrue(res["ok"], res["message"])
         eq = json.loads(self.bridge.eq_from_fit("iem"))
         c = res["state"]["curves"]
-        self.assertEqual(set(eq), {"preamp", "bands", "warnings"})
+        self.assertEqual(set(eq), {"preamp", "bands", "warnings", "filters"})
         self.assertAlmostEqual(eq["preamp"], c["preamp"], places=2)
         self.assertEqual([(b["type"], round(b["fc"], 1)) for b in eq["bands"]],
                          [(f["type"], round(f["fc"], 1)) for f in c["filters"]])
@@ -647,6 +702,19 @@ class BridgeTests(unittest.TestCase):
             b.cmp_sets_load("missing")
         self.assertEqual(json.loads(b.cmp_sets_delete(row["id"])), [])
 
+    def test_compare_an_empty_comparison_never_replaces_the_last_one(self):
+        """A save that was waiting while the engine restarted must not write its empty list over the saved one."""
+        b = self.bridge
+        self.cmp_add("performer")
+        row = json.loads(b.cmp_sets_save("Last comparison"))
+        b.cmp_clear(False)
+        with self.assertRaises(ValueError):
+            b.cmp_sets_save("last comparison")
+        self.assertEqual([(r["id"], r["curves"]) for r in json.loads(b.cmp_sets_list())], [(row["id"], 1)])
+        b.cmp_sets_save("Empty on purpose")     # any other name is the user's own
+        for r in json.loads(b.cmp_sets_list()):
+            b.cmp_sets_delete(r["id"])
+
     def test_compare_failed_download_is_kept_as_missing(self):
         b = self.bridge
         self.cmp_add("performer")
@@ -741,10 +809,45 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(json.loads(b.eq_history_clear()), [])
         self.assertEqual(json.loads(b.eq_history_list()), [])
 
+    def curve_ids(self, *ids):
+        """The next new Compare curves get exactly these ids."""
+        from squigmatch import compare
+        return mock.patch.object(compare, "uuid", SimpleNamespace(
+            uuid4=mock.Mock(side_effect=[SimpleNamespace(hex=i) for i in ids])))
+
+    def test_find_similar_takes_a_loaded_all_digit_curve_id_as_the_curve(self):
+        # "00000001" is also a valid index position: the loaded curve must win
+        for cid in ("36025642", "00000001"):
+            with self.subTest(cid=cid):
+                self.bridge.cmp_clear(False)
+                with self.curve_ids(cid):
+                    self.assertEqual(self.cmp_add("performer")["curves"][0]["id"], cid)
+                out = json.loads(self.bridge.find_similar("iem", cid, fetch_online=False))
+                self.assertEqual(out["base"]["id"], cid)
+                self.assertIn("Performer", out["base"]["model"])
+
+    def test_find_similar_takes_an_index_id_as_int_or_digit_string(self):
+        hit = self.hit("monarch")
+        for arg in (hit["id"], str(hit["id"])):
+            with self.subTest(arg=arg):
+                out = json.loads(self.bridge.find_similar("iem", arg, fetch_online=False))
+                self.assertEqual(out["base"]["id"], hit["id"])
+                self.assertIn("Monarch", out["base"]["model"])
+
+    def test_find_similar_says_an_all_digit_curve_is_not_loaded(self):
+        with self.curve_ids("36025642"):
+            self.cmp_add("performer")
+        cs, lock = self.bridge._cmp()
+        with lock:
+            cs.loaded.pop("36025642")   # a saved set whose download failed keeps the curve without data
+        with self.assertRaisesRegex(ValueError, "not loaded in Compare"):
+            self.bridge.find_similar("iem", "36025642", fetch_online=False)
+
     def test_find_similar_compare_curve_id_progress_and_stop(self):
         b = self.bridge
         # Add an IEM curve to Compare and search using its Compare curve ID string
-        cid = self.cmp_add("performer")["curves"][0]["id"]
+        with self.curve_ids("c0ffee01"):
+            cid = self.cmp_add("performer")["curves"][0]["id"]
         out = json.loads(b.find_similar("iem", cid, n=5, range_key="bass", rig_policy="same",
                                         treble_half=True, lo_hz=30, hi_hz=180, fetch_online=False))
         self.assertEqual(out["base"]["id"], cid)
@@ -770,7 +873,8 @@ class BridgeTests(unittest.TestCase):
         hp_k = b._kind("headphone")
         hp_k.session.index = [hp_entry]
         try:
-            hp_cs = json.loads(b.cmp_add("headphone", json.dumps({"id": 0})))
+            with self.curve_ids("c0ffee02"):
+                hp_cs = json.loads(b.cmp_add("headphone", json.dumps({"id": 0})))
             hp_cid = next(c["id"] for c in hp_cs["curves"] if c["model"] == "HD 650")
             captured = {}
 
@@ -938,6 +1042,15 @@ class BridgeDeviceTests(unittest.TestCase):
         with mock.patch.object(self.bridge, "_hw_info", side_effect=ValueError("not a device (bad JSON)")):
             self.assertEqual(json.loads(self.bridge.set_connected_device("garbage")), None)
         self.assertEqual(self._fit()["devices"], plain)
+
+    def test_the_settings_say_what_eq_shapes_must_stay_inside(self):
+        _name, info = self._connected(types=("PK", "LSC"))
+        limits = self._fit()["settings"]["shape_limits"]
+        self.assertEqual(limits, {**info.profile.shape_limits(), "shelves": False})      # no HSC: no shelves
+        other = self._fit()["devices"][1]
+        self.bridge.set_settings("iem", json.dumps({"device": other}))
+        device = next(d for d in self.bridge._ctx["devices"] if d.name == other)
+        self.assertEqual(self._fit()["settings"]["shape_limits"], device.shape_limits())
 
     def test_shelves_need_both_lsc_and_hsc_and_the_wish_comes_back(self):
         self.bridge.set_settings("iem", json.dumps({"use_shelves": True}))

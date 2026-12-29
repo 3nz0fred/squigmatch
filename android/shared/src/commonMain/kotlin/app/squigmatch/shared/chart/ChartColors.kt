@@ -9,8 +9,8 @@ private const val GRID_ALPHA = 0.5f
 private const val CURSOR_ALPHA = 0.6f
 private const val RAW_TARGET_ALPHA = 0.8f
 
-/** Strength of the tint on every other sound region (onSurface at about 3%). */
-private const val REGION_ALPHA = 0.03f
+/** Strength of the tint on every other sound region (onSurface at about 2%). */
+private const val REGION_ALPHA = 0.02f
 
 /** Tone-40-ish versions of the curve colours, for light surfaces. */
 private val LIGHT_CURVES = ChartColors(
@@ -40,7 +40,13 @@ data class ChartColors(
     val chip: Color = Color.DarkGray,
     val chipText: Color = Color.White,
     val regionTint: Color = Color.White.copy(alpha = REGION_ALPHA),
+    /** The numbered band dots and the number on them; null: the EQ curve's colour and the background. */
+    val marker: Color? = null,
+    val onMarker: Color? = null,
 ) {
+    val markerFill: Color get() = marker ?: eq
+    val markerText: Color get() = if (marker == null) background else onMarker ?: background
+
     /** The curve colour for a [SeriesKey]. */
     fun forKey(key: String): Color = when (key) {
         SeriesKey.TARGET -> target
@@ -61,6 +67,7 @@ data class ChartColors(
         post = overrides[SeriesKey.POST] ?: post,
         eq = overrides[SeriesKey.EQ] ?: eq,
         error = overrides[SeriesKey.ERROR] ?: error,
+        marker = if (SeriesKey.EQ in overrides) null else marker,   // the dots follow a colour the user chose for the EQ
     )
 
     companion object {

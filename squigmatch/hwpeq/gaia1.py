@@ -39,6 +39,7 @@ CMD_SET_USER_EQ_PARAMETER = 0x021A
 CMD_GET_USER_EQ_PARAMETER = 0x029A
 CMD_SET_USER_EQ_CONTROL = 0x0220
 CMD_GET_USER_EQ_CONTROL = 0x02A0
+SET_COMMANDS = (CMD_SET_USER_EQ_PARAMETER, CMD_SET_USER_EQ_CONTROL)   # the two that change the device
 
 ST_OK, ST_NOT_SUPPORTED, ST_INVALID_PARAMETER, ST_INCORRECT_STATE = 0, 1, 5, 6
 STATUS_WORDS = {1: "not supported", 5: "an invalid parameter", 6: "incorrect state"}
@@ -153,6 +154,7 @@ class GaiaV1Driver(Driver):
         self._drain()
         waited = 0.0
         attempt = 0
+        unanswered = False      # a send that got no answer may still have been applied
         while attempt <= RETRIES:
             self.transport.write(0, packet)
             for _ in range(MAX_PUMPS):
@@ -168,16 +170,19 @@ class GaiaV1Driver(Driver):
                 if status == ST_INCORRECT_STATE and waited < DSP_WAKE_S:
                     break               # the DSP is still starting on the silent stream: wait and ask again
                 if status != ST_OK:
+                    self._clean_refusal = not unanswered
                     self._raise_status(cmd, status)
                 return data
             else:
                 attempt += 1
+                unanswered = True
                 continue
             if r is not None and v[4] == ST_INCORRECT_STATE:
                 self._sleep(DSP_POLL_S)
                 waited += DSP_POLL_S
                 continue                # a DSP wait doesn't use up a retry
             attempt += 1
+            unanswered = True
         raise DeviceTimeout(f"The {self.info.model} didn't answer (command {cmd:04X}). Is it still on and in range?")
 
     def _raise_status(self, cmd: int, status: int) -> None:
@@ -185,7 +190,9 @@ class GaiaV1Driver(Driver):
             err = str(getattr(self.transport, "silence_error", "") or "").strip()
             raise DeviceError(f"{DSP_OFF_TEXT} ({err})" if err else DSP_OFF_TEXT)
         what = STATUS_WORDS.get(status, f"status {status}")
-        if status == ST_NOT_SUPPORTED:
+        # A refused set command is a protocol error, not DeviceUnsupported: that one means "refused before anything
+        # was sent", and by the time a set is refused others may already have changed the device.
+        if status == ST_NOT_SUPPORTED and cmd not in SET_COMMANDS:
             raise DeviceUnsupported(f"The {self.info.model} said command {cmd:04X} is not supported.")
         raise DeviceProtocolError(f"The {self.info.model} refused command {cmd:04X} ({what}).")
 
@@ -222,7 +229,7 @@ class GaiaV1Driver(Driver):
         if code == TYPE_BYPASS:
             return HwBand("PK", fc, gain, q, enabled=False)
         if code not in CODE_TYPES:
-            return HwBand("PK", fc, gain, q, enabled=False)   # a type this driver can't show: left out of the sound
+            return HwBand("PK", fc, gain, q, enabled=False, code=code)   # a type this driver can't show
         return HwBand(CODE_TYPES[code], fc, gain, q)
 
     def read_master_gain(self) -> float:
@@ -241,6 +248,9 @@ class GaiaV1Driver(Driver):
             raise DeviceUnsupported(f"{info.model} has one slot ({SLOT_ON}, Custom); slot {slot} can't be written.")
         if len(eq.bands) > BANDS:
             raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {BANDS}.")
+        if self.restoring:
+            self.check_restorable(eq)
+            return
         for i, b in enumerate(eq.bands, 1):
             if b.type not in TYPE_CODES:
                 raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store.")
@@ -252,14 +262,28 @@ class GaiaV1Driver(Driver):
         if not lo - 1e-9 <= eq.pregain <= hi + 1e-9:
             raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB.")
 
+    def check_restorable(self, eq: HwEq) -> None:
+        """Types the chip has but we don't offer, unknown codes and values outside our limits all go back."""
+        if len(eq.bands) > BANDS:
+            raise DeviceUnsupported(f"{len(eq.bands)} bands, but {self.info.model} stores {BANDS}.")
+        span = 32767 / GAIN_SCALE
+        for i, b in enumerate(eq.bands, 1):
+            if b.code is None and b.type not in CODE_TYPES.values():
+                raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {self.info.model} can't store.")
+            if not (-span <= b.gain <= span and 0 <= b.q <= 0xFFFF / Q_SCALE and 0 <= b.fc <= 0xFFFF / FREQ_SCALE):
+                raise DeviceUnsupported(f"Band {i} holds a value that can't be sent to {self.info.model}.")
+        if not -span <= eq.pregain <= span:
+            raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB can't be sent to {self.info.model}.")
+
     def write_band(self, band: int, b: HwBand) -> None:
-        if not b.enabled:
+        if not b.enabled and b.code is None:
             self._set_param(band, FIELD_TYPE, TYPE_BYPASS)
             self._set_param(band, FIELD_FREQ, _clamp(b.fc * FREQ_SCALE, 0, 0xFFFF))
             self._set_param(band, FIELD_GAIN, encode_gain(0.0))
             self._set_param(band, FIELD_Q, _clamp(b.q * Q_SCALE, 0, 0xFFFF))
             return
-        self._set_param(band, FIELD_TYPE, TYPE_CODES[b.type])
+        code = b.code if b.code is not None else {t: c for c, t in CODE_TYPES.items()}[b.type]
+        self._set_param(band, FIELD_TYPE, code)
         self._set_param(band, FIELD_FREQ, _clamp(b.fc * FREQ_SCALE, 0, 0xFFFF))
         self._set_param(band, FIELD_GAIN, encode_gain(b.gain))
         self._set_param(band, FIELD_Q, _clamp(b.q * Q_SCALE, 0, 0xFFFF))
@@ -268,7 +292,13 @@ class GaiaV1Driver(Driver):
         self._check(eq, slot)
         pads = [HwBand("PK", f, 0.0, PAD_Q) for f in FACTORY_BANDS]
         bands = list(eq.bands) + pads[len(eq.bands):BANDS]   # the unused bands are written flat
-        self._set_param(0, MASTER_FIELD, encode_gain(eq.pregain))
+        self._clean_refusal = False
+        try:
+            self._set_param(0, MASTER_FIELD, encode_gain(eq.pregain))
+        except DeviceError as e:
+            if not self._clean_refusal:
+                raise
+            raise DeviceUnsupported(f"{e} Nothing was written.") from e     # the first set: nothing changed
         for n, b in enumerate(bands, 1):
             self.write_band(n, b)
         self.select_slot(slot)

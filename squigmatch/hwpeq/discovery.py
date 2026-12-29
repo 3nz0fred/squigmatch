@@ -8,6 +8,36 @@ import threading
 from dataclasses import dataclass, replace
 
 SD_LOCK = threading.Lock()
+_held_streams = 0   # PortAudio streams of the app that a restart must not cut off (Bluetooth's silent stream)
+_portaudio_down = False   # a restart ended PortAudio and could not start it again
+
+
+def hold_stream(change: int) -> None:
+    """+1 when such a stream is opened, -1 when it is closed. Call it holding SD_LOCK."""
+    global _held_streams
+    _held_streams = max(0, _held_streams + change)
+
+
+def restart_portaudio(sd) -> bool:
+    """PortAudio lists the devices once, when it starts: start it again, unless that would close a held stream
+    (False). Call it holding SD_LOCK. Raises when it cannot be started."""
+    global _portaudio_down
+    if _held_streams:
+        return False
+    _portaudio_down = True
+    try:
+        sd._terminate()
+    except Exception:  # noqa: BLE001 - it isn't running, e.g. the last start failed: just start it
+        pass
+    sd._initialize()
+    _portaudio_down = False
+    return True
+
+
+def ensure_portaudio(sd) -> None:
+    """Start PortAudio if the last restart failed; without it every call fails. Call it holding SD_LOCK."""
+    if _portaudio_down:
+        restart_portaudio(sd)
 
 
 @dataclass(frozen=True)
@@ -179,6 +209,7 @@ def audio_output_names() -> list[str]:
     try:
         import sounddevice
         with SD_LOCK:
+            ensure_portaudio(sounddevice)
             devices = sounddevice.query_devices()
         return [str(d.get("name", "")) for d in devices if d.get("max_output_channels", 0) > 0]
     except Exception:

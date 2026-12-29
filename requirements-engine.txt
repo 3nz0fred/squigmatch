@@ -1,0 +1,40 @@
+# Exactly what goes into the engine of the new Windows app (packaging/build_compose_desktop.py).
+# The build makes a fresh environment and installs these with --no-deps, so anything not named here stays out.
+# Versions the Qt app also uses must match requirements-lock.txt and requirements-build.txt. No Qt, no tests.
+numpy==2.2.6
+scipy==1.15.3
+sounddevice==0.5.6
+soundfile==0.14.0
+cffi==2.1.1
+pycparser==3.11
+hidapi==0.15.0
+# Bluetooth device EQ
+bleak==3.1.0
+async-timeout==5.0.1
+typing_extensions==4.16.0
+winrt-runtime==3.2.1
+winrt-Windows.Devices.Bluetooth==3.2.1
+winrt-Windows.Devices.Bluetooth.Advertisement==3.2.1
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1
+winrt-Windows.Devices.Bluetooth.Rfcomm==3.2.1
+winrt-Windows.Devices.Enumeration==3.2.1
+winrt-Windows.Devices.Radios==3.2.1
+winrt-Windows.Foundation==3.2.1
+winrt-Windows.Foundation.Collections==3.2.1
+winrt-Windows.Networking==3.2.1
+winrt-Windows.Networking.Sockets==3.2.1
+winrt-Windows.Storage.Streams==3.2.1
+# Downloads. certifi is the HTTPS certificate bundle and stays current on purpose.
+requests==2.34.2
+urllib3==2.8.1
+idna==3.22
+charset-normalizer==3.5.3
+certifi>=2026.1.1
+# The freezer itself
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.9
+altgraph==0.17.5
+packaging==26.4
+pefile==2024.8.26
+pywin32-ctypes==0.2.3
+setuptools==63.2.0

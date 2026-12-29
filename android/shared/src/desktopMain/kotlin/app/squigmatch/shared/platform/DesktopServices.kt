@@ -11,6 +11,11 @@ import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.net.URI
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.StandardCopyOption
 import javax.swing.SwingUtilities
 
 /** Shows one native file chooser and returns the chosen file, or null if cancelled. Called off the UI thread. */
@@ -41,14 +46,18 @@ class AwtFileChooser(private val owner: () -> Frame? = { null }) : FileChooser {
 /** Never blocks the caller: the chooser and the file reads and writes all run on the IO dispatcher. */
 class DesktopFilePicker(private val chooser: FileChooser = AwtFileChooser()) : FilePicker {
     override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> =
-        when (val r = openBytes(title, extensions)) {
+        when (val r = open(title, extensions, MAX_TEXT_BYTES)) {
             is OpenResult.Picked -> OpenResult.Picked(PickedText(r.value.name, r.value.bytes.decodeToString()))
             OpenResult.Cancelled -> OpenResult.Cancelled
             is OpenResult.Failed -> r
         }
 
-    override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = withContext(Dispatchers.IO) {
+    override suspend fun openBytes(title: String, extensions: List<String>): OpenResult<PickedBytes> = open(title, extensions, MAX_FILE_BYTES)
+
+    /** A file over [limit] is refused unread: reading it could run out of memory, which nothing catches. */
+    private suspend fun open(title: String, extensions: List<String>, limit: Long): OpenResult<PickedBytes> = withContext(Dispatchers.IO) {
         val f = chooser.choose(false, title, "", normalizedExtensions(extensions)) ?: return@withContext OpenResult.Cancelled
+        if (f.length() > limit) return@withContext OpenResult.Failed("${f.name} is too large to import.")
         try { OpenResult.Picked(PickedBytes(f.name, f.readBytes())) }
         catch (e: Exception) { OpenResult.Failed(e.message ?: "Could not read ${f.name}.") }
     }
@@ -58,8 +67,33 @@ class DesktopFilePicker(private val chooser: FileChooser = AwtFileChooser()) : F
 
     override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = withContext(Dispatchers.IO) {
         val f = chooser.choose(true, "Save", suggestedName, normalizedExtensions(extensions)) ?: return@withContext SaveResult.Cancelled
-        try { f.writeBytes(bytes); SaveResult.Saved }
-        catch (e: Exception) { SaveResult.Failed(e.message ?: "Could not write ${f.name}.") }
+        try { writeWhole(f, bytes); SaveResult.Saved }
+        catch (e: Exception) { SaveResult.Failed(whyNotSaved(f, e)) }
+    }
+}
+
+private const val MAX_TEXT_BYTES = 32L * 1024 * 1024
+private const val MAX_FILE_BYTES = 256L * 1024 * 1024
+
+/** The Java file exceptions say only which path, and here that is the temporary file's. */
+private fun whyNotSaved(file: File, e: Exception): String = when (e) {
+    is AccessDeniedException -> "Windows did not allow writing ${file.name}. It may be read-only or open in another program."
+    is NoSuchFileException -> "The folder for ${file.name} could not be found."
+    is FileSystemException -> "${file.name}: ${e.reason ?: "it could not be written."}"
+    else -> e.message ?: "Could not write ${file.name}."
+}
+
+/**
+ * Writes beside [file] and then takes its place, so a save that fails leaves what was there. ATOMIC_MOVE replaces in one
+ * step; a plain replacing move deletes the old file before it renames the new one.
+ */
+private fun writeWhole(file: File, bytes: ByteArray) {
+    val tmp = Files.createTempFile(file.absoluteFile.parentFile.toPath(), ".squigmatch", ".tmp")
+    try {
+        Files.write(tmp, bytes)
+        Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+        Files.deleteIfExists(tmp)
     }
 }
 

@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -38,6 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import app.squigmatch.shared.ui.components.SmStepBadge
+import app.squigmatch.shared.match.sendToLabel
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -179,7 +185,6 @@ private fun MatchPage(
 
     // The page, top to bottom (the keys tell where the result starts, for the scroll after a fit).
     val keys = buildList {
-        add("kind")
         if (showStatus) add("status")
         if (engine != null) {
             if (firstRun) add("guide")
@@ -215,14 +220,27 @@ private fun MatchPage(
     // The floating bar's real height (with the 12 dp under it and the navigation bar when the app's own bar is hidden): the page ends 16 dp above it.
     var barHeightPx by remember { mutableStateOf(0) }
     val barRoom = with(LocalDensity.current) { barHeightPx.toDp() }
+    // the miniature graph is for when the graph itself is scrolled away
+    val chartAt = keys.indexOf("chart")
+    val graphGone by remember(chartAt, listState) { derivedStateOf { chartAt >= 0 && listState.firstVisibleItemIndex > chartAt } }
     val kindTitle = MATCH_KINDS.firstOrNull { it.first == kind }?.second ?: "Match"
     SmBackdrop(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SmPhoneBar(
                 kindTitle, Modifier.statusBarsPadding(),
-                chip = engine?.connected?.let { name -> { SmDeviceChip(name) } },
+                // the vendor's name is left off: the chip shares the bar with the kind switch. Once the graph is scrolled away its
+                // miniature takes the chip's room (the Send button and the Fit settings still name the device).
+                chip = engine?.connected?.takeUnless { graphGone && thumbnailVisible(chart) }?.let { name -> { SmDeviceChip(name.removePrefix("FiiO "), Modifier.widthIn(max = 108.dp)) } },
+                // the kind switch is the title: it says what the page shows, and the graph moves up onto the first screen
+                lead = {
+                    SmSegmented(
+                        MATCH_KINDS.map { it.second }, MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0),
+                        { onKind(MATCH_KINDS[it].first) },
+                        enabled = engine != null,  // not before the engine has started
+                    )
+                },
                 actions = {
-                    if (thumbnailVisible(chart)) GraphThumbnail(chart, colors, onClick = scrollToResult)
+                    if (graphGone && thumbnailVisible(chart)) GraphThumbnail(chart, colors, onClick = scrollToResult)
                     Box {
                         SmButton(null, { menuOpen = true }, icon = Icons.Rounded.MoreVert, contentDescription = "More options")
                         DropdownMenu(
@@ -253,13 +271,6 @@ private fun MatchPage(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = if (barVisible) barRoom + 16.dp else 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "kind") {
-                    SmSegmented(
-                        MATCH_KINDS.map { it.second }, MATCH_KINDS.indexOfFirst { it.first == kind }.coerceAtLeast(0),
-                        { onKind(MATCH_KINDS[it].first) }, Modifier.fillMaxWidth(),
-                        enabled = engine != null,  // not before the engine has started
-                    )
-                }
                 if (showStatus) {
                     item(key = "status") {
                         SmPane(Modifier.animateItem()) {
@@ -277,8 +288,7 @@ private fun MatchPage(
                     item(key = "pick") {
                         CompactPickCard(
                             engine = engine,
-                            sourceDot = colors.source,
-                            targetDot = colors.target,
+                            onVariant = vm::setVariant,
                             onEdit = { editingSide = it },
                             onSwap = vm::swap,
                             swapEnabled = !vm.fitting,
@@ -286,7 +296,7 @@ private fun MatchPage(
                         )
                     }
                     item(key = "summary") { SummaryCard(vm, engine, Modifier.animateItem()) }
-                    if (hasResult) item(key = "chart") { ResultCard(vm, engine, Modifier.animateItem(), slots) }
+                    if (hasResult) item(key = "chart") { ResultCard(vm, engine, Modifier.animateItem(), slots, chartHeight = 220.dp) }
                     item(key = "measure") { MeasurementCard(vm, engine, Modifier.animateItem()) }
                     item(key = "shape") { ShapeCard(engine, vm, Modifier.animateItem()) }
                     item(key = "fit") { FitCard(vm, engine, Modifier.animateItem()) }
@@ -345,29 +355,28 @@ private fun MatchPage(
 }
 
 /**
- * Compact phone card showing both Source and Target at a glance with Swap on the right edge.
- * Tapping either side opens the modal bottom sheet with all per-side actions (search, browse, import, stack, saved lists, variants).
+ * Compact phone card showing both Source and Target at a glance with Swap on the right edge: what each side holds, who
+ * measured it, on which rig, and the variant switch. Tapping a side opens the bottom sheet with all its actions (search,
+ * browse, import, stack, saved lists, variants).
  */
 @Composable
 private fun CompactPickCard(
     engine: app.squigmatch.shared.EngineState,
-    sourceDot: Color,
-    targetDot: Color,
+    onVariant: (Side, Int) -> Unit,
     onEdit: (Side) -> Unit,
     onSwap: () -> Unit,
     swapEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val t = LocalSmTokens.current
-    val d = LocalSmDensity.current
     val src = engine.side("source")
     val tgt = engine.side("target")
     SmPane(modifier.fillMaxWidth(), contentPadding = 12.dp, spacing = 0.dp) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                CompactSideRow(1, "Source", src, engine.noun, sourceDot) { onEdit(Side.Source) }
+                CompactSideRow(1, "Source: what you have", src, engine.noun, { onVariant(Side.Source, it) }) { onEdit(Side.Source) }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-                CompactSideRow(2, "Target", tgt, engine.noun, targetDot) { onEdit(Side.Target) }
+                CompactSideRow(2, "Target: what you want", tgt, engine.noun, { onVariant(Side.Target, it) }) { onEdit(Side.Target) }
             }
             SmButton(
                 null, onSwap, enabled = swapEnabled, kind = SmButtonKind.Tonal,
@@ -377,36 +386,39 @@ private fun CompactPickCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompactSideRow(
     step: Int,
     roleLabel: String,
     side: app.squigmatch.shared.SideState,
     noun: String,
-    dot: Color,
+    onVariant: (Int) -> Unit,
     onClick: () -> Unit,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val name = side.describe.ifBlank { if (step == 1) "Pick source $noun" else "Pick target $noun" }
-    val meta = buildList {
-        if (side.loaded && side.rig.isNotBlank()) add("Rig ${side.rig}")
-        if (side.loaded && side.stack.size > 1) add("${side.stack.size} stacked")
-        else if (side.loaded && side.reviewers > 0) add(if (side.reviewers == 1) "1 rev" else "${side.reviewers} rev")
-        if (side.favourite) add("\u2605")
-        if (side.mine) add("Mine")
-    }.joinToString(" \u00b7 ")
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
-        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
+        Arrangement.spacedBy(2.dp),
     ) {
-        Box(Modifier.size(10.dp).background(dot, CircleShape))
-        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
-            SmText(roleLabel, color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
-            SmText(heroModelName(name), size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            if (meta.isNotEmpty()) SmText(meta, color = t.tx2, size = d.small, maxLines = 1)
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            SmStepBadge(step)
+            SmText(roleLabel, Modifier.weight(1f), color = t.tx2, size = d.small, weight = FontWeight.SemiBold, maxLines = 2)
+            if (side.favourite) Icon(Icons.Rounded.Star, "Favourite", Modifier.size(18.dp), tint = t.warn)
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = t.tx2)
         }
-        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = t.tx2)
+        SmText(heroModelName(name), size = 15.sp, weight = FontWeight.SemiBold, maxLines = 2)
+        if (side.loaded) FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            SideFacts(side, counts = false)
+            if (side.mine) SmChip("Mine", icon = Icons.Rounded.Check)
+            if (side.variants.size in 2..3) VariantChoice(side.variants, side.variant, onVariant) { VariantListChip(side.variants, side.variant, onVariant) }
+            else if (side.variants.size > 3) VariantListChip(side.variants, side.variant, onVariant)
+        }
     }
 }
 
@@ -436,7 +448,7 @@ internal fun SummaryFigure(engine: app.squigmatch.shared.EngineState, modifier: 
                 "Error up to 8 kHz", "%.2f dB".format(java.util.Locale.US, after), from = curves.errorBefore?.let { "from %.2f".format(java.util.Locale.US, it) },
                 detail = "${curves.filters.size} filters \u00b7 preamp %.1f dB$timePart".format(java.util.Locale.US, curves.preamp),
             )
-            if (fullLine != null) SmText(fullLine, color = t.tx2, size = d.small, mono = true)
+            if (fullLine != null) SmText(fullLine, color = t.tx2, size = d.small, mono = true, maxLines = 2)
         } else {
             SmText("No fit yet. Pick a source and a target, then Fit EQ.", color = t.tx2, size = d.small, maxLines = 3)
         }
@@ -525,7 +537,8 @@ private fun NextSteps(vm: MatchViewModel, engine: app.squigmatch.shared.EngineSt
     SmPane(modifier, contentPadding = 12.dp, spacing = 8.dp) {
         SmStepHeader("Next steps")
         SmButton(
-            vm.sendLabel, vm::sendToDevice, Modifier.fillMaxWidth().height(48.dp),
+            // the connected device by name while it is the one selected
+            if (engine.settings.deviceConnected) sendToLabel(engine.connected, true) else vm.sendLabel, vm::sendToDevice, Modifier.fillMaxWidth().height(48.dp),
             kind = SmButtonKind.Primary, enabled = enabled, icon = Icons.Rounded.Usb,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

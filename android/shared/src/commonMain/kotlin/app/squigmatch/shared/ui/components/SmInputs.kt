@@ -56,6 +56,8 @@ fun SmRangeField(
     var text by remember(value, decimals) { mutableStateOf(formatEntry(value, decimals)) }
     val focus = LocalFocusManager.current
     fun commit() {
+        // only text the user changed: a value rounded for display is never written back
+        if (text == formatEntry(value, decimals)) return
         val v = clampEntry(text, range, integer = decimals == 0)
         if (v != null && v != value) onCommit(v)
         text = formatEntry(v ?: value, decimals)

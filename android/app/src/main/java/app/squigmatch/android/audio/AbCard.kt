@@ -25,12 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.squigmatch.android.eq.EqBand
+import app.squigmatch.android.ui.PageSlider
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
 import app.squigmatch.shared.ui.components.SmDropdown
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmSegmented
-import app.squigmatch.shared.ui.components.SmSlider
 import app.squigmatch.shared.ui.components.SmSwitchRow
 import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
@@ -121,8 +121,8 @@ fun AbCard(
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmText("Level", size = d.body)
-                SmSlider(
-                    value = ui.levelDb, onValueChange = AbPlayer::setLevelDb, valueRange = -40f..0f,
+                PageSlider(
+                    value = ui.levelDb, onChange = AbPlayer::setLevelDb, valueRange = -40f..0f,
                     modifier = Modifier.weight(1f),
                     contentDescription = "Level",
                 )

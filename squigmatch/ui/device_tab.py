@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import importlib.util
+import logging
 import os
 import threading
 from datetime import datetime
@@ -38,12 +39,14 @@ from ..hwpeq.transport import HidapiTransport, packet_report
 from ..manual_eq import BAND_TYPES
 from . import glass_paint, style, ui_settings
 from .eq_editor import EqGraph
-from .fit_dialog import EDITOR, WRITE, FitDialog
-from .widgets import Card, Segmented, StatTile, Switch, button, label, repolish
+from .fit_dialog import EDITOR, WRITE, FitDialog, SlotRenameDialog
+from .widgets import Card, Segmented, StatTile, Switch, button, label, plain, repolish
 
 CHANNEL = "device"
 SCAN_CHANNEL = "device-scan"  # the background device scan, apart from device operations
-FAMILY_NAMES = {"fiio": "FiiO", "walkplay": "WalkPlay", "ktmicro": "KT Micro", "gaia1": "FiiO Bluetooth",
+FAMILY_NAMES = {"fiio": "FiiO", "fiio_bt": "FiiO Bluetooth", "moondrop": "Moondrop",
+                "moondrop_bt": "Moondrop Bluetooth", "qudelix": "Qudelix", "tanchjim_bt": "Tanchjim Bluetooth",
+                "walkplay": "WalkPlay", "ktmicro": "KT Micro", "gaia1": "FiiO Bluetooth",
                 "gaia3": "FiiO Bluetooth", "unsupported": "Unknown"}
 HID_MISSING = ("Device EQ needs the 'hidapi' package, which isn't installed. Install it with "
                "'py -m pip install hidapi' and restart SquigMatch. (The SquigMatch exe already includes it.)")
@@ -54,6 +57,9 @@ LEFT_WIDTH = 372
 DUMP_TIP = ("Collects what is needed to add this device (USB ids, HID report descriptor, and what it answers to a few "
             "read-only questions) and shows it as text to copy or save. It only reads from the device: nothing is "
             "written, saved or reset.")
+
+
+_ORIG_INPUT_GET_TEXT = QInputDialog.getText
 
 
 def open_device(cand, stop=None):
@@ -515,6 +521,8 @@ class DeviceTab(QWidget):
         self.eq_editor = eq_editor
         self.workspaces = workspaces
         self.open_editor = open_editor or (lambda: None)
+        if discover is None and os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN"):
+            discover, hid_available = (lambda: []), hid_available or hid_installed   # tests: never look for, or read, a real device
         self._discover = discover or discovery.list_all_desktop
         self._open = open_transport or open_device
         self._discover_presence = discover_presence or (discovery.list_presence_desktop if discover is None else self._discover)
@@ -786,6 +794,24 @@ class DeviceTab(QWidget):
 
     def _build_quick_load(self) -> Card:
         card = Card("Load EQ to slot", "")
+        self.naming_mode_lbl = label("Slot name", "caption")
+        self.naming_mode_combo = QComboBox()
+        self.naming_mode_combo.setToolTip(
+            "How slots are named when writing an EQ: Auto (shorten model/preset to fit device limit), "
+            "Manual (type in the write dialog), or Off (keep current slot name)"
+        )
+        cur_mode = ui_settings.load_slot_naming_mode()
+        sel_idx = 0
+        for i, (mkey, mlabel) in enumerate((("auto", "Auto"), ("manual", "Manual"), ("off", "Off"))):
+            self.naming_mode_combo.addItem(mlabel, mkey)
+            if mkey == cur_mode:
+                sel_idx = i
+        self.naming_mode_combo.setCurrentIndex(sel_idx)
+        self.naming_mode_combo.currentIndexChanged.connect(
+            lambda _i: self._set_slot_naming_mode(str(self.naming_mode_combo.currentData() or "auto"))
+        )
+        card.header.addWidget(self.naming_mode_lbl)
+        card.header.addWidget(self.naming_mode_combo)
         self.quick_seg = Segmented(["Current", "Saved Presets", "Recent"])
         self.quick_seg.setFixedWidth(300)
         self.quick_seg.set_current(0)
@@ -1034,8 +1060,27 @@ class DeviceTab(QWidget):
             if card.paste_btn is not None:
                 card.paste_btn.setEnabled(ok and self.clipboard is not None)
 
+    def _show_busy_window(self, title: str, message: str = "") -> None:
+        self._close_busy_window()
+        if not self.isVisible():
+            return
+        from . import loading
+        self._busy_win = loading.BusyWindow(title, message, parent=self.window())
+        self._busy_win.show_now()
+
+    def _update_busy_window(self, message: str) -> None:
+        win = getattr(self, "_busy_win", None)
+        if win is not None:
+            win.set_message(message)
+
+    def _close_busy_window(self) -> None:
+        win = getattr(self, "_busy_win", None)
+        self._busy_win = None
+        if win is not None:
+            win.finish()
+
     def _run(self, work, done, *, modal_errors: bool = True, pass_ctx: bool = False, retry=None,
-             on_error=None) -> None:
+             on_error=None, busy_title: str | None = None) -> None:
         """Run work(driver) on the device channel; done(result) in the GUI thread. Errors are shown, not raised."""
         info, cand = self.info(), self.candidate()
         if info is None or cand is None or self.busy:
@@ -1046,7 +1091,11 @@ class DeviceTab(QWidget):
 
         def job(report, stop):
             tr = None
+            lock = service.device_lock(info.key)
+            locked = False
             try:
+                lock.acquire()      # held for the whole operation, against other SquigMatch windows too
+                locked = True
                 try:
                     tr = self._open(cand, stop=stop)
                 except TypeError:
@@ -1058,13 +1107,20 @@ class DeviceTab(QWidget):
             except (DeviceError, OSError) as e:
                 return ("error", plain_error(e, bluetooth=bt))
             finally:
-                rep = packet_report(tr) if tr is not None else ""
-                with self._pkt_lock:
-                    self._live = None
+                try:
+                    rep = packet_report(tr) if tr is not None else ""
+                    with self._pkt_lock:
+                        self._live = None
+                        if tr is not None:
+                            self._packets[info.key] = rep
                     if tr is not None:
-                        self._packets[info.key] = rep
-                if tr is not None:
-                    tr.close()
+                        try:
+                            tr.close()
+                        except Exception:  # noqa: BLE001 - closing must not turn a finished write into a failure
+                            logging.getLogger(__name__).warning("Closing the device failed", exc_info=True)
+                finally:        # whatever closing does, the device must not stay locked
+                    if locked:
+                        lock.release()
 
         def handle_error(msg: str) -> None:
             if on_error is not None:
@@ -1076,6 +1132,7 @@ class DeviceTab(QWidget):
                 self._show_banner(msg, retry_fn=retry)
 
         def finished(result):
+            self._close_busy_window()
             self.busy = False
             kind, value = result
             if kind == "error":
@@ -1086,15 +1143,23 @@ class DeviceTab(QWidget):
             self._sync()
 
         def crashed(msg):
+            self._close_busy_window()
             self.busy = False
             handle_error(msg)
             self._sync()
 
-        self.runner.start(CHANNEL, job, finished, crashed, self.status)
+        def on_progress(msg: str) -> None:
+            self.status(msg)
+            self._update_busy_window(msg)
+
+        if busy_title:
+            self._show_busy_window(busy_title, f"Connecting to {info.model}…")
+
+        self.runner.start(CHANNEL, job, finished, crashed, on_progress)
 
     def _fail(self, message: str) -> None:
         self.status(message)
-        QMessageBox.warning(self, "Device EQ", message)
+        QMessageBox.warning(self, "Device EQ", plain(message))
 
     def _show_banner(self, message: str, retry_fn=None) -> None:
         self._retry_fn = retry_fn
@@ -1134,9 +1199,7 @@ class DeviceTab(QWidget):
 
     def _set_show_all(self, on: bool) -> None:
         self.show_all = bool(on)
-        data = ui_settings.load_ui()
-        data[SHOW_ALL_KEY] = self.show_all
-        ui_settings.save_ui(data)
+        ui_settings.set_setting(SHOW_ALL_KEY, self.show_all)
         self._scan(quiet=True)
 
     def _scan(self, quiet: bool, after=None, dropped=None, presence: bool = False) -> None:
@@ -1399,7 +1462,8 @@ class DeviceTab(QWidget):
             service.remember_slots(r.get("info", info), r["eqs"], "read")
             return r
 
-        self._run(work, self._read_done, modal_errors=modal_errors, retry=lambda: self.read(modal_errors=False))
+        self._run(work, self._read_done, modal_errors=modal_errors, retry=lambda: self.read(modal_errors=False),
+                  busy_title=f"Reading {info.model}")
 
     def slots_of(self, info) -> list:
         """The device's slots, without those this unit refused when read (see service.read_all_slots)."""
@@ -1435,7 +1499,8 @@ class DeviceTab(QWidget):
             self.status(f"Read {len(r['eqs'])} slot(s) from {resolved.model}.{gone}")
 
         self._run(work, done, modal_errors=modal_errors, pass_ctx=True,
-                  retry=lambda: self.read_all(modal_errors=False))
+                  retry=lambda: self.read_all(modal_errors=False),
+                  busy_title=f"Reading slots — {info.model}")
 
     def _read_single_slot(self, slot_id: int) -> None:
         """Lazily read one unread slot on click without permanently changing the playing slot."""
@@ -1460,7 +1525,8 @@ class DeviceTab(QWidget):
             self._known_cache = None
             self._read_done(r)
 
-        self._run(work, done, modal_errors=False, retry=lambda sid=slot_id: self._read_single_slot(sid))
+        self._run(work, done, modal_errors=False, retry=lambda sid=slot_id: self._read_single_slot(sid),
+                  busy_title=f"Reading {self.slot_name(info, slot)}")
 
     def _read_done(self, r: dict) -> None:
         resolved = r.get("info")
@@ -1473,6 +1539,8 @@ class DeviceTab(QWidget):
         self._known_cache = None
         info = self.info()
         self._fill_slots(follow_active=changed)
+        if r.get("slot_names") and info is not None:
+            self._refresh_workspace_slots(info)
         self._dac = dict(r.get("dac") or {})
         self._fill_dac(r["dac"])
         off = info is not None and info.disabled_slot is not None and self.active_slot == info.disabled_slot
@@ -1804,7 +1872,7 @@ class DeviceTab(QWidget):
                 on_success()
             self.selected_id = slot.id
             self._read_done(r)
-            if record and prev is not None and prev != slot.id:
+            if record and prev is not None and prev != slot.id and not info.params.get("no_select_back"):
                 self._push_undo(self._back_to_text(info, prev),
                                 lambda on_success=None: self._go_back_to(prev, on_success=on_success))
 
@@ -1854,19 +1922,76 @@ class DeviceTab(QWidget):
 
         self._run(work, done)
 
+    def _refresh_workspace_slots(self, info) -> None:
+        for ws in (self.workspaces or {}).values():
+            fn = getattr(ws, "_refresh_device_slots", None)
+            if callable(fn):
+                fn()
+
+    def _set_slot_naming_mode(self, mode: str) -> None:
+        clean = mode if mode in ui_settings.SLOT_NAMING_MODES else "auto"
+        ui_settings.save_slot_naming_mode(clean)
+        combo = getattr(self, "naming_mode_combo", None)
+        if combo is not None:
+            idx = combo.findData(clean)
+            if idx >= 0 and combo.currentIndex() != idx:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
+
+    def _prompt_slot_name(self, info, slot, current: str) -> tuple[str, bool]:
+        if QInputDialog.getText is not _ORIG_INPUT_GET_TEXT:
+            hw_limit = service.hardware_slot_name_limit(info)
+            prompt = (
+                f"Name for {slot.name} on {info.model} (saved to device, up to {hw_limit} chars; empty = default):"
+                if hw_limit > 0
+                else f"Name for {slot.name} on {info.model} (kept on this computer only; empty = default):"
+            )
+            return QInputDialog.getText(self, "Rename slot", prompt, text=current)
+        dlg = SlotRenameDialog(info, slot, current, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            return dlg.entered_name, True
+        return "", False
+
     def rename(self, slot_id: int | None = None) -> None:
         info = self.info()
         slot = info.slot(slot_id) if info is not None and slot_id is not None else self.selected_slot()
         if info is None or slot is None:
             return
-        text, ok = QInputDialog.getText(self, "Rename slot", f"Name for {slot.name} on {info.model} "
-                                        "(kept on this computer only; empty = default):",
-                                        text=self.slot_name(info, slot))
+        hw_limit = service.hardware_slot_name_limit(info)
+        text, ok = self._prompt_slot_name(info, slot, self.slot_name(info, slot))
         if not ok:
             return
-        save_slot_name(info.key, slot.id, text.strip())
+        wanted = service.sanitize_slot_name(text, info)
+        try:
+            save_slot_name(info.key, slot.id, wanted)
+        except OSError as e:
+            self.status(str(e))
+            return
         self._fill_slots()
         self._sync()
+        self._refresh_workspace_slots(info)
+        can_reach = (info.params.get("connected", True) is not False or self.current is not None
+                     or info.params.get("bt") == "ble")
+        if hw_limit > 0 and slot.writable and not self.busy and can_reach:
+            self.status(f"Saving name for {slot.name} on {info.model}…")
+
+            def work(drv):
+                return service.write_slot_name(drv, info, slot.id, wanted)
+
+            def done(res):
+                stored, pushed = res
+                self._fill_slots()
+                self._sync()
+                self._refresh_workspace_slots(info)
+                if pushed:
+                    label_txt = stored or slot.name
+                    self.status(f"Saved slot name '{label_txt}' on {info.model}.")
+
+            def failed(msg):
+                self.status(f"Saved name locally; couldn't push to {info.model}: {msg}")
+
+            self._run(work, done, on_error=failed)
 
     def _on_quick_tab(self, idx: int) -> None:
         self.quick_stack.setCurrentIndex(idx)
@@ -2095,7 +2220,7 @@ class DeviceTab(QWidget):
             return
         self.write_editor()
 
-    def write_fit(self, kind: str) -> None:
+    def write_fit(self, kind: str, slot_id: int | None = None) -> None:
         """Write a workspace's fit to the selected device. Looks for the device again first, and writes only if the same
         device is still selected and writable; the fit is read after that look, so the one on screen is the one written."""
         ws = self.workspaces.get(kind)
@@ -2129,7 +2254,11 @@ class DeviceTab(QWidget):
             if not info.supported or not before_id[1]:
                 self.status(f"{info.model} has no slot that can be written. Nothing was written.")
                 return
-            self._write(list(filters), ws.profile_name() if ws is not None else f"Last {name} fit")
+            target_slot = info.slot(slot_id) if slot_id is not None else None
+            if target_slot is not None and target_slot.writable:
+                self.selected_id = target_slot.id
+                self._fill_slots()
+            self._write(list(filters), ws.profile_name() if ws is not None else f"Last {name} fit", slot=target_slot)
 
         self.status("Looking for the device\u2026")
         self._scan(quiet=False, after=write_now)
@@ -2192,18 +2321,29 @@ class DeviceTab(QWidget):
             self.status("There is nothing to write: add a band first.")
             return
         name = self.slot_name(info, slot)
-        dlg = FitDialog(plan, info, name, self)
+        writable_slots = [(s.id, self.slot_name(info, s)) for s in self.slots_of(info) if s.writable]
+        dlg = FitDialog(
+            plan, info, name, self, slots=writable_slots, selected_slot_id=slot.id,
+            suggested_name=what, naming_mode=ui_settings.load_slot_naming_mode(),
+            on_naming_mode_changed=self._set_slot_naming_mode,
+        )
         dlg.exec()
+        chosen = info.slot(dlg.selected_slot_id) if dlg.selected_slot_id is not None else slot
+        if chosen is None or not chosen.writable:
+            chosen = slot
         if dlg.choice == EDITOR:
             self.eq_editor._replace(service.to_manual_eq(plan.device))
             self.open_editor()
             self.status("Opened the device version in the EQ editor. Nothing was written.")
         elif dlg.choice == WRITE:
-            self._do_write(plan.device, slot, what=what)
+            if chosen.id != self.selected_id:
+                self.selected_id = chosen.id
+                self._fill_slots()
+            self._do_write(plan.device, chosen, what=what, new_slot_name=dlg.chosen_slot_name)
         else:
             self.status("Nothing was written.")
 
-    def _do_write(self, fitted: HwEq, slot, what: str = "") -> None:
+    def _do_write(self, fitted: HwEq, slot, what: str = "", new_slot_name: str | None = None) -> None:
         info = self.info()
         if info is None or not info.supported:
             return
@@ -2212,7 +2352,14 @@ class DeviceTab(QWidget):
         def work(drv):
             with service.device_lock(info.key):
                 res = service.write_with_backup(drv, info, fitted, slot.id)
-                res.update(service.read_active_slot(drv, info))
+                if new_slot_name is not None:
+                    try:
+                        stored, pushed = service.write_slot_name(drv, info, slot.id, new_slot_name)
+                        res["renamed_to"] = stored
+                        res["renamed_hw"] = pushed
+                    except Exception as e:  # noqa: BLE001 - EQ write already succeeded
+                        res["rename_error"] = str(e)
+                res.update(service.state_after_write(drv, info, slot.id, res["read_back"]))
                 return res
 
         prev = self.active_slot
@@ -2220,6 +2367,8 @@ class DeviceTab(QWidget):
         def done(r):
             self._known_cache = None
             self._write_done(r)
+            if "renamed_to" in r:
+                self._refresh_workspace_slots(info)
             name = self.slot_name(info, slot)
             undo_label = f"put back what {name} held before the write"
             self._push_write_undo(r["backup"], slot.id, prev, undo_label)
@@ -2237,12 +2386,24 @@ class DeviceTab(QWidget):
     def _write_done(self, r: dict) -> None:
         self._read_done(r)
         if r["verified"]:
-            self.status(f"Written and checked: the device stores what was sent. Backup: {r['backup']}")
+            if r.get("rename_error"):
+                self.status(f"Written and checked, but couldn't rename slot on device: {r['rename_error']}. "
+                            f"Backup: {r['backup']}")
+            elif r.get("renamed_hw") and r.get("renamed_to"):
+                self.status(f"Written and checked · slot renamed to '{r['renamed_to']}' on device. "
+                            f"Backup: {r['backup']}")
+            elif r.get("renamed_to"):
+                self.status(f"Written and checked · slot labelled '{r['renamed_to']}'. Backup: {r['backup']}")
+            else:
+                self.status(f"Written and checked: the device stores what was sent. Backup: {r['backup']}")
         else:
             msg = ("The EQ was written, but the device reports different values:\n- " + "\n- ".join(r["diffs"])
                    + f"\n\nThe previous EQ is saved in {r['backup']} (use Restore backup).")
             self.status("Written, but the check found differences.")
-            QMessageBox.warning(self, "Device EQ", msg)
+            QMessageBox.warning(self, "Device EQ", plain(msg))
+        if not r.get("state_available", True):
+            self.status("The EQ was written, but the device's state couldn't be read afterwards. Press Refresh. "
+                        f"Backup: {r['backup']}")
 
     def restore(self, confirm: bool = True, then_slot: int | None = None, backup_path: str | None = None,
                 on_success=None) -> None:
@@ -2267,12 +2428,17 @@ class DeviceTab(QWidget):
                 else:
                     res = service.restore_last_backup(drv, info)
                     if then_slot is not None and then_slot != res.get("slot"):
-                        if then_slot == info.disabled_slot:
-                            service.set_enabled(drv, info, False)
-                        elif info.slot(then_slot) is not None:
-                            drv.select_slot(then_slot)
+                        try:
+                            if then_slot == info.disabled_slot:
+                                service.set_enabled(drv, info, False)
+                            elif info.slot(then_slot) is not None:
+                                drv.select_slot(then_slot)
+                            else:
+                                drv.put_back(then_slot)    # a factory preset (BTR17 over Bluetooth)
+                        except (DeviceError, OSError) as e:     # the restore itself is done
+                            res["warnings"].append(f"The previous slot couldn't be selected again: {e}")
                 res["restored_slot"] = res["slot"]
-                res.update(service.read_active_slot(drv, info))
+                res.update(service.state_after_write(drv, info, res["slot"], res["read_back"]))
                 return res
 
         def done(r):
@@ -2286,6 +2452,11 @@ class DeviceTab(QWidget):
             else:
                 QMessageBox.warning(self, "Device EQ", "The backup was written, but the device reports different "
                                     "values:\n- " + "\n- ".join(r["diffs"]))
+            if not r.get("state_available", True):
+                self.status("The backup was written, but the device's state couldn't be read afterwards. "
+                            "Press Refresh.")
+            elif r.get("warnings"):
+                self.status(" ".join(r["warnings"]))
 
         self._run(work, done)
 

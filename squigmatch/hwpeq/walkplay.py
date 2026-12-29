@@ -31,6 +31,7 @@ from .discovery import UsbCandidate
 from .driver import Driver
 from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
                     device_key)
+from .registry import unsupported
 
 FAMILY = "walkplay"
 REPORT_ID = 0x4B
@@ -38,10 +39,11 @@ READ, WRITE = 0x80, 0x01
 
 CMD_FLASH, CMD_PREGAIN, CMD_BAND, CMD_TEMP_WRITE = 0x01, 0x03, 0x09, 0x0A
 CMD_FILTER, CMD_GAIN_MODE = 0x11, 0x19
-FORBIDDEN_CMDS = frozenset({0x05, 0x17})  # erase flash, restore factory: they also reset the DAC's settings
+# erase flash, restore factory (0x16 on some chips): they also reset the DAC's settings
+FORBIDDEN_CMDS = frozenset({0x05, 0x16, 0x17})
 
-WALKPLAY_VIDS = (0x0104, 0x011B, 0x011D, 0x0661, 0x0663, 0x0666, 0x0762, 0x0909, 0x0D8C, 0x2FC6, 0x3302, 0x34BE,
-                 0x35D8, 0x36A7, 0x373B, 0x60C1, 0x60E1, 0xB445, 0xB44D)
+WALKPLAY_VIDS = (0x0104, 0x011B, 0x011D, 0x0661, 0x0663, 0x0666, 0x0762, 0x0909, 0x0C3C, 0x0D8C, 0x2FC6, 0x3302,
+                 0x34BE, 0x35D8, 0x36A7, 0x373B, 0x60C1, 0x60E1, 0xB445, 0xB44D)
 
 TYPE_CODES = {"LSC": 1, "PK": 2, "HSC": 3, "LPQ": 4, "HPQ": 5}
 CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
@@ -178,7 +180,6 @@ def _is_pad(idx: int, b: HwBand) -> bool:
 # ---------------------------------------------------------------------------------------------- models
 PK = ("PK",)
 SHELVES = ("PK", "LSC", "HSC")
-NO_HS = ("PK", "LSC")
 SCHEME11 = ("PK", "LSC", "LPQ", "HPQ")
 
 
@@ -198,9 +199,7 @@ SCHEMES = {s.no: s for s in (
     Scheme(13, 8, SHELVES, probe_max=10, note="Band count (8 or 10) is probed at connect; 8 are used."),
     Scheme(15, 8, SHELVES),
     Scheme(16, 10, SHELVES),
-    Scheme(17, 5, NO_HS),
     Scheme(18, 10, SHELVES),
-    Scheme(19, 6, SHELVES),
     Scheme(20, 10, PK),
     Scheme(21, 8, PK),
 )}
@@ -213,9 +212,9 @@ EXACT = {
     (0x3302, 0x51C0): (11, "CS43131 HiFi Audio DSP", True),
     (0x3302, 0x12DB): (11, "JCally Quark2", True),
     (0x3302, 0x4357): (15, "ddHiFi DSP Cable", True),
-    (0x3302, 0x43D4): (15, "Tanchjim Stargate II", True),
+    (0x3302, 0x43D4): (15, "Tanchjim Stargate II", True),      # 8 bands, and a second id: Tanchjim's app
+    (0x3302, 0xF3D4): (15, "Tanchjim Stargate II", False),
     (0x3302, 0xC226): (15, "Tanchjim Bunny G DSP", True),
-    (0x35D8, 0x011C): (15, "Moondrop Marigold", True),
     (0x3302, 0x43CC): (16, "CrinEar Protocol Max", True),
     (0x3302, 0x4367): (16, "Tanchjim Space Pro", True),
     (0x3302, 0x43E6): (16, "EPZ TP35 Pro", True),
@@ -230,20 +229,23 @@ EXACT = {
 }
 # (low pid, high pid, scheme)
 RANGES = (
-    (0x2000, 0x20FF, 17),   # except 0x20E3: the Kiwi Ears AD1 is a KT Micro chip (EXCLUDED)
-    (0x2300, 0x23FF, 19),
     (0x60C0, 0x60CF, 13),
     (0x1320, 0x132F, 13),
     (0xB301, 0xB301, 13),
     (0x3DC0, 0x3DCF, 21),
 )
 
+# WalkPlay's own app calls these schemes 17 and 19: a different chip, with a different protocol from this module's.
+OTHER_CHIP_RANGES = ((0x2000, 0x20FF), (0x2300, 0x23FF))
+OTHER_CHIP = "This DAC uses another protocol than the other WalkPlay DACs, so SquigMatch can't change its EQ yet."
 
 # Ids inside a range above that belong to another family (ktmicro.py claims them).
 EXCLUDED = {(0x3302, 0x20E3)}
 
-# Built-in per-device limits that differ from the scheme's: (vid, pid) -> {"gain", "pregain", "types"}.
+# Built-in per-device limits that differ from the scheme's: (vid, pid) -> {"gain", "pregain", "types", "q"}.
+_STARGATE_II = {"gain": (-10.0, 10.0), "pregain": (-8.0, 4.0), "q": (0.1, 5.0)}    # the limits in Tanchjim's app
 OVERRIDES = {
+    (0x3302, 0x43D4): _STARGATE_II, (0x3302, 0xF3D4): _STARGATE_II,
     # CrinEar Protocol Max: gain +-12 dB, whole-dB pre-gain down to -30, and low/high-pass filters.
     (0x3302, 0x43CC): {"gain": (-12.0, 12.0), "pregain": (-30.0, 0.0), "types": ("PK", "LSC", "HSC", "LPQ", "HPQ")},
 }
@@ -318,6 +320,8 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
             return None
         hit = _lookup(c.vid, c.pid)
         if hit is None:
+            if (c.vid, c.pid) not in EXCLUDED and any(lo <= c.pid <= hi for lo, hi in OTHER_CHIP_RANGES):
+                return unsupported(c, "WalkPlay DAC (other chip)", OTHER_CHIP, audio=True)
             return None
         sch, name, verified = hit
     note = sch.note
@@ -331,7 +335,8 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     lo, hi = over.get("pregain", (lo, hi))
     types = over.get("types", sch.types)
     glo, ghi = over.get("gain", (-10.0, 10.0))
-    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=glo, gain_max=ghi, q_min=0.1, q_max=10.0,
+    qlo, qhi = over.get("q", (0.1, 10.0))
+    profile = DeviceProfile(name, max_bands=sch.bands, gain_min=glo, gain_max=ghi, q_min=qlo, q_max=qhi,
                             fc_min=20.0, fc_max=20000.0, shelves="LSC" in types, fc_step=1.0, gain_step=0.1,
                             q_step=0.01, verified=verified, note=note)
     info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
@@ -453,7 +458,15 @@ class WalkPlayDriver(Driver):
         info = self.info
         if slot != CUSTOM_SLOT:
             raise DeviceUnsupported(f"{info.model} has one slot ({CUSTOM_SLOT}, Custom); slot {slot} can't be written.")
-        devspec.check_limits(info, eq)
+        if self.restoring:
+            self.check_restorable(eq)
+        else:
+            devspec.check_limits(info, eq)
+
+    def check_restorable(self, eq: HwEq) -> None:
+        devspec.check_wire(self.info, eq, TYPE_CODES, gain=(-128.0, 127.996), q=(0.0, 255.996), fc=(0.0, 65535.0),
+                           pregain=(-128.0, 127.99) if devspec.preamp_writable(self.info) else None,
+                           bands=self._count or 0)    # a probed unit may hold more bands than its scheme writes
 
     def _read_pregain(self) -> float:
         self._drain()

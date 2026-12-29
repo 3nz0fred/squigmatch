@@ -137,8 +137,8 @@ def test_protocol_max_builtin():
     assert identify(cand(0x3302, 0x4367, "")).profile.gain_max == 10.0     # other scheme-16 devices are unchanged
 
 
-def test_ad1_is_no_longer_in_the_walkplay_range():
-    assert walkplay._lookup(0x3302, 0x20E3) is None and walkplay._lookup(0x3302, 0x20E2) is not None
+def test_ad1_is_not_a_walkplay_device():
+    assert walkplay._lookup(0x3302, 0x20E3) is None and identify(cand(0x3302, 0x20E3, "")).family == "ktmicro"
 
 
 # ------------------------------------------------------------------ E. high shelf on DSPs without one

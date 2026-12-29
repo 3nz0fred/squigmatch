@@ -122,7 +122,7 @@ def test_walkplay_duplicate_of_band_zero_ends_the_count():
         return [(0x4B, band_reply(idx, FREQS[idx], 0.75, 0.0, 2) if idx < 5 else band_reply(idx, 31, 0.75, 0.0, 2))]
     out = probe.dump({"vid": 0x3302, "pid": 0x4998, "product": "x"}, None, FakeTransport(sim))
     assert out["families"][0]["band_count"] == 5
-    assert walkplay.SCHEMES[out["suggestion"]["scheme"]].bands == 5
+    assert out["suggestion"] is None   # no scheme SquigMatch can write has five bands
 
 
 def test_whitelist_walkplay():

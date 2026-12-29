@@ -80,14 +80,14 @@ class RolePaletteTests(unittest.TestCase):
                 if themes.contrast_ratio(p[role], p["FILL"]) >= 4.5:
                     self.assertEqual(p[key], p[role], (label, key))
 
-    @unittest.skipUnless((Path(__file__).resolve().parent.parent / "android/app/src/main/java/app/squigmatch/android/"
-                          "device/DeviceCharts.kt").exists(), "the Android source is only present in a repository checkout")
+    @unittest.skipUnless((Path(__file__).resolve().parent.parent / "android/shared/src/commonMain/kotlin/app/squigmatch/"
+                          "shared/device/ui/SharedDeviceParts.kt").exists(), "the Android source is only present in a repository checkout")
     def test_compare_colours_are_androids_in_order_and_never_accent(self):
         import re
         from pathlib import Path
-        kt = (Path(__file__).resolve().parent.parent / "android/app/src/main/java/app/squigmatch/android/device/"
-              "DeviceCharts.kt").read_text(encoding="utf-8")
-        block = kt[kt.index("val CompareColours"):]
+        kt = (Path(__file__).resolve().parent.parent / "android/shared/src/commonMain/kotlin/app/squigmatch/shared/"
+              "device/ui/SharedDeviceParts.kt").read_text(encoding="utf-8")
+        block = kt[kt.index("fun comparePalette"):]
         want = ["#" + h for h in re.findall(r"Color\(0xFF([0-9A-Fa-f]{6})\)", block[:300])][:6]
         self.assertEqual([c.upper() for c in style.COMPARE_COLOURS], [c.upper() for c in want])
         for _, p in _all_palettes():

@@ -67,6 +67,8 @@ fun SmSlider(
     ticks: List<Float> = emptyList(),
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
+    /** A double-click on the slider (back to its middle, say). */
+    onDoubleClick: (() -> Unit)? = null,
     /** The spoken name of the slider ("Bass"). */
     contentDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -76,6 +78,8 @@ fun SmSlider(
     val st = interactionSource.smInteraction(enabled)
     val focus = remember { FocusRequester() }
     var dragging by remember { mutableStateOf(false) }
+    val sliding = remember { booleanArrayOf(false) }   // a drag took over from the press: its release is the end
+    val doubled by rememberUpdatedState(onDoubleClick)
     var width by remember { mutableStateOf(1) }
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
@@ -96,7 +100,7 @@ fun SmSlider(
                 if (contentDescription != null) this.contentDescription = contentDescription
                 if (!enabled) disabled()
                 progressBarRangeInfo = ProgressBarRangeInfo(current.coerceIn(range.start, range.endInclusive), range.start..range.endInclusive)
-                if (enabled) setProgress { v -> change(v.coerceIn(range.start, range.endInclusive)); true }
+                if (enabled) setProgress { v -> change(v.coerceIn(range.start, range.endInclusive)); finished?.invoke(); true }
             }
             .hoverable(interactionSource, enabled)
             .focusRequester(focus)
@@ -115,19 +119,23 @@ fun SmSlider(
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                detectTapGestures(onPress = { p ->
-                    dragging = true
-                    focus.requestFocus()
-                    change(sliderValue(fractionAt(p.x, density), range, stepCount))
-                    tryAwaitRelease()
-                    dragging = false
-                    finished?.invoke()
-                })
+                detectTapGestures(
+                    onDoubleTap = if (onDoubleClick == null) null else { _ -> doubled?.invoke() },
+                    onPress = { p ->
+                        sliding[0] = false
+                        dragging = true
+                        focus.requestFocus()
+                        change(sliderValue(fractionAt(p.x, density), range, stepCount))
+                        val released = tryAwaitRelease()
+                        // cancelled because it became a drag: the slide is one change until that ends
+                        if (released || !sliding[0]) { dragging = false; finished?.invoke() }
+                    },
+                )
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectDragGestures(
-                    onDragStart = { dragging = true },
+                    onDragStart = { sliding[0] = true; dragging = true },
                     onDragEnd = { dragging = false; finished?.invoke() },
                     onDragCancel = { dragging = false; finished?.invoke() },
                 ) { c, _ -> c.consume(); change(sliderValue(fractionAt(c.position.x, density), range, stepCount)) }

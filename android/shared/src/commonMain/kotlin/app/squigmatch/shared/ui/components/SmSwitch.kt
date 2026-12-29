@@ -1,5 +1,6 @@
 package app.squigmatch.shared.ui.components
 
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -85,6 +86,8 @@ fun SmSwitchRow(
     modifier: Modifier = Modifier,
     hint: String? = null,
     enabled: Boolean = true,
+    /** Shown when the pointer rests on the label (for a row with no room for [hint]); a screen reader gets it too. */
+    tooltip: String? = null,
 ) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -95,9 +98,12 @@ fun SmSwitchRow(
             .toggleable(checked, src, null, enabled, Role.Switch, onCheckedChange),
         Arrangement.spacedBy(if (compact) 8.dp else 10.dp), Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.5f).padding(vertical = if (compact) 1.dp else 4.dp)) {
-            SmText(label, maxLines = 2)
-            if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = if (compact) 2 else 4)
+        Box(Modifier.weight(1f).then(if (tooltip != null) Modifier.semantics { stateDescription = tooltip } else Modifier)) {
+            Column(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).padding(vertical = if (compact) 1.dp else 4.dp)) {
+                SmText(label, maxLines = 2)
+                if (hint != null) SmText(hint, color = t.tx2, size = d.small, maxLines = if (compact) 2 else 4)
+            }
+            SmTooltipLayer(tooltip)
         }
         SmSwitch(checked, null, enabled = enabled, interactionSource = src)
     }

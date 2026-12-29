@@ -9,6 +9,39 @@ from tests.util import fr_text, iem_like_curve
 
 
 class BiquadTests(unittest.TestCase):
+    def test_peak_code_broadcast_matches_explicit_bank(self):
+        rng = np.random.default_rng(32)
+        for n in (3, 8, 20, 100):
+            p = rng.uniform([25, -12, 0.3], [19000, 12, 10], (n, 3))
+            for values in (p, p + 1e-30j * np.eye(3)[:, None, :]):
+                args = tuple(values[..., j] for j in range(3))
+                actual = dsp.biquad_coeffs(*args, [0])
+                expected = dsp.biquad_coeffs(*args, [0] * n)
+                for a, b in zip(actual, expected):
+                    self.assertEqual(a.dtype, b.dtype)
+                    np.testing.assert_array_equal(a, b)
+
+    def test_single_peak_matches_general_path_including_complex_steps(self):
+        for fs in (44100, 48000, 96000):
+            for band in ((25, -12, 0.3), (1000, 0, 1), (19000, 8, 10)):
+                for axis in (None, 0, 1, 2):
+                    values = np.array(band, dtype=float if axis is None else complex)[:, None]
+                    if axis is not None:
+                        values[axis] += 1e-30j
+                    peak = dsp.biquad_coeffs(*values, [0], fs)
+                    # Broadcast the same input over a mixed bank to exercise the general path.
+                    bank = dsp.biquad_coeffs(*values, [0, 1, 2], fs)
+                    for actual, expected in zip(peak, bank):
+                        self.assertEqual(actual.dtype, expected.dtype)
+                        np.testing.assert_array_equal(actual, expected[:1])
+
+    def test_peak_keeps_broadcast_and_complex_type_promotion(self):
+        for gain in (np.array([3 + 1e-30j]), np.array([-6., 6.])):
+            coeffs = dsp.biquad_coeffs([1000.], gain, [0.7], [0])
+            for coeff in coeffs:
+                self.assertEqual(coeff.shape, gain.shape)
+                self.assertEqual(coeff.dtype, gain.dtype)
+
     def test_cascade_matches_scipy_freqz(self):
         filters = [PEQFilter("PK", 1000, 6, 2), PEQFilter("PK", 150, -8, 0.7), PEQFilter("LSC", 90, 5, 0.7),
                    PEQFilter("HSC", 7000, -4, 0.6), PEQFilter("PK", 15000, 3, 8)]

@@ -1,8 +1,12 @@
 package app.squigmatch.android.eq
 
 import app.squigmatch.shared.EqBandDto
-import app.squigmatch.shared.EqDocument
+import app.squigmatch.shared.eq.eqLayerFromJson
+import app.squigmatch.shared.eq.toJson
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.math.BigDecimal
 import java.math.MathContext
@@ -45,13 +49,14 @@ fun spreadBands(n: Int): List<EqBand> {
 }
 
 /** The full reset: the same number of bands, all flat enabled peaks spread across the range, preamp 0 dB. */
-fun EqState.fullReset(): EqState = copy(bands = spreadBands(bands.size), preamp = 0.0, selected = if (bands.isEmpty()) -1 else 0)
+fun EqState.fullReset(): EqState =
+    copy(bands = spreadBands(bands.size), preamp = 0.0, selected = if (bands.isEmpty()) -1 else 0, layer = app.squigmatch.shared.eq.EqLayer())
 
 /** No bands, preamp 0 dB. */
-fun EqState.cleared(): EqState = EqState()
+fun EqState.cleared(): EqState = EqState(clipBase = clipBase?.let { 0.0 }, limits = limits)
 
 /** True when [fullReset] would change nothing. */
-val EqState.isFullyReset: Boolean get() = preamp == 0.0 && bands == spreadBands(bands.size)
+val EqState.isFullyReset: Boolean get() = preamp == 0.0 && layer.isEmpty && bands == spreadBands(bands.size)
 
 /** A typed frequency in Hz (a comma works as the decimal mark) when it is within 20 Hz to 20 kHz, else null. */
 fun parseFrequency(text: String): Double? {
@@ -63,18 +68,37 @@ fun parseFrequency(text: String): Double? {
 
 private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
 
-/** The EQ as JSON text, the PC's `manual_eq` shape: {"preamp", "bands": [{"type", "fc", "gain", "q", "enabled"}]}. */
+/**
+ * What is saved: the PC's `manual_eq` shape, plus the layer and the "Avoid clipping" base (both missing in older saves;
+ * read leniently, so a damaged one never loses the bands; an older app ignores them).
+ */
+@Serializable
+private data class SavedEq(
+    val preamp: Double = 0.0,
+    val bands: List<EqBandDto> = emptyList(),
+    val layer: JsonElement? = null,
+    val clipBase: JsonElement? = null,
+)
+
+/** The EQ as JSON text: {"preamp", "bands": [{"type", "fc", "gain", "q", "enabled"}], "layer", "clipBase"}. */
 fun EqState.toJson(): String = storeJson.encodeToString(
-    EqDocument.serializer(),
-    EqDocument(preamp = preamp, bands = bands.map { EqBandDto(it.type, it.fc, it.gain, it.q, it.enabled) }),
+    SavedEq.serializer(),
+    SavedEq(
+        preamp, bands.map { EqBandDto(it.type, it.fc, it.gain, it.q, it.enabled) },
+        layer.toJson(), clipBase?.let { JsonPrimitive(it) },
+    ),
 )
 
 /** The EQ from [toJson]'s text (values clamped, at most [MAX_BANDS] bands), or null when it cannot be read. */
 fun eqStateFromJson(text: String?): EqState? {
     if (text.isNullOrBlank()) return null
-    val doc = runCatching { storeJson.decodeFromString(EqDocument.serializer(), text) }.getOrNull() ?: return null
+    val doc = runCatching { storeJson.decodeFromString(SavedEq.serializer(), text) }.getOrNull() ?: return null
+    val base = (doc.clipBase as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
     val bands = doc.bands.take(MAX_BANDS).map { EqBand(it.type, it.fc, it.gain, it.q, it.enabled).clamped() }
-    return EqState(bands, doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX), if (bands.isEmpty()) -1 else 0)
+    return EqState(
+        bands, doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX), if (bands.isEmpty()) -1 else 0,
+        clipBase = base?.coerceIn(PREAMP_MIN, PREAMP_MAX), layer = eqLayerFromJson(doc.layer),
+    ).followingPeak()
 }
 
 /** Writes [text] to [file] through a temporary file, so a crash never leaves half a file. False when it fails. */
@@ -88,6 +112,13 @@ fun writeTextAtomically(file: File, text: String): Boolean = runCatching {
 fun saveEqState(file: File, state: EqState): Boolean = writeTextAtomically(file, state.toJson())
 
 fun loadEqState(file: File): EqState? = runCatching { eqStateFromJson(file.readText()) }.getOrNull()
+
+/** A saved EQ that can't be read is copied aside (never over an earlier copy) before the next save replaces it. */
+fun keepDamaged(file: File) {
+    if (!file.exists() || loadEqState(file) != null) return
+    val copy = generateSequence(1) { it + 1 }.map { File(file.path + if (it == 1) ".bad" else ".bad$it") }.first { !it.exists() }
+    runCatching { file.copyTo(copy) }
+}
 
 fun saveBandColours(file: File, state: BandColourState): Boolean = writeTextAtomically(file, state.toJson())
 

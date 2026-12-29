@@ -1,7 +1,15 @@
 package app.squigmatch.desktop
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.squigmatch.desktop.chrome.ChromeRegions
+import app.squigmatch.desktop.chrome.MIN_WINDOW_WIDTH_DP
 import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.micaSupported
 import kotlinx.coroutines.delay
@@ -15,10 +23,14 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.SidecarBridge
+import app.squigmatch.shared.about.AboutViewModel
+import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.match.MatchViewModel
 import app.squigmatch.shared.match.ReplayPolicy
 import app.squigmatch.shared.platform.desktopPlatformServices
 import app.squigmatch.shared.settings.appSettings
+import app.squigmatch.shared.ui.theme.ThemeController
+import app.squigmatch.shared.ui.theme.ThemeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,13 +41,25 @@ val MICA_BACKDROP: Int = System.getProperty("squigmatch.backdrop")?.toIntOrNull(
 
 /** The data folder of the desktop trial window: not the user's real ~/.squigmatch (override with -Dsquigmatch.home=<dir>). */
 fun trialHome(): String {
-    System.getProperty("squigmatch.home")?.takeIf { it.isNotBlank() }?.let { return File(it).also { d -> d.mkdirs() }.path }
+    System.getProperty("squigmatch.home")?.takeIf { it.isNotBlank() }?.let { return File(it).also { d -> d.mkdirs() }.path }   // an unusable folder is reported by openHome
     return File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "SquigMatch-desktop-trial").also { it.mkdirs() }.path
 }
 
+private val trace = System.getenv("SQUIGMATCH_STARTUP_TRACE")?.let { File(it) }
+
+private fun mark(stage: String) {
+    trace?.let { runCatching { it.appendText("${System.currentTimeMillis()} $stage\n") } }
+}
+
 fun main() {
+    mark("main")
     val t0 = System.nanoTime()
     val home = trialHome()
+    // one window per home folder; the lock is held until the process ends
+    val instance = openHome(File(home)) {
+        javax.swing.JOptionPane.showMessageDialog(null, it, "SquigMatch", javax.swing.JOptionPane.INFORMATION_MESSAGE)
+    } ?: return
+    mark("lock")
     val bridge = SidecarBridge(home)
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -43,12 +67,20 @@ fun main() {
     // one view model per kind over the one settings repository; the headphone one is idle until its tab is used
     val settings = services.settings.appSettings()
     val saved = settings.settings.value
+    val themes = ThemeController(ThemeStore(File(home, "themes.json")), settings, fallbackId = "ocean")
     val model = MatchViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), kind = "iem", replay = ReplayPolicy.Replay, services = services, settings = settings)
     val headphones = MatchViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), kind = "headphone", replay = ReplayPolicy.Replay, services = services, settings = settings)
     Runtime.getRuntime().addShutdownHook(Thread { settings.flush() })
-    bridge.onRestart = { model.onEngineRestart(); headphones.onEngineRestart() }   // both kinds lose their models; one that never started does nothing
+    // made here, not by the window, so a restarted engine gets the comparison back before any waiting call runs
+    val compare = SharedCompareViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO)
+    // checks for a newer version and device list when the saved switch is on; nothing is installed
+    val about = AboutViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO, settings, services.urls)
+    about.onStart()
+    val engineRestarts = mutableStateOf(0)
+    // each loses what the old engine held; one that never started does nothing
+    bridge.onRestart = { engineRestarts.value++; model.onEngineRestart(); headphones.onEngineRestart(); compare.onEngineRestart() }
     val savedAppearance = Appearance(
-        spec = Appearance.spec(saved.themeId.takeIf { it.isNotBlank() && it != "default" } ?: "ocean"),
+        spec = themeFor(startThemeId(saved), themes.state.value).spec,
         mode = when (saved.theme.lowercase()) {
             "black" -> app.squigmatch.shared.ui.tokens.SmMode.Black
             "light" -> app.squigmatch.shared.ui.tokens.SmMode.Light
@@ -78,14 +110,28 @@ fun main() {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
             DpSize(minOf(1440, screen.width - 40).dp, minOf(900, screen.height - 100).dp)   // 1440x900, smaller on a small screen
         })
-        Window(onCloseRequest = { bridge.close(); settings.flush(); exitApplication() }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
-            window.minimumSize = java.awt.Dimension(1000, 640)
+        var closing by remember { mutableStateOf(false) }
+        // off the window's thread: closing may wait for a write, and the window must go on painting meanwhile
+        val appScope = rememberCoroutineScope()
+        var quitting by remember { mutableStateOf(false) }
+        val quit: () -> Unit = {
+            if (!quitting) {
+                quitting = true
+                appScope.launch {
+                    withContext(Dispatchers.IO) { lastWork(bridge::shutDown, services.settings, settings) }
+                    exitApplication()
+                }
+            }
+        }
+        Window(onCloseRequest = { closing = true }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
+            window.minimumSize = java.awt.Dimension(MIN_WINDOW_WIDTH_DP, 640)
             val chrome = remember { NativeChrome(window, ChromeRegions()) }
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 if (chrome.install(micaTry)) { chrome.setDarkTitle(!appearance.mode.isLight); if (micaTry) chrome.setBackdrop(MICA_BACKDROP).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
             }
             remember {
+                mark("composition")
                 shown.start()   // the other kind starts when its tab is first shown
                 if (System.getProperty("squigmatch.debug.startboth") == "true") (if (shown === model) headphones else model).start()   // memory runs: both kinds loaded, as after a visit to each tab
                 if (System.getProperty("squigmatch.demo") == "true") {
@@ -94,12 +140,48 @@ fun main() {
                 }
                 System.err.println("[desktop] first composition ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(400)
+                    if (instance.showWasRequested()) {   // a second launch: come to the front instead
+                        state.isMinimized = false
+                        window.isAlwaysOnTop = true
+                        window.isAlwaysOnTop = false
+                        window.requestFocus()
+                    }
+                }
+            }
+            if (trace != null) LaunchedEffect(shown) {
+                androidx.compose.runtime.snapshotFlow { shown.indexReady }.first { it }
+                mark("index")
+                withFrameNanos { }
+                mark("usable")
+                // The external package check supplies a disposable home with cached measurements.
+                if (System.getenv("SQUIGMATCH_PACKAGE_TEST") == "1") {
+                    require(System.getenv("SQUIGMATCH_NO_DEVICE_SCAN") == "1")
+                    require(File(home).name.startsWith("squigmatch-test-") && home == System.getenv("SQUIGMATCH_HOME"))
+                    withContext(Dispatchers.IO) {
+                        fun call(fn: String, vararg args: Any) = bridge.call(fn, listOf("iem", *args))
+                        call("load", "source", 743, 0, false)
+                        call("load", "target", 786, 0, false)
+                        call("set_settings", """{"n_bands":10,"use_shelves":false}""")
+                        File(home, "fit.json").writeText(call("fit"))
+                    }
+                    mark("fit")
+                    quit()
+                }
+            }
             LaunchedEffect(Unit) { capGpuCache(window) }
+            LaunchedEffect(Unit) { window.setAppIcon() }   // the window and taskbar icon
             LaunchedEffect(Unit) {
                 withFrameNanos { }
+                mark("frame")
                 System.err.println("[desktop] first frame: JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms, ${(System.nanoTime() - t0) / 1_000_000} ms after main()")
             }
-            MatchApp(model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings)
+            MatchApp(
+                model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
+                themes = themes, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
+            )
         }
     }
 }

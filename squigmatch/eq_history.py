@@ -6,16 +6,14 @@ deduplicated by (label, eq).
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import dsp, squig
+from . import dsp, safe_file, squig
 
 FILE_VERSION = 1
 MAX_ENTRIES = 30
@@ -120,20 +118,23 @@ class HistoryEntry:
         ]
 
 
-def _write_entries(target: Path, entries: list[HistoryEntry]) -> None:
-    data = {"version": FILE_VERSION, "entries": [e.to_dict() for e in entries]}
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".eq_history-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-        os.replace(tmp, target)
-    except BaseException:
+WHAT = "the recent EQ history"
+
+
+def _parse(raw: bytes) -> tuple[list[HistoryEntry], int]:
+    """(entries, how many could not be read). ValueError when the file is not a history at all."""
+    data = safe_file.parse_json(raw)
+    items = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("not a history file")
+    out: list[HistoryEntry] = []
+    bad = 0
+    for item in items:
         try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
+            out.append(HistoryEntry.from_dict(item))
+        except ValueError:
+            bad += 1
+    return out, bad
 
 
 def load_history(path=None) -> list[HistoryEntry]:
@@ -141,23 +142,10 @@ def load_history(path=None) -> list[HistoryEntry]:
     target = _history_path(path)
     with _lock:
         try:
-            raw_bytes = target.read_bytes()
-        except OSError:
+            raw = safe_file.read_bytes(target)
+            return [] if raw is None else _parse(raw)[0][:MAX_ENTRIES]
+        except (OSError, ValueError):
             return []
-        try:
-            data = json.loads(raw_bytes.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            return []
-        raw = data.get("entries") if isinstance(data, dict) else None
-        if not isinstance(raw, list):
-            return []
-        out: list[HistoryEntry] = []
-        for item in raw:
-            try:
-                out.append(HistoryEntry.from_dict(item))
-            except ValueError:
-                continue
-        return out[:MAX_ENTRIES]
 
 
 def record_eq(label: str, eq_dict, source: str, kind: str = "", path=None) -> HistoryEntry:
@@ -177,12 +165,17 @@ def record_eq(label: str, eq_dict, source: str, kind: str = "", path=None) -> Hi
         created=datetime.now().isoformat(timespec="seconds"),
     )
     target = _history_path(path)
-    with _lock:
-        existing = load_history(target)
-        kept = [e for e in existing if (e.label, e.eq) != (clean, norm_eq)]
-        updated = [entry] + kept
+    with _lock, safe_file.editing(target, WHAT, _parse) as (found, raw):
+        existing, bad = found or ([], 0)
+        if bad:     # they are about to be left out of the file
+            try:
+                safe_file.keep_copy(target, raw)
+            except OSError as e:
+                raise OSError(f"Could not save {WHAT} ({e.strerror or e}).") from None
+        updated = [entry] + [e for e in existing if (e.label, e.eq) != (clean, norm_eq)]
         del updated[MAX_ENTRIES:]
-        _write_entries(target, updated)
+        data = {"version": FILE_VERSION, "entries": [e.to_dict() for e in updated]}
+        safe_file.save(target, WHAT, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
     return entry
 
 
@@ -190,7 +183,4 @@ def clear_history(path=None) -> None:
     """Remove all stored EQ history entries."""
     target = _history_path(path)
     with _lock:
-        try:
-            target.unlink()
-        except FileNotFoundError:
-            pass
+        safe_file.remove(target, WHAT)

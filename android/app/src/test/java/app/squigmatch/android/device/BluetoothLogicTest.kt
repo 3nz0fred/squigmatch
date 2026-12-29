@@ -177,6 +177,31 @@ class BluetoothLogicTest {
     }
 
     @Test
+    fun v4FrameAndLengthExtensionAreParsed() {
+        val v4Short = bytes("ff 04 00 01 00 1d 0b 02 3f")
+        val v4Ext = bytes("ff 04 02 00 02 00 1d 0b 00 11 22")
+        val s = GaiaFrameSplitter()
+        val out = s.feed(v4Short + v4Ext)
+        assertEquals(2, out.size)
+        assertArrayEquals(v4Short, out[0])
+        assertArrayEquals(v4Ext, out[1])
+        assertEquals(0, s.pending)
+    }
+
+    @Test
+    fun legacyFramesAreCutAndJoinedByTheStream() {
+        val one = bytes("ff 01 00 01 00 0a 84 19 00")
+        val two = bytes("ff 01 00 02 00 0a 84 35 00 04")
+        val s = GaiaFrameSplitter(legacy = true)
+        assertEquals(0, s.feed(one.copyOf(5)).size)
+        val out = s.feed(one.copyOfRange(5, one.size) + two)
+        assertEquals(2, out.size)
+        assertArrayEquals(one, out[0])
+        assertArrayEquals(two, out[1])
+        assertEquals(0, s.pending)
+    }
+
+    @Test
     fun standaloneNonV3PacketIsDiscarded() {
         val s = GaiaFrameSplitter()
         assertTrue(s.feed(bytes("ff 01 00 01 00 0a 83 00 00")).isEmpty())
@@ -453,5 +478,14 @@ class BluetoothLogicTest {
             exec.shutdownNow()
             pool.closeAll()
         }
+    }
+
+    @Test fun `a model with its own channel gets that one, others the usual order`() {
+        val all = listOf("aa", "bb", "cc")
+        assertEquals(listOf("bb", "aa", "cc"), preferredFirst(all, "BB") { it })
+        assertEquals(all, preferredFirst(all, "") { it })
+        assertEquals(all, preferredFirst(all, "zz") { it })
+        val own = DeviceInfoDto(supported = true, bt = "ble", address = "40:ED:98:00:00:01", bleWriteUuid = "bb")
+        assertEquals("bb", btTargetOf(own, "40:ED:98:00:00:01")?.commandUuid)
     }
 }

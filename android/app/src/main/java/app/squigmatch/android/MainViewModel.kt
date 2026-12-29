@@ -7,7 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.android.ui.SettingsRepository
 import app.squigmatch.android.ui.theme.StyleAssets
-import app.squigmatch.android.ui.theme.ThemeController
+import app.squigmatch.android.ui.theme.androidThemeController
 import app.squigmatch.android.update.UpdateVerificationException
 import app.squigmatch.android.update.Updater
 import app.squigmatch.shared.device.CatalogueStatusDto
@@ -54,7 +54,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<AppSettings> = repo.settings
 
     /** Colour themes: the built-in presets and the user's own saved ones. */
-    val themes = ThemeController(app)
+    val themes = androidThemeController(app, repo)
 
     /** The shared Glass values (styles.json), read once; null when missing or broken, which leaves Glass unavailable. */
     val glassValues = StyleAssets.load(app)

@@ -60,13 +60,16 @@ val MARGIN_LEFT = 34.dp
 val MARGIN_RIGHT = 24.dp  // room for the centred "20k" label clear of the rounded corner
 val MARGIN_TOP = 10.dp
 val CHART_GAP = 6.dp
-val LABEL_BAND = 18.dp
+val LABEL_BAND = 22.dp   // the frequency numbers, clear of the box's bottom edge
+/** The room above the response plot for the sound-region names. */
+private val REGION_BAND = 22.dp
 val Y_LABEL_GAP = 4.dp
 
 private const val SPREAD_ALPHA = 0.16f   // the reviewers' spread band
 private const val DIM_ALPHA = 0.6f         // how much of the chart outside the matched range is covered
 private const val BAND_ALPHA = 0.25f
 private const val AREA_ALPHA = 0.18f
+private const val LOWER_LABEL = "EQ and error"
 private const val ZERO_LINE_ALPHA = 0.8f
 private const val DIVIDER_ALPHA = 0.5f  // share of the grid colour used for sound-region dividers
 val GRID_WIDTH = 1.dp
@@ -285,7 +288,7 @@ class ChartPainter(
             inPlot(frames.response) { dimOutsideRange(frames.response, visible) }
             frames.lower?.let { lower -> inPlot(lower) { dimOutsideRange(lower, visible) } }
         }
-        drawRegionLabels(frames.response)
+        drawRegionLabels(frames.response, above = true)
         if (cursorX != null && full.freqs.isNotEmpty()) drawCursor(frames, visible, cursorX)
     }
 
@@ -298,7 +301,7 @@ class ChartPainter(
         val split = if (hasLower) size.height * RESPONSE_SHARE else size.height
         val response = PlotFrame(
             width = width, height = split, offsetY = 0f, left = left, right = right,
-            top = MARGIN_TOP.toPx(), bottom = if (hasLower) gap else labelBand,
+            top = REGION_BAND.toPx(), bottom = if (hasLower) gap else labelBand,
             range = zoomRange(niceRange(listOf(visible.tgt, visible.tgtRaw, visible.src, visible.post)), dbZoom),
             window = window,
         )
@@ -359,7 +362,9 @@ class ChartPainter(
             if (fraction < -EDGE_SLACK || fraction > 1f + EDGE_SLACK) continue
             val label = measurer.measure(text, labelStyle)
             val centred = frame.x(freq) - label.size.width / 2f
-            val x = centred.coerceIn(inset, max(inset, size.width - label.size.width - inset))
+            // the first number starts at the y axis, not left of it, so it stays clear of the dB labels
+            val first = max(inset, frame.plotLeft)
+            val x = centred.coerceIn(first, max(first, size.width - label.size.width - inset))
             drawText(label, topLeft = Offset(x, frame.plotBottom + Y_LABEL_GAP.toPx()))
         }
     }
@@ -383,10 +388,10 @@ class ChartPainter(
     }
 
     /**
-     * The sound region names, centred (on the log scale) along the top of the response chart. A name is
-     * skipped when the visible part of its region is too narrow for it.
+     * The sound region names, centred (on the log scale) along the top of the response chart: inside the plot, or with
+     * [above] in the band over it. A name is skipped when the visible part of its region is too narrow for it.
      */
-    fun DrawScope.drawRegionLabels(frame: PlotFrame) {
+    fun DrawScope.drawRegionLabels(frame: PlotFrame, above: Boolean = false) {
         val pad = Y_LABEL_GAP.toPx()
         for (region in SOUND_REGIONS) {
             val left = max(frame.x(region.lo), frame.plotLeft)
@@ -396,7 +401,7 @@ class ChartPainter(
             val label = measurer.measure(region.name, regionStyle)
             if (label.size.width + 2 * pad > right - left) continue
             val x = (centre - label.size.width / 2f).coerceIn(left, right - label.size.width)
-            drawText(label, topLeft = Offset(x, frame.plotTop + pad))
+            drawText(label, topLeft = Offset(x, if (above) frame.plotTop - label.size.height - pad else frame.plotTop + pad))
         }
     }
 
@@ -438,7 +443,10 @@ class ChartPainter(
             val dash = PathEffect.dashPathEffect(floatArrayOf(DASH_LENGTH.toPx(), DASH_LENGTH.toPx()))
             drawPath(curvePath(frame, freqs, it), colors.targetRaw, style = lineStyle(RAW_TARGET_WIDTH.toPx(), dash))
         }
-        data.src?.let { drawPath(curvePath(frame, freqs, it), colors.source, style = lineStyle(SOURCE_WIDTH.toPx())) }
+        data.src?.let {
+            val dash = PathEffect.dashPathEffect(floatArrayOf(DASH_LENGTH.toPx(), DASH_LENGTH.toPx()))
+            drawPath(curvePath(frame, freqs, it), colors.source, style = lineStyle(SOURCE_WIDTH.toPx(), dash))
+        }
         data.post?.let { drawPath(curvePath(frame, freqs, it), colors.post, style = lineStyle(POST_WIDTH.toPx())) }
     }
 
@@ -448,6 +456,7 @@ class ChartPainter(
             colors.grid.copy(alpha = ZERO_LINE_ALPHA), Offset(frame.plotLeft, zeroY), Offset(frame.plotRight, zeroY),
             GRID_WIDTH.toPx(),
         )
+        drawText(measurer.measure(LOWER_LABEL, labelStyle), topLeft = Offset(frame.plotLeft + Y_LABEL_GAP.toPx(), frame.plotTop))
         data.eq?.let { eq ->
             val points = curvePoints(frame, data.freqs, eq)
             drawPath(areaPath(points, zeroY), colors.eq.copy(alpha = AREA_ALPHA))
@@ -459,11 +468,11 @@ class ChartPainter(
             val dotR = if (numbered) 7.5.dp.toPx() else NODE_RADIUS.toPx()
             data.filterFreqs.forEachIndexed { idx, fc ->
                 val center = Offset(frame.x(fc), frame.y(interpolateLog2(data.freqs, eq, fc)))
-                drawDot(center, dotR, colors.eq)
+                drawDot(center, dotR, colors.markerFill)
                 if (numbered) {
                     val num = measurer.measure(
                         "${idx + 1}",
-                        labelStyle.copy(color = colors.background, fontWeight = FontWeight.Bold, fontSize = labelStyle.fontSize * 0.9f),
+                        labelStyle.copy(color = colors.markerText, fontWeight = FontWeight.Bold, fontSize = labelStyle.fontSize * 0.9f),
                     )
                     drawText(num, topLeft = Offset(center.x - num.size.width / 2f, center.y - num.size.height / 2f))
                 }

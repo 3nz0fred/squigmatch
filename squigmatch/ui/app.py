@@ -1,6 +1,7 @@
 """GUI entry point."""
 from __future__ import annotations
 
+import os
 import sys
 
 from .errors import install_exception_hooks
@@ -8,7 +9,22 @@ from .errors import install_exception_hooks
 SELF_TEST_FLAG = "--self-test"
 
 
+def _mark(stage):
+    trace = os.environ.get("SQUIGMATCH_STARTUP_TRACE")
+    if trace:
+        import time
+        try:
+            with open(trace, "a", encoding="utf-8") as stream:
+                print(time.time_ns() // 1_000_000, stage, file=stream)
+        except OSError:
+            pass
+
+
 def main(argv=None) -> int:
+    # Small EQ fits favour one BLAS thread. Set this before Qt loads the numerical engine.
+    if sys.platform == "win32":
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    _mark("main")
     argv = sys.argv[1:] if argv is None else list(argv)
     report_path = None
     if SELF_TEST_FLAG in argv[:-1]:
@@ -56,6 +72,8 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     checklist, wait a little for the IEM database, then open the main window as the loading window fades."""
     import time
 
+    from PyQt6.QtCore import QTimer
+
     from .. import __version__
     from . import loading
 
@@ -63,6 +81,7 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
                                    loading.peek_colour_theme())
     loader.centre_on_screen()
     loader.show()
+    _mark("loader")
     loader.pump(40)
     _close_splash()                       # the loading window shows the same icon in the same place: hand over
     loader.intro()                        # the icon glides into the header as the card fades in
@@ -71,14 +90,39 @@ def _start_with_loading_window(app, index_wait_s: float = 12.0):
     import importlib                      # numpy, scipy, sound device, pyqtgraph: the slow imports, on a worker
     loader.run(lambda: importlib.import_module("squigmatch.ui.main_window"))   # thread while the intro plays
     from .main_window import MainWindow
+    _mark("engine")
     loader.wait_intro()
+    _mark("intro")
     win = MainWindow(progress=loader.step)
+    _mark("built")
     loader.step("index")
     ws = win.workspaces.get("iem")
     deadline = time.monotonic() + index_wait_s
     while ws is not None and ws.runner.is_running("index") and time.monotonic() < deadline:
         loader.pump(30)                   # offline or a slow first download: carry on, it finishes in the tab
+    if ws is not None and ws.index:
+        _mark("index")
+    if os.environ.get("SQUIGMATCH_STARTUP_TRACE"):
+        from PyQt6.QtCore import QObject, QEvent
+
+        class FirstPaint(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Type.Paint:
+                    obj.removeEventFilter(self)
+                    _mark("frame")
+                return False
+
+        observer = FirstPaint(win)
+        win.installEventFilter(observer)
     loader.finish(win)
+    if os.environ.get("SQUIGMATCH_STARTUP_TRACE"):
+        def usable():
+            if loader.isVisible() or not ws.index:
+                QTimer.singleShot(20, usable)
+            else:
+                _mark("usable")
+        QTimer.singleShot(0, usable)
+    QTimer.singleShot(400, win.show_start_notices)   # after the fade: the loading window stays on top until then
     _warm_up_later()
     return win
 

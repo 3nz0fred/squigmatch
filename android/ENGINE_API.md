@@ -90,17 +90,32 @@ The manual EQ editor's model is `squigmatch/manual_eq.py` (no Qt); these three f
 app and the text files. The curve maths for the editor runs in Kotlin, so only text I/O goes through Python.
 An EQ is passed as JSON: `{"preamp": -5.8, "bands": [{"type": "PK", "fc": 105, "gain": 4.1, "q": 0.7, "enabled": true}]}`
 with `type` one of `PK`, `LSC`, `HSC`; `enabled: false` is a bypassed band (kept, but not in curves or the
-Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, preamp -30...0 dB.
+Wavelet export). Limits: 12 bands, fc 20-20000 Hz, gain ±30 dB, Q 0.1-30, preamp -30...0 dB. The two export functions take more than 12 bands.
 
 | Function | Returns | Notes |
 |---|---|---|
-| `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. The editor's "Import file…" reads the picked file and sends its text through this same call. |
-| `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Raises `ValueError` for an unknown format. |
-| `eq_export_named(json_eq, name, fmt)` | JSON `{"name", "text"}` | As `eq_export`, with the file named after `name` (`<name>.txt`, or `<name> (Wavelet).txt`). |
+| `eq_from_text(text)` | JSON `{"preamp", "bands", "warnings"}` | Reads Equalizer APO and AutoEq ParametricEQ text (`Preamp:`, `Filter n: ON|OFF PK|LS|LSC|LSQ|HS|HSC|HSQ|PEQ Fc .. Hz Gain .. dB Q ..`, `#` comments, CRLF, dots as decimal points). Unknown filter types and unreadable lines are skipped, each reported once in `warnings`. Never raises for bad content. The editor's "Import file…" reads the picked file and sends its text through this same call. A Wavelet `GraphicEQ:` line is fitted to bands, see below. |
+| `eq_fit_stop()` | `"{}"` | Gives up on a GraphicEQ fit that is running; that `eq_from_text` call then answers with no bands and a reason. |
+| `eq_export(json_eq, fmt)` | JSON `{"name", "text"}` | `fmt`: `"apo"` (Equalizer APO / Poweramp / Peace, name `Manual EQ.txt`), `"autoeq"` (AutoEq ParametricEQ layout, `Manual EQ.txt`), `"wavelet"` (GraphicEQ from the enabled bands, `Manual EQ (Wavelet).txt`). Bypassed bands are written as `OFF` lines in the APO/AutoEq text. Every band is written, also more than 12. Raises `ValueError` for an unknown format. |
+| `eq_export_named(json_eq, name, fmt)` | JSON `{"name", "text"}` | As `eq_export`, with the file named after `name` (`<name>.txt`, or `<name> (Wavelet).txt`); every band is written. |
 | `eq_history_list()` | JSON list `[{"id", "label", "kind", "source", "created", "band_count", "preamp", "eq"}]` | Recent EQs, newest first (at most 30). |
 | `eq_history_record(label, eq_json, source, kind="")` | JSON entry | `source`: `"match"`, `"device_write"` or `"editor"`. |
 | `eq_history_clear()` | `"[]"` | Empties the history. |
-| `eq_from_fit(kind)` | JSON `{"preamp", "bands", "warnings"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. A fit with more than 12 filters opens with its 12 strongest (largest |gain|) and a note in `warnings`. |
+| `eq_from_fit(kind, full=False)` | JSON `{"preamp", "bands", "warnings", "filters"}` | The current session's fitted filters (fit plus preferences) with `preamp = dsp.preamp_for`; `bands` empty and preamp 0 when nothing is fitted. `filters` is how many the fit has. By default a fit with more than 12 filters opens with its 12 strongest and a note in `warnings` (editor, presets). `full=true` keeps every filter: use it for `apo_desk_*`, `ab_desk_*`, `hw_plan` / `hw_write` (the device applies its own limit). `eq_export` and `eq_export_named` write every band; `presets_save` takes at most 12. |
+
+**GraphicEQ (Wavelet) text.** Used when there is no switched-on `Filter` line. The curve is fitted to at most 12 bands, and `preamp` is set so that preamp plus bands plays like the line (a `Preamp:` line is added to it). Preamp plus bands never goes above 0 dB: where the line does, it is lowered, and `warnings` says by how much (the other way round for a line below the -30 dB preamp floor). `warnings[0]` starts with `Wavelet`: `Wavelet fit within X dB: N bands (20 Hz to 16 kHz).`, where X is the largest difference from the line over that range, lowering left out; or `Wavelet curve ...` with the reason when `bands` is empty. Commas are read as decimal points, except thousands marks in frequencies (`10,000`); a curve wrapped over several lines is read whole or refused; unreadable points are counted and left out; above 200,000 characters or 5,000 points it is refused.
+
+**Time.** A fit takes 0.1 to 2 s on a PC and several times that on a phone, and gives up after 20 s with what it has: call it off the UI thread and show that it is running. Only the newest fit runs; a newer curve, or `eq_fit_stop`, ends an older one.
+
+Band colours of the EQ editor (`band-colours.json` in the data folder, the same file as the PC app's). Every change loads, edits and saves under the file's lock; each of the first four answers `{"scheme", "names", "stops": {name: ["#RRGGBB", ...]}, "editing": ["#RRGGBB", ...]}` (`editing`: the colours in use, thinned to 2-5, as a scheme editor starts).
+
+| Function | Returns | Notes |
+|---|---|---|
+| `band_colours_get()` | the shape above | Built-ins, then saved schemes, then `Custom`. A missing or unreadable file gives the defaults. |
+| `band_colours_save(name, stops_json)` | the shape above | 2 to 5 colours; replaces a saved scheme of that name and uses it. `ValueError` for a bad colour or a built-in name. |
+| `band_colours_choose(name)` | the shape above | `ValueError` for a name that isn't offered. |
+| `band_colours_delete(name)` | the shape above | The scheme in use falls back to `Sunrise`; one already gone is no error; a built-in is a `ValueError`. |
+| `band_colours_preview(stops_json, n, light)` | `{"colours"}` | The ramp of `n` band colours, lowest frequency first. |
 
 ## Presets (library and online search)
 The preset library is `squigmatch/presets.py` (one library for both kinds, stored in `CONFIG_DIR/presets.json`,
@@ -244,10 +259,11 @@ after, and run one call at a time (all of these block on the device; errors are 
 | `hw_known(info_json)` | JSON `{"freqs", "slots": [{"slot", "eq", "pregain", "saved", "source", "curve_db"}], "missing": [ids]}` | What each slot last held (FiiO devices only report the active slot). `saved` is ISO-8601 local time, `source` is `read`, `written` or `restored`. Slots never seen are absent. No transport. |
 | `hw_remember(info_json, slot, eq_json, source)` | `"{}"` | Notes what `slot` holds; `eq_json` is an editor EQ or a device EQ (`{"pregain", "bands"}`). `hw_read`, `hw_write` and `hw_restore` already do this, so Kotlin rarely needs to. |
 | `hw_audio(info_json)` | `"true"` / `"false"` | Does it look like a DAC, dongle or headphone amp rather than a mouse or keyboard receiver (registry, then product-name rules; no sound-device list on Android)? The screen hides the rest unless "Show all USB devices" is on, and also counts a USB audio-class interface as audio. No transport. |
-| `hw_write(transport, info_json, eq_json, slot)` | JSON `{"backup", "verified", "diffs", "warnings"}` | Fits, backs up the slot, writes, reads back and compares. Raises (nothing written) for an unwritable slot or an EQ that can't be fitted. `warnings` are the fit's. |
+| `hw_write(transport, info_json, eq_json, slot, label="")` | JSON `{"backup", "verified", "diffs", "warnings", "state_available", "state_error"?, "slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots", "disabled_slot"}` | Fits, selects and confirms the slot, backs it up, writes, reads back and compares. Raises with nothing written for an unwritable or unconfirmed slot or an EQ that can't be fitted. A failure after the backup raises problem `write_incomplete` (slot may be partly written). If only the final state read fails, the result has `state_available: false`, `slot` is the written slot, `eq` what was read back straight after writing, `dac` `{}`. `warnings` are the fit's. |
 | `hw_select(transport, info_json, slot)` | `hw_read` JSON | Makes `slot` active; the slot is read back. |
 | `hw_enable(transport, info_json, on)` | `hw_read` JSON plus `{"enabled"}` | EQ on or off (off may be a special slot: `disabled_slot`). |
-| `hw_restore(transport, info_json, then_slot=None)` | JSON `{"restored", "slot", "verified", "diffs", "active"}` | Writes the newest backup back, verified. `slot` is the slot it went into; with `then_slot` (a slot id, or `disabled_slot` for "EQ off") that slot is made active afterwards (Undo of a write puts back the slot that was playing); `active` is the active slot read back at the end. Raises when there is no backup. |
+| `hw_restore(transport, info_json, then_slot=None, backup_path=None)` | JSON `{"restored", "slot", "restored_slot", "verified", "diffs", "replaced_backup", "warnings", "state_available", "state_error"?, "active", "eq", "pregain", "freqs", "curve_db", "dac", "slots", "disabled_slot"}` | Writes `backup_path` (must be in this device's own backup folder, else problem `bad_backup`) or, without one, the newest backup taken before a write. What the slot holds is saved first (`replaced_backup`; restoring it undoes the restore). `slot` is the slot it went into; with `then_slot` (a slot id, or `disabled_slot` for "EQ off") that slot is made active afterwards; `active` is the active slot read back at the end (null if unknown). A failure after the backup raises problem `restore_incomplete`. Raises when there is no backup. |
+| `hw_backups(info_json)` | JSON `{"freqs", "backups": [{"path", "slot", "slot_name", "saved", "kind", "bands", "pregain", "summary", "eq", "curve_db"}]}` | This device's backups, newest first. `kind` is `write` (taken before a write) or `restore` (what a restore replaced); `saved` is ISO-8601 local time; `bands` counts enabled bands; `summary` is a short line such as "5 bands, preamp -4 dB: 100 Hz +3, ...". No transport. |
 | `hw_dac(transport, info_json)` | JSON object | DAC settings, name to value; `{}` when none. |
 | `hw_set_dac(transport, info_json, name, value_json)` | JSON object | Changes one setting (`value_json` is a JSON value); returns the settings. |
 | `hw_report(info_json, extra)` | `str` | Text for "Copy device report": ids, registry verdict, `extra` (Kotlin's interface and endpoint description) and the last 20 packets each way. No transport. |
@@ -274,10 +290,44 @@ only bonded devices are used, nothing is scanned). Open one per operation, close
   output when known, no audio focus requested (the user's music is neither paused nor ducked). Started before the
   connect, ~1.2 s lead-in, released after the operation. Used when `needs_audio` is true.
 
+### Problems (errors the UI acts on)
+
+An exception reaches Kotlin as its message only (both bridges). For errors with a code, `problem_details(message)` returns
+JSON `{"code", "data"}` for that message, else `null`. Messages are one line; the last 20 are kept.
+
+| Code | `data` | Meaning |
+|---|---|---|
+| `write_incomplete` | `backup`, `slot`, `device` | The slot may be partly written; restore `backup`. |
+| `restore_incomplete` | `backup` (what was there before), `restoring`, `slot`, `device` | The same, during a restore. |
+| `bad_backup` | `backup` | Not a readable backup of this device; nothing written. |
+| `device_busy` | | Another SquigMatch window or app is using the device; nothing done. |
+| `apo_reserved_name` | | The profile name is `config`, Equalizer APO's own file; nothing changed. |
+| `apo_changed` | | The assignment is no longer the file that was shown; nothing removed. |
+| `apo_admin_declined` | | Windows' permission question was refused; nothing changed. |
+| `apo_changed_meanwhile` | | A file changed while Windows asked; nothing written. Not asked again. |
+| `apo_admin_failed` | | The elevated copy failed; the message says what was left. |
+| `apo_admin_timeout` | | The elevated copy didn't finish in time; the outcome is unknown. |
+| `apo_foreign_file` | `file`, `path` | A file SquigMatch didn't write has that name; push again with `overwrite=true` after asking. |
+| `apo_block_unreadable` | `config_path` | SquigMatch's block in config.txt was edited; nothing changed. |
+| `apo_reaches_nothing` | | No output would play the profile; nothing changed. |
+| `apo_encoding` | | config.txt's encoding can't hold the file name; nothing changed. |
+| `apo_write_failed` | `config_backup` | Reading or writing APO's folder failed; the message says what was left. |
+
+## Desktop Equalizer APO
+
+| Function | Returns | Notes |
+|---|---|---|
+| `apo_desk_status()` | JSON `{"found", "config_dir", "default_file", "block_readable", "outputs": [{"guid", "label", "active", "apo_installed", "assigned"}], "assignments": [{"guid", "label", "file", "connected"}]}` | Assignments are read from SquigMatch's block in config.txt. `assignments` is what can be removed, unplugged outputs included; guid `""` is the default. |
+| `apo_desk_remove(output_guid, expected_file, config_dir_override=None, allow_admin=False)` | JSON `{"ok", "message", "backup", "needs_admin", "record_saved"}` | Takes one profile (`""`: the default) out of SquigMatch's block, after a dated copy of config.txt. Refused when the assignment is no longer `expected_file`. |
+| `apo_desk_preview(eq_json, name, output_guid=None, config_dir_override=None)` | JSON `{"file", "path", "config_path", "target", "message", "warnings", "outputs": [{"guid", "label", "active", "apo_installed", "file", "own"}], "uses_file": [labels], "keeps_own": [{"guid", "label", "file"}], "not_installed": [labels], "replaces": "none"\|"squigmatch"\|"foreign", "needs_overwrite", "config_changes", "first_time"}` | What a push would do; writes nothing. `output_guid` null means all outputs without their own profile. `first_time`: config.txt has no SquigMatch block yet. `warnings` include clipping, outputs without APO and outputs keeping their own profile. |
+| `apo_desk_push(eq_json, name, output_guid=None, config_dir_override=None, overwrite=False, allow_admin=False)` | the preview's fields plus `{"ok", "config_backup", "profile_backup", "record_saved"}` | Writes the profile and SquigMatch's block, keeping the other outputs' profiles. `config_backup` is the dated copy of config.txt made first (`""` when config.txt didn't change). `overwrite` is needed for a file SquigMatch didn't write, which is copied first (`profile_backup`). Where Windows refuses the write, push and remove answer `needs_admin: true` with nothing changed; call again with `allow_admin=true` once the user agrees, which asks Windows. |
+
 ## Updates
 
 | Function | Returns | Notes |
 |---|---|---|
+| `about_info()` | JSON `{"version", "licence", "repo_url", "notices"}` | For About. `notices` is the address of the third-party notices. No network. |
+| `update_check(channel, asset)` | JSON `{"current", "available", "failed", "version", "page_url", "message"}` | Whether `channel` (`stable`/`beta`) has a newer release carrying the file `asset` (the app's own fixed name; used by the Compose desktop app). Reads GitHub's release list only. `page_url` is always a page of the project. A failed check is in `message`, not raised, with `failed` true. Blocks on the network (up to ~15 s). |
 | `update_expected_sha256(sums_b64, signature, asset_name)` | `str` | The sha256 hex the release's `SHA256SUMS` (base64) gives for `asset_name`, only if `signature` (the `.sig` text) is SquigMatch's release key. Raises with a message for people otherwise. Kotlin hashes the download and compares. |
 
 ## The desktop worker process (`squigmatch_mobile/sidecar.py`)
@@ -304,6 +354,7 @@ The worker is started with:
   a bool, int or None is sent as its JSON text). It is the same string Chaquopy gives the Android app, so one set of parsers serves both.
 - UTF-8 both ways. stdout carries protocol lines only; the engine's prints and logs go to stderr.
 - Requests run concurrently on a pool of 32 threads (so `progress`/`fit_progress` can be polled during a fit; a poll never queues behind downloads); replies may come in any order and are matched by `id`.
+- When stdin ends the worker exits at once, except that a `hw_desk_write` or `hw_desk_restore` that has started sending to the device is finished first (at most 30 s). One that has not started is refused with "Nothing was written." The app must not kill the worker sooner.
 - Names starting with `_`, and anything that is not a function defined in `bridge.py`, answer `unknown function`. Transport-taking calls (`hw_read`, `hw_write`, ...) are Android-only.
 - Kotlin side: `EngineBridge` (commonMain) is implemented by `ChaquopyBridge` (:app) and `SidecarBridge` (desktopMain); `Engine(bridge)` is the typed API.
 - Timeouts are per function (`SidecarBridge.DEFAULT_TIMEOUTS`, easy to adjust; a key ending in `*` is a prefix): long calls (load, fit, downloads, presets_*, online_*) 30 minutes, polls and cheap calls (progress, fit_progress, state, cmp_get, set_settings, stop...) 15 s, anything else 120 s.

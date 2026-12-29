@@ -213,6 +213,12 @@ fun deviceLabel(name: String, connected: String?): String = if (connected != nul
 /** What is stored, saved or sent to the engine for a shown device: the plain name, never with "(connected)". */
 fun deviceName(label: String): String = label.removeSuffix(CONNECTED_SUFFIX)
 
+/**
+ * The Send button names the connected device while it is the selected one ("Send to KA15"): that is where the fit goes.
+ */
+fun sendToLabel(connected: String?, connectedSelected: Boolean): String =
+    if (connectedSelected && connected != null) "Send to ${connected.removePrefix("FiiO ")}" else "Send to device"
+
 /** The Next steps button: "Send to device" while the connected device is the selected one, else "Send to DAC". */
 fun sendLabel(connectedSelected: Boolean): String = if (connectedSelected) "Send to device" else "Send to DAC"
 

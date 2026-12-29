@@ -24,7 +24,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -61,71 +60,82 @@ fun SharedCompareChart(
             .then(if (onZoomGesture != null) Modifier.pinchGestures(touch, zoomHandler) else Modifier),
     ) {
         val shown = data ?: return@Canvas
-        val hasEq = shown.eqSeries.isNotEmpty()
-        val gapPx = if (hasEq) 20.dp.toPx() else 0f
-        val topPx = MARGIN_TOP.toPx()
-        val bottomPx = LABEL_BAND.toPx()
-        val avail = max(40f, size.height - topPx - bottomPx - gapPx)
-        val upperH = if (hasEq) avail * 0.64f else avail
-        val lowerH = if (hasEq) avail - upperH else 0f
-
-        val upperFrame = PlotFrame(
-            width = size.width, height = topPx + upperH + bottomPx, offsetY = 0f,
-            left = MARGIN_LEFT.toPx(), right = MARGIN_RIGHT.toPx(), top = topPx, bottom = bottomPx,
-            range = zoomRange(shown.range, dbZoom), window = window,
-        )
-        with(painter) {
-            inPlot(upperFrame) {
-                drawRegionBands(upperFrame)
-                shown.notRankedFromHz?.let { cutHz ->
-                    val x0 = upperFrame.x(cutHz).coerceIn(upperFrame.plotLeft, upperFrame.plotRight)
-                    if (upperFrame.plotRight > x0) {
-                        drawRect(colors.label.copy(alpha = 0.08f), Offset(x0, upperFrame.plotTop), Size(upperFrame.plotRight - x0, upperFrame.plotHeight))
-                        val nr = measurer.measure("not ranked", labelStyle)
-                        drawText(nr, topLeft = Offset((x0 + 6.dp.toPx()).coerceAtMost(upperFrame.plotRight - nr.size.width - 2f), upperFrame.plotTop + 20.dp.toPx()))
-                    }
-                }
-            }
-            drawGrid(upperFrame, yTicks(upperFrame.range))
-            inPlot(upperFrame) {
-                drawZeroLine(upperFrame, shown.centre, colors.grid)
-                for (s in shown.series) drawSeries(upperFrame, shown.freqs, s)
-            }
-            drawRegionLabels(upperFrame)
-            if (!hasEq) drawFrequencyLabels(upperFrame)
-        }
-
-        if (hasEq) {
-            val lowerOffset = topPx + upperH + gapPx
-            val lowerFrame = PlotFrame(
-                width = size.width, height = lowerH + bottomPx, offsetY = lowerOffset,
-                left = MARGIN_LEFT.toPx(), right = MARGIN_RIGHT.toPx(), top = 0f, bottom = bottomPx,
-                range = shown.eqRange, window = window,
-            )
-            with(painter) {
-                drawGrid(lowerFrame, yTicks(lowerFrame.range))
-                drawFrequencyLabels(lowerFrame)
-                inPlot(lowerFrame) {
-                    drawZeroLine(lowerFrame, 0f, colors.grid)
-                    for (s in shown.eqSeries) drawSeries(lowerFrame, shown.freqs, s)
-                    shown.eqLabel?.let { lbl ->
-                        val maxW = (lowerFrame.plotWidth - 12.dp.toPx()).toInt().coerceAtLeast(1)
-                        val lay = measurer.measure(
-                            lbl,
-                            labelStyle.copy(fontWeight = FontWeight.SemiBold),
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            constraints = Constraints(maxWidth = maxW),
-                        )
-                        drawText(lay, topLeft = Offset(lowerFrame.plotLeft + 6.dp.toPx(), lowerFrame.plotTop + 3.dp.toPx()))
-                    }
-                }
-            }
-        }
+        val upperFrame = drawCompareChart(shown, painter, colors, measurer, labelStyle, window, dbZoom)
 
         val x = cursor.value
         if (x != null && !shown.isEmpty) drawCompareCursor(upperFrame, shown, x, colors, measurer, labelStyle, painter)
     }
+}
+
+/** Everything but the cursor, on the whole draw area: the screen's chart and the PNG export draw the same thing. */
+internal fun DrawScope.drawCompareChart(
+    shown: CompareChartData,
+    painter: ChartPainter,
+    colors: ChartColors,
+    measurer: TextMeasurer,
+    labelStyle: TextStyle,
+    window: FreqWindow,
+    dbZoom: Float,
+): PlotFrame {
+    val hasEq = shown.eqSeries.isNotEmpty()
+    val gapPx = if (hasEq) 20.dp.toPx() else 0f
+    val topPx = MARGIN_TOP.toPx()
+    val bottomPx = LABEL_BAND.toPx()
+    val avail = max(40f, size.height - topPx - bottomPx - gapPx)
+    val upperH = if (hasEq) avail * 0.64f else avail
+    val lowerH = if (hasEq) avail - upperH else 0f
+
+    val upperFrame = PlotFrame(
+        width = size.width, height = topPx + upperH + bottomPx, offsetY = 0f,
+        left = MARGIN_LEFT.toPx(), right = MARGIN_RIGHT.toPx(), top = topPx, bottom = bottomPx,
+        range = zoomRange(shown.range, dbZoom), window = window,
+    )
+    with(painter) {
+        inPlot(upperFrame) {
+            drawRegionBands(upperFrame)
+            shown.notRankedFromHz?.let { cutHz ->
+                val x0 = upperFrame.x(cutHz).coerceIn(upperFrame.plotLeft, upperFrame.plotRight)
+                if (upperFrame.plotRight > x0) {
+                    drawRect(colors.label.copy(alpha = 0.08f), Offset(x0, upperFrame.plotTop), Size(upperFrame.plotRight - x0, upperFrame.plotHeight))
+                    val nr = measurer.measure("not ranked", labelStyle)
+                    drawText(nr, topLeft = Offset((x0 + 6.dp.toPx()).coerceAtMost(upperFrame.plotRight - nr.size.width - 2f), upperFrame.plotTop + 20.dp.toPx()))
+                }
+            }
+        }
+        drawGrid(upperFrame, yTicks(upperFrame.range))
+        inPlot(upperFrame) {
+            drawZeroLine(upperFrame, shown.centre, colors.grid)
+            for (s in shown.series) drawSeries(upperFrame, shown.freqs, s)
+        }
+        drawRegionLabels(upperFrame)
+        if (!hasEq) drawFrequencyLabels(upperFrame)
+    }
+
+    if (hasEq) {
+        val lowerOffset = topPx + upperH + gapPx
+        val lowerFrame = PlotFrame(
+            width = size.width, height = lowerH + bottomPx, offsetY = lowerOffset,
+            left = MARGIN_LEFT.toPx(), right = MARGIN_RIGHT.toPx(), top = 0f, bottom = bottomPx,
+            range = shown.eqRange, window = window,
+        )
+        with(painter) {
+            drawGrid(lowerFrame, compactTicks(lowerFrame.range))   // both ends marked, so the curves' size can be read
+            drawFrequencyLabels(lowerFrame)
+            inPlot(lowerFrame) {
+                drawZeroLine(lowerFrame, 0f, colors.grid)
+                for (s in shown.eqSeries) drawSeries(lowerFrame, shown.freqs, s)
+                shown.eqLabel?.let { lbl ->
+                    val maxW = (lowerFrame.plotWidth - 12.dp.toPx()).toInt().coerceAtLeast(1)
+                    // the whole caption, else the short one, else none: never cut off
+                    val style = labelStyle.copy(fontWeight = FontWeight.SemiBold)
+                    val lay = listOfNotNull(lbl, shown.eqLabelShort).map { measurer.measure(it, style, softWrap = false, maxLines = 1) }
+                        .firstOrNull { it.size.width <= maxW }
+                    if (lay != null) drawText(lay, topLeft = Offset(lowerFrame.plotLeft + 6.dp.toPx(), lowerFrame.plotTop + 3.dp.toPx()))
+                }
+            }
+        }
+    }
+    return upperFrame
 }
 
 private fun DrawScope.drawZeroLine(frame: PlotFrame, centre: Float, grid: Color) {

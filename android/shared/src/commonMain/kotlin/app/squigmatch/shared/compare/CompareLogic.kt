@@ -1,5 +1,7 @@
 package app.squigmatch.shared.compare
 
+import app.squigmatch.shared.match.Side
+
 import app.squigmatch.shared.CurveRef
 import java.util.Locale
 import kotlin.math.abs
@@ -226,3 +228,71 @@ fun similarRangeCaption(rangeKey: String, loHz: Double, hiHz: Double, trebleHalf
 }
 
 const val MAX_SIMILAR_SHOWN = 10
+
+/** What "Match A -> B" loads: A is the first measurement (the source), B the next curve (the target). Null until both exist. */
+fun cmpMatchPair(state: CmpState?): Pair<CmpCurve, CmpCurve>? {
+    val curves = state?.curves.orEmpty().filter { it.loaded }
+    val a = curves.firstOrNull { !it.isTarget } ?: return null
+    val b = curves.firstOrNull { it.id != a.id } ?: return null
+    return a to b
+}
+
+/** The curve of the comparison that is the measurement of a Find similar row, if it has been added. */
+fun cmpCurveFor(state: CmpState?, row: SimilarRow): CmpCurve? = state?.curves?.firstOrNull {
+    !it.isTarget && it.model.ifBlank { it.title() }.equals(row.model, ignoreCase = true) &&
+        (row.reviewer.isBlank() || it.reviewer.equals(row.reviewer, ignoreCase = true))
+}
+
+/** Two colours that read as the same curve: nearly equal, or the same hue (a light theme deepens a curve's colour). */
+private fun tooClose(a: Int, b: Int): Boolean {
+    fun d(shift: Int) = ((a shr shift) and 0xFF) - ((b shr shift) and 0xFF)
+    if (d(16) * d(16) + d(8) * d(8) + d(0) * d(0) < 60 * 60) return true
+    val x = hue(a) ?: return false
+    val y = hue(b) ?: return false
+    val apart = abs(x - y)
+    return min(apart, 360f - apart) < 18f
+}
+
+/** The hue in degrees; null for a grey. */
+private fun hue(argb: Int): Float? {
+    val r = (argb shr 16) and 0xFF
+    val g = (argb shr 8) and 0xFF
+    val b = argb and 0xFF
+    val hi = max(r, max(g, b))
+    val span = hi - min(r, min(g, b))
+    if (span < 40) return null
+    val sixth = when (hi) {
+        r -> (g - b).toFloat() / span
+        g -> (b - r).toFloat() / span + 2f
+        else -> (r - g).toFloat() / span + 4f
+    }
+    return (sixth * 60f + 360f) % 360f
+}
+
+/**
+ * The one colour of each Find similar row that is on the graph or in the comparison, used by the curve list, the graph
+ * and the result rows: a row already in the comparison has its curve's colour; the others take palette colours that no
+ * curve of the comparison is wearing.
+ */
+fun cmpSimilarColours(result: SimilarResult, shown: Map<Int, Int>, state: CmpState?, dark: Boolean): Map<Int, String> {
+    val palette = if (dark) SIMILAR_PALETTE_DARK else SIMILAR_PALETTE_LIGHT
+    val worn = state?.curves.orEmpty().mapNotNull { cmpParseHexColour(it.colour) }
+    fun free(hex: String) = cmpParseHexColour(hex)?.let { c -> worn.none { tooClose(it, c) } } ?: false
+    val out = HashMap<Int, String>()
+    val added = HashSet<Int>()
+    for (row in result.similar) cmpCurveFor(state, row)?.let { out[row.id] = it.colour; added += row.id }
+    // by slot: a row keeps its colour while others are ticked and unticked
+    for ((id, slot) in shown.entries.sortedBy { it.value }) {
+        if (id in added) continue
+        val order = (0 until palette.size).map { palette[(slot + it) % palette.size] }
+        out[id] = order.firstOrNull { free(it) && it !in out.values } ?: order.first()
+    }
+    return out
+}
+
+/**
+ * Where "use in Match" sends a Compare curve: the Match of the curve's own kind ([current] when it has none, as a file
+ * or a target has not), and its Target when [side] is "target", else its Source.
+ */
+fun matchRouteFor(curveKinds: Map<String, String>, curveId: String, side: String, current: String): Pair<String, Side> =
+    (curveKinds[curveId]?.takeIf { it == "iem" || it == "headphone" } ?: current) to (if (side == "target") Side.Target else Side.Source)

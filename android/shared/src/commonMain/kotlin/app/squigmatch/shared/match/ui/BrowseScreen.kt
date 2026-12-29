@@ -2,8 +2,6 @@ package app.squigmatch.shared.match.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -97,12 +95,9 @@ fun BrowsePanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, m
     val stacking = side in vm.stackArmed
     val close: () -> Unit = { vm.closeBrowse(); if (stacking) vm.toggleStackMode(side) }
     val shape = RoundedCornerShape(12.dp)
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     Box(
         modifier.fillMaxSize().background(t.shadow.copy(alpha = 0.55f))
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = close)
-            .focusRequester(focus).focusTarget()
             // Escape closes it, wherever the focus is inside (a preview event reaches this parent first)
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { close(); true } else false },
         contentAlignment = Alignment.Center,
@@ -110,7 +105,7 @@ fun BrowsePanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, m
         Box(
             Modifier.padding(24.dp).widthIn(max = 880.dp).fillMaxWidth().fillMaxHeight().clip(shape).background(t.bg, shape).border(1.dp, t.line2, shape)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = {}),
-        ) { BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().padding(14.dp), closeIcon = Icons.Rounded.Close) }
+        ) { BrowseBody(vm, engine, side, close, Modifier.fillMaxSize().padding(14.dp), closeIcon = Icons.Rounded.Close, focusSearch = true) }
     }
 }
 
@@ -119,7 +114,11 @@ fun BrowsePanel(vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, m
 private fun BrowseBody(
     vm: MatchViewModel, engine: app.squigmatch.shared.EngineState, side: Side, close: () -> Unit, modifier: Modifier,
     closeIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+    /** The wide panel opens with its search focused (the phone's screen doesn't, so no keyboard jumps up). */
+    focusSearch: Boolean = false,
 ) {
+    val search = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (focusSearch) search.requestFocus() }
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val filters = vm.browseFilters
@@ -154,7 +153,7 @@ private fun BrowseBody(
                     }
                     SmLabelled("Model, brand or reviewer (all words must match)") {
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                            SmField(filters.text, { vm.updateBrowseFilters(filters.copy(text = it)) }, Modifier.weight(1f), mono = false, align = TextAlign.Start)
+                            SmField(filters.text, { vm.updateBrowseFilters(filters.copy(text = it)) }, Modifier.weight(1f), mono = false, align = TextAlign.Start, label = "Search the library", focusRequester = search)
                             if (filters.text.isNotEmpty()) SmButton("Clear", { vm.updateBrowseFilters(filters.copy(text = "")) }, contentDescription = "Clear text")
                         }
                     }

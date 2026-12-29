@@ -11,6 +11,7 @@ import app.squigmatch.shared.HwReadDto
 import app.squigmatch.shared.HwRestoreDto
 import app.squigmatch.shared.HwSlotDto
 import app.squigmatch.shared.HwWriteDto
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.coroutines.CoroutineContext
 
 class SharedDeviceViewModelTest {
 
@@ -62,7 +64,9 @@ class SharedDeviceViewModelTest {
         )
     }
 
-    private fun fakeEngine(): Engine = Engine(object : EngineBridge {
+    private fun fakeEngine(): Engine = Engine(fakeBridge())
+
+    private fun fakeBridge(): EngineBridge = object : EngineBridge {
         override fun call(fn: String, args: List<Any?>): String = when (fn) {
             "hw_known" -> """{"freqs":[20,100,1000,10000,20000],"slots":[],"missing":[]}"""
             "hw_names" -> """{"160":"Daily IEM"}"""
@@ -75,7 +79,7 @@ class SharedDeviceViewModelTest {
             "hw_report" -> "REPORT OK"
             else -> "{}"
         }
-    })
+    }
 
     private fun fakeClient(devices: List<SharedDeviceEntry>): DeviceTransportClient = object : DeviceTransportClient {
         override fun list(readDescriptors: Boolean) = devices
@@ -99,7 +103,7 @@ class SharedDeviceViewModelTest {
         )
         override fun select(device: SharedDeviceEntry, slot: Int) = HwSlotDto(slot = slot, slots = device.info.slots)
         override fun enable(device: SharedDeviceEntry, on: Boolean) = HwEnableDto(enabled = on, slot = if (on) 160 else 240, slots = device.info.slots)
-        override fun restore(device: SharedDeviceEntry, thenSlot: Int?) = HwRestoreDto(restored = "backup.json", slot = 160, active = thenSlot ?: 160, verified = true, slots = device.info.slots)
+        override fun restore(device: SharedDeviceEntry, thenSlot: Int?, backupPath: String?) = HwRestoreDto(restored = "backup.json", slot = 160, active = thenSlot ?: 160, verified = true, slots = device.info.slots)
         override fun dac(device: SharedDeviceEntry) = JsonObject(emptyMap())
         override fun setDac(device: SharedDeviceEntry, name: String, valueJson: String) = JsonObject(emptyMap())
         override fun probe(device: SharedDeviceEntry) = HwProbeDto(text = "DUMP OK")
@@ -171,5 +175,67 @@ class SharedDeviceViewModelTest {
         assertEquals("10 bands \u00b7 \u22123.0 dB", bandsSummary(10, -3.0))
         assertEquals("Ready to write", planHeading(true, "KA15"))
         assertEquals("Fitted to the KA15's limits", planHeading(false, "KA15"))
+    }
+
+    /** A pasted Wavelet curve takes a few seconds to fit. */
+    private fun slowPaste(test: (SharedDeviceViewModel, answer: () -> Unit) -> Unit) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val waiting = mutableListOf<Runnable>()
+        var hold = false
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { if (hold) waiting += block else block.run() }
+        }
+        val base = fakeBridge()
+        val engine = Engine(object : EngineBridge {
+            override fun call(fn: String, args: List<Any?>): String = when (fn) {
+                "eq_from_text" -> if (args[0] == "GraphicEQ: bad") """{"warnings":["Wavelet curve not read: too short."]}""" else
+                    """{"preamp":-3,"bands":[{"type":"PK","fc":1000,"gain":3,"q":1,"enabled":true}],"warnings":["Wavelet fit within 0.3 dB: 1 band (20 Hz to 16 kHz)."]}"""
+                else -> base.call(fn, args)
+            }
+        })
+        try {
+            val vm = SharedDeviceViewModel(engine, fakeClient(listOf(ka15Entry())), scope, io)
+            vm.refresh()
+            hold = true
+            test(vm) { hold = false; while (waiting.isNotEmpty()) waiting.removeAt(0).run() }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aPasteSaysItIsReadingAndHowCloseItCameAlsoInThePreview() = slowPaste { vm, answer ->
+        vm.pasteEq("GraphicEQ: 20 0; 1000 3")
+        assertNotNull(vm.ui.value.reading)
+        answer()
+        assertNull(vm.ui.value.reading)
+        assertTrue(vm.ui.value.message!!.startsWith("Wavelet fit within 0.3 dB"), vm.ui.value.message)
+        vm.planWrite(vm.ui.value.handed!!.eq!!, "Pasted EQ")
+        assertTrue(vm.ui.value.plan!!.note!!.startsWith("Wavelet fit within 0.3 dB"))
+    }
+
+    @Test
+    fun aLatePasteNeverReplacesANewerChoice() {
+        slowPaste { vm, answer ->
+            vm.pasteEq("GraphicEQ: 20 0; 1000 3")
+            vm.selectQuickLoad("preset:1")
+            assertNull(vm.ui.value.reading)
+            answer()
+            assertEquals("preset:1", vm.ui.value.selectedQuickId)
+            assertNull(vm.ui.value.handed)
+        }
+        slowPaste { vm, answer ->
+            vm.pasteEq("GraphicEQ: 20 0; 1000 3")
+            vm.receiveFromMatch(EqDocument(-1.0, listOf(EqBandDto("PK", 2000.0, 1.5, 1.0, true))), "IEM fit", toConnected = false)
+            answer()
+            assertEquals("IEM fit", vm.ui.value.handed!!.title)
+        }
+    }
+
+    @Test
+    fun aPasteWithNoBandsGivesTheEnginesReason() = slowPaste { vm, answer ->
+        vm.pasteEq("GraphicEQ: bad")
+        answer()
+        assertEquals("Wavelet curve not read: too short.", vm.ui.value.message)
     }
 }

@@ -32,6 +32,9 @@ fun interface SettingsFiles {
      * One thread, so writes land in the order they were made.
      */
     val writeExecutor: java.util.concurrent.Executor? get() = null
+
+    /** A save that failed is tried once more, on [writeExecutor]: for quitting. */
+    fun retryFailedSave() {}
 }
 
 class PickedText(val name: String, val text: String)

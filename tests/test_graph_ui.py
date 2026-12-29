@@ -31,7 +31,7 @@ class GraphUiTests(unittest.TestCase):
             assert got["target"] == "#abcdef" and got["source"] == "#123456"
             assert got["error"] == defaults["error"]                # invalid entry -> default
             assert got["eq"] == defaults["eq"]                      # missing entry -> default
-            assert sorted(p.name for p in us.ui_path().parent.iterdir() if p.name.startswith("ui")) == ["ui.json"]
+            assert sorted(p.name for p in us.ui_path().parent.iterdir() if p.name.startswith("ui") and p.suffix != ".lock") == ["ui.json"]
             us.save_ui({**us.load_ui(), "other": 7})
             us.save_graph_colours(got)
             assert us.load_ui()["other"] == 7                       # other keys survive a colour save

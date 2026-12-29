@@ -29,6 +29,7 @@ def _bt_cand(path="bt:spp:AA:BB:CC:DD:EE:FF:0"):
 
 
 def test_hw_desk_list_returns_usb_and_bt_entries(monkeypatch):
+    monkeypatch.delenv("SQUIGMATCH_NO_DEVICE_SCAN", raising=False)    # discovery is replaced below
     ka15 = _ka15_cand()
     ka15_info = registry.identify(ka15)
     bt = _bt_cand()
@@ -60,6 +61,7 @@ def test_hw_desk_list_returns_usb_and_bt_entries(monkeypatch):
 
 
 def test_hw_desk_presence_never_opens_descriptors(monkeypatch):
+    monkeypatch.delenv("SQUIGMATCH_NO_DEVICE_SCAN", raising=False)    # discovery is replaced below
     called = []
     monkeypatch.setattr(discovery, "list_presence_desktop", lambda: called.append(True) or [])
     monkeypatch.setattr(discovery, "audio_output_names", lambda: [])

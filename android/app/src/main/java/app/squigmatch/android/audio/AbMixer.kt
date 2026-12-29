@@ -1,6 +1,8 @@
 package app.squigmatch.android.audio
 
 import app.squigmatch.android.eq.EqBand
+import kotlin.math.abs
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.pow
 
@@ -32,6 +34,8 @@ class AbState(
     val source: AbSource,
     val mode: AbMode,
     val loudnessMatch: Boolean,
+    /** The filters as written, so the mixer can tell a small step from a different filter. */
+    val filters: List<EqBand> = emptyList(),
 ) {
     val sections: Int get() = sos.size / 6
 
@@ -42,7 +46,7 @@ class AbState(
             val loudDb = AbDsp.loudnessGainDb(eqDb, source.bandPower) + preampDb
             return AbState(
                 AbDsp.toSos(bands), 10.0.pow(preampDb / 20.0), 10.0.pow(loudDb / 20.0),
-                source, mode, loudnessMatch,
+                source, mode, loudnessMatch, bands.filter { it.enabled },
             )
         }
     }
@@ -53,6 +57,13 @@ const val FADE_SECONDS = 0.025
 
 /** Clip guard ceiling (audio.render clips to +-0.99). */
 const val CLIP = 0.99f
+
+/** A filter that moves more than this many octaves in one step is a different filter, not a drag. */
+private const val JUMP_OCTAVES = 1.0
+/** The same for a change of gain (dB) or of Q (as a ratio, in octaves). */
+private const val JUMP_DB = 3.0
+/** Samples a new voice is run on before it is heard, so that it starts settled. */
+private const val WARM_UP = 8192
 
 class AbMixer(private val fs: Int = AB_FS) {
 
@@ -67,8 +78,10 @@ class AbMixer(private val fs: Int = AB_FS) {
     // ---- audio-thread-owned
     private class Voice(var sos: DoubleArray, var zi: DoubleArray, var source: AbSource, var pos: Int)
     private var voice: Voice? = null
-    private var cbSource: AbSource? = null
-    private var cbSections = -1
+    /** How often a new voice has taken over from the one playing (for the tests). */
+    var restarts = 0
+        private set
+    private var cbState: AbState? = null
     private var cbCfg: Cfg? = null
     private var cbKey: Pair<AbMode, Boolean>? = null
     private var fadeLeft = 0
@@ -86,33 +99,41 @@ class AbMixer(private val fs: Int = AB_FS) {
 
     /** Fills [out] (interleaved stereo, [frames] frames) with the next block. Silence while there is no state. */
     fun render(out: FloatArray, frames: Int) {
-        val st = state
+        var st = state
         if (st == null) { out.fill(0f, 0, frames * 2); if (stopping) silent = true; return }
-        val cfg = Cfg(st.mode, st.eqGain, if (st.loudnessMatch) st.loudGain else 1.0)
-        val key = st.mode to st.loudnessMatch
+        // a change that needs another new voice waits for the running crossfade to finish
+        cbState?.let { if (fadeLeft > 0 && differs(it, st!!)) st = it }
+        val now = st!!
+        val cfg = Cfg(now.mode, now.eqGain, if (now.loudnessMatch) now.loudGain else 1.0)
+        val key = now.mode to now.loudnessMatch
         if (tmpX.size < frames * 2) {
             tmpX = FloatArray(frames * 2); tmpY = FloatArray(frames * 2)
             tmpO = FloatArray(frames * 2); tmpOy = FloatArray(frames * 2)
         }
 
         var v = voice
-        if (v == null || cbSource == null) {                       // fresh start: nothing to fade from
-            v = Voice(st.sos, DoubleArray(st.sections * 4), st.source, 0)
+        var newVoice = false
+        val last = cbState
+        if (v == null || last == null) {                       // fresh start: nothing to fade from
+            v = Voice(now.sos, DoubleArray(now.sections * 4), now.source, 0)
             voice = v; fadeLeft = 0; fadeOld = null
-        } else if (st.source !== cbSource || st.sections != cbSections) {
-            // new source or filter structure: the old voice plays out while the new one fades in
+        } else if (differs(last, now)) {
+            // new source or filters: the old voice plays out while the new one fades in
             fadeOld = Voice(v.sos, v.zi, v.source, v.pos)
             fadeCfg = cbCfg; fadeLeft = fadeLen
-            val keepPos = if (st.source === cbSource) v.pos else 0
-            v = Voice(st.sos, DoubleArray(st.sections * 4), st.source, keepPos)
+            val keepPos = if (now.source === last.source) v.pos else 0
+            v = Voice(now.sos, DoubleArray(now.sections * 4), now.source, keepPos)
+            warmUp(v)
+            newVoice = true
             voice = v
+            restarts++
         } else if (key != cbKey) {                                  // A/B or mode change: fade between the two outputs
             fadeOld = null; fadeCfg = cbCfg; fadeLeft = fadeLen
         }
-        v.sos = st.sos                                             // same structure: new coefficients, state kept
+        v.sos = now.sos                                             // same structure: new coefficients, state kept
 
         readAndFilter(v, frames, tmpX, tmpY)
-        mix(tmpX, tmpY, cfg, frames, out)
+        mix(tmpX, tmpY, cfg, frames, out, from = if (newVoice) null else cbCfg)   // a new preamp is ramped in; a new voice starts at its own
 
         if (fadeLeft > 0) {
             val n = minOf(frames, fadeLeft)
@@ -132,7 +153,7 @@ class AbMixer(private val fs: Int = AB_FS) {
             fadeLeft -= n
             if (fadeLeft == 0) fadeOld = null
         }
-        cbSource = st.source; cbSections = st.sections; cbCfg = cfg; cbKey = key
+        cbState = now; cbCfg = cfg; cbKey = key
 
         // master level with a start/stop ramp, then the clip guard (and NaN guard)
         val target = if (stopping) 0.0 else level
@@ -146,6 +167,32 @@ class AbMixer(private val fs: Int = AB_FS) {
             }
         }
         if (stopping && master <= 0.0) silent = true
+    }
+
+    /** Whether [b] cannot take over [a]'s filter memory: other source or filters, or one of them moved too far. */
+    private fun differs(a: AbState, b: AbState): Boolean {
+        if (a === b) return false
+        if (a.source !== b.source || a.sections != b.sections || a.filters.size != b.filters.size) return true
+        return a.filters.indices.any {
+            val x = a.filters[it]
+            val y = b.filters[it]
+            x.type != y.type || abs(log2(y.fc / x.fc)) > JUMP_OCTAVES || abs(y.gain - x.gain) > JUMP_DB ||
+                abs(log2(y.q / x.q)) > JUMP_OCTAVES
+        }
+    }
+
+    /** Runs the voice over the loop's samples before its position. */
+    private fun warmUp(v: Voice) {
+        val total = v.source.frames.size / 2
+        val at = v.pos
+        v.pos = Math.floorMod(at - WARM_UP, total)
+        var left = WARM_UP
+        while (left > 0) {
+            val n = minOf(left, tmpX.size / 2)
+            readAndFilter(v, n, tmpX, tmpY)
+            left -= n
+        }
+        v.pos = at
     }
 
     /** Reads [frames] frames from the voice's looped source into [x] and runs the biquad cascade into [y]. */
@@ -178,10 +225,15 @@ class AbMixer(private val fs: Int = AB_FS) {
     }
 
     /** audio.AudioEngine._mix. [x] is the source, [y] the EQ'd source; [dst] may be [x]. */
-    private fun mix(x: FloatArray, y: FloatArray, cfg: Cfg, frames: Int, dst: FloatArray) {
-        val eq = cfg.eqGain.toFloat()
-        val byp = cfg.bypassGain.toFloat()
+    private fun mix(x: FloatArray, y: FloatArray, cfg: Cfg, frames: Int, dst: FloatArray, from: Cfg? = null) {
+        val eqTo = cfg.eqGain.toFloat()
+        val bypTo = cfg.bypassGain.toFloat()
+        val eqFrom = from?.eqGain?.toFloat() ?: eqTo
+        val bypFrom = from?.bypassGain?.toFloat() ?: bypTo
         for (i in 0 until frames * 2) {
+            val w = (i / 2 + 1).toFloat() / frames
+            val eq = eqFrom + (eqTo - eqFrom) * w
+            val byp = bypFrom + (bypTo - bypFrom) * w
             dst[i] = when (cfg.mode) {
                 AbMode.Eq -> y[i] * eq
                 // (y - x) is what the EQ adds or removes including its phase shift, so it is not silent where the

@@ -15,7 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Earbuds
+import androidx.compose.material.icons.rounded.StackedLineChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Card
@@ -87,7 +88,7 @@ class AndroidSeamRenderTest {
     private val ocean = galleryThemes().first { it.id == "ocean" }
     private val looks = listOf(Triple("dark-glass", SmMode.Dark, SmMaterial.Glass), Triple("light-flat", SmMode.Light, SmMaterial.Flat), Triple("black", SmMode.Black, SmMaterial.Flat))
     private val tabs = listOf(
-        SmNavItem("Match", "Match", Icons.Rounded.AutoFixHigh), SmNavItem("Compare", "Compare", Icons.Rounded.ShowChart), SmNavItem("Editor", "Editor", Icons.Rounded.Tune),
+        SmNavItem("Match", "Match", Icons.Rounded.Earbuds), SmNavItem("Compare", "Compare", Icons.Rounded.StackedLineChart), SmNavItem("Editor", "Editor", Icons.Rounded.Tune),
         SmNavItem("Device", "Device", Icons.Rounded.Usb), SmNavItem("Presets", "Presets", Icons.Rounded.LibraryMusic),
     )
 

@@ -6,22 +6,26 @@ Protocol knowledge ported from devicePEQ by Jerome O'Flaherty (0BSD).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import re
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
-from .. import dsp
+from .. import dsp, file_lock, safe_file
+from ..problems import Problem
 from ..manual_eq import BAND_TYPES, Band, ManualEq, strongest_filters
 from . import devspec, walkplay
-from .model import DeviceInfo, DeviceUnsupported, HwBand, HwEq, Slot
+from .model import (BackupStale, DeviceError, DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq,
+                    Slot)
 
 TYPE_WORDS = {"PK": "peaking", "LSC": "low shelf", "HSC": "high shelf", "BP": "band-pass", "LPQ": "low-pass",
               "HPQ": "high-pass", "AP": "all-pass"}
@@ -33,16 +37,159 @@ def pregain_step(info: DeviceInfo) -> float:
     """The device's pre-gain resolution: 0.1 dB (FiiO), whole dB where it is stored as an int8 (WalkPlay, KT Micro)."""
     return float(info.params.get("pregain_step", PREGAIN_STEP))
 
-_locks: dict[str, threading.RLock] = {}
+DEVICE_LOCK_WAIT_S = 30.0   # how long to wait for another SquigMatch window to finish with a device
+
+
+class DeviceBusy(Problem, DeviceError):
+    def __init__(self):
+        super().__init__("Another SquigMatch window is using this device. Try again when it has finished.",
+                         "device_busy")
+
+
+class WriteIncomplete(Problem, DeviceError):
+    """A write or restore failed after the slot's EQ was saved: the slot may hold part of the new one."""
+
+
+class BadBackup(Problem, DeviceUnsupported):
+    def __init__(self, message: str, path):
+        super().__init__(message, "bad_backup", backup=str(path))
+
+
+class DeviceLock:
+    """One device's lock: reentrant between threads, and held against other SquigMatch processes (two windows, or
+    the Qt and Compose apps) through a lock file that the system frees if the process dies."""
+
+    def __init__(self, key: str):
+        self.key = key
+        self._thread = threading.RLock()
+        self._depth = 0
+        self._fd = None
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if not self._thread.acquire(blocking, timeout):
+            return False
+        if self._depth == 0:
+            try:
+                self._fd = file_lock.acquire(_lock_path(self.key), DEVICE_LOCK_WAIT_S if blocking else 0.0)
+            except file_lock.LockTimeout:
+                self._thread.release()
+                if not blocking:
+                    return False
+                raise DeviceBusy() from None
+            except OSError:
+                self._fd = None     # no writable temp folder: the in-process lock still applies
+        self._depth += 1
+        return True
+
+    def release(self) -> None:
+        self._depth -= 1
+        if self._depth == 0 and self._fd is not None:
+            fd, self._fd = self._fd, None
+            file_lock.release(fd)
+        self._thread.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+def _lock_path(key: str) -> Path:
+    # per user, not per data folder: the Qt and Compose apps have different homes but the same devices
+    return Path(tempfile.gettempdir()) / "squigmatch-device-locks" / f"{safe_name(key)}.lock"
+
+
+_locks: dict[str, DeviceLock] = {}
+class _WriteGate:
+    """For an app that is closing: a write or restore that has begun is waited for, one that hasn't is refused, and
+    a read that is switching slots is waited for while it puts the playing one back. Both sides go through one
+    condition, so nothing can slip between the check and the registration.
+    "Begun" is per thread, from begin_sending() or begin_switching() until call_finished()."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._closing = False
+        self._senders: set[int] = set()
+
+    def begin(self) -> None:
+        with self._changed:
+            if self._closing and threading.get_ident() not in self._senders:
+                self.refuse_if_closing()
+            self._senders.add(threading.get_ident())
+
+    def begin_switching(self) -> bool:
+        with self._changed:
+            if self._closing and threading.get_ident() not in self._senders:
+                return False
+            self._senders.add(threading.get_ident())
+            return True
+
+    @property
+    def closing(self) -> bool:
+        return self._closing
+
+    def refuse_if_closing(self) -> None:
+        if self._closing:
+            raise DeviceError("SquigMatch is closing. Nothing was written.")
+
+    def finished(self) -> None:
+        with self._changed:
+            self._senders.discard(threading.get_ident())
+            self._changed.notify_all()
+
+    def close(self) -> None:
+        with self._changed:
+            self._closing = True
+
+    def wait(self, timeout_s: float) -> bool:
+        with self._changed:
+            return self._changed.wait_for(lambda: not self._senders, timeout_s)
+
+
+_writes = _WriteGate()
+
+
+def begin_sending() -> None:
+    """Call before a write or restore first touches the device. DeviceError once close_for_writes() was called."""
+    _writes.begin()
+
+
+def _switching_stop(should_stop):
+    """For a read about to switch slots: the stop test to use while it does. The end of input then makes it stop
+    early and waits for it to select the playing slot again; a read begun after that switches nothing."""
+    if not _writes.begin_switching():
+        return lambda: True
+    return lambda: _writes.closing or bool(should_stop and should_stop())
+
+
+def call_finished() -> None:
+    """The request this thread was serving has returned (needed only by a process that uses wait_for_writes)."""
+    _writes.finished()
+
+
+def close_for_writes() -> None:
+    _writes.close()
+
+
+def wait_for_writes(timeout_s: float) -> bool:
+    """Wait for the writes and restores that have started sending; False if some are still running."""
+    return _writes.wait(timeout_s)
+
+
 _locks_guard = threading.Lock()
 _resume_slots: dict[str, int] = {}
 
 
-def device_lock(key: str) -> threading.RLock:
-    """The lock of one device. write_with_backup and restore_last_backup hold it for their whole run; take it
+def device_lock(key: str) -> DeviceLock:
+    """The lock of one device. write_with_backup and restore_backup_file hold it for their whole run; take it
     yourself (`with device_lock(info.key):`) around any other multi-step operation on that device."""
     with _locks_guard:
-        return _locks.setdefault(key, threading.RLock())
+        lock = _locks.get(key)
+        if lock is None:
+            lock = _locks[key] = DeviceLock(key)
+        return lock
 
 
 def resume_slot(info: DeviceInfo) -> int | None:
@@ -379,26 +526,37 @@ def _load_file(info: DeviceInfo) -> dict:
 
 
 def _load_slots(info: DeviceInfo) -> dict:
+    """What the file remembers. On models with "slot_memory" 2, copies without that mark are left out: versions up to
+    9.1.3 read them too soon after the slot change, so they may hold another slot's EQ."""
     slots = _load_file(info).get("slots")
-    return {k: v for k, v in slots.items() if isinstance(v, dict)} if isinstance(slots, dict) else {}
+    need = info.params.get("slot_memory", 1)
+    return {k: v for k, v in slots.items() if isinstance(v, dict) and v.get("memory", 1) == need} \
+        if isinstance(slots, dict) else {}
+
+
+def _parse_memory(raw: bytes) -> dict:
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict):
+        raise ValueError("not a slot-memory file")
+    return data
 
 
 def _save_file(info: DeviceInfo, slots: dict | None = None, missing: list | None = None,
                bank: str | None = None) -> None:
-    """Write the slot-memory file, keeping whichever part (slots / missing / bank) isn't given. Never raises."""
+    """Change the slot-memory file: `slots` are added to what it holds, `missing` and `bank` replace theirs, and
+    whatever isn't given stays. Never raises; a file that can't be read is left as it is."""
     try:
-        old = _load_file(info)
-        data = {"version": 1, "device": info.key,
-                "slots": slots if slots is not None else _load_slots(info),
-                "missing": missing if missing is not None else old.get("missing", [])}
-        kept_bank = bank if bank is not None else old.get("bank")
-        if kept_bank:
-            data["bank"] = kept_bank
         path = _slots_path(info)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        with safe_file.editing(path, "what the device's slots held", _parse_memory) as (old, _raw):
+            old = old or {}
+            held = old.get("slots")
+            data = {"version": 1, "device": info.key,
+                    "slots": {**(held if isinstance(held, dict) else {}), **(slots or {})},
+                    "missing": missing if missing is not None else old.get("missing", [])}
+            kept_bank = bank if bank is not None else old.get("bank")
+            if kept_bank:
+                data["bank"] = kept_bank
+            safe_file.save(path, "what the device's slots held", json.dumps(data, indent=2).encode("utf-8"))
     except OSError:
         pass
 
@@ -419,10 +577,11 @@ def remember_slots(info: DeviceInfo, eqs: dict[int, HwEq], source: str, missing=
     """Batch-persist remembered slots (and optionally missing slot ids) in a single atomic file write. Never raises."""
     if not eqs and missing is None:
         return
-    data = _load_slots(info)
+    data = {}
     saved = datetime.now().isoformat(timespec="seconds")
+    mark = {"memory": info.params["slot_memory"]} if "slot_memory" in info.params else {}
     for slot, eq in eqs.items():
-        data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": saved, "source": source}
+        data[str(int(slot))] = {"eq": eq_to_dict(eq), "saved": saved, "source": source, **mark}
     missing_list = sorted({int(i) for i in missing}) if missing is not None else None
     _save_file(info, slots=data, missing=missing_list)
 
@@ -453,6 +612,28 @@ def _apply_alt_users(driver, info: DeviceInfo, alt_user_slots: tuple[Slot, ...])
     return resolved
 
 
+def alt_bank_info(info: DeviceInfo) -> DeviceInfo:
+    """`info` with the alternate user slot bank, to try it: nothing is remembered."""
+    alt = info.params.get("alt_user_slots") or ()
+    alt_off = info.params.get("alt_disabled_slot")
+    return replace(
+        info,
+        slots=tuple(s for s in info.slots if not s.writable) + tuple(alt),
+        disabled_slot=alt_off if alt_off is not None else info.disabled_slot,
+        params={**info.params, "alt_user_slots": ()},
+    )
+
+
+def trial_bank_info(info: DeviceInfo) -> DeviceInfo:
+    """alt_bank_info plus the older bank's user and EQ-off slots, so that what an older unit was playing can be
+    selected again when it turns out not to have the alternate slot."""
+    work = alt_bank_info(info)
+    older = tuple(s for s in info.slots if s.writable)
+    if info.disabled_slot not in (None, work.disabled_slot):
+        older += (Slot(info.disabled_slot, "EQ off", False),)
+    return replace(work, slots=work.slots + older)
+
+
 def resolve_info(driver, info: DeviceInfo, active: int | None = None) -> DeviceInfo:
     """Resolve firmware-dependent user slot banks (e.g. KA15 older USERS_A 7..9 vs newer USERS_B 160..162)."""
     alt = info.params.get("alt_user_slots")
@@ -470,14 +651,28 @@ def resolve_info(driver, info: DeviceInfo, active: int | None = None) -> DeviceI
     return info
 
 
+def _read_hw_slot_names(driver, info: DeviceInfo) -> dict[int, str]:
+    """Pull custom slot names from hardware when supported; sync custom names into local store. Never raises."""
+    if not hasattr(driver, "slot_name_limit") or driver.slot_name_limit() <= 0:
+        return {}
+    try:
+        hw_names = driver.read_slot_names() or {}
+    except Exception:  # noqa: BLE001 - optional metadata must never block an EQ read
+        return {}
+    if hw_names:
+        sync_hardware_slot_names(info, hw_names)
+    return hw_names
+
+
 def read_active_slot(driver, info: DeviceInfo) -> dict:
     """Read only the currently active slot (non-disruptive initial connect read: never switches audio through
-    other slots). Returns {"slot", "eq", "eqs", "dac", "info"}."""
+    other slots). Returns {"slot", "eq", "eqs", "dac", "info", "slot_names"}."""
     slot = driver.read_slot()
     info = resolve_info(driver, info, active=slot)
     eq = HwEq((), 0.0) if slot is not None and slot == info.disabled_slot else driver.read_eq()
     eqs = {slot: eq} if slot is not None and info.slot(slot) is not None else {}
-    return {"slot": slot, "eq": eq, "eqs": eqs, "dac": driver.dac_settings(), "info": info}
+    hw_names = _read_hw_slot_names(driver, info)
+    return {"slot": slot, "eq": eq, "eqs": eqs, "dac": driver.dac_settings(), "info": info, "slot_names": hw_names}
 
 
 def read_slot_eq(driver, info: DeviceInfo, slot_id: int) -> dict:
@@ -489,6 +684,12 @@ def read_slot_eq(driver, info: DeviceInfo, slot_id: int) -> dict:
             eq = HwEq((), 0.0) if active == info.disabled_slot else driver.read_eq()
             eqs = {slot_id: eq} if info.slot(slot_id) is not None else {}
             return {"slot": active, "eq": eq, "eqs": eqs, "missing": [], "dac": driver.dac_settings(), "info": info}
+        if info.params.get("no_select_back"):
+            # what is playing couldn't be selected again, so nothing is switched just to read a slot
+            return {"slot": active, "eq": driver.read_eq(), "eqs": {}, "missing": [], "dac": driver.dac_settings(),
+                    "info": info}
+        if not _writes.begin_switching():
+            raise DeviceError("SquigMatch is closing. The slot wasn't read.")
         eqs, missing = {}, []
         switched = False
         try:
@@ -534,11 +735,12 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: b
     eqs, missing = {}, list(missing_before)
     if active != info.disabled_slot and info.slot(active) is not None:
         eqs[active] = driver.read_eq()          # the playing slot first, without switching
+    should_stop = _switching_stop(should_stop)
     todo = [s for s in real if s.id != active and (s.writable or s.id not in known)]
     probed = False
     try:
         for n, s in enumerate(todo, 1):
-            if should_stop and should_stop():
+            if should_stop():
                 break
             if report:
                 report(f"Reading {s.name} ({n} of {len(todo)})…")
@@ -551,10 +753,10 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: b
             eqs[s.id] = driver.read_eq()
         alt = info.params.get("alt_user_slots")
         cur_writable = {s.id for s in info.slots if s.writable}
-        if alt and cur_writable and cur_writable.issubset(set(missing)) and not (should_stop and should_stop()):
+        if alt and cur_writable and cur_writable.issubset(set(missing)) and not should_stop():
             info = _apply_alt_users(driver, info, alt)
             for n, s in enumerate(alt, 1):
-                if should_stop and should_stop():
+                if should_stop():
                     break
                 if report:
                     report(f"Reading {s.name} ({n} of {len(alt)})…")
@@ -573,8 +775,9 @@ def read_all_slots(driver, info: DeviceInfo, known=(), report=None, force_all: b
                 driver.set_enabled(False)    # "EQ off" isn't a selectable slot on this model
     end_slot = driver.read_slot()
     eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
+    hw_names = _read_hw_slot_names(driver, info)
     return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)),
-            "dac": driver.dac_settings(), "info": info}
+            "dac": driver.dac_settings(), "info": info, "slot_names": hw_names}
 
 
 def _eq_distance(a: HwEq, b: HwEq) -> float:
@@ -593,18 +796,23 @@ def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_
     matches exactly), so the sound ends as it started."""
     playing = driver.read_eq()
     eqs, missing = {}, list(missing_before)
+    should_stop = _switching_stop(should_stop)
+    switched = False
     for n, s in enumerate(real, 1):
-        if should_stop and should_stop():
+        # once switched, only stop when it is known what to select again
+        if should_stop() and (not switched or (not playing.bands and info.disabled_slot is not None)
+                              or any(_eq_distance(playing, e) == 0 for e in eqs.values())):
             break
         if report:
             report(f"Reading {s.name} ({n} of {len(real)})…")
         driver.select_slot(s.id)
+        switched = True
         got = driver.read_slot()
         if got is not None and got != s.id:
             missing.append(s.id)
             continue
         eqs[s.id] = driver.read_eq()
-    if info.disabled_slot is not None and not playing.bands and all(eq.bands for eq in eqs.values()):
+    if switched and info.disabled_slot is not None and not playing.bands and all(eq.bands for eq in eqs.values()):
         try:
             driver.select_slot(info.disabled_slot)
         except DeviceUnsupported:
@@ -616,8 +824,9 @@ def _read_all_find_playing(driver, info: DeviceInfo, real, report=None, missing_
         driver.select_slot(back)
     end_slot = driver.read_slot()
     eq = HwEq((), 0.0) if end_slot is not None and end_slot == info.disabled_slot else driver.read_eq()
+    hw_names = _read_hw_slot_names(driver, info)
     return {"slot": end_slot, "eq": eq, "eqs": eqs, "missing": sorted(set(missing)),
-            "dac": driver.dac_settings(), "info": info}
+            "dac": driver.dac_settings(), "info": info, "slot_names": hw_names}
 
 
 def known_slots(info: DeviceInfo) -> dict[int, tuple[HwEq, str, str]]:
@@ -647,15 +856,21 @@ def backup_dir(info: DeviceInfo) -> Path:
 
 def eq_to_dict(eq: HwEq) -> dict:
     return {"pregain": eq.pregain, "bands": [{"type": b.type, "fc": b.fc, "gain": b.gain, "q": b.q,
-                                              "enabled": b.enabled} for b in eq.bands]}
+                                              "enabled": b.enabled,
+                                              **({} if b.code is None else {"code": b.code})} for b in eq.bands]}
 
 
 def eq_from_dict(d: dict) -> HwEq:
+    for b in d.get("bands", []):
+        if b.get("code") is not None and not 0 <= b["code"] <= 0xFFFF:     # a type code is two bytes
+            raise ValueError(f"band type code {b['code']!r}")
     return HwEq(tuple(HwBand(str(b["type"]), float(b["fc"]), float(b["gain"]), float(b["q"]),
-                             bool(b.get("enabled", True))) for b in d.get("bands", [])), float(d.get("pregain", 0.0)))
+                             bool(b.get("enabled", True)), None if b.get("code") is None else int(b["code"]))
+                      for b in d.get("bands", [])), float(d.get("pregain", 0.0)))
 
 
-def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None) -> Path:
+def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None, kind: str = "write") -> Path:
+    """`kind` "write" is taken before a write, "restore" holds what a restore replaced."""
     folder = backup_dir(info)
     folder.mkdir(parents=True, exist_ok=True)
     now = datetime.now()
@@ -666,6 +881,7 @@ def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None) -> P
         path = folder / f"{stem}-{n}.json"
         n += 1
     data = {"version": 1, "device": info.key, "model": info.model, "slot": slot, "active_before": active,
+            "kind": kind,
             "saved": now.isoformat(timespec="seconds"), "eq": eq_to_dict(eq)}
     fd, tmp = tempfile.mkstemp(dir=str(folder), prefix=f".{path.stem}-", suffix=".tmp")
     try:
@@ -681,9 +897,52 @@ def _save_backup(info: DeviceInfo, slot: int, eq: HwEq, active: int | None) -> P
     return path
 
 
+def _read_backup(path: Path) -> dict:
+    """A backup file as {"slot", "eq" (HwEq), "saved", "kind", "active_before", "model", "device" ("" if none)}."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {"slot": int(data["slot"]), "eq": eq_from_dict(data["eq"]), "saved": str(data.get("saved", "")),
+            "kind": "restore" if data.get("kind") == "restore" else "write",
+            "active_before": data.get("active_before"), "model": str(data.get("model") or ""),
+            "device": str(data.get("device") or "")}
+
+
 def _latest_backup(info: DeviceInfo) -> Path | None:
-    files = sorted(backup_dir(info).glob("*.json"))
-    return files[-1] if files else None
+    """The newest backup taken before a write. Copies a restore made of what it replaced are left out, so that
+    restoring "the last backup" twice gives the same result, and so are files of another device."""
+    for path in sorted(backup_dir(info).glob("*.json"), reverse=True):
+        try:
+            data = _read_backup(path)
+            if data["kind"] == "restore" or data["device"] not in ("", info.key):
+                continue
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass    # damaged: restoring says so, rather than silently using an older one
+        return path
+    return None
+
+
+def list_backups(info: DeviceInfo) -> list[dict]:
+    """This device's readable backups, newest first: _read_backup's fields plus "path"."""
+    out = []
+    for path in sorted(backup_dir(info).glob("*.json"), reverse=True):
+        try:
+            out.append({"path": str(path), **_read_backup(path)})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return out
+
+
+def own_backup(info: DeviceInfo, path) -> Path:
+    """`path` when it is a backup file in this device's own backup folder; BadBackup otherwise."""
+    p = Path(path)
+    try:
+        real, folder = p.resolve(), backup_dir(info).resolve()
+    except OSError:
+        raise BadBackup(f"There is no backup for {info.model} at {p}.", p) from None
+    if os.path.normcase(str(real.parent)) != os.path.normcase(str(folder)) or real.suffix.lower() != ".json":
+        raise BadBackup(f"{p} isn't one of this {info.model}'s backups, so it wasn't written.", p)
+    if not real.is_file():
+        raise BadBackup(f"There is no backup for {info.model} at {p}.", p)
+    return real
 
 
 # ---------------------------------------------------------------------------------------------- verifying
@@ -711,7 +970,10 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
     if len(wanted.bands) != len(got.bands) and not padded:
         diffs.append(f"band count: wrote {len(wanted.bands)}, device has {len(got.bands)}")
     for i, (w, g) in enumerate(zip(wanted.bands, got.bands), 1):
-        wgain = w.gain if w.enabled else 0.0
+        wgain = w.gain if w.enabled or w.code is not None else 0.0
+        if w.code != g.code and (w.code is not None or w.enabled):
+            diffs.append(f"band {i} type: wrote {w.type if w.code is None else w.code}, "
+                         f"device has {g.type if g.code is None else g.code}")
         bypassed = not w.enabled and (not g.enabled or abs(g.gain) < 1e-6)
         if w.type != g.type and not bypassed:
             diffs.append(f"band {i} type: wrote {w.type}, device has {g.type}")
@@ -725,18 +987,63 @@ def compare_eq(wanted: HwEq, got: HwEq, info: DeviceInfo) -> list[str]:
     return diffs
 
 
+def _settle(eq: HwEq, info: DeviceInfo) -> HwEq:
+    """`eq` as read from a device, with a value that the device's rounding put just outside a limit back on it.
+    Values further outside were really stored there and stay as they are."""
+    p = info.profile
+
+    def near(v, lo, hi, tol):
+        if v < lo <= v + tol + 1e-9:
+            return lo
+        if v > hi >= v - tol - 1e-9:
+            return hi
+        return v
+
+    gain_tol = max(p.gain_step, float(info.params.get("gain_tol", 0.0)))
+    fc_rel = float(info.params.get("fc_rel_tol", 0.0))
+    bands = []
+    for b in eq.bands:
+        glo, ghi, qlo, qhi = p.limits(b.type)
+        bands.append(replace(b, fc=near(b.fc, p.fc_min, p.fc_max, max(p.fc_step, abs(b.fc) * fc_rel)),
+                             gain=near(b.gain, glo, ghi, gain_tol),
+                             q=near(b.q, qlo, qhi, max(p.q_step, abs(b.q) * Q_TOLERANCE))))
+    lo, hi = info.pregain_range
+    # below one step: a value a whole step outside was really stored there
+    pre_tol = max(pregain_step(info) / 2, float(info.params.get("gain_tol", 0.0)))
+    return HwEq(tuple(bands), near(eq.pregain, lo, hi, pre_tol))
+
+
+def _check_can_go_back(driver, info: DeviceInfo, current: HwEq, slot: int) -> None:
+    """Refuse a write over an EQ that Undo could not write back."""
+    try:
+        driver.check_restorable(_settle(current, info))
+    except DeviceUnsupported as e:
+        raise DeviceUnsupported(f"SquigMatch couldn't write back what slot {slot} holds now, so it hasn't been "
+                                f"changed. {e} Nothing was written.") from e
+
+
 def _write_and_verify(driver, info: DeviceInfo, eq: HwEq, slot: int) -> tuple[list[str], HwEq]:
     # WalkPlay writes are fire-and-forget (no ACK) and some MCUs (TTGK TE-C / Black Pearl v1) occasionally drop a
     # band or pre-gain packet; retry once automatically if read-back finds a mismatch.
     attempts = 2 if info.family == "walkplay" else 1
     diffs, got = [], HwEq((), 0.0)
-    for _ in range(attempts):
-        driver.write_eq(eq, slot)
-        # The slot first: write_eq ends by selecting it, and some models (SnowSky Melody) only answer the slot
-        # question truthfully straight after a select.
-        active = driver.read_slot()
-        got = driver.read_eq()
-        diffs = compare_eq(eq, got, info)
+    for attempt in range(attempts):
+        # DeviceUnsupported means "refused, nothing sent". That is only true of the first write_eq's own checks:
+        # from a retry or the read-back it becomes an ordinary device error.
+        try:
+            driver.write_eq(eq, slot)
+        except DeviceUnsupported as e:
+            if not attempt:
+                raise
+            raise DeviceProtocolError(str(e)) from e
+        try:
+            # The slot first: write_eq ends by selecting it, and some models (SnowSky Melody) only answer the slot
+            # question truthfully straight after a select.
+            active = driver.read_slot()
+            got = driver.read_eq()
+        except DeviceUnsupported as e:
+            raise DeviceProtocolError(str(e)) from e
+        diffs = compare_eq(eq, got, info) or getattr(driver, "exact_diffs", list)()
         if active is not None and active != slot:
             diffs.append(f"active slot: selected {slot}, device reports {active}")
         if not diffs:
@@ -744,69 +1051,193 @@ def _write_and_verify(driver, info: DeviceInfo, eq: HwEq, slot: int) -> tuple[li
     return diffs, got
 
 
+def _put_back(driver, info: DeviceInfo, active: int | None, slot: int, error: BaseException) -> None:
+    """After a refusal with nothing written to `slot`: select what was playing again (left alone when that isn't
+    known). If that fails, the refusal is raised again saying so."""
+    if active is None or active == slot:
+        return
+    try:
+        if active == info.disabled_slot:
+            # the slot EQ on returns to stays what it was, not the one selected for this write
+            before, own = resume_slot(info), getattr(driver, "_resume_slot", None)
+            set_enabled(driver, info, False)
+            set_resume_slot(info, before)
+            if hasattr(driver, "_resume_slot"):
+                driver._resume_slot = own
+        else:
+            driver.put_back(active)
+    except Exception as e:  # noqa: BLE001
+        # the same kind of error, so that the advice shown for it stays
+        kinds = (DeviceTimeout, DeviceProtocolError, DeviceUnsupported, DeviceError, OSError)
+        kind = next((k for k in kinds if isinstance(error, k)), DeviceError)
+
+        def sentence(err):
+            text = str(err).strip() or type(err).__name__
+            return text if text.endswith((".", "!", "?")) else f"{text}."
+        second = sentence(e) if kind is not OSError else str(e).strip() or type(e).__name__  # shown in brackets
+        raise kind(f"{sentence(error)} SquigMatch also couldn't put back what was playing: {second}") from error
+
+
+def _select_and_read(driver, info: DeviceInfo, slot: int, check=None,
+                     kind: str = "write") -> tuple[int | None, HwEq, Path]:
+    """(the slot that was playing, what `slot` holds now, its backup), with `slot` selected and confirmed, so that
+    what is read is what is about to be overwritten. `check(current_eq)` may refuse. On any failure nothing has
+    been written and the playing slot is put back."""
+    begin_sending()     # before the first select: refused without touching the device, or waited for
+    active = driver.read_slot()
+    # A slot_echo model can't say what plays: read_slot() is only what SquigMatch last selected (or None),
+    # and the user may have changed slots on the device since. Never trust it for what read_eq() will return.
+    select = active is None or active != slot or bool(info.params.get("slot_echo"))
+    path = None
+    try:
+        if select:
+            driver.select_slot(slot)
+            if len(info.slots) > 1:
+                got = driver.read_slot()
+                if got is None:
+                    raise DeviceUnsupported(f"The device didn't confirm slot {slot}. Nothing was written.")
+                if got != slot:
+                    raise DeviceUnsupported(f"Slot {slot} isn't available on this unit. Nothing was written.")
+        current = driver.read_eq()
+        driver.check_current(current)
+        if check:
+            check(current)
+        if kind == "write":
+            _check_can_go_back(driver, info, current, slot)
+        path = _save_backup(info, slot, current, active, kind=kind)
+        _writes.refuse_if_closing()     # the last moment before the first EQ packet
+    except BaseException as e:
+        if path is not None:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)    # it must not pass for the backup of an earlier write
+        if select:
+            _put_back(driver, info, active, slot, e)
+        raise
+    return active, current, path
+
+
+def _write_after_backup(driver, info: DeviceInfo, eq: HwEq, slot: int, active: int | None, backup: Path, code: str,
+                        **data) -> tuple[list[str], HwEq]:
+    """_write_and_verify once the slot's EQ is in `backup`: any failure says the slot may be partly written."""
+    try:
+        return _write_and_verify(driver, info, eq, slot)
+    except DeviceUnsupported as e:
+        if isinstance(e, BackupStale):
+            with contextlib.suppress(OSError):
+                backup.unlink(missing_ok=True)      # it may hold another preset: Undo must not write it
+        _put_back(driver, info, active, slot, e)
+        raise   # refused before anything was sent
+    except Exception as e:
+        raise WriteIncomplete(
+            f"{str(e).strip() or type(e).__name__} Slot {slot} may be partly written. The EQ it held before is "
+            f"saved in {backup}.", code, backup=str(backup), slot=slot, device=info.key, **data) from e
+
+
+def _check_write(driver, eq: HwEq, slot: int) -> None:
+    check = getattr(driver, "check_write", None)
+    if check is not None:
+        check(eq, slot)
+
+
 def write_with_backup(driver, info: DeviceInfo, eq: HwEq, slot: int) -> dict:
     """Back up the slot's current EQ, write `eq` to it, read it back and compare.
 
-    Returns {"backup": path, "verified": bool, "diffs": [text, ...]}. Errors from the device (DeviceTimeout ...)
-    propagate; if reading the old EQ fails nothing has been written. The slot is selected first so that what is
-    backed up is what is about to be overwritten.
+    Returns {"backup": path, "verified": bool, "diffs": [text, ...], "read_back": eq_to_dict of what was read}.
+    Until the backup exists, errors from the device (DeviceTimeout ...) propagate and nothing has been written;
+    after it, they raise WriteIncomplete with the backup and slot. The target slot is selected and confirmed
+    first, so that what is backed up is what is about to be overwritten.
     """
+    eq = HwEq(tuple(replace(b, code=None) for b in eq.bands), eq.pregain)   # a raw code is only ever restored
     with device_lock(info.key):
-        active = driver.read_slot()
-        switched = active is not None and active != slot
-        if switched:
-            driver.select_slot(slot)
-        try:
-            if switched and slot is not None and len(info.slots) > 1:
-                got = driver.read_slot()
-                if got is not None and got != slot:
-                    raise DeviceUnsupported(f"Slot {slot} isn't available on this unit.")
-            current = driver.read_eq()
-            check_preamp_read_only(info, eq, current.pregain)
-        except BaseException:
-            if switched:
-                try:
-                    if active == info.disabled_slot:
-                        set_enabled(driver, info, False)
-                    else:
-                        driver.select_slot(active)
-                except Exception:  # noqa: BLE001 - best-effort restore of playing slot before aborting
-                    pass
-            raise
-        path = _save_backup(info, slot, current, active)
-        diffs, got = _write_and_verify(driver, info, eq, slot)
+        _check_write(driver, eq, slot)
+        active, _current, path = _select_and_read(driver, info, slot,
+                                                  lambda now: check_preamp_read_only(info, eq, now.pregain))
+        diffs, got = _write_after_backup(driver, info, eq, slot, active, path, "write_incomplete")
         if not diffs:
             remember_slot(info, slot, got, "written")
-    return {"backup": str(path), "verified": not diffs, "diffs": diffs}
+    return {"backup": str(path), "verified": not diffs, "diffs": diffs, "read_back": eq_to_dict(got)}
+
+
+def state_after_write(driver, info: DeviceInfo, slot: int | None, read_back: dict) -> dict:
+    """read_active_slot for after a write or restore. That has already happened, so a failure here never raises:
+    the result then has "state_available" False, and `slot` / `read_back` (what was read straight after writing)
+    in place of the current state."""
+    try:
+        return {**read_active_slot(driver, info), "state_available": True}
+    except Exception as e:  # noqa: BLE001
+        return {"slot": slot, "eq": eq_from_dict(read_back), "eqs": {}, "dac": {}, "info": info,
+                "state_available": False, "state_error": str(e).strip() or type(e).__name__}
 
 
 def _restore_file(driver, info: DeviceInfo, path: Path, then_slot: int | None = None) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    slot = int(data["slot"])
-    diffs, got = _write_and_verify(driver, info, eq_from_dict(data["eq"]), slot)
+    try:
+        data = _read_backup(path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise BadBackup(f"The backup {path} can't be read, so nothing was written.", path) from None
+    slot = data["slot"]
+    if data["device"] not in ("", info.key):
+        raise BadBackup(f"The backup {path} belongs to another device, so nothing was written.", path)
+    # Every backup SquigMatch writes names its device. A file without one is written like any other EQ: within our
+    # limits, and without raw type codes.
+    ours = bool(data["device"])
+    eq = data["eq"] if ours else HwEq(tuple(replace(b, code=None) for b in data["eq"].bands), data["eq"].pregain)
+    # A slot of the alternate bank before that bank is known (the write to it failed part way): try that bank.
+    # The select is confirmed before anything is written, and the bank is only remembered after the restore.
+    unresolved = None
+    if info.slot(slot) is None and any(s.id == slot for s in info.params.get("alt_user_slots") or ()):
+        # keep the older bank's slots too, so that a refused restore can select again what was playing
+        unresolved, info = info, trial_bank_info(info)
+        if driver.read_slot() == unresolved.disabled_slot:
+            info = replace(info, disabled_slot=unresolved.disabled_slot)
+        if getattr(driver, "info", None) is unresolved:
+            driver.info = info
+    try:
+        driver.restoring = ours    # the backup's own values, also outside our limits
+        try:
+            _check_write(driver, eq, slot)
+            active, _current, replaced = _select_and_read(driver, info, slot, kind="restore")
+            diffs, got = _write_after_backup(driver, info, _settle(eq, info), slot, active, replaced,
+                                             "restore_incomplete", restoring=str(path))
+        finally:
+            driver.restoring = False
+    except BaseException:
+        if unresolved is not None:
+            driver.info = unresolved
+        raise
+    if unresolved is not None:
+        work, info = info, resolve_info(None, unresolved, active=slot)    # the older slots aren't on this unit
+        if getattr(driver, "info", None) is work:
+            driver.info = info
     if not diffs:
         remember_slot(info, slot, got, "restored")
+    warnings = []
     if then_slot is not None and then_slot != slot:
-        if then_slot == info.disabled_slot:
-            set_enabled(driver, info, False)
-        elif info.slot(then_slot) is not None:
-            driver.select_slot(then_slot)
-    return {"restored": str(path), "slot": slot, "verified": not diffs, "diffs": diffs}
+        try:
+            if then_slot == info.disabled_slot:
+                set_enabled(driver, info, False)
+            elif info.slot(then_slot) is not None:
+                driver.select_slot(then_slot)
+            elif unresolved is not None:
+                warnings.append(f"The backup was restored, but the previous slot couldn't be selected again: "
+                                f"{info.model} has no slot {then_slot}.")
+            else:
+                driver.put_back(then_slot)    # a factory preset that was playing (BTR17 over Bluetooth)
+        except Exception as e:  # noqa: BLE001 - the restore itself is done
+            warnings.append(f"The backup was restored, but the previous slot couldn't be selected again: {e}")
+    return {"restored": str(path), "slot": slot, "verified": not diffs, "diffs": diffs,
+            "replaced_backup": str(replaced), "read_back": eq_to_dict(got), "warnings": warnings}
 
 
 def restore_backup_file(driver, info: DeviceInfo, path, then_slot: int | None = None) -> dict:
-    """Write a specific backup file back to the slot it came from (verified; no new backup is made), and optionally
-    restore `then_slot` afterwards."""
+    """Write a specific backup file of this device back to the slot it came from (verified), and optionally
+    restore `then_slot` afterwards. What the slot holds is backed up first ("replaced_backup")."""
     with device_lock(info.key):
-        p = Path(path)
-        if not p.exists():
-            raise DeviceUnsupported(f"There is no backup for {info.model} at {p}.")
-        return _restore_file(driver, info, p, then_slot=then_slot)
+        return _restore_file(driver, info, own_backup(info, path), then_slot=then_slot)
 
 
 def restore_last_backup(driver, info: DeviceInfo) -> dict:
-    """Write the newest backup of this device back to the slot it came from (verified; no new backup is made, so
-    restoring twice gives the same result)."""
+    """Write the newest before-a-write backup of this device back to the slot it came from (verified). What the
+    slot holds is backed up first, without becoming the "newest", so restoring twice gives the same result."""
     with device_lock(info.key):
         path = _latest_backup(info)
         if path is None:
@@ -825,26 +1256,55 @@ def to_manual_eq(eq: HwEq) -> ManualEq:
 
 # ---------------------------------------------------------------------------------------------- local slot names
 SLOT_NAME_MAX = 40  # characters; longer names are cut (the cards and the "Write to ..." button have to fit them)
-_names_cache: tuple | None = None   # (path, data): SquigMatch is the only writer, and save_slot_name clears it
+_names_cache: tuple | None = None   # ((path, what the file looked like), data)
+NAMES_WHAT = "your slot names"
+_names_failed: tuple | None = None  # (path, when it last could not be read)
+NAMES_RETRY_S = 3.0
 
 
 def slot_names_path() -> Path:
     return _config_dir() / "device-slot-names.json"
 
 
-def load_slot_names() -> dict:
-    """The user's slot names {device key: {slot id: name}}, read from disk once (the UI asks for every card on every
-    redraw). Most devices can't store names, so these live on this computer only."""
-    global _names_cache
-    path = str(slot_names_path())   # follows SQUIGMATCH_HOME, so tests on another home folder get their own names
-    if _names_cache is not None and _names_cache[0] == path:
-        return _names_cache[1]
+def _parse_names(raw: bytes) -> tuple[dict, bool]:
+    """({device key: {slot id: name}}, whether something in the file had to be left out)."""
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict):
+        raise ValueError("not a slot-name file")
+    good = {k: v for k, v in data.items() if isinstance(v, dict)}
+    return good, len(good) != len(data)
+
+
+def _file_stamp(path: Path):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
+def load_slot_names() -> dict:
+    """The user's slot names {device key: {slot id: name}}, read again only when the file changed (the UI asks for
+    every card on every redraw; another app may have renamed a slot). Most devices can't store names, so these live
+    on this computer only."""
+    global _names_cache, _names_failed
+    path = slot_names_path()        # follows SQUIGMATCH_HOME, so tests on another home folder get their own names
+    stamp = (str(path), _file_stamp(path))
+    if _names_cache is not None and _names_cache[0] == stamp:
+        return _names_cache[1]
+    last = _names_cache[1] if _names_cache is not None and _names_cache[0][0] == str(path) else {}
+    if _names_failed is not None and _names_failed[0] == str(path) and time.monotonic() - _names_failed[1] < NAMES_RETRY_S:
+        return last
+    try:
+        raw = safe_file.read_bytes(path, wait_s=0)     # never wait: this runs on the window's thread
+        data = {} if raw is None else _parse_names(raw)[0]
+    except ValueError:
         data = {}
-    data = data if isinstance(data, dict) else {}
-    _names_cache = (path, data)
+    except OSError:                  # busy or not allowed: ask again in a moment
+        _names_failed = (str(path), time.monotonic())
+        return last
+    _names_failed = None
+    _names_cache = (stamp, data)
     return data
 
 
@@ -854,21 +1314,26 @@ def clean_slot_name(name) -> str:
 
 
 def save_slot_name(key: str, slot_id: int, name: str) -> str:
-    """Give slot `slot_id` of device `key` a name (empty = back to the default). Returns the name as stored."""
-    global _names_cache
+    """Give slot `slot_id` of device `key` a name (empty = back to the default). Returns the name as stored.
+    OSError (a message for people) when it can't be saved; the file is then as it was."""
+    global _names_cache, _names_failed
     name = clean_slot_name(name)
-    data = json.loads(json.dumps(load_slot_names()))   # a copy: the cached dict stays as read
-    _names_cache = None
-    names = data.setdefault(key, {})
-    if name:
-        names[str(int(slot_id))] = name
-    else:
-        names.pop(str(int(slot_id)), None)
     path = slot_names_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    with safe_file.editing(path, NAMES_WHAT, _parse_names) as (found, raw):
+        data, left_out = found or ({}, False)
+        if left_out:
+            try:
+                safe_file.keep_copy(path, raw)
+            except OSError as e:
+                raise OSError(f"Could not save {NAMES_WHAT} ({e.strerror or e}).") from None
+        names = data.setdefault(key, {})
+        if name:
+            names[str(int(slot_id))] = name
+        else:
+            names.pop(str(int(slot_id)), None)
+        safe_file.save(path, NAMES_WHAT, json.dumps(data, indent=2).encode("utf-8"))
+        _names_cache = ((str(path), "saved"), data)     # read again, and shown meanwhile if that fails
+        _names_failed = None
     return name
 
 
@@ -882,6 +1347,377 @@ def slot_names_of(key: str) -> dict[int, str]:
         except (TypeError, ValueError):
             continue
     return out
+
+
+def hardware_slot_name_limit(info: DeviceInfo | None) -> int:
+    """Max on-device slot name length (chars/bytes) for `info`, or 0 when names are local only."""
+    if info is None or not info.supported:
+        return 0
+    return max(0, int(info.params.get("hw_slot_name_limit", 0) or 0))
+
+
+def hardware_slot_name_rule(info: DeviceInfo | None) -> tuple[int, str, str]:
+    """Return `(max_len, charset, advice)` for slot names on `info`.
+
+    `charset` is one of:
+    - `"word"`: ASCII `[A-Za-z0-9_]` (FiiO USB HID `0x30`, 5 or 8 chars)
+    - `"ascii"`: printable ASCII `0x20..0x7E` (FiiO BT `f66_3`/`f66_2`/`tws1`, 8 chars)
+    - `"utf8"`: UTF-8 capped by encoded byte length (Qudelix USB/BT, 32 bytes)
+    - `"local"`: stored on this computer only (up to `SLOT_NAME_MAX` chars)
+    """
+    hw_limit = hardware_slot_name_limit(info)
+    if hw_limit <= 0 or info is None:
+        return SLOT_NAME_MAX, "local", f"Saved on this computer only (max {SLOT_NAME_MAX} chars)"
+    charset = str(info.params.get("hw_slot_name_charset") or "").strip().lower()
+    if not charset:
+        charset = "word" if info.family == "fiio" else ("utf8" if info.family == "qudelix" else "ascii")
+    if charset == "word":
+        return hw_limit, "word", f"Device limit: max {hw_limit} chars (letters, numbers, _ only)"
+    if charset == "utf8":
+        return hw_limit, "utf8", f"Device limit: max {hw_limit} UTF-8 bytes"
+    return hw_limit, "ascii", f"Device limit: max {hw_limit} ASCII chars"
+
+
+def _trim_utf8(text: str, max_bytes: int) -> str:
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    out = []
+    used = 0
+    for ch in text:
+        cb = ch.encode("utf-8")
+        if used + len(cb) > max_bytes:
+            break
+        out.append(ch)
+        used += len(cb)
+    return "".join(out)
+
+
+def sanitize_slot_name(name: str, info: DeviceInfo | None = None, *,
+                       max_len: int | None = None, charset: str | None = None) -> str:
+    """Clean and strictly enforce the device's slot-name length and character-set rules."""
+    rule_len, rule_cs, _ = hardware_slot_name_rule(info)
+    limit = rule_len if max_len is None else max(1, int(max_len))
+    cs = (rule_cs if charset is None else str(charset)).lower()
+    text = str(name or "")
+    if cs == "word":
+        return re.sub(r"[^A-Za-z0-9_]", "", text)[:limit]
+    if cs == "ascii":
+        ascii_only = "".join(ch for ch in text if 32 <= ord(ch) <= 126)
+        return " ".join(ascii_only.split())[:limit].strip()
+    collapsed = " ".join(text.split()).strip()
+    if cs == "utf8":
+        return _trim_utf8(collapsed, limit).strip()
+    return collapsed[:limit].strip()
+
+
+# ---- smart model/match slot-name shortener
+_SKIP_SUGGEST_NAMES = frozenset({
+    "eq editor", "reset to flat", "clipboard", "copied eq",
+    "last iem fit", "last headphone fit",
+})
+
+_BRAND_PREFIXES = (
+    "dan clark audio", "audio-technica", "audio technica", "campfire audio", "empire ears",
+    "kiwi ears", "64 audio", "tin hifi", "dan clark", "headphones.com",
+    "hifiman", "sennheiser", "moondrop", "fiio", "jadeaudio", "snowsky", "tanchjim",
+    "truthear", "thieaudio", "aful", "dunu", "7hz", "letshuoer", "focal", "beyerdynamic",
+    "audeze", "meze", "akg", "shure", "etymotic", "sony", "apple", "samsung", "bose",
+    "beats", "jbl", "grado", "koss", "philips", "denon", "fostex", "stax", "zmf", "sivga",
+    "sendy", "harmonicdyne", "neumann", "modhouse", "hedd", "simgot", "tangzu", "ziigaat",
+    "xenns", "mangird", "softears", "seeaudio", "kefine", "juzear", "nicehck", "tripowin",
+    "bgvp", "ikko", "final", "blon", "kz", "cca", "epz", "qkz", "drop", "massdrop",
+    "technics", "anker", "soundcore", "qudelix", "walkplay", "topping", "crinacle", "crinear",
+    "hangout", "hifi",
+)
+
+_FILLER_WORDS = frozenset({
+    "edition", "series", "audio", "headphones", "headphone", "earphones", "earphone",
+    "iem", "iems", "tws", "wireless", "in-ear", "over-ear", "open-back", "closed-back",
+    "planar", "dynamic", "hybrid", "tribrid", "monitor", "monitors", "version", "ver",
+    "gen", "generation", "model", "new", "the", "by", "x", "oe", "ie", "target", "curve",
+})
+
+_KNOWN_ABBREV = {
+    "organic": "ORG", "stealth": "STL", "unveiled": "UNV", "harman": "HRM",
+    "diffuse": "DF", "neutral": "NTR", "balanced": "BAL", "studio": "STU",
+    "reference": "REF", "bass": "BAS", "warm": "WRM", "bright": "BRT",
+    "vocal": "VOC", "monarch": "MNR", "blessing": "BLS", "performer": "PFM",
+    "susvara": "SUS", "sundara": "SND", "ananda": "ANA", "arya": "ARY",
+    "utopia": "UTP", "clear": "CLR", "dusk": "DSK", "variations": "VAR",
+    "kato": "KTO", "chu": "CHU", "zero": "ZRO", "nova": "NVA", "hexa": "HXA",
+    "oracle": "ORC", "prestige": "PRS", "hype": "HYP", "mega5est": "M5E",
+    "meta": "MTA", "classic": "CLS", "signature": "SIG", "original": "OG",
+}
+
+_ROMAN_MK = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6"}
+
+
+def _strip_brands(text: str) -> str:
+    s = " ".join(str(text or "").split()).strip()
+    changed = True
+    while changed and s:
+        changed = False
+        low = s.lower()
+        for b in _BRAND_PREFIXES:
+            if low.startswith(b + " ") and len(s) > len(b) + 1:
+                s = s[len(b):].strip()
+                changed = True
+                break
+    return s
+
+
+def _normalize_model_tokens(text: str) -> list[str]:
+    """Strip brand & filler words and merge split model codes (e.g. 'HD 650' -> 'HD650', 'Mk IV' -> 'MK4')."""
+    s = _strip_brands(text)
+    raw = re.findall(r"[A-Za-z0-9]+", s)
+    if not raw:
+        return []
+    merged: list[str] = []
+    i = 0
+    while i < len(raw):
+        tok = raw[i]
+        low = tok.lower()
+        # Normalize MkIV / Mk IV -> MK4
+        m_mk = re.fullmatch(r"mk([ivx]+|\d+)", low)
+        if m_mk:
+            suf = _ROMAN_MK.get(m_mk.group(1), m_mk.group(1))
+            merged.append("MK" + suf.upper())
+            i += 1
+            continue
+        if low == "mk" and i + 1 < len(raw):
+            nxt = raw[i + 1].lower()
+            if nxt in _ROMAN_MK or nxt.isdigit():
+                merged.append("MK" + _ROMAN_MK.get(nxt, nxt).upper())
+                i += 2
+                continue
+        # Merge 1-3 letter prefix + number (HD 650 -> HD650, DT 1990 -> DT1990, HE 1000 -> HE1000)
+        if tok.isalpha() and 1 <= len(tok) <= 3 and low not in _FILLER_WORDS and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            if re.fullmatch(r"\d+[A-Za-z]?", nxt) and not (len(nxt) == 4 and nxt.startswith(("19", "20"))):
+                merged.append((tok + nxt).upper())
+                i += 2
+                continue
+        merged.append(tok)
+        i += 1
+    kept = [t for t in merged if t.lower() not in _FILLER_WORDS]
+    return kept or merged
+
+
+def _abbreviate_word(word: str, budget: int) -> str:
+    if budget <= 0 or not word:
+        return ""
+    low = word.lower()
+    if low in _KNOWN_ABBREV:
+        return _KNOWN_ABBREV[low][:budget]
+    # Compact thousands (HE1000 -> HE1K, 1000 -> 1K)
+    compact = re.sub(r"000(?=$|[A-Za-z])", "K", word.upper())
+    if len(compact) <= budget:
+        return compact
+    # Strip trailing digits' prefix letters if purely digits fit (HD650 -> 650 at budget 3)
+    m_code = re.fullmatch(r"[A-Z]{1,2}(\d+[A-Z]?)", compact)
+    if m_code and len(m_code.group(1)) <= budget:
+        return m_code.group(1)
+    # Keep first char + consonants (vowel-dropped), fallback to prefix
+    if word.isalpha() and len(word) > budget:
+        first = word[0].upper()
+        rest_cons = "".join(ch.upper() for ch in word[1:] if ch.lower() not in "aeiou")
+        if len(first + rest_cons) >= budget:
+            return (first + rest_cons)[:budget]
+    return compact[:budget]
+
+
+def _condense_model(text: str, budget: int) -> str:
+    """Condense one headphone/IEM/target name into at most `budget` clean uppercase/alnum chars."""
+    if budget <= 0:
+        return ""
+    tokens = _normalize_model_tokens(text)
+    if not tokens:
+        return ""
+    # Drop standalone 4-digit years (e.g. Harman 2018) when other tokens exist
+    non_year = [t for t in tokens if not re.fullmatch(r"(?:19|20)\d\d", t)]
+    if non_year:
+        tokens = non_year
+
+    # 1. If the joined tokens already fit, return them neatly
+    joined = "".join(tokens)
+    if len(joined) <= budget:
+        return joined.upper() if len(joined) <= 4 else joined
+
+    # 2. Single token -> abbreviate directly
+    if len(tokens) == 1:
+        return _abbreviate_word(tokens[0], budget)
+
+    # 3. Look for a strong model-code token (has digits, e.g. HE1000, HD650, U12t, 8s)
+    digit_toks = [t for t in tokens if any(c.isdigit() for c in t)]
+    if digit_toks:
+        first_d = digit_toks[0]
+        # e.g. "Performer 8s" -> "P8S", "Blessing 3" -> "B3"
+        if first_d == tokens[-1] and len(first_d) <= 2 and tokens[0][0].isalpha():
+            combo = (tokens[0][0] + first_d).upper()
+            if len(combo) <= budget:
+                return combo
+        # e.g. "HE1000 Stealth" -> "HE1K"
+        if any(c.isalpha() for c in first_d) or len(first_d) >= 3:
+            cand = _abbreviate_word(first_d, budget)
+            if cand:
+                return cand
+
+    # 4. Short code token like "XS", "FT1", "SE"
+    short_codes = [t for t in tokens if 2 <= len(t) <= 3 and t.isupper()]
+    if short_codes:
+        return short_codes[-1][:budget]
+
+    # 5. Multi-word model where the last word is a distinctive variant (e.g. "Arya Organic" -> "ORG")
+    last = tokens[-1]
+    if last.lower() in _KNOWN_ABBREV:
+        return _KNOWN_ABBREV[last.lower()][:budget]
+    if len(last) >= 5 and last.isalpha():
+        return _abbreviate_word(last, budget)
+
+    # 6. Fallback: abbreviate first distinctive word
+    return _abbreviate_word(tokens[0], budget)
+
+
+def suggest_slot_name(what: str, info: DeviceInfo | None = None, *,
+                      max_len: int | None = None, charset: str | None = None) -> str:
+    """Auto-generate a concise, device-safe slot name from a Fit match or preset label.
+
+    Examples (at FiiO 8-char limit):
+      'Hifiman Edition XS to hifiman arya organic' -> 'XS2ORG'
+      'Edition XS to HE1000 Stealth'               -> 'XS2HE1K'
+      'Sennheiser HD 650 to Harman 2018'           -> '6502HRM'
+      'AFUL Performer 8s to Thieaudio Monarch MkIV'-> 'P8S2MNR'
+    At 9+ chars ('XS to ORG') or 32 chars Qudelix ('Edition XS to Arya Organic'),
+    preserves as much readability as the device's limit allows.
+    """
+    raw = " ".join(str(what or "").split()).strip()
+    if not raw or raw.lower() in _SKIP_SUGGEST_NAMES:
+        return ""
+    # Strip history suffix like " → FiiO BTR17 (USER1)" when re-sending a recent device write
+    raw = re.sub(r"\s*→\s*[^→]+\([^)]+\)\s*$", "", raw).strip()
+    if not raw or raw.lower() in _SKIP_SUGGEST_NAMES:
+        return ""
+
+    rule_len, rule_cs, _ = hardware_slot_name_rule(info)
+    limit = rule_len if max_len is None else max(1, int(max_len))
+    cs = (rule_cs if charset is None else str(charset)).lower()
+    allow_spaces = (cs != "word")
+
+    def fits(candidate: str) -> bool:
+        cleaned = sanitize_slot_name(candidate, max_len=limit + 16, charset=cs)
+        if not cleaned:
+            return False
+        return (len(cleaned.encode("utf-8")) <= limit) if cs == "utf8" else (len(cleaned) <= limit)
+
+    # Check if this is a "<source> to <target>" match
+    parts = re.split(r"\s+(?:to|->|→)\s+", raw, maxsplit=1, flags=re.IGNORECASE)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        src_raw, dst_raw = parts[0].strip(), parts[1].strip()
+        # 1. Full string as-is (when allow_spaces and it fits)
+        if allow_spaces and fits(f"{src_raw} to {dst_raw}"):
+            return sanitize_slot_name(f"{src_raw} to {dst_raw}", max_len=limit, charset=cs)
+        # 2. Brand-stripped pair (e.g. "Edition XS to Arya Organic" fits Qudelix 32B)
+        src_nb, dst_nb = _strip_brands(src_raw), _strip_brands(dst_raw)
+        if allow_spaces and fits(f"{src_nb} to {dst_nb}"):
+            return sanitize_slot_name(f"{src_nb} to {dst_nb}", max_len=limit, charset=cs)
+        # 3. Filler-stripped tokens pair (e.g. "XS to Arya Organic")
+        src_cl = " ".join(_normalize_model_tokens(src_raw))
+        dst_cl = " ".join(_normalize_model_tokens(dst_raw))
+        if allow_spaces and src_cl and dst_cl and fits(f"{src_cl} to {dst_cl}"):
+            return sanitize_slot_name(f"{src_cl} to {dst_cl}", max_len=limit, charset=cs)
+        # 4. Short condensed tokens with " to " if they fit (e.g. "XS to ORG" at limit >= 9, "XS to B3" at limit 8)
+        if allow_spaces and limit >= 8:
+            pair_avail = limit - 4  # " to "
+            s_bud = max(2, pair_avail // 2)
+            s_short = _condense_model(src_raw, s_bud)
+            d_bud = max(2, pair_avail - len(s_short))
+            d_short = _condense_model(dst_raw, d_bud)
+            if s_short and d_short and fits(f"{s_short} to {d_short}"):
+                # Only prefer " to " over "2" when neither side was truncated below 3 chars unnecessarily
+                d_full = _condense_model(dst_raw, max(3, limit - 1 - len(s_short)))
+                if len(d_short) >= min(3, len(d_full)):
+                    return sanitize_slot_name(f"{s_short} to {d_short}", max_len=limit, charset=cs)
+        # 5. Compact "<src>2<dst>" (e.g. "XS2ORG", "XS2HE1K", "6502HRM", "XS2OR")
+        avail = max(2, limit - 1)
+        s_bud = max(1, avail // 2)
+        s_short = _condense_model(src_raw, s_bud)
+        d_bud = max(1, avail - len(s_short))
+        d_short = _condense_model(dst_raw, d_bud)
+        # If dst ended up shorter than its budget, give spare chars back to src
+        if len(d_short) < d_bud:
+            s_short = _condense_model(src_raw, max(s_bud, avail - len(d_short)))
+        cand = f"{s_short}2{d_short}" if (s_short and d_short) else (s_short or d_short)
+        return sanitize_slot_name(cand, max_len=limit, charset=cs)
+
+    # Single preset / curve name (not a pair)
+    if allow_spaces and fits(raw):
+        return sanitize_slot_name(raw, max_len=limit, charset=cs)
+    no_brand = _strip_brands(raw)
+    if allow_spaces and fits(no_brand):
+        return sanitize_slot_name(no_brand, max_len=limit, charset=cs)
+    tokens = _normalize_model_tokens(raw)
+    if not tokens:
+        return sanitize_slot_name(raw, max_len=limit, charset=cs)
+    joined_sp = " ".join(tokens)
+    if allow_spaces and fits(joined_sp):
+        return sanitize_slot_name(joined_sp, max_len=limit, charset=cs)
+    joined_ns = "".join(tokens)
+    if fits(joined_ns):
+        return sanitize_slot_name(joined_ns, max_len=limit, charset=cs)
+    # Condense multi-word single name evenly across tokens
+    if len(tokens) >= 2 and limit >= 6:
+        per = max(2, limit // len(tokens))
+        parts_c = [_abbreviate_word(t, per) for t in tokens[:3]]
+        cand = "".join(parts_c)[:limit]
+        return sanitize_slot_name(cand, max_len=limit, charset=cs)
+    return sanitize_slot_name(_condense_model(raw, limit), max_len=limit, charset=cs)
+
+
+def _is_default_hw_name(slot_obj: Slot | None, name: str) -> bool:
+    """True when `name` is just a factory placeholder like 'USER1', 'UserEq01', or 'Custom #1'."""
+    low = re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
+    if not low:
+        return True
+    if slot_obj is not None:
+        base = re.sub(r"[^a-z0-9]+", "", slot_obj.name.lower())
+        if low == base:
+            return True
+    return bool(re.fullmatch(r"(?:user|usereq|custom)\d{1,2}", low))
+
+
+def sync_hardware_slot_names(info: DeviceInfo, hw_names: dict[int, str]) -> dict[int, str]:
+    """Merge non-default hardware slot names into the local store so cards and Fit picker reflect the device."""
+    saved: dict[int, str] = {}
+    existing = slot_names_of(info.key)
+    for sid, raw in hw_names.items():
+        slot_obj = info.slot(sid)
+        clean = clean_slot_name(raw)
+        if not clean or _is_default_hw_name(slot_obj, clean):
+            continue
+        saved[sid] = clean
+        if existing.get(sid) != clean:
+            try:
+                save_slot_name(info.key, sid, clean)
+            except OSError:
+                pass
+    return saved
+
+
+def write_slot_name(driver, info: DeviceInfo, slot: int, name: str) -> tuple[str, bool]:
+    """Push a slot name to hardware when supported and persist it locally. Returns (stored_name, pushed_to_device)."""
+    pushed = False
+    if hasattr(driver, "slot_name_limit") and driver.slot_name_limit() > 0:
+        with device_lock(info.key):
+            stored = driver.write_slot_name(slot, name)
+        pushed = True
+    else:
+        stored = clean_slot_name(name)
+    try:
+        save_slot_name(info.key, slot, stored)
+    except OSError:
+        pass
+    return stored, pushed
 
 
 # ---------------------------------------------------------------------------------------------- DAC settings

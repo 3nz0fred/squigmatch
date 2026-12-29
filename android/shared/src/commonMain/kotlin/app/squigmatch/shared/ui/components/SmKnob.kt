@@ -46,7 +46,7 @@ import kotlin.math.sin
 /**
  * A rotary knob (the EQ editor's frequency, gain and width): 270 degrees of travel with ticks, a filled arc, a round
  * cap and a pointer. Drag up or down (or scroll) to turn it; arrow keys when focused. [bipolar] fills from the middle.
- * [colour] is the arc and pointer colour (a band colour); it defaults to the signal.
+ * [colour] is the arc and pointer colour (a band colour); it defaults to the signal (the text tone, legible as a thin arc in light mode).
  */
 @Composable
 fun SmKnob(
@@ -71,7 +71,7 @@ fun SmKnob(
     val change by rememberUpdatedState(onValueChange)
     val finished by rememberUpdatedState(onValueChangeFinished)
     val range by rememberUpdatedState(valueRange)
-    val arc = if (enabled) (colour ?: t.ac) else t.line3
+    val arc = if (enabled) (colour ?: t.acText) else t.line3
     val pressed = dragging || st.pressed
     fun move(deltaFraction: Float) {
         val span = range.endInclusive - range.start

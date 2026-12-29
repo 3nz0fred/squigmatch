@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,10 +20,13 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.chart.SOUND_REGIONS
+import app.squigmatch.shared.chart.interpolateLog2
+import androidx.compose.ui.text.font.FontWeight
 import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
@@ -38,6 +42,8 @@ data class DeviceCurveLine(
     val dashed: Boolean = false,
     val width: Dp = 2.4.dp,
     val label: String = "",
+    /** Centre frequencies of the curve's bands: a numbered dot on the curve at each. */
+    val dots: List<Double> = emptyList(),
 )
 
 private const val F_LO = 20.0
@@ -104,6 +110,7 @@ fun SharedDeviceChart(
     val measurer = rememberTextMeasurer()
     val axisStyle = TextStyle(fontSize = 10.sp, color = t.tx2)
     val drawn = lines.filter { it.db.isNotEmpty() }
+    val dotInk = t.s1
 
     Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxWidth().height(height)) {
@@ -155,10 +162,21 @@ fun SharedDeviceChart(
                         style = Stroke(width = line.width.toPx(), cap = StrokeCap.Round, pathEffect = effect),
                     )
                 }
+                drawn.forEach { line ->
+                    val grid = FloatArray(minOf(freqs.size, line.db.size)) { freqs[it].toFloat() }
+                    val values = FloatArray(grid.size) { line.db[it].toFloat() }
+                    line.dots.forEachIndexed { i, fc ->
+                        val at = interpolateLog2(grid, values, fc.toFloat()).toDouble().coerceIn(-yMax, yMax)
+                        val c = Offset(xOf(fc, padL, w), padT + h / 2f - (at / yMax).toFloat() * (h / 2f))
+                        drawCircle(line.color, 7.5.dp.toPx(), c)
+                        val n = measurer.measure("${i + 1}", TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = dotInk))
+                        drawText(n, topLeft = Offset(c.x - n.size.width / 2f, c.y - n.size.height / 2f))
+                    }
+                }
             }
         }
         if (drawn.isEmpty() && empty.isNotBlank()) {
-            SmText(empty, color = t.tx2, size = d.small)
+            SmText(empty, Modifier.padding(horizontal = 36.dp), color = t.tx2, size = d.small, maxLines = 5, align = TextAlign.Center)
         }
     }
 }

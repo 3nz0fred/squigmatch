@@ -70,7 +70,6 @@ def test_identify_products():
     assert i.types == ("PK", "LSC", "HSC")
     assert identify(kt_candidate(0x1112, "Tanchjim Bunny")).model == "Tanchjim Bunny"
     assert identify(kt_candidate(0x1119, "Fission")).model == "Tanchjim Fission"
-    assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).profile.max_bands == 5
 
 
 def test_identify_kt02h20_variant_is_the_five_band_jm12_without_pregain():
@@ -82,8 +81,7 @@ def test_identify_kt02h20_variant_is_the_five_band_jm12_without_pregain():
         assert (p.limits("PK"), p.limits("LSC")) == ((-12.0, 12.0, 0.2, 10.0), (-6.0, 6.0, 0.7, 1.0))
 
 
-def test_other_0111_devices_keep_working_and_allegro_mini_is_five_peaks_halved():
-    assert identify(kt_candidate(0x0111, "Kiwi Ears Allegro Pro")).model == "KT Micro 0111 (Allegro / One DSP)"
+def test_allegro_mini_is_five_peaks_halved():
     i = identify(kt_candidate(0x0111, "ALLEGRO MINI"))
     assert (i.model, i.profile.max_bands, i.types, i.pregain_range) == ("Kiwi Ears Allegro Mini", 5, ("PK",), (0.0, 0.0))
     assert i.params["model"].compensate2x and not i.params["model"].pregain_reg
@@ -155,7 +153,7 @@ def test_kt02h20_jm12_never_writes_the_pregain_register_and_refuses_a_pregain():
     d, sim, _ = make(kt_candidate(0x0111, "JCally KT02H20"))
     d.write_eq(HwEq((HwBand("PK", 1000.0, 1.0, 1.0),), 0.0), 3)
     assert all(p[0] != ktmicro.REG_PREGAIN for p in sim.log)
-    assert len(sim.log) == 5 * 2 + 1 + 1
+    assert [p[4] for p in sim.log] == [0x57] * 10 + [0x52] * 10 + [0x53, 0x57]   # write, read back, save, select
     assert hexb(sim.log[0]) == "26 00 00 00 57 00 0A 00 F4 01"   # 1000 Hz is stored as 500
     assert d.read_eq().bands[0].fc == 1000.0 and d.read_eq().pregain == 0.0
     with pytest.raises(DeviceUnsupported):

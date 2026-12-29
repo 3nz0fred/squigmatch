@@ -70,6 +70,7 @@ class SmTokens(val palette: SmPalette) {
     val glassLine = palette.glassLine.colour()
     val errorCurve = c(palette.errorCurve)
     val sourceCurve = c(palette.sourceCurve)
+    val eqCurve = c(palette.eqCurve)
 
     /** Material 3 roles for the few Material pieces the design system leans on (text, icons, tooltips). */
     val scheme: ColorScheme by lazy {

@@ -55,6 +55,21 @@ class SettingsRepositoryTest {
         assertEquals("beta", a.updateChannel)
     }
 
+    @Test fun aFailedSaveStillHandsEveryChangedKeyToTheStore() {
+        val inner = InMemorySettingsStore()
+        val failing = object : SettingsStore by inner {
+            override fun putString(key: String, value: String?) { inner.putString(key, value); throw java.io.IOException("locked $key") }
+        }
+        val repo = SettingsRepository(failing)
+        val e = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) {
+            repo.update { it.copy(theme = "dark", themeId = "forest", style = "glass", checkUpdatesOnStart = false) }
+        }
+        assertEquals("locked theme", e.message)
+        assertEquals("forest", inner.getString("theme_id"))
+        assertEquals("glass", inner.getString("style"))
+        assertEquals(false, inner.getBoolean("check_updates_on_start"))
+    }
+
     @Test fun aChangeWritesOnlyTheKeysItChanged() {
         val s = Counting()
         val repo = SettingsRepository(s)

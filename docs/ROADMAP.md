@@ -1,5 +1,7 @@
 # SquigMatch roadmap
 
+The [engine/beta preview](plans/engine-beta.md) has its own portable builds and startup baseline. Stable and beta release channels remain separate.
+
 Stable releases come from `main`; betas come from `beta`. Each phase ships as its own beta.
 
 ## Done
@@ -21,13 +23,18 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 
 ## Next
 
+**Local update · 29 December 2026.** Windows EQ engine work is complete on the performance branch. See the [handoff](plans/handoff-2026-12-29.md), [review](plans/eq-engine-review-2026-12-29.md) and [engineering sequence](plans/roadmap.md). The next Windows milestone is a reversible Compose preview with its own data folder. Release decisions remain separate.
+
 1. **9.2.0-beta.6**: safer device writes, undo and restore; safer Equalizer APO profiles; the redesigned Match and
    Compare screens on the phone. It comes out after write tests on real devices.
-2. **New Windows app**: built from the same screens as the Android app. It is in the source on the `beta` branch, not in
-   the downloads yet. Still to do: custom theme editor, building a rig converter from two databases, Equalizer APO
-   profile per output, About and updates, preset export, default device, packaging and start-up time.
-3. **9.2.0 stable**: the new Windows app next to the current one.
-4. The current Windows app is retired only when the new one does everything it does.
+2. **New EQ tab** is in the local beta source. Verify starting from a fit, a saved EQ, a file or a blank one,
+   adding a shape and tone and fine-tuning bands on the phone and desktop.
+3. **New Windows app**: built from the same screens as the Android app. It is in the source on the `beta` branch, not in
+   the downloads yet. Done in the source: custom theme editor, Equalizer APO profile per output, About and update check,
+   preset import and export, band menu, icon. Still to do: building a rig converter from two databases, start-up
+   defaults, own file in Listen, chart zoom, sleep and resume, installer and start-up time.
+4. **9.2.0 stable**: the new Windows app next to the current one.
+5. The current Windows app is retired only when the new one does everything it does.
 
 ## Earlier plans
 

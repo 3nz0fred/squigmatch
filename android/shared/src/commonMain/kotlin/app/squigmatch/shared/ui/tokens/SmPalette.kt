@@ -31,6 +31,8 @@ data class SmPalette(
     val washA: SmAlpha, val washB: SmAlpha, val washC: SmAlpha,
     val glassFill: SmAlpha, val glassLine: SmAlpha,
     val errorCurve: String, val sourceCurve: String,
+    /** The EQ curve where it is drawn beside Source + EQ (which is [acText]): a duller tone of the signal. */
+    val eqCurve: String,
 ) {
     /** The panel colours glass can show: the glass fill over the plain window, each wash at its peak, and the washes stacked. */
     fun glassPanels(): List<String> = glassBackdrops(bg, washes()).map { Tonal.mix(it, s1, glassFill.alpha) }
@@ -71,10 +73,10 @@ data class SmPalette(
             val tx = ThemeRules.legible(role("onSurface"), surfaces, ThemeRules.MIN_TEXT_CONTRAST, ink)
             val tx2 = ThemeRules.legible(role("onSurfaceVariant"), surfaces, ThemeRules.MIN_TEXT_CONTRAST, ink)
 
-            // the signal: text and curves keep the legible tone; fills and LEDs use the brighter one in light mode
+            // the signal: one tone for text, curves, fills and LEDs (light mode: deep, with white on it, as the user chose)
             val panels = listOf(bg, s1)
             val acText = ThemeRules.legible(ThemeRules.signal(spec, mode, r), panels, ThemeRules.MIN_SIGNAL_CONTRAST, ink)
-            val ac = ThemeRules.signalFill(spec, mode, acText)
+            val ac = acText
             val onAc = ThemeRules.onColour(ac)
             // hover and pressed move the fill by a fixed amount, less where that would cost the text on it its legibility
             fun state(base: String, towards: String, amount: Double, fg: String): String {
@@ -127,6 +129,7 @@ data class SmPalette(
                 glassFill = SmAlpha(s1, glassAlpha),
                 glassLine = SmAlpha(if (light) "#FFFFFF" else role("onSurface"), if (light) 0.70 else 0.10),
                 errorCurve = data.error, sourceCurve = data.source,
+                eqCurve = ThemeRules.eqCurve(acText, listOf(s1, s2), ink),
             )
         }
     }

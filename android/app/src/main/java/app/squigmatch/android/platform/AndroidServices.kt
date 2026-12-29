@@ -212,7 +212,7 @@ class AndroidFilePicker(private val launcher: DocumentLauncher, private val io: 
     companion object {
         private val KNOWN = mapOf(
             "txt" to "text/plain", "csv" to "text/csv", "json" to "application/json", "wav" to "audio/wav",
-            "mp3" to "audio/mpeg", "flac" to "audio/flac", "zip" to "application/zip", "xml" to "application/xml",
+            "png" to "image/png", "mp3" to "audio/mpeg", "flac" to "audio/flac", "zip" to "application/zip", "xml" to "application/xml",
         )
 
         fun mimeFor(name: String, extensions: List<String>): String {

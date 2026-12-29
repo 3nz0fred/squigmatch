@@ -7,12 +7,13 @@ steps from the GUI thread, so a band-count change could crash the stream.
 """
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
 import numpy as np
 
 from . import dsp
-from .hwpeq.discovery import SD_LOCK
+from .hwpeq.discovery import SD_LOCK, restart_portaudio
 
 try:
     import sounddevice as sd
@@ -25,6 +26,9 @@ except Exception as e:  # noqa: BLE001 - missing package, missing PortAudio libr
     AUDIO_ERROR = f"{type(e).__name__}: {e}"
 
 sosfilt = None   # scipy.signal.sosfilt, set by load_signal(): scipy.signal takes over a second to import
+
+
+WARM_SAMPLES = 16384   # a new filter first runs over this much of the loop (0.34 s), so it starts already settled
 
 
 def load_signal():
@@ -85,6 +89,7 @@ class AudioEngine:
         self.available = AUDIO_AVAILABLE
         self.stream = None
         self.custom_audio = None
+        self.custom_name = ""     # the loaded file's name, "" when none is loaded
         self._source = "pink_noise"
         # (sos, eq_gain, loudness_gain, source, mode, loudness_match) - one immutable snapshot, replaced
         # atomically; render() reads it once per block so a block never mixes old and new settings.
@@ -105,6 +110,9 @@ class AudioEngine:
         self._fade_old = None     # (sos, zi, buf, pos) of the outgoing voice, or None for a settings-only fade
         self._fade_cfg = None
         self._fade_len = max(1, int(FADE_SECONDS * fs))
+        self._warm_back = np.arange(-WARM_SAMPLES, 0)
+        self._warm_x32 = np.empty((WARM_SAMPLES, 2), np.float32)
+        self._warm_x = np.empty((WARM_SAMPLES, 2))
         self._cap = 0
         self._ensure_scratch(4096)
 
@@ -136,7 +144,14 @@ class AudioEngine:
 
     @property
     def is_playing(self) -> bool:
-        return self.stream is not None
+        """Whether sound is really going out: a stream whose device was lost stays behind, inactive."""
+        stream = self.stream
+        if stream is None:
+            return False
+        try:
+            return bool(getattr(stream, "active", True))
+        except Exception:  # noqa: BLE001 - PortAudio can't say: then it isn't playing
+            return False
 
     def buffer_for(self, name: str) -> np.ndarray:
         if name == "custom_file" and self.custom_audio is not None:
@@ -194,6 +209,7 @@ class AudioEngine:
             from scipy.signal import resample_poly
             data = resample_poly(data, ratio.numerator, ratio.denominator, axis=0).astype(np.float32)
         self.custom_audio = data
+        self.custom_name = re.split(r"[\\/]", str(path))[-1]
         self._band_power.pop("custom_file", None)
         self.source = "custom_file"
 
@@ -218,6 +234,14 @@ class AudioEngine:
         out[:frames] = self._x32[:frames]
         return int((pos + frames) % len(buf))
 
+    def _settled(self, sos, buf, pos: int) -> np.ndarray:
+        """Filter memory as if `sos` had been playing `buf` up to `pos`. Memory left by other coefficients, or
+        none at all, comes out as a thump."""
+        np.take(buf, pos + self._warm_back, axis=0, out=self._warm_x32, mode="wrap")
+        self._warm_x[:] = self._warm_x32
+        filt = sosfilt or load_signal()
+        return filt(sos, self._warm_x, axis=0, zi=np.zeros((sos.shape[0], 2, 2)))[1]
+
     @staticmethod
     def _mix(x, y, cfg):
         mode, eq_gain, bypass_gain = cfg
@@ -237,18 +261,22 @@ class AudioEngine:
         key = (mode, loudness_match)
         buf = self.buffer_for(source)   # always a cache hit: set_source()/_publish() made it on the GUI thread
         self._ensure_scratch(frames)
+        if self._fade_left > 0 and self._zi is not None:
+            # a change that arrives during a fade waits for it to end: cutting a fade short clicks
+            sos, cfg, key, buf = self._cb_sos, self._cb_cfg, self._cb_key, self._cb_buf
 
         if self._zi is None or self._cb_buf is None:      # fresh start (or reset): nothing to fade from
             self._zi = np.zeros((sos.shape[0], 2, 2))
             self._fade_left, self._fade_old = 0, None
-        elif buf is not self._cb_buf or self._zi.shape[0] != sos.shape[0]:
-            # new source or new filter structure: the old voice plays out while the new one fades in
+        elif buf is not self._cb_buf or not np.array_equal(sos, self._cb_sos):
+            # new source or new filters: the old voice plays out while the new one fades in
             self._fade_old = (self._cb_sos, self._zi, self._cb_buf, self._pos)
             self._fade_cfg, self._fade_left = self._cb_cfg, self._fade_len
-            self._zi = np.zeros((sos.shape[0], 2, 2))
             if buf is not self._cb_buf:
-                self._pos = 0
-        elif key != self._cb_key:                          # A/B or mode change: fade between the two outputs
+                self._pos, self._zi = 0, np.zeros((sos.shape[0], 2, 2))
+            else:
+                self._zi = self._settled(sos, buf, self._pos)
+        elif key != self._cb_key or cfg != self._cb_cfg:   # A/B, mode or level change: fade between the two
             self._fade_old, self._fade_cfg, self._fade_left = None, self._cb_cfg, self._fade_len
 
         x = self._x[:frames]
@@ -286,30 +314,48 @@ class AudioEngine:
     def start(self):
         if not self.available:
             raise RuntimeError(f"Audio playback unavailable: {AUDIO_ERROR}")
+        if self.stream is not None and not self.is_playing:
+            self.stop()     # the device was lost: put the old stream away and open a new one
         if self.stream is None:
             load_signal()
             self.buffer_for(self.source)
             self._zi = None
             with SD_LOCK:
                 if self.stream is None:
-                    stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,
-                                             callback=self._callback)
                     try:
-                        stream.start()
-                    except Exception:
+                        self.stream = self._open_stream()
+                    except Exception as failed:
+                        # after a device comes or goes, PortAudio has to be started again to see it
+                        if not hasattr(sd, "_initialize"):
+                            raise
                         try:
-                            stream.close()
-                        except Exception:  # noqa: BLE001
-                            pass
-                        raise
-                    self.stream = stream
+                            restarted = restart_portaudio(sd)
+                        except Exception:  # noqa: BLE001 - e.g. the audio service is restarting: next Play tries again
+                            restarted = False
+                        if not restarted:
+                            raise failed
+                        self.stream = self._open_stream()
+
+    def _open_stream(self):
+        stream = sd.OutputStream(samplerate=self.fs, channels=2, dtype="float32", blocksize=1024,
+                                 callback=self._callback)
+        try:
+            stream.start()
+        except Exception:
+            try:
+                stream.close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        return stream
 
     def stop(self):
         if self.stream is not None:
             with SD_LOCK:
                 if self.stream is not None:
-                    try:
-                        self.stream.stop()
-                        self.stream.close()
-                    finally:
-                        self.stream = None
+                    stream, self.stream = self.stream, None
+                    for end in (stream.stop, stream.close):
+                        try:
+                            end()
+                        except Exception:  # noqa: BLE001 - a lost device fails both; the stream is gone anyway
+                            pass

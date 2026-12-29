@@ -1,8 +1,6 @@
 # Compose transition: full log and finish roadmap
 
-**Published:** `9.1.2` stable (2026-12-23) and `9.2.0-beta.5` beta (2026-12-22). What comes next is in [ROADMAP.md](../ROADMAP.md).
-
-Last updated: 2026-12-20, ~23:10. **Phase 3 is complete and merged into local `beta` (fast-forward, not pushed).** The next work is phase 4 (B4), starting with the phase 3 leftovers listed in B4.0.
+Last updated: 2026-12-22. **`v9.2.0-beta.5` is published on `origin/beta` (`f246c45`, changelog synced at `37ba6e5`), with Compose Phases 1–7 complete, Phase 8 packaging/CI prep done, Android `Sm*` visual unification done, and Find Similar overhauled across all three UIs.** Qt6 remains shipping until explicit user sign-off.
 
 This document has two parts:
 - **Part A, the log:** everything done since 9.2.0-beta.1. That covers every commit, image, prototype, demo, decision and parked item.
@@ -21,9 +19,9 @@ As of 2026-12-22. Since then `9.1.1` and `9.1.2` stable were published; current 
 | Ref | Commit | What it is |
 |---|---|---|
 | `origin/main` | `f411da2` | 9.1.0 stable (2026-12-15) |
-| `origin/beta` | `0ee67fd` | 9.2.0-beta.1 (2026-12-17, Fit EQ connected device), published as a GitHub pre-release |
-| local `beta` | = `compose-transition` (phase 3 merged by fast-forward on 2026-12-20) | origin/beta + Fit EQ live devices and device lock + roadmap + Compose phases 1, 2 and 3. **Not pushed.** |
-| local `compose-transition` | the commit of this doc | Compose phases 1–3 complete. **Not pushed.** |
+| `origin/beta` | `37ba6e5` | `v9.2.0-beta.5` published pre-release (`f246c45`, 7 signed assets) + full `9.2.0` beta changelog (`37ba6e5`) |
+| local `beta` | commit of this doc | `origin/beta` + 2026-12-22 hand-off & roadmap updates |
+| local `compose-transition` | `6f6c9d8` | Already fast-forwarded into `beta` |
 
 - Git identity for commits: `git -c user.name=3nz0fred -c user.email=63821651+3nz0fred@users.noreply.github.com commit`.
 - Never push without the user's say-so.
@@ -93,6 +91,22 @@ As of 2026-12-22. Since then `9.1.1` and `9.1.2` stable were published; current 
 | `5ff615c` | Phase 3 final fix wave: target search with a curve loaded (Critical parity loss), stale notice/error on desktop, index retry ("Try again"), fullscreen chart no-animate during a fit, "Fitted in N s" back, deterministic tests |
 | `5053bd2` | Task 4: desktop on the shared screens (`MatchLayout.Wide`, `MatchWide.kt`, thin `MatchApp.kt`; `BrowseOverlay.kt` removed); Headphones tab; Library, Profiles, Import, Load converter (shared `ConverterFlow`), Export file/clipboard, brand filter, "No device" chip; APO/Send/Listen disabled ("Phase 7") |
 
+### Phases 4–8, Match v2 polish, Neon review, Android unification, and `9.2.0-beta.2`–`beta.5`
+| Commit | What |
+|---|---|
+| `9137113`, `6c5dae4`, `f7eb116`, `b2c78a7` | Hand-off checklists, visual sitrep (v2 board vs current build), decisions D1–D6 |
+| `e24b075`, `68d76d2` | B4.0 + Match v2 polish: restart/reindex fixes, 20 kHz chart, numbered markers, legend/views/tiles, `Ctrl+K` search, Target curve toggle, 1440×900 fit, phone summary/sheet/bar |
+| `dc8412a` | Phase 4: `squigmatch/similar.py` engine, shared Compare + Find similar (Wide & Narrow), typed Tilt, library browser |
+| `f39f209` | Phase 5: `eq_shapes.json` / `eq_shapes.py`, shared EQ editor & interactive response chart (Wide & Narrow) |
+| `6f35416` | Phase 6: desktop Device EQ sidecar bridge (`hw_desk_*`), shared Device UI (Wide & Narrow), live chip, Send/Edit live, export check |
+| `0bf1928` | Phase 7: shared Presets library, desktop Settings/Appearance, `apo_desk_*`, `ab_desk_*`, all 6 desktop tabs live |
+| `6f6c9d8`, `9da40bc` | BLE exception class-name fallback in `bt_windows.py`; `Release 9.2.0-beta.2` |
+| `901fcc2`, `54ebddb` | JVM 17 target pin in `:shared`/`:desktop`, Temurin JDK 17 in `release.yml`, uncached `kotlin-tests` job, cached BLE services first; `Release 9.2.0-beta.3` |
+| `cf059ef`, `11d8803`, `3f5e5c4` | Phase 8 prep (`SidecarBridge.findBundledSidecar`, `jpackage` `Msi`/`Exe`, `build_compose_desktop.py` ML/GUI excludes, saved startup look), duplicate `## [Unreleased]` fix; `Release 9.2.0-beta.4` (green on rerun `50936140549`) |
+| `c4a4f00` | Neon review hardening & CI: frozen sidecar `__main__` import + clean exit/BLE pool teardown, `device_lock` before open in `hw_desk_*`, raw descriptor bytes in `hw_desk_probe`, `ab_desk_*` `AudioEngine`/`.is_playing`/mode mapping/locking, offline URL-quoted cache reads, JVM 17 on `:app`, deadlock-free `SidecarBridge`, device-switch guards, `previewJob` cancel, `tests.yml` `beta` trigger + `pytest` + `setup-java@v5`, MSI cleanup, flaky Qt `T0.3` fix |
+| `0e2c208` | Batch 1–3: Find Similar overhaul (Entire/7 bands/Custom Hz, progress log + Stop, online fallback, kind auto-detect, `cs.loaded` fix, Qt6 `FindSimilarDialog`), Android `Sm*` visual unification (+ `EqShapesCard`, Presets refresh, Compare restored controls, `360dp`/Light fixes), Windows Qt6 & Compose Desktop polish (live APO/A-B in Editor & Fit bar, `Ctrl+K`, `Ctrl+1..6`, unified `SettingsRepository`, Glass/LibraryWindow fixes) |
+| `f246c45`, `37ba6e5` | `Release 9.2.0-beta.5` (CI `50949914042` & `beta Tests` `50949914177` both 100% green); full `9.2.0` beta changelog update synced to GitHub Release notes |
+
 ## A3. Test counts (Kotlin, fresh XML, all green)
 
 | Point | app | shared | desktop | Total |
@@ -107,9 +121,12 @@ As of 2026-12-22. Since then `9.1.1` and `9.1.2` stable were published; current 
 | task 5 done (`d4f0e94`) | 307 | 241 | 52 | 600 |
 | task 6 (`f821a25`) | 307 | 242 | 52 | 601 |
 | **phase 3 done (`5ff615c`), lead-verified 2026-12-20 23:00** | 307 | 256 | 54 | **617**, 0 failures, fresh XML, assembleDebug OK |
+| phase 4–7 (`0bf1928`) | — | — | — | **633**, 0 failures |
+| phase 8 prep (`cf059ef`) & Neon review (`c4a4f00`) | 307 | 269 | 60 | **636**, 0 failures, fresh XML, assembleDebug OK |
+| **`v9.2.0-beta.5` (`0e2c208` / `f246c45`), 2026-12-22** | 307 | 270 | 60 | **637**, 0 failures, fresh XML, assembleDebug OK |
 
-- Python: unchanged since phase 1. At that point: full suite 1217 passed, single-file 861 OK.
-- The lead last re-ran the full Gradle check at the end of phase 2. Phase 3 counts come from the workers' fresh-XML runs. The lead re-verifies everything at the phase 3 merge.
+- Python (`v9.2.0-beta.5`): targeted pytest **198 passed, 80 skipped (subprocess), 0 failed**; full CI `test` (`pytest`), `test-single-file`, `engine-on-android-versions`, and `kotlin-tests` all green (`50949914177`).
+- Release `v9.2.0-beta.5` (`50949914042`): `android` (`6m27s`), `windows` (`16m25s`, no `T0.3` flake), `publish` (`21s`).
 
 ## A4. Images, prototypes and demos (all in `.design/`, git-ignored, included in local backups)
 

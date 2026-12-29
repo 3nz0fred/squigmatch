@@ -1,6 +1,8 @@
 """Small building blocks for the macOS / iOS look: cards, switches, segmented controls and stat tiles."""
 from __future__ import annotations
 
+import html
+
 from PyQt6.QtCore import QCoreApplication, QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap, QRegion
 from PyQt6.QtWidgets import (
@@ -106,10 +108,14 @@ class Card(QFrame):
         self.header.setSpacing(8)
         # parented to the card from the start: a parentless label that is made visible opens as its own little
         # window for a moment (the flicker during start-up), before the layout adopts it
-        self.title_lbl = QLabel(title, self)
+        self.title_lbl = QLabel(self)
+        self.title_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        self.title_lbl.setText(title)
         self.title_lbl.setObjectName("cardTitle")
         self.header.addWidget(self.title_lbl)
-        self.caption_lbl = QLabel(caption, self)
+        self.caption_lbl = QLabel(self)
+        self.caption_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        self.caption_lbl.setText(caption)
         self.caption_lbl.setObjectName("caption")
         self.caption_lbl.setVisible(bool(caption))
         self.header.addWidget(self.caption_lbl)
@@ -442,8 +448,19 @@ class _Strip(QWidget):
         return False
 
 
-def label(text: str = "", name: str | None = None, wrap=False) -> QLabel:
-    lbl = QLabel(text)
+def plain(text) -> str:
+    """For a tooltip or message box, which guess the format: foreign text that looks like HTML is shown as written."""
+    text = str(text)
+    if not Qt.mightBeRichText(text):
+        return text
+    return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
+
+
+def label(text: str = "", name: str | None = None, wrap=False, rich=False) -> QLabel:
+    """Plain text unless the app itself writes HTML (`rich`), with any foreign part escaped."""
+    lbl = QLabel()
+    lbl.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
+    lbl.setText(text)
     if name:
         lbl.setObjectName(name)
     lbl.setWordWrap(wrap)

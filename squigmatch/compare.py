@@ -18,18 +18,18 @@ import csv
 import io
 import json
 import math
-import os
 import re
-import tempfile
 import time
 import urllib.parse
 import uuid
 import zlib
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 
 import numpy as np
 
-from . import dsp, loudness, rigs
+from . import dsp, loudness, rigs, safe_file
 from .dsp import FREQ_GRID
 
 KINDS = ("measurement", "target", "local")
@@ -47,6 +47,7 @@ SHARE_VERSION = 2
 SHARE_PREFIXES = {"sm1:": 1, "sm2:": 2}
 MAX_REFERENCES = 4           # reference curves are a separate list: they do not count toward a curve cap
 SHARE_MAX_BYTES = 1_000_000
+SHARE_CURVES = 10            # most curves a share code or link brings in (the phone's Compare limit)
 
 # Ten colours that stay apart from each other and readable on both a white and a near-black graph.
 PALETTE = ("#E4572E", "#2E86DE", "#2BA84A", "#9B59B6", "#E0A100",
@@ -799,11 +800,25 @@ def decode_share(text: str) -> CompareSet:
         if d.unconsumed_tail:
             raise ValueError("too large")
         data = json.loads(raw.decode("utf-8"))
-    except (ValueError, zlib.error, UnicodeDecodeError) as e:
+        if not isinstance(data, dict) or data.get("v") != SHARE_PREFIXES[prefix]:
+            newer = True
+        else:
+            return CompareSet.from_dict(data.get("set"))
+    except (ValueError, zlib.error, UnicodeDecodeError, OverflowError, RecursionError) as e:
         raise ValueError("The share code is damaged or incomplete.") from e
-    if not isinstance(data, dict) or data.get("v") != SHARE_PREFIXES[prefix]:
-        raise ValueError("This share code is from a newer version of SquigMatch.")
-    return CompareSet.from_dict(data.get("set"))
+    raise ValueError("This share code is from a newer version of SquigMatch.")
+
+
+def limit_curves(cset: "CompareSet", cap=None) -> list[str]:
+    """Cut a shared set to the curve limit (before anything is downloaded). Returns the note to show, if any."""
+    limit = SHARE_CURVES if cap is None else int(cap)
+    total = len(cset.curves)
+    if total <= limit:
+        return []
+    cset.curves = cset.curves[:limit]
+    if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
+        cset.baseline_id = None
+    return [f"Only the first {limit} of {total} curves were kept."]
 
 
 def site_of(base_url: str) -> str:
@@ -858,57 +873,66 @@ def store_path():
     return squig.CONFIG_DIR / "compare-sets.json"
 
 
+def _parse_sets(raw: bytes) -> list:
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("sets"), list):
+        raise ValueError("not a compare-sets file")
+    return data["sets"]
+
+
+def _good_sets(raw_sets: list) -> list[dict]:
+    out = []
+    for e in raw_sets:
+        if (isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("name"), str)
+                and e["name"].strip() and isinstance(e.get("set"), dict)):
+            try:
+                CompareSet.from_dict(e["set"])
+            except ValueError:
+                continue
+            out.append({"id": e["id"], "name": e["name"][:NAME_MAX], "created": _num(e.get("created"), 0.0),
+                        "updated": _num(e.get("updated"), 0.0), "set": e["set"]})
+    return out
+
+
 class SetStore:
-    """Named comparison sets in one JSON file (CONFIG_DIR/compare-sets.json), written atomically. A file that cannot
-    be read is moved to `.bak` and the list starts empty; entries that fail validation are skipped."""
+    """Named comparison sets in one JSON file (CONFIG_DIR/compare-sets.json), handled as safe_file says: each change
+    locks and re-reads, a damaged file is moved to `.bak`, one that can't be read is left alone (OSError with a
+    message). Entries that fail validation are skipped."""
+
+    WHAT = "your saved comparisons"
 
     def __init__(self, path=None):
-        self.path = path if path is not None else store_path()
+        self.path = Path(path) if path is not None else store_path()
 
     def _read(self) -> list[dict]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict) or not isinstance(data.get("sets"), list):
-                raise ValueError("not a compare-sets file")
-        except FileNotFoundError:
+            raw = safe_file.read_bytes(self.path)
+        except OSError as e:
+            raise OSError(f"Could not read {self.WHAT} ({e.strerror or e}).") from None
+        if raw is None:
             return []
-        except (OSError, ValueError):
-            self._quarantine()
-            return []
-        out = []
-        for e in data["sets"]:
-            if (isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("name"), str)
-                    and e["name"].strip() and isinstance(e.get("set"), dict)):
-                try:
-                    CompareSet.from_dict(e["set"])
-                except ValueError:
-                    continue
-                out.append({"id": e["id"], "name": e["name"][:NAME_MAX], "created": _num(e.get("created"), 0.0),
-                            "updated": _num(e.get("updated"), 0.0), "set": e["set"]})
-        return out
-
-    def _quarantine(self):
         try:
-            bak = self.path.with_name(self.path.name + ".bak")
-            if bak.exists():
-                bak = self.path.with_name(f"{self.path.name}.{int(time.time())}.bak")
-            os.replace(self.path, bak)
-        except OSError:
-            pass
+            return _good_sets(_parse_sets(raw))
+        except ValueError:
+            with safe_file.editing(self.path, self.WHAT, _parse_sets) as (sets, _raw):
+                return _good_sets(sets or [])
 
-    def _write(self, sets: list[dict]):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=self.path.name, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"version": STORE_VERSION, "sets": sets}, f, ensure_ascii=False)
-            os.replace(tmp, self.path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+    @contextmanager
+    def _change(self):
+        """(sets, write) on the file as it is now."""
+        with safe_file.editing(self.path, self.WHAT, _parse_sets) as (found, raw):
+            sets = _good_sets(found or [])
+
+            def write(new: list[dict]):
+                if found is not None and len(sets) < len(found):
+                    try:
+                        safe_file.keep_copy(self.path, raw)
+                    except OSError as e:
+                        raise OSError(f"Could not keep a copy of {self.WHAT} ({e.strerror or e}); not saving over "
+                                      "them.") from None
+                data = json.dumps({"version": STORE_VERSION, "sets": new}, ensure_ascii=False)
+                safe_file.save(self.path, self.WHAT, data.encode("utf-8"))
+            yield sets, write
 
     @staticmethod
     def _name(name) -> str:
@@ -925,11 +949,12 @@ class SetStore:
     def save(self, name: str, cset: CompareSet) -> dict:
         """Save under `name` (a set with the same name, ignoring case, is replaced). Returns its list row."""
         name = self._name(name)
-        sets, now = self._read(), time.time()
-        old = next((e for e in sets if e["name"].casefold() == name.casefold()), None)
-        entry = {"id": old["id"] if old else uuid.uuid4().hex[:10], "name": name,
-                 "created": old["created"] if old else now, "updated": now, "set": cset.to_dict()}
-        self._write([e for e in sets if e is not old] + [entry])
+        with self._change() as (sets, write):
+            now = time.time()
+            old = next((e for e in sets if e["name"].casefold() == name.casefold()), None)
+            entry = {"id": old["id"] if old else uuid.uuid4().hex[:10], "name": name,
+                     "created": old["created"] if old else now, "updated": now, "set": cset.to_dict()}
+            write([e for e in sets if e is not old] + [entry])
         return {"id": entry["id"], "name": name, "created": entry["created"], "updated": now,
                 "curves": len(cset.curves)}
 
@@ -940,21 +965,21 @@ class SetStore:
         return CompareSet.from_dict(e["set"])
 
     def delete(self, set_id: str) -> None:
-        sets = self._read()
-        keep = [e for e in sets if e["id"] != set_id]
-        if len(keep) == len(sets):
-            raise ValueError("That saved comparison no longer exists.")
-        self._write(keep)
+        with self._change() as (sets, write):
+            keep = [e for e in sets if e["id"] != set_id]
+            if len(keep) == len(sets):
+                raise ValueError("That saved comparison no longer exists.")
+            write(keep)
 
     def rename(self, set_id: str, name: str) -> dict:
         name = self._name(name)
-        sets = self._read()
-        e = next((e for e in sets if e["id"] == set_id), None)
-        if e is None:
-            raise ValueError("That saved comparison no longer exists.")
-        if any(o is not e and o["name"].casefold() == name.casefold() for o in sets):
-            raise ValueError(f"There is already a saved comparison called '{name}'.")
-        e["name"], e["updated"] = name, time.time()
-        self._write(sets)
+        with self._change() as (sets, write):
+            e = next((e for e in sets if e["id"] == set_id), None)
+            if e is None:
+                raise ValueError("That saved comparison no longer exists.")
+            if any(o is not e and o["name"].casefold() == name.casefold() for o in sets):
+                raise ValueError(f"There is already a saved comparison called '{name}'.")
+            e["name"], e["updated"] = name, time.time()
+            write(sets)
         return {"id": e["id"], "name": name, "created": e["created"], "updated": e["updated"],
                 "curves": len(e["set"].get("curves", []))}

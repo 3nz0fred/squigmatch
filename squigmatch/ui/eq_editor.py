@@ -36,7 +36,7 @@ from . import glass_paint, glass_spec, plot_style, style, ui_settings
 from .band_colours import ColourSchemePicker
 from .graph import MAJOR_HZ, MINOR_HZ, RANGES, X_MAX, X_MIN
 from .widgets import (
-    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, repolish,
+    Card, GrabSlider, RaisedFrame, Segmented, Switch, button, glass_edge, is_light, label, mix, plain, repolish,
 )
 from .workspace import push_profile, shield_icon
 
@@ -1056,7 +1056,10 @@ class EqEditor(QWidget):
         self.audio = audio_engine
         self.workspaces = workspaces               # kind -> Workspace (for "Load from fit" and the pair overlay)
         self._pair_source = pair_source            # () -> the Workspace whose pair is drawn
+        self._unread = False                       # ui.json couldn't be read at start: read again before saving
+        self._as_read = None                       # what was shown from the file afterwards: not saved back
         self.model = self._restore()
+        self._pristine = self.model.to_dict()
         self.presets = presets.Library()           # My Library: shared with the Preset library window
         self.selected = 0 if self.model.bands else -1
         self._busy = 0                             # >0 while the widgets are being set from the model
@@ -1134,7 +1137,9 @@ class EqEditor(QWidget):
     # ------------------------------------------------------------------ persistence
     def _restore(self) -> ManualEq:
         try:
-            data = ui_settings.load_ui().get("manual_eq")
+            stored = ui_settings.read_ui()
+            self._unread = stored is None
+            data = (stored or {}).get("manual_eq")
             if isinstance(data, dict):
                 return ManualEq.from_dict(data)
         except Exception:  # noqa: BLE001 - a damaged entry must not stop the app; start empty instead
@@ -1147,9 +1152,40 @@ class EqEditor(QWidget):
     def save_now(self) -> None:
         """Write the editor's state to ui.json (also runs a little after each change)."""
         self._save_timer.stop()
-        data = ui_settings.load_ui()
-        data["manual_eq"] = self.model.to_dict()
-        ui_settings.save_ui(data)
+        if self._unread and not self._read_again():
+            return
+        data = self.model.to_dict()
+        if data == self._as_read:
+            return
+        self._as_read = None
+        ui_settings.set_setting("manual_eq", data)
+
+    @property
+    def unread(self) -> bool:
+        """The saved EQ couldn't be read, so nothing is saved over it yet."""
+        return self._unread
+
+    def _read_again(self) -> bool:
+        """The start-up read failed: read before the first save. True when the editor's EQ may be saved."""
+        stored = ui_settings.read_ui()
+        if stored is None:
+            return False
+        data = stored.get("manual_eq")
+        if self.model.to_dict() != self._pristine:      # something new: keep a copy of what it replaces
+            if data is not None and not ui_settings.keep_copy():
+                return False
+            self._unread = False
+            return True
+        self._unread = False
+        if isinstance(data, dict):                      # nothing of the user's yet: show what the file holds
+            try:
+                self._replace(ManualEq.from_dict(data))
+                self.model.forget_history()         # as after a normal start: Undo must not bring the empty editor back
+                self.refresh()
+            except Exception:  # noqa: BLE001 - a damaged entry, as in _restore
+                pass
+        self._as_read = self.model.to_dict()
+        return False
 
     # ------------------------------------------------------------------ building the widgets
     def _build(self) -> None:
@@ -1959,7 +1995,7 @@ class EqEditor(QWidget):
         try:
             text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
         except OSError as e:
-            QMessageBox.critical(self, "Could not read", str(e))
+            QMessageBox.critical(self, "Could not read", plain(str(e)))
             return
         self._load_text(text, Path(path).name)
 
@@ -2007,6 +2043,8 @@ class EqEditor(QWidget):
         """The tab became visible (True) or hidden: while visible, the audio engine plays this EQ."""
         self._active = active
         if active:
+            if self._unread and self.model.to_dict() == self._pristine:
+                self._read_again()
             self._publish_audio()
             self._sync_play()
 

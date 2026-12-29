@@ -50,6 +50,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.ui.tokens.LocalSmFonts
+import app.squigmatch.shared.ui.components.SmChip
+import app.squigmatch.shared.presets.PRESET_FORMATS
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.window.Dialog
 import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.PresetDto
@@ -60,7 +76,6 @@ import app.squigmatch.shared.device.ui.SharedDeviceChart
 import app.squigmatch.shared.eq.SharedBiquad
 import app.squigmatch.shared.eq.SharedEqBand
 import app.squigmatch.shared.platform.LocalPlatformServices
-import app.squigmatch.shared.platform.OpenResult
 import app.squigmatch.shared.presets.SharedPresetTab
 import app.squigmatch.shared.presets.SharedPresetsViewModel
 import app.squigmatch.shared.ui.components.LocalSmInDialog
@@ -75,6 +90,50 @@ import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.launch
 import kotlin.math.pow
+
+/** A preset's kind as the user reads it. */
+private fun kindLabel(kind: String): String = when (kind) {
+    "iem" -> "IEM"
+    "headphone" -> "Headphone"
+    else -> kind.replaceFirstChar { it.uppercase() }
+}
+
+private val KINDS: List<Pair<String?, String>> = listOf(null to "All", "iem" to "IEMs", "headphone" to "Headphones")
+
+private const val AUTOEQ_URL = "https://github.com/jaakkopasanen/AutoEq"
+private const val OPRA_URL = "https://github.com/opra-project/OPRA"
+
+/** A button that opens a short menu of [choices] (value to label). */
+@Composable
+private fun MenuButton(text: String, icon: ImageVector, choices: List<Pair<String, String>>, onChoose: (String) -> Unit) {
+    val t = LocalSmTokens.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SmButton(text, { open = true }, icon = icon)
+        DropdownMenu(open, { open = false }, containerColor = t.s3, border = BorderStroke(1.dp, t.line2)) {
+            choices.forEach { (value, label) ->
+                DropdownMenuItem(text = { SmText(label) }, onClick = { open = false; onChoose(value) })
+            }
+        }
+    }
+}
+
+/** Who the online presets come from, with a link to each project. */
+@Composable
+private fun Credits() {
+    val t = LocalSmTokens.current
+    val urls = LocalPlatformServices.current.urls
+    val style = TextLinkStyles(SpanStyle(color = t.acText, textDecoration = TextDecoration.Underline))
+    val text = buildAnnotatedString {
+        fun link(label: String, url: String) = withLink(LinkAnnotation.Clickable(url, style) { urls.open(url) }) { append(label) }
+        append("Online presets from ")
+        link("AutoEQ", AUTOEQ_URL)
+        append(" (MIT) and ")
+        link("OPRA", OPRA_URL)
+        append(" (CC BY-SA 4.0)")
+    }
+    Text(text, color = t.tx2, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.sp, fontFamily = LocalSmFonts.current.pick(false, FontWeight.Normal))
+}
 
 @Composable
 private fun previewCurve(eq: EqDocument): Pair<List<Double>, List<Double>> {
@@ -110,18 +169,13 @@ fun SharedPresetsScreen(
                 SmStepHeader(
                     title = "Presets",
                     trailing = {
-                        SmButton(
-                            "Import",
-                            {
-                                scope.launch {
-                                    when (val r = services.files.openText("Import preset", listOf("txt"))) {
-                                        is OpenResult.Picked -> vm.importText(r.value.name, r.value.text)
-                                        else -> Unit
-                                    }
-                                }
-                            },
-                            icon = Icons.Rounded.FileOpen,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmButton("Import", { vm.importFrom(services.files) }, icon = Icons.Rounded.FileOpen, contentDescription = "Import presets")
+                            // a narrow screen has no room for the second word beside the title
+                            MenuButton(if (wide) "Export library" else "Export", Icons.Rounded.Save, listOf("all" to "Whole library", "favourites" to "Favourites only")) {
+                                vm.exportLibraryTo(services.files, it)
+                            }
+                        }
                     },
                 )
                 SmSegmented(
@@ -154,6 +208,15 @@ fun SharedPresetsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KINDS.forEach { (key, label) ->
+                        SmChip(label, selected = ui.kind == key, onClick = { vm.setKind(key) })
+                    }
+                }
+                // what a search or download is doing, over the results it will change
+                if (showOnline && ui.loading && ui.results.isNotEmpty() && ui.progress.isNotBlank()) {
+                    SmText(ui.progress, color = t.tx2, size = 12.sp, maxLines = 2)
+                }
                 Column(Modifier.then(if (wide) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (showOnline) {
                         if (ui.results.isEmpty()) {
@@ -169,7 +232,7 @@ fun SharedPresetsScreen(
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
                                         .background(if (isSel) t.s3 else t.s2)
-                                        .border(1.dp, if (isSel) t.ac else Color.Transparent, RoundedCornerShape(9.dp))
+                                        .border(1.dp, if (isSel) t.acText else Color.Transparent, RoundedCornerShape(9.dp))
                                         .clickable { vm.selectOnline(res) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +247,8 @@ fun SharedPresetsScreen(
                     } else {
                         if (ui.items.isEmpty()) {
                             SmText(
-                                if (ui.tab == SharedPresetTab.Favourites) "No favourite presets yet."
+                                if (ui.kind != null && ui.query.isBlank()) "No ${KINDS.first { it.first == ui.kind }.second} presets here. Choose All to see every preset."
+                                else if (ui.tab == SharedPresetTab.Favourites) "No favourite presets yet."
                                 else "No saved presets yet. Fit an EQ and click Save preset.",
                                 color = t.tx2, size = 12.sp,
                             )
@@ -194,7 +258,7 @@ fun SharedPresetsScreen(
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
                                         .background(if (isSel) t.s3 else t.s2)
-                                        .border(1.dp, if (isSel) t.ac else Color.Transparent, RoundedCornerShape(9.dp))
+                                        .border(1.dp, if (isSel) t.acText else Color.Transparent, RoundedCornerShape(9.dp))
                                         .clickable { vm.selectLocal(p) }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +266,7 @@ fun SharedPresetsScreen(
                                 ) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         SmText(p.name, size = 12.5.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                                        SmText("${p.eq.bands.size} bands \u00b7 preamp ${signedDb(p.eq.preamp)} dB" + if (p.kind.isNotBlank()) " \u00b7 ${p.kind}" else "", color = t.tx2, size = 11.sp, maxLines = 1)
+                                        SmText("${p.eq.bands.size} bands \u00b7 preamp ${signedDb(p.eq.preamp)} dB" + if (p.kind.isNotBlank()) " \u00b7 ${kindLabel(p.kind)}" else "", color = t.tx2, size = 11.sp, maxLines = 1)
                                     }
                                     Icon(
                                         if (p.favourite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -215,6 +279,9 @@ fun SharedPresetsScreen(
                         }
                     }
                 }
+                Credits()
+                // no status bar below the panes here
+                if (!wide) (ui.error ?: ui.message)?.let { SmText(it, color = if (ui.error != null) t.bad else t.tx2, size = 12.sp, maxLines = 3) }
             }
         }
 
@@ -241,7 +308,7 @@ fun SharedPresetsScreen(
                         "${p.eq.bands.size} bands",
                         "preamp ${signedDb(p.eq.preamp)} dB",
                         p.author.takeIf { it.isNotBlank() },
-                        p.kind.takeIf { it.isNotBlank() },
+                        p.kind.takeIf { it.isNotBlank() }?.let(::kindLabel),
                     ).filterNotNull().joinToString(" \u00b7 ")
                     if (wide) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -273,11 +340,12 @@ fun SharedPresetsScreen(
                             },
                             icon = Icons.Rounded.ContentCopy,
                         )
+                        MenuButton("Export\u2026", Icons.Rounded.Save, PRESET_FORMATS) { vm.exportPresetTo(services.files, p, it) }
                     }
 
                     SharedDeviceChart(
                         freqs = freqs,
-                        lines = listOf(DeviceCurveLine(db, t.ac, width = 2.5.dp, label = p.name)),
+                        lines = listOf(DeviceCurveLine(db, t.acText, width = 2.5.dp, label = p.name)),
                         height = if (wide) 240.dp else 180.dp,
                     )
 
@@ -305,6 +373,23 @@ fun SharedPresetsScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listPane(Modifier.fillMaxWidth())
                 detailPane(Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    ui.importReport?.let { report ->
+        Dialog(onDismissRequest = vm::dismissImportReport) {
+            CompositionLocalProvider(LocalSmInDialog provides true) {
+                SmPane(Modifier.widthIn(max = 440.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+                    SmText(report.headline, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 3)
+                    SmText("Left out:", color = t.tx2, size = 12.sp)
+                    Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        report.warnings.forEach { SmText(it, size = 12.sp, maxLines = 4) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        SmButton("Close", vm::dismissImportReport, kind = SmButtonKind.Primary)
+                    }
+                }
             }
         }
     }

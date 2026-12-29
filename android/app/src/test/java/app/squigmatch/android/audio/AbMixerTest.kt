@@ -90,4 +90,16 @@ class AbMixerTest {
         assertTrue(m.silent)
         assertEquals(0f, first[1022], 0f)
     }
+
+    @Test
+    fun aNewPreampIsRampedInNotJumped() {
+        val dc = AbSource("dc", FloatArray(48000 * 2) { 0.5f })
+        val m = mixer(AbState.build(emptyList(), 0.0, dc, AbMode.Eq, false))
+        run(m)
+        m.state = AbState.build(emptyList(), -12.0, dc, AbMode.Eq, false)
+        val out = run(m, 1)
+        assertEquals(0.5, out[0].toDouble(), 0.01)
+        assertEquals(0.5 * 10.0.pow(-12.0 / 20.0), out[1022].toDouble(), 1e-4)
+        for (i in 2 until 1024 step 2) assertTrue(abs(out[i] - out[i - 2]) < 0.002f)
+    }
 }

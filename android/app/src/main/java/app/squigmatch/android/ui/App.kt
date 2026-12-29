@@ -1,5 +1,6 @@
 package app.squigmatch.android.ui
 
+import app.squigmatch.shared.compare.matchRouteFor
 import app.squigmatch.shared.match.NavStack
 import app.squigmatch.shared.match.Route
 import app.squigmatch.shared.match.WriteSource
@@ -18,8 +19,8 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
-import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Earbuds
+import androidx.compose.material.icons.rounded.StackedLineChart
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
@@ -50,10 +51,12 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.match.MatchModels
+import app.squigmatch.android.audio.AbPlayer
+import app.squigmatch.android.eq.EqBand
+import app.squigmatch.android.match.RESULT_OWNER
 import app.squigmatch.android.match.androidMatchSlots
 import app.squigmatch.android.match.toCompareAdd
 import app.squigmatch.shared.match.MatchEvent
-import app.squigmatch.shared.match.Side
 import app.squigmatch.shared.match.ui.MatchScreen
 import app.squigmatch.shared.ui.components.SmBackdrop
 import app.squigmatch.shared.ui.components.SmBottomBar
@@ -67,12 +70,19 @@ import app.squigmatch.shared.match.CompareRequest
 import app.squigmatch.shared.match.ui.MatchLayout
 import app.squigmatch.android.device.DeviceScreen
 import app.squigmatch.android.device.DeviceViewModel
+import app.squigmatch.android.device.OutcomeSheet
+import app.squigmatch.shared.device.ui.DeviceOutcomeDialog
+import kotlinx.coroutines.flow.distinctUntilChanged
 import app.squigmatch.android.eq.EqEditorScreen
 import app.squigmatch.android.eq.EqEditorViewModel
-import app.squigmatch.android.eq.toDocument
+import app.squigmatch.android.eq.fitStart
+import app.squigmatch.android.eq.toOutputDocument
+import app.squigmatch.shared.eq.shapeLimitsFor
 import app.squigmatch.android.presets.PresetLibraryScreen
 import app.squigmatch.android.presets.PresetsViewModel
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -81,9 +91,9 @@ private val NavSaver = Saver<NavStack, ArrayList<String>>(
     restore = { NavStack.decode(it) },
 )
 
-private fun iconOf(tab: Route): ImageVector = when (tab) {
-    Route.Match -> Icons.Rounded.AutoFixHigh
-    Route.Compare -> Icons.AutoMirrored.Rounded.ShowChart
+internal fun iconOf(tab: Route): ImageVector = when (tab) {
+    Route.Match -> Icons.Rounded.Earbuds
+    Route.Compare -> Icons.Rounded.StackedLineChart
     Route.Editor -> Icons.Rounded.Tune
     Route.Presets -> Icons.Rounded.LibraryMusic
     else -> Icons.Rounded.Usb
@@ -128,6 +138,14 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
     val compareHolder: SharedCompareHolder = viewModel()
     val compareVm = compareHolder.vm
     val eqUi by eqVm.ui.collectAsStateWithLifecycle()
+    // The device chosen on Match bounds the editor's shape and tone.
+    // A fit is named as it is made.
+    LaunchedEffect(models) {
+        for (m in listOf(models.iem, models.headphones)) launch {
+            snapshotFlow { Triple(m.fitting, m.fitSeconds, m.state) }.collect { (fitting, seconds, st) -> eqVm.onFit(m.kind, fitting, seconds, st) }
+        }
+    }
+    LaunchedEffect(match.state?.settings) { match.state?.settings?.let { eqVm.setDeviceLimits(shapeLimitsFor(it)) } }
 
     // The Device tab's supported, writable device is offered in the Fit device list (and taken away again).
     // Only a change of (key, writable) is sent; the engine puts back the previous choice when it goes.
@@ -200,13 +218,8 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
 
     // Every editor message shows here, whichever tab the user is on; a load that replaced a non-empty EQ offers Undo.
     LaunchedEffect(eqVm) {
-        eqVm.ui.map { u -> u.message?.let { it to u.messageUndo } }.filterNotNull().collect { (text, undo) ->
-            eqVm.consumeMessage()
-            val result = snackbar.showSnackbar(
-                message = text, actionLabel = if (undo) "Undo" else null, withDismissAction = undo,
-            )
-            if (result == SnackbarResult.ActionPerformed) eqVm.undo()
-        }
+        val messages = eqVm.ui.map { u -> u.message?.let { it to u.messageUndo } }.filterNotNull()
+        showEditorMessages(messages, snackbar, eqVm::consumeMessage, eqVm::undo)
     }
     LaunchedEffect(compareVm) {
         compareVm.ui.map { it.message }.filterNotNull().collect { text ->
@@ -235,6 +248,13 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
                 deviceVm.clipboardDone()
                 snackbar.showSnackbar("Copied to the clipboard.")
             }
+        }
+    }
+
+    // A device error (a refused write among them) is told on other tabs too; the Device tab has its own banner.
+    LaunchedEffect(deviceVm) {
+        deviceVm.ui.map { it.errorBanner }.distinctUntilChanged().filterNotNull().collect { text ->
+            if (nav.current != Route.Device) launch { snackbar.showSnackbar(text) }
         }
     }
 
@@ -279,7 +299,16 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
         launch { models.iem.events.collect { onMatchEvent(it) } }
         launch { models.headphones.events.collect { onMatchEvent(it) } }
     }
-    val matchSlots = remember { androidMatchSlots() }
+    val ab by AbPlayer.ui.collectAsStateWithLifecycle()
+    val listening = ab.playing && ab.owner == RESULT_OWNER
+    val context = LocalContext.current
+    val matchSlots = remember(listening) { androidMatchSlots(context, listening) }
+    // a new fit while the preview plays is heard even when the Listen card is scrolled off screen
+    val heard = (if (kind == "headphone") models.headphones else models.iem).state?.curves
+    LaunchedEffect(heard?.filters, heard?.preamp) {
+        val curves = heard ?: return@LaunchedEffect
+        if (curves.filters.isNotEmpty()) AbPlayer.updateEq(RESULT_OWNER, curves.filters.map { EqBand(it.type, it.fc, it.gain, it.q) }, curves.preamp)
+    }
 
     val holder = rememberSaveableStateHolder()
     val imeVisible = WindowInsets.isImeVisible
@@ -316,14 +345,25 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
                             Route.Compare -> SharedCompareScreen(
                                 vm = compareVm,
                                 onUseInMatch = { curveId, side ->
-                                    match.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                    // a curve goes to the Match of its own kind, as on the PC
+                                    val (targetKind, matchSide) = matchRouteFor(compareVm.ui.value.curveKinds, curveId, side, kind)
+                                    kind = targetKind
+                                    val target = models.of(targetKind)
+                                    target.ensureStarted()
+                                    target.useCompareCurve(curveId, matchSide)
                                     nav = nav.go(Route.Match)
                                 },
                                 onSettings = { nav = nav.go(Route.Settings) },
                                 layout = MatchLayout.Narrow,
                             )
                             Route.Editor -> EqEditorScreen(
-                                vm = eqVm, kind = kind, chart = match.chartData,
+                                vm = eqVm, chart = match.chartData,
+                                fits = listOfNotNull(
+                                    fitStart("iem", models.iem.hasFit, eqUi.fitNames["iem"]),
+                                    fitStart("headphone", models.headphones.hasFit, eqUi.fitNames["headphone"]),
+                                )
+                                    .sortedByDescending { it.kind == kind },
+                                deviceBands = deviceUi.device?.info?.takeIf { it.supported }?.maxBands?.takeIf { it > 0 },
                                 onPresets = { nav = nav.go(Route.Presets) },
                                 onSendToDevice = { toDevice(WriteSource.EditorEq, false) },
                             )
@@ -341,13 +381,14 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
                             Route.Device -> DeviceScreen(
                                 vm = deviceVm,
                                 fitKinds = fitKinds,
-                                editorHasBands = eqUi.eq.bands.isNotEmpty(),
+                                editorHasBands = eqUi.eq.outputBands.isNotEmpty(),
+                                editorIsFlat = eqUi.eq.soundsFlat,
                                 writeSource = writeSource,
                                 onWriteSource = { writeSourceName = it.name },
                                 autoWrite = autoWriteName?.let { n -> WriteSource.entries.firstOrNull { it.name == n } },
                                 autoWriteKey = autoWriteKey,
                                 onAutoWriteHandled = { autoWriteName = null; autoWriteKey = null },
-                                editorEq = { eqVm.ui.value.eq.toDocument() },
+                                editorEq = { eqVm.ui.value.eq.toOutputDocument() },
                                 onOpenInEditor = { doc, name ->
                                     eqVm.loadPreset(doc, name)
                                     nav = nav.go(Route.Editor)
@@ -367,6 +408,25 @@ fun SquigMatchApp(vm: MainViewModel, models: MatchModels, usbAttachedEvent: Int 
                     }
                 }
             }
+            // over every tab: what a write or restore did, and one that stopped part way
+            deviceUi.outcome?.let { OutcomeSheet(it, onDismiss = deviceVm::dismissOutcome) }
+            deviceUi.problem?.let { DeviceOutcomeDialog(it, onDismiss = deviceVm::dismissProblem, onRestore = deviceVm::restoreFromProblem) }
         }
+    }
+}
+
+/**
+ * Shows each of the editor's messages (text, offers Undo). A newer one takes the place of the open one, which with
+ * Undo on it would otherwise stay until tapped and hold the newer one back; Undo stays in the editor's top bar.
+ */
+internal suspend fun showEditorMessages(
+    messages: Flow<Pair<String, Boolean>>, snackbar: SnackbarHostState, consume: () -> Unit, undo: () -> Unit,
+) {
+    messages.collectLatest { (text, offerUndo) ->
+        consume()
+        val result = snackbar.showSnackbar(
+            message = text, actionLabel = if (offerUndo) "Undo" else null, withDismissAction = offerUndo,
+        )
+        if (result == SnackbarResult.ActionPerformed) undo()
     }
 }

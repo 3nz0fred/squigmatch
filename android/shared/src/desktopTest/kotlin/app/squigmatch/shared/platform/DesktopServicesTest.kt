@@ -32,6 +32,51 @@ class DesktopServicesTest {
     }
 
     @Test
+    fun aSecondDamagedFileDoesNotReplaceTheFirstCopy() {
+        val f = File(dir, "settings.json")
+        f.writeText("first damage"); DesktopSettingsFiles(f)
+        f.writeText("second damage"); DesktopSettingsFiles(f)
+        val copies = dir.listFiles()!!.filter { it.name.contains(".bad") }.map { it.readText() }.toSet()
+        assertEquals(setOf("first damage", "second damage"), copies)
+    }
+
+    /** Held so that no one else may read or replace it (Windows). */
+    private fun hold(f: File): java.nio.channels.FileChannel = java.nio.channels.FileChannel.open(
+        f.toPath(), java.nio.file.StandardOpenOption.READ,
+        com.sun.nio.file.ExtendedOpenOption.NOSHARE_READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_WRITE,
+        com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE,
+    )
+
+    @Test
+    fun aFileThatCannotBeReadIsNeverReplacedWithoutACopy() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val f = File(dir, "s.json")
+        DesktopSettingsFiles(f).open("x").putString("keep", "me")
+        val held = hold(f)
+        val s = DesktopSettingsFiles(f).open("x")
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) { s.putString("theme", "dark") }
+        held.close()
+        assertEquals("me", DesktopSettingsFiles(f).open("x").getString("keep"))
+        s.putString("theme", "light")
+        assertTrue(dir.listFiles()!!.any { it.name.startsWith("s.json.bad") && "keep" in it.readText() }, "no copy of the unread file")
+        assertEquals("light", DesktopSettingsFiles(f).open("x").getString("theme"))
+    }
+
+    @Test
+    fun aSettingsSaveThatCannotFinishKeepsTheOldFile() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val f = File(dir, "s.json")
+        DesktopSettingsFiles(f).open("x").putString("keep", "me")
+        val s = DesktopSettingsFiles(f).open("x")
+        val tmp = File(dir, "s.json.tmp").apply { writeText("") }
+        // another program holds the new copy: it can be written, but not renamed
+        java.nio.channels.FileChannel.open(tmp.toPath(), java.nio.file.StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE).use {
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) { s.putString("keep", "new") }
+        }
+        assertEquals("me", DesktopSettingsFiles(f).open("x").getString("keep"))
+    }
+
+    @Test
     fun storesAreSeparateAndRemoveWorks() {
         val files = DesktopSettingsFiles(File(dir, "s.json"))
         files.open("a").putString("k", "1"); files.open("b").putString("k", "2")
@@ -91,6 +136,42 @@ class DesktopServicesTest {
     fun unwritableFileIsFailed() = runBlocking {
         val picker = DesktopFilePicker { _, _, _, _ -> File(dir, "no/such/dir/out.txt") }
         assertTrue(picker.saveText("out.txt", "t") is SaveResult.Failed)
+    }
+
+    @Test
+    fun aFailedSaveNamesTheChosenFileAndSaysWhy() = runBlocking {
+        suspend fun message(target: File) = (DesktopFilePicker { _, _, _, _ -> target }.saveText("s.txt", "t") as SaveResult.Failed).message
+        assertEquals("The folder for out.txt could not be found.", message(File(dir, "no/such/dir/out.txt")))
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val locked = File(dir, "ro.json").apply { writeText("kept") }
+        assertTrue(locked.setReadOnly())
+        try {
+            assertEquals("Windows did not allow writing ro.json. It may be read-only or open in another program.", message(locked))
+        } finally { locked.setWritable(true) }
+    }
+
+    @Test
+    fun aVeryLargeFileIsRefusedBeforeItIsRead() = runBlocking {
+        val big = File(dir, "big.json")
+        java.io.RandomAccessFile(big, "rw").use { it.setLength(33L * 1024 * 1024) }
+        val picker = DesktopFilePicker { _, _, _, _ -> big }
+        assertEquals(OpenResult.Failed("big.json is too large to import."), picker.openText("x"))
+    }
+
+    @Test
+    fun aSaveThatCannotFinishKeepsTheOldFile() = runBlocking {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val out = File(dir, "out.txt").apply { writeText("old contents") }
+        val picker = DesktopFilePicker { _, _, _, _ -> out }
+        // held by another program: it may be written into, but not replaced
+        java.nio.channels.FileChannel.open(out.toPath(), java.nio.file.StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE).use {
+            assertTrue(picker.saveText("out.txt", "new") is SaveResult.Failed)
+        }
+        assertEquals("old contents", out.readText())
+        assertEquals(listOf("out.txt"), dir.list()!!.toList(), "no temporary file left behind")
+        assertEquals(SaveResult.Saved, picker.saveText("out.txt", "new"))
+        assertEquals("new", out.readText())
+        assertEquals(listOf("out.txt"), dir.list()!!.toList())
     }
 
     @Test

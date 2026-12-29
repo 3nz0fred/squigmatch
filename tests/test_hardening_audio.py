@@ -1,9 +1,10 @@
+import itertools
 import unittest
 from unittest import mock
 
 import numpy as np
 
-from squigmatch import audio
+from squigmatch import audio, dsp, eq_shapes
 from squigmatch.dsp import PEQFilter
 
 BLOCK = 512
@@ -22,6 +23,10 @@ def _engine(freq=100.0, filters=None):
 
 def _blocks(eng, n):
     return np.vstack([eng.render(BLOCK) for _ in range(n)]).astype(np.float64)
+
+
+def _layer(shape="flat", strength=100.0, tones=None):
+    return [PEQFilter(b["type"], b["fc"], b["gain"], b["q"]) for b in eq_shapes.layer_bands(shape, strength, tones)["bands"]]
 
 
 def _max_step(x):
@@ -67,6 +72,21 @@ class FadeTests(unittest.TestCase):
         self.assertLess(abs(out[BLOCK, 0] - out[BLOCK - 1, 0]), 0.01)   # the switch itself starts silent (a hard cut would jump)
         self.assertLess(abs(out[BLOCK + 40, 0] - out[BLOCK - 1, 0]), 0.05)
 
+    def test_a_new_preamp_while_playing_is_crossfaded(self):
+        natural = 0.2 * 2 * np.pi * 100 / 48000 * 4
+
+        def step(fade_len=None):
+            eng = _engine()
+            if fade_len is not None:
+                eng._fade_len = fade_len
+            eng.set_filters([PEQFilter("PK", 1000, 10, 1.0)], 0.0)
+            before = _blocks(eng, 20)[-BLOCK:]
+            eng.set_filters([PEQFilter("PK", 1000, 10, 1.0)], -12.0)   # only the level changes
+            return _max_step(np.vstack([before, _blocks(eng, 6)]))
+
+        self.assertGreater(step(fade_len=1), 3 * natural)   # control: a jump in level clicks
+        self.assertLess(step(), natural * 1.5)
+
     def test_fade_spans_blocks_shorter_than_the_fade(self):
         eng = _engine()
         eng.mode = "eq"
@@ -75,6 +95,147 @@ class FadeTests(unittest.TestCase):
         out = np.vstack([before] + [eng.render(64) for _ in range(60)]).astype(np.float64)
         self.assertLess(_max_step(out), 0.02)
         self.assertEqual(eng._fade_left, 0)
+
+
+def _db(ratio):
+    return 20 * np.log10(ratio)
+
+
+class EqChangeTests(unittest.TestCase):
+    """A new EQ while playing must not thump: never more than 1 dB over the louder of the two steady sounds."""
+
+    B = 1024   # the stream's own block size
+
+    @classmethod
+    def setUpClass(cls):
+        t = np.arange(48000) / 48000.0
+        tone = (0.35 * np.sin(2 * np.pi * 60 * t))[:, None].repeat(2, axis=1).astype(np.float32)
+        eng = audio.AudioEngine()
+        cls.sources = {"60 Hz": tone, "pink": eng.buffer_for("pink_noise"), "pad": eng.buffer_for("harmonic_pad")}
+        ids = [s["id"] for s in eq_shapes.load_library()["shapes"]]
+        cls.shapes = {i: _layer(i) or [PEQFilter("PK", 1000, 0.0, 0.7)] for i in ids}
+
+    def setUp(self):
+        self._steady = {}
+
+    def _engine(self, source):
+        eng = audio.AudioEngine()
+        eng.custom_audio = self.sources[source]
+        eng.set_source("custom_file")
+        return eng
+
+    def _steady_of(self, source, filters):
+        """What this EQ sounds like once settled: one whole loop, sample for sample."""
+        key = (source, tuple((f.type, f.fc, f.gain, f.q) for f in filters))
+        if key not in self._steady:
+            from scipy.signal import sosfilt
+            buf = self.sources[source].astype(np.float64)
+            sos = dsp.filters_to_sos(filters, 48000)
+            y = sosfilt(sos, np.concatenate([buf, buf]), axis=0)[len(buf):]
+            self._steady[key] = y * 10 ** (dsp.preamp_for(filters, fs=48000) / 20)
+        return self._steady[key]
+
+    def _worst_over(self, source, a, b, starts=(20, 23)):
+        """Peak dB over the louder steady sound, switching from EQ a to EQ b while playing."""
+        eng, worst = self._engine(source), -99.0
+        sa, sb = self._steady_of(source, a), self._steady_of(source, b)
+        for start in starts:
+            eng.set_filters(a)
+            eng._zi, eng._pos = None, 0
+            for _ in range(start):
+                eng.render(self.B)
+            at = np.arange(eng._pos - 4800, eng._pos + 12 * self.B) % len(sa)
+            eng.set_filters(b)
+            out = np.vstack([eng.render(self.B) for _ in range(12)])
+            loudest = max(np.abs(sa[at]).max(), np.abs(sb[at]).max())
+            worst = max(worst, float(_db(np.abs(out).max() / loudest)))
+        return worst
+
+    def _check(self, pairs, sources=("60 Hz", "pink", "pad")):
+        bad = []
+        for source in sources:
+            for name, a, b in pairs:
+                over = self._worst_over(source, a, b)
+                if over > 1.0:
+                    bad.append("%s on %s: %+.1f dB" % (name, source, over))
+        self.assertEqual(bad, [], "%d changes thump" % len(bad))
+
+    def test_every_shape_to_every_other_shape(self):
+        self._check([(a + " > " + b, self.shapes[a], self.shapes[b])
+                     for a, b in itertools.permutations(self.shapes, 2)])
+
+    def test_tone_slider_jumps(self):
+        jumps = [("bass", -8, 8), ("bass", 8, -8), ("bass", 0.5, 8), ("tilt", -4, 4), ("low_volume", 0.5, 8)]
+        pairs = [("%s %s > %s" % j, _layer(tones={j[0]: j[1]}), _layer(tones={j[0]: j[2]})) for j in jumps]
+        pairs += [("Big V 5 > 150", _layer("big_v", 5.0), _layer("big_v", 150.0))]
+        self._check(pairs)
+
+    def test_undo_and_start_from(self):
+        fit = [PEQFilter("PK", 40.0 * 2 ** i, 3.0 if i % 2 == 0 else -2.0, 1.2) for i in range(9)]
+        preset = [PEQFilter("LSC", 105, 6, 0.7)] + [
+            PEQFilter("PK", 60.0 * 2 ** i, -3.0 if i % 2 == 0 else 2.5, 2.0) for i in range(8)]
+        blank = [PEQFilter("PK", f, 0.0, 0.7) for f in (20.0, 112.5, 632.5, 3556.6, 20000.0)]
+        pairs = [("fit > preset", fit, preset), ("preset > fit", preset, fit), ("fit > blank", fit, blank),
+                 ("blank > fit", blank, fit),
+                 ("fit+bass > fit+air", fit + _layer("bass_lift"), fit + _layer("more_air")),
+                 ("fit+air > fit+bass", fit + _layer("more_air"), fit + _layer("bass_lift"))]
+        self._check(pairs)
+
+    def test_bands_swapping_order(self):
+        low, high = PEQFilter("PK", 30, 10, 4.0), PEQFilter("PK", 3000, -3, 1.0)
+        self._check([("low, high > high, low", [low, high], [high, low]),
+                     ("high, low > low, high", [high, low], [low, high])])
+
+    def _drag(self, block, settings, source="60 Hz"):
+        """A new setting before every block. Returns the sound, the samples filtered per block, and the engine."""
+        eng = self._engine(source)
+        eng.set_filters(settings[0])
+        for _ in range(20):
+            eng.render(block)
+        work = []
+        real = audio.load_signal()
+
+        def counting(sos, x, **kw):
+            work[-1] += len(x)
+            return real(sos, x, **kw)
+
+        out = []
+        with mock.patch.object(audio, "sosfilt", counting):
+            for filters in settings:
+                eng.set_filters(filters)
+                work.append(0)
+                out.append(eng.render(block))
+        return np.vstack(out).astype(np.float64), work, eng
+
+    def _check_drag(self, block, settings):
+        out, work, eng = self._drag(block, settings)
+        steady = [self._steady_of("60 Hz", f) for f in settings[::4]]
+        loud = max(np.abs(s).max() for s in steady)
+        quiet = min(np.abs(s).max() for s in steady)
+        # no dip and no thump: every 60 Hz cycle stays between the quietest and the loudest setting
+        cycles = np.abs(out[:len(out) // 800 * 800, 0]).reshape(-1, 800).max(axis=1)
+        self.assertGreater(_db(cycles.min() / quiet), -1.0)
+        self.assertLess(_db(cycles.max() / loud), 1.0)
+        # no zipper noise or clicks: next to nothing above 1 kHz (switching with no fade gives about -22 dB)
+        from scipy.signal import butter, sosfilt
+        high = sosfilt(butter(8, 1000, "highpass", fs=48000, output="sos"), out[:, 0])[4800:]
+        self.assertLess(_db(np.abs(high).max() / loud), -60.0)
+        # the same work at the end as at the start, and never more than warm-up, new voice and old voice
+        half = len(work) // 2
+        self.assertEqual(max(work[:half]), max(work[half:]))
+        self.assertLessEqual(max(work), audio.WARM_SAMPLES + 2 * block)
+        # the drag stops: the last setting is what plays
+        for _ in range(4):
+            eng.render(block)
+        at = np.arange(eng._pos, eng._pos + block) % 48000
+        np.testing.assert_allclose(eng.render(block), self._steady_of("60 Hz", settings[-1])[at], atol=2e-3)
+
+    def test_a_continuous_drag_stays_smooth(self):
+        def settings(n, period):
+            return [_layer(tones={"bass": round(8 * float(np.sin(2 * np.pi * k / period)), 1)}) for k in range(n)]
+
+        self._check_drag(1024, settings(250, 47))   # over five seconds, a change in every block
+        self._check_drag(256, settings(1000, 188))  # changes arrive while a fade is still running
 
 
 class SnapshotTests(unittest.TestCase):

@@ -1,6 +1,7 @@
 """fit_for_device, backups, verification and locking, on a simulated FiiO device."""
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ from squigmatch.hwpeq.registry import identify
 from squigmatch.hwpeq.transport import FakeTransport
 from squigmatch.manual_eq import ManualEq
 from tests.hwpeq_sim import SimFiio, candidate
+from tests.two_procs import run_two
 
 KA15 = identify(candidate())
 BTR17 = identify(candidate(pid=0x9999, product="FIIO BTR17"))
@@ -59,7 +61,7 @@ def test_fit_refuses_shelf_on_pk_only_device():
 def test_fit_clamps_and_warns():
     eq, warnings = service.fit_for_device([PEQFilter("PK", 10, 15.0, 20.0)], KA15)
     b = eq.bands[0]
-    assert (b.fc, b.gain, b.q) == (20.0, 12.0, 10.0)
+    assert (b.fc, b.gain, b.q) == (20.0, 12.0, 8.0)
     assert [w.startswith("Band 1") for w in warnings] == [True, True, True, False]  # + a pregain-limit warning
 
 
@@ -602,7 +604,7 @@ def test_write_with_backup_rejects_unavailable_slot_and_restores_active(config_d
 
 def test_device_lock_is_reentrant():
     lock = service.device_lock("reentrant-test")
-    assert isinstance(lock, type(threading.RLock()))
+    assert isinstance(lock, service.DeviceLock)
     with lock:
         with lock:
             pass
@@ -665,3 +667,114 @@ def test_walkplay_write_and_verify_retries_once_on_dropped_packet(config_dir):
 
     diffs, got = service._write_and_verify(FlakyWalkPlay(), bp, wanted, 101)
     assert diffs == [] and got == wanted and len(calls) == 2
+
+
+# ------------------------------------------------------------------ slot names and slot memory shared by two apps
+def _refuse_reads(monkeypatch, name):
+    real_bytes, real_text = Path.read_bytes, Path.read_text
+
+    def refuse(real):
+        def read(self, *a, **kw):
+            if self.name == name:
+                raise PermissionError(13, "Access is denied")
+            return real(self, *a, **kw)
+        return read
+
+    monkeypatch.setattr(Path, "read_bytes", refuse(real_bytes))
+    monkeypatch.setattr(Path, "read_text", refuse(real_text))
+
+
+def test_two_processes_both_keep_their_slot_names(config_dir):
+    run_two(config_dir, """
+from squigmatch.hwpeq import service
+for i in range(8):
+    service.save_slot_name(f"dev-{tag}", i, f"name {i}")
+""")
+    for t in "ab":
+        assert len(service.slot_names_of(f"dev-{t}")) == 8
+
+
+def test_slot_names_saved_by_another_app_are_seen(config_dir):
+    service.save_slot_name("dev", 1, "Mine")
+    assert service.slot_names_of("dev") == {1: "Mine"}
+    service.slot_names_path().write_text('{"dev": {"1": "Theirs"}}', encoding="utf-8")
+    assert service.slot_names_of("dev") == {1: "Theirs"}
+
+
+def test_unreadable_slot_names_are_not_saved_over(config_dir, monkeypatch):
+    service.save_slot_name("dev", 1, "Kept")
+    path = service.slot_names_path()
+    before = path.read_bytes()
+    _refuse_reads(monkeypatch, "device-slot-names.json")
+    service._names_cache = None
+    with pytest.raises(OSError, match="not saving over it"):
+        service.save_slot_name("dev", 2, "New")
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+
+
+def test_damaged_slot_names_are_moved_aside_and_kept(config_dir):
+    service.slot_names_path().write_bytes(b"{not json")
+    service.save_slot_name("dev", 1, "New")
+    assert (config_dir / "device-slot-names.json.bak").read_bytes() == b"{not json"
+    assert service.slot_names_of("dev") == {1: "New"}
+
+
+def _memory(config_dir):
+    return config_dir / "device-slots" / f"{service.safe_name(KA15.key)}.json"
+
+
+def test_two_processes_both_keep_what_their_slots_held(config_dir):
+    run_two(config_dir, """
+from squigmatch.hwpeq import service
+from squigmatch.hwpeq.registry import identify
+from squigmatch.hwpeq.model import HwEq
+from tests.hwpeq_sim import candidate
+info = identify(candidate())
+for i in range(8):
+    service.remember_slot(info, i + (0 if tag == "a" else 100), HwEq((), 0.0), "read")
+""")
+    assert len(service.known_slots(KA15)) == 16
+
+
+def test_unreadable_slot_memory_is_not_saved_over(config_dir, monkeypatch):
+    service.remember_slot(KA15, 1, HwEq((), -1.0), "read")
+    before = _memory(config_dir).read_bytes()
+    _refuse_reads(monkeypatch, _memory(config_dir).name)
+    service.remember_slot(KA15, 2, HwEq((), 0.0), "read")      # never raises
+    monkeypatch.undo()
+    assert _memory(config_dir).read_bytes() == before
+
+
+def test_damaged_slot_memory_is_moved_aside_and_kept(config_dir):
+    path = _memory(config_dir)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"{not json")
+    service.remember_slot(KA15, 1, HwEq((), 0.0), "read")
+    assert path.with_name(path.name + ".bak").read_bytes() == b"{not json"
+    assert list(service.known_slots(KA15)) == [1]
+
+
+def test_unreadable_slot_names_are_tried_once_a_while_without_waiting(config_dir, monkeypatch):
+    service.save_slot_name("dev", 1, "Kept")
+    assert service.slot_names_of("dev") == {1: "Kept"}
+    path = service.slot_names_path()
+    path.write_text('{"dev": {"1": "Changed"}}', encoding="utf-8")
+    tries, real = [], Path.read_bytes
+
+    def refuse(self):
+        if self.name == path.name:
+            tries.append(1)
+            raise PermissionError(13, "Access is denied")
+        return real(self)
+
+    clock = [1000.0]
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    monkeypatch.setattr(service.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(service.time, "sleep", lambda s: pytest.fail("the window thread waited"))
+    for _ in range(10):
+        assert service.slot_names_of("dev") == {1: "Kept"}      # the last good names
+    assert len(tries) == 1
+    clock[0] += service.NAMES_RETRY_S + 1
+    monkeypatch.setattr(Path, "read_bytes", real)
+    assert service.slot_names_of("dev") == {1: "Changed"}

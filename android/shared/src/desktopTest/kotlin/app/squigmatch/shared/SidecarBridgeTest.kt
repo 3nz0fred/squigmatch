@@ -75,6 +75,7 @@ class SidecarBridgeTest {
         assertEquals(15_000L, b.timeoutFor("online_progress"))
         assertEquals(1_800_000L, b.timeoutFor("fit"))
         assertEquals(1_800_000L, b.timeoutFor("presets_save"))
+        assertEquals(1_800_000L, b.timeoutFor("ab_desk_load_file"))   // decoding a long song takes a while
         assertEquals(120_000L, b.timeoutFor("something_else"))
     }
 }

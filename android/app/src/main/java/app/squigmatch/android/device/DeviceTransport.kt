@@ -75,7 +75,7 @@ interface DeviceTransport {
                 try {
                     silence?.start()
                     val link = when (target.kind) {
-                        BtKind.BLE -> BleGaiaTransport(app, target.address)
+                        BtKind.BLE -> BleGaiaTransport(app, target.address, target.commandUuid)
                         BtKind.SPP -> SppGaiaTransport(app, target.address)
                     }
                     silence?.awaitLeadIn()
@@ -88,15 +88,16 @@ interface DeviceTransport {
         }
 
         /** Discards and closes any pooled BLE/SPP transports (and pooled [SilencePlayer]) for [address]. */
-        fun discardBluetooth(address: String) {
+        fun discardBluetooth(address: String, heardAt: Long? = null) {
             for (key in btPoolKeysForAddress(address)) {
-                pool.discard(key)
+                pool.discard(key, heardAt)
             }
         }
 
         /** Non-blocking discard on a background teardown thread (safe from Main thread / BroadcastReceiver). */
         fun discardBluetoothAsync(address: String) {
-            teardownExecutor.execute { runCatching { discardBluetooth(address) } }
+            val heardAt = pool.now()     // not when the teardown thread gets to it: a newer link may be up by then
+            teardownExecutor.execute { runCatching { discardBluetooth(address, heardAt) } }
         }
 
         /** Closes all currently pooled Bluetooth transports without permanently disabling future connections. */
@@ -141,16 +142,11 @@ interface DeviceTransport {
                     handleSystemBroadcast(intent, permissionAction, callback)
                 }
             }
-            val filter = IntentFilter().apply {
-                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-                addAction(permissionAction)
-                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-                addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
-                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            for (group in systemReceiverGroups(permissionAction)) {     // one unregister removes both
+                val filter = IntentFilter().apply { group.actions.forEach(::addAction) }
+                val flag = if (group.exported) ContextCompat.RECEIVER_EXPORTED else ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.registerReceiver(context, receiver, filter, flag)
             }
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             return receiver
         }
 

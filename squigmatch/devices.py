@@ -45,6 +45,14 @@ class DeviceProfile:
                     self.q_max if self.shelf_q_max is None else self.shelf_q_max)
         return self.gain_min, self.gain_max, self.q_min, self.q_max
 
+    def shape_limits(self) -> dict:
+        """What the ready-made EQ shapes must stay inside (the `device` argument of `eq_shapes.shape_bands`)."""
+        cut, boost, q_lo, q_hi = self.limits("PK")
+        s_cut, s_boost, s_q_lo, s_q_hi = self.limits("LSC")
+        return {"shelves": self.shelves, "max_boost_db": boost, "max_cut_db": cut, "min_q": q_lo, "max_q": q_hi,
+                "shelf_max_boost_db": s_boost, "shelf_max_cut_db": s_cut, "shelf_min_q": s_q_lo,
+                "shelf_max_q": s_q_hi}
+
     def apply(self, cfg: OptimizerConfig) -> OptimizerConfig:
         """Clamp an optimizer config to what this device can do.
 

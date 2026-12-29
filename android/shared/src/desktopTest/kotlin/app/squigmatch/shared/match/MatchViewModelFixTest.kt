@@ -190,7 +190,7 @@ class MatchViewModelFixTest {
 
     @Test fun theIndexStatusSaysItIsReadyAndWhatToDo() {
         val r = rig { bridge.state = EngineState(indexCount = 23613) }
-        assertEquals("23,613 IEMs ready. Search below.".replace(",", java.text.DecimalFormatSymbols.getInstance().groupingSeparator.toString()), r.vm.status)
+        assertEquals("23,613 IEMs ready.".replace(",", java.text.DecimalFormatSymbols.getInstance().groupingSeparator.toString()), r.vm.status)
     }
 
     // ---- 6. browser, 9. restart of an idle kind

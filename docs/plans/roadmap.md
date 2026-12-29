@@ -1,21 +1,75 @@
 # SquigMatch roadmap: tiers and target list
 
-Last updated: 2026-12-23. Published: `9.1.2` stable, `9.2.0-beta.5` beta.
+Start with the [29 December handoff](handoff-2026-12-29.md). The release status below is from the [26 December snapshot](handoff-2026-12-26.md).
 
-## Now and next (2026-12-23)
+## Windows and EQ work · 29 December 2026
+
+**Engine beta update** · [C3 portable check and C4 measurements](engine-beta.md) complete. Continue with C9 isolation, installed-copy validation and a controlled C5 experiment.
+
+**Next local milestone** — open a packaged Compose preview with an isolated copy of a Qt library, fit and edit a PEQ, save it, restart and return to Qt with the original data intact. Keep both apps available. Engine work is complete for this cycle. See the [handoff](handoff-2026-12-29.md) and [eight-commit review](eq-engine-review-2026-12-29.md).
+
+**Open Qt shutdown issue** — On both `5f4e89a` and `b653199`, closing the app during startup with damaged JSON and a deliberately slow close handler can hit the six-second watchdog. Reproduce with `python -m pytest -q "tests/test_data_fixes.py::test_closing_before_the_start_up_messages_still_ends_the_app[50-0.6]"` using isolated data and offscreen Qt. Trace startup and shutdown through `_start_with_loading_window` and the main window. Verify both timing cases before signing off the Qt fallback.
+
+| Order | Deliverable | Evidence needed |
+|---|---|---|
+| Done locally | One Windows OpenBLAS thread by default and seven fitting changes through `fdf6021`, with review fix `b653199` | Numerical replay matched all eight jobs. Keep Windows timings tied to their measured revisions. |
+| 1 | Protect the engine baseline | Reuse the offline cases for regression checks. Exercise Android's pinned libraries and both sides of the 10/11-band transition. Verify old and new desktop launch paths. |
+| 2 | Prove the Windows package, C3, C4 and C9 | Installed Compose starts its bundled worker without developer tools, runs an offline self-test and records time to usable search. Separate preview data and confirm uninstall preserves Qt. |
+| 3 | Restore continuity, B2, C10, B19 and B20 | Import a copy once. Check profiles, favourites, saved EQs, restart and rollback. Resume must not restart a write or playback. |
+| 4 | Close workflow gaps, B12–18 and B4 | Compare the storyboard and Qt with Compose at equal size and DPI. Prioritise graph dragging, fit table, Listen, constrained PEQ preview, device extras, Compare, Browse and rig conversion. Measure C5 and C12 benefits before investing. |
+| 5 | Qualify preview and updates, C6–8 and C11 | Check USB and Bluetooth round trips on identified devices, notices, failed update recovery and side-by-side installation. Keep publication and Qt retirement as separate user decisions. |
+
+These are local engineering priorities. The historical release queue below still tracks separate stable, beta, phone and hardware work. Standalone comparison builds and external timers give evidence for C3/C4 but do not close their installed-app requirements. No Windows parity item was closed by a mathematical speedup.
+
+## Release queue recorded on 26 December 2026
 
 👤 = only the user can do it.
 
 | Step | What | State |
 |---|---|---|
-| 1. `9.1.2` stable | Saved lists, settings, comparisons and presets can't be wiped; safer shared codes; search works offline; Android theme freeze. Bug fixes only. | **done**, published on 2026-12-23 |
-| 2. Beta fixes | Device undo, BTR17 preset, Android closing during a write, and the same data fixes | **done**: fixed, reviewed and tested; comes with `9.2.0-beta.6` |
-| 3. Design round (v2 boards) | Match, Compare, EQ editor, Device EQ, deep blue light mode | **done**; comes with `9.2.0-beta.6`. In progress: Android Device EQ screen to the v2 layout |
-| 4. First write tests | KA15, then BTR17, Retro Nano (re-pair first), Black Pearl | 👤 needs a build of steps 2 and 3 |
-| 5. `9.2.0-beta.6` | Everything above | 👤 OK to push and publish, then the phone test |
-| 6. Finish the new Windows app | Custom theme editor; rig converter from two databases; Equalizer APO per output; About and updates; preset export; default device; icon; clean packaging; start-up time; sleep and resume | not started |
-| 7. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 6 |
-| 8. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
+| 1. Stable fixes | `9.1.2` and `9.1.3` | **done**, published 2026-12-23 |
+| 2. Stable `9.1.4` | BTR17 save command and slot reading over USB, DACs that restart after a save, no writes on DACs with another protocol, BT11 slots, Listen thump | **ready** on local `fix-914`, not published. 👤 said "not yet" on 2026-12-26 |
+| 3. Beta fixes, design round, EQ tab | Device undo, saved data, v2 boards, deep blue, [eq-start.md](eq-start.md), Wavelet import | **done** on local `beta`, not published |
+| 4. More devices | FiiO over Bluetooth and USB, Moondrop DACs, slot names, renamed devices found by address | **done** on local `beta`, not published |
+| 5. Device tests | BTR17 over USB: **passed** (user). Left: KA15, Melody, Black Pearl, Retro Nano over Bluetooth | 👤 |
+| 6. Phone test | EQ tab, Device EQ and slot screens on a real phone | needs a new phone build, then 👤 |
+| 7. Small bugs | See the to-do list below | next, needs nothing from the user |
+| 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
+| 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
+| 10. Finish the new Windows app | 16 of 37 tasks done: A1–A5, B1, B3, B5–B11, C1, C2. Left: B2, B4, B12–B20, C3–C12 | in progress, [new-windows-app.md](new-windows-app.md) |
+| 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
+| 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
+
+### To do
+
+Waiting for the user:
+
+- [ ] Yes or no to publishing `9.1.4`
+- [ ] BTR17: read all slots once more after power off and on (nothing saved shows a read after the restart)
+- [ ] Device tests of step 5
+- [ ] Yes or no to a one-time "same device" link, so Bluetooth slot names show over USB
+
+Claude can start any time:
+
+- [ ] Phone: sliders fight with scrolling; no screen for slot names; USB devices without a descriptor
+- [ ] Clicks in Listen when a shelf is dragged; check for crackle while a fit runs
+- [ ] No Cancel while a curve is fitted on the Device tab
+- [ ] My Library refuses Wavelet files
+- [ ] Undo forgets slot names
+- [ ] A damaged saved list is moved away without a message; a backup with an impossible slot number
+- [ ] Windows: 10 to 20 s freeze when Equalizer APO's file is locked
+- [ ] Warning text contrast on strong Glass
+- [ ] New labelled phone test build, and new plain Windows builds
+- [ ] Run the single-file tests again before the next beta
+
+### Decided and proposed on 2026-12-23
+
+| Topic | State |
+|---|---|
+| Own Windows audio driver instead of Equalizer APO | **No** (user): driver signing and licensing are not worth it now |
+| Managing Equalizer APO from the app (status card, guided install, repair, test) | researched, recommended, 👤 waiting for a yes |
+| Wavelet-style engine inside the Android app | researched; the user likes the idea. Proposed first step: a hidden "Engine lab" test screen, 👤 waiting for a yes |
+| Google Play | the user wants to publish. The app needs a Play version without its own updater, and 64-bit libraries aligned to 16 KB (Python 3.13, three SciPy functions replaced). 👤 account, ID check, 12 testers for 14 days; 👤 yes for the app work |
 
 The tiers below keep their numbers and history. They merge three sources:
 
@@ -56,9 +110,9 @@ The tiers below keep their numbers and history. They merge three sources:
 |---|---|---|
 | T1.1 | **Decided on 2026-12-19: Compose Multiplatform** (`docs/superpowers/specs/2026-12-19-compose-transition-design.md`). Merged into `beta` through `v9.2.0-beta.5`. | **done** |
 | T1.2 | **Proof of concept** (`:shared` KMP + `:desktop`, Python sidecar, DX12 64 MB GPU cache cap, Windows chrome/Mica). | **done** (`beta.2`) |
-| T1.3 | Migrate Match (IEM/Headphone), Compare, EQ editor, Device EQ (desktop adapters), Presets and Settings. All 6 desktop tabs live; Qt keeps shipping until sign-off and remaining parity gaps close (step 6 at the top). | **done** (`beta.2`–`beta.5`) |
+| T1.3 | Migrate Match (IEM/Headphone), Compare, EQ editor, Device EQ (desktop adapters), Presets and Settings. All 6 desktop tabs live; Qt keeps shipping until sign-off and remaining parity gaps close (step 10 at the top). | **done** (`beta.2`–`beta.5`) |
 | T1.4 | **Visual target: Reference design 1 and Reference design 2** (frozen in `.design/overhaul/reference-2/`). Shared tokens, Glass/Flat, Dark/Black/Light, 7 bundled themes, Match v2 polish, `Ctrl+K`, `Ctrl+1..6`, live APO/A-B. | **done** (`beta.2`–`beta.5`) |
-| T1.5 | Packaging and CI: `jpackage` (`Msi`/`Exe`), `build_compose_desktop.py`, `SidecarBridge.findBundledSidecar`, uncached `kotlin-tests` & `beta` CI triggers green. Remaining: see step 6 at the top. | **mostly done** (`beta.3`–`beta.5`) |
+| T1.5 | Packaging and CI: `jpackage` (`Msi`/`Exe`), `build_compose_desktop.py`, `SidecarBridge.findBundledSidecar`, uncached `kotlin-tests` & `beta` CI triggers green. Remaining: see step 10 at the top. | **mostly done** (`beta.3`–`beta.5`) |
 | T1.6 | Android visual unification: single `SmAppTheme` + `SmBackdrop` shell, live Glass blur on `SmBottomBar`, opaque Glass dialogs, unified `Sm*` fields/buttons/segmented/sliders across all 6 screens + `AbCard`/`RigConverter`/`ThemeEditor`, `360dp` & Light-mode fixes. | **done** (`beta.5`) |
 
 ## Tier 2: features
@@ -69,7 +123,7 @@ The tiers below keep their numbers and history. They merge three sources:
 | T2.2 | **TWS datasheet import.** The user is building a datasheet (Mirage, U.C.T.S., Space Travel, Sparks…). | Fit-only profiles (bands, gain/Q/frequency limits, shelves) can be imported straight from the spec columns. Writing EQ directly needs a protocol driver per chip family; the datasheet alone doesn't give that. | waiting for the datasheet |
 | T2.3 | **Moondrop Mirage direct EQ.** | Waiting for information from the user. | waiting on the user |
 | T2.4 | Bluetooth follow-ups: Bluetooth LE mode, combo USB+BT dongles, Retro Nano over BLE (`use_cached_services=True` connects in 0.40 s, `start_notify` disconnects — needs unpair/re-pair on Windows). | Needs hardware on the desk. | open |
-| T2.5 | **EQ presets and shape adjusters**: range boost/cut (6 range shapes), overall shapes (6 shapes), 6 ready-made presets, amount control, stacking, reversible. | Shared `eq_shapes.json` / `eq_shapes.py` live on Desktop (`beta.2`) and Android (`EqShapesCard`, `beta.5`). | **done** (`beta.2` / `beta.5`) |
+| T2.5 | **EQ presets and shape adjusters**: range boost/cut (6 range shapes), overall shapes (6 shapes), 6 ready-made presets, amount control, stacking, reversible. | Shared `eq_shapes.json` / `eq_shapes.py` live on Desktop (`beta.2`) and Android (`EqShapesCard`, `beta.5`). | **done** (`beta.2` / `beta.5`); replaced by the new EQ tab (step 3 at the top) |
 
 ## Tier 3: polish and loose ends
 

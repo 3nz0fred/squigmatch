@@ -203,14 +203,14 @@ before = (apo / "config.txt").read_bytes()
 print("CONFIG_BYTES", before.startswith(b"Preamp: -2 dB\r\n\r\n# SquigMatch active profile"), before.count(b"\n") == before.count(b"\r\n"))
 TAG[0] = "REFUSED"
 NAMES.append(" Config. "); ws._push_apo()
-print("RESERVED", (apo / "config.txt").read_bytes() == before, len(list(apo.iterdir())))
+print("RESERVED", (apo / "config.txt").read_bytes() == before, len([p for p in apo.iterdir() if ".squigmatch-backup-" not in p.name]))
 (apo / "peace.txt").write_bytes(b"# Peace's own file\r\n")
 NAMES.append("peace"); ws._push_apo()
 print("FOREIGN", (apo / "peace.txt").read_bytes() == b"# Peace's own file\r\n", (apo / "config.txt").read_bytes() == before)
 ansi = "# Kopfh\u00f6rer\r\nPreamp: -4 dB\r\n".encode("cp1252")
 (apo / "config.txt").write_bytes(ansi)
 NAMES.append("HD 600 to 300\u03a9"); ws._push_apo()
-print("ANSI", (apo / "config.txt").read_bytes() == ansi, len(list(apo.iterdir())), "|", ws.status_lbl.text()[:11])
+print("ANSI", (apo / "config.txt").read_bytes() == ansi, len([p for p in apo.iterdir() if ".squigmatch-backup-" not in p.name]), "|", ws.status_lbl.text()[:11])
 (apo / "config.txt").write_bytes(before)
 # A protected folder: direct writes are refused, so the push asks for admin rights once and writes both files that way
 from squigmatch import elevate
@@ -220,9 +220,16 @@ def refuse(self, data):
         raise PermissionError("Access is denied")
     return real_write(self, data)
 pathlib.Path.write_bytes = refuse
+from squigmatch import apo_push
+real_replace = apo_push._replace
+def refuse_swap(path, data, **kw):
+    if pathlib.Path(path).parent == apo:
+        raise PermissionError("Access is denied")
+    return real_replace(path, data, **kw)
+apo_push._replace = refuse_swap
 ADMIN = []
-def fake_admin(files, timeout_s=120.0, runner=None):
-    ADMIN.append(sorted(p.name for p in files))
+def fake_admin(files, timeout_s=120.0, runner=None, **kw):
+    ADMIN.append(sorted(p.name for p in files if ".squigmatch-backup-" not in p.name))
     for path, data in files.items():
         real_write(path, data)
 elevate.write_files_as_admin = fake_admin
@@ -230,12 +237,13 @@ elevate.available = lambda: True
 NAMES.append("Admin push"); ws._push_apo()
 print("ADMIN", ADMIN, (apo / "Admin push.txt").exists(), "Admin push.txt" in (apo / "config.txt").read_text(encoding="utf-8"),
       "|", ws.status_lbl.text())
-def declined(files, timeout_s=120.0, runner=None):
+def declined(files, timeout_s=120.0, runner=None, **kw):
     raise elevate.ElevationCancelled()
 elevate.write_files_as_admin = declined
 NAMES.append("Declined push"); ws._push_apo()
 print("DECLINED", (apo / "Declined push.txt").exists(), "|", ws.status_lbl.text()[:40])
 pathlib.Path.write_bytes = real_write
+apo_push._replace = real_replace
 TAG[0] = "DIALOG"
 
 ws._toggle_list("source", library.OWNED)

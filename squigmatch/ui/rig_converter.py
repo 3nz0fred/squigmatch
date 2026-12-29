@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
 )
@@ -49,7 +50,7 @@ def install_file(parent, path, ask=None) -> bool:
     except (OSError, UnicodeDecodeError) as e:
         _error(parent, f"Could not read that file: {e}")
         return False
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         _error(parent, "That file is not valid JSON.")
         return False
     except ValueError as e:
@@ -75,7 +76,11 @@ def remove_converter(parent=None, confirm=True) -> bool:
     if confirm and QMessageBox.question(parent, "Remove converter", "Stop converting between 711 and 5128 rigs?",
                                         ) != QMessageBox.StandardButton.Yes:
         return False
-    return rigs.remove_converter()
+    try:
+        return rigs.remove_converter()
+    except OSError as e:
+        _error(parent, str(e))
+        return False
 
 
 class DeriveDialog(QDialog):
@@ -99,6 +104,7 @@ class DeriveDialog(QDialog):
         form.addRow("5128 data URL", self.url5128)
         v.addLayout(form)
         self.status = QLabel("")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         v.addWidget(self.status)
         row = QHBoxLayout()
@@ -133,7 +139,7 @@ class DeriveDialog(QDialog):
         try:
             rigs.install_converter({"freqs": list(freqs), "db": list(db)}, True,
                                    source=f"median of {n} pairs: {self.url711.text().strip()} vs {self.url5128.text().strip()}"[:200])
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             self.status.setText(str(e))
             return
         self.installed = True

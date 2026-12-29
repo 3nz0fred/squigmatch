@@ -7,6 +7,7 @@ differences ("vs <baseline>").
 """
 from __future__ import annotations
 
+import html
 import math
 
 import numpy as np
@@ -90,7 +91,7 @@ class CompareGraph(QWidget):
         self.panel.fill = pg.mkBrush(style.hexa(style.CARD, 0.92))
         self.panel.border = pg.mkPen(style.SEPARATOR)
         self.panel.update()
-        self.plot.getAxis("left").setLabel(self.y_label(), color=style.TEXT_3)
+        self.plot.getAxis("left").setLabel(html.escape(self.y_label()), color=style.TEXT_3)
 
     # ------------------------------------------------------------------ view
     def _mark_zoomed(self):
@@ -121,7 +122,7 @@ class CompareGraph(QWidget):
             item.setZValue(5)
             self.items[s["id"]] = item
         self.zero_line.setValue(float(self._result.get("y_center", 0.0)))
-        self.plot.getAxis("left").setLabel(self.y_label(), color=style.TEXT_3)
+        self.plot.getAxis("left").setLabel(html.escape(self.y_label()), color=style.TEXT_3)
         self.vline.setVisible(False)
         self.dots.clear()
         self.panel.setVisible(False)
@@ -180,12 +181,12 @@ class CompareGraph(QWidget):
         head = f"{f / 1000:.2f} kHz" if f >= 1000 else f"{f:.0f} Hz"
         base = self.baseline_label()
         if base:
-            head += f" &nbsp;<span style='color:{style.TEXT_3}'>vs {base}</span>"
+            head += f" &nbsp;<span style='color:{style.TEXT_3}'>vs {html.escape(base)}</span>"
         rows = [f"<div style='color:{style.TEXT}; font-weight:600'>{head}</div>"]
         for label, colour, db in self.values_at(f):
             rows.append(f"<div><span style='color:{colour}'>●</span> "
                         f"<span style='color:{style.TEXT}'>{db:+.1f} dB</span> "
-                        f"<span style='color:{style.TEXT_3}'>{label}</span></div>")
+                        f"<span style='color:{style.TEXT_3}'>{html.escape(label)}</span></div>")
         return "".join(rows)
 
     def _on_mouse(self, pos):

@@ -89,13 +89,15 @@ class ThemeRulesTest {
         assertEquals("#111111", ThemeRules.legible("#111111", listOf("#FFFFFF"), 4.5, "#000000"), "an already legible colour is unchanged")
     }
 
-    // ---- the light-mode signal split
+    // ---- one signal tone for fills, text and curves
 
-    @Test fun lightModeSplitsTheSignalIntoABrighterFillAndADarkerText() {
+    @Test fun lightModeFillsAreTheDeepToneWithWhiteOnIt() {
         for (s in specs) {
             val p = SmPalette.build(s, SmMode.Light)
-            assertNotEquals(p.ac, p.acText, "${s.id} light fill and text must differ")
-            assertTrue(app.squigmatch.shared.ui.theme.Tonal.luminance(p.ac) > app.squigmatch.shared.ui.theme.Tonal.luminance(p.acText), "${s.id} light fill is brighter than the text tone")
+            assertEquals(p.acText, p.ac, s.id)
+            assertEquals("#FFFFFF", p.onAc, "${s.id} text on a filled button")
+            for ((what, fill) in listOf("resting" to p.ac, "hover" to p.acHover, "pressed" to p.acPressed))
+                assertTrue(ThemeRules.contrast(p.onAc, fill) >= 4.5, "${s.id} $what")
         }
     }
 
@@ -104,14 +106,6 @@ class ThemeRulesTest {
             val p = SmPalette.build(s, m)
             assertEquals(p.ac, p.acText, "${s.id} $m")
         }
-    }
-
-    @Test fun lightFillIsTheLightMixOfTheTextAndTheDarkSignal() {
-        val s = amber
-        val text = ThemeRules.signal(s, SmMode.Light)
-        val fill = ThemeRules.signalFill(s, SmMode.Light, text)
-        assertEquals(app.squigmatch.shared.ui.theme.Tonal.mix(text, ThemeRules.signal(s, SmMode.Dark), 0.62), fill)
-        assertEquals(text, ThemeRules.signalFill(s, SmMode.Dark, text), "dark keeps the signal")
     }
 
     // ---- neutral and high-contrast signal colours

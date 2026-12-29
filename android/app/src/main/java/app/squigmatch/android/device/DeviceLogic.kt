@@ -75,8 +75,8 @@ sealed interface UndoAction {
     /** Flip the EQ switch back (devices where on/off doesn't change the slot). */
     data class SetEnabled(val on: Boolean) : UndoAction
     data class DacBack(val name: String, val oldValueJson: String) : UndoAction
-    /** Restore the newest backup, then make [thenSlot] (the slot that was playing before the write) active again. */
-    data class RestoreBackup(val thenSlot: Int?) : UndoAction
+    /** Writes [backupPath] (the file that write saved) back, then makes [thenSlot] (the slot playing before it) active. */
+    data class RestoreBackup(val thenSlot: Int?, val backupPath: String) : UndoAction
 }
 
 data class UndoEntry(val deviceKey: String, val text: String, val action: UndoAction)
@@ -93,6 +93,15 @@ data class UndoStack(val entries: List<UndoEntry> = emptyList(), val max: Int = 
         return if (i < 0) this else copy(entries = entries.filterIndexed { j, _ -> j != i })
     }
 }
+
+/** The undo entry of a write that saved [backup]; null when there is no backup to put back. */
+fun undoForWrite(deviceKey: String, slotName: String, prevActive: Int?, backup: String): UndoEntry? =
+    if (backup.isBlank()) null
+    else UndoEntry(deviceKey, "put back what $slotName held before the write", UndoAction.RestoreBackup(prevActive, backup))
+
+/** The undo entry of a restore that saved what it [replaced]; null when there is nothing to put back. */
+fun undoForRestore(deviceKey: String, prevActive: Int?, replaced: String): UndoEntry? =
+    if (replaced.isBlank()) null else UndoEntry(deviceKey, "undo the restore", UndoAction.RestoreBackup(prevActive, replaced))
 
 /** "turn the EQ back off" / "switch back to USER1": the undo text for a change away from slot [prev]. */
 fun backToText(prev: Int, disabledSlot: Int?, nameOf: (Int) -> String): String =
@@ -131,6 +140,15 @@ fun devicePickerLabel(title: String, supported: Boolean): String = if (supported
 
 /** Show the empty-state "Show all USB devices" button: nothing is listed and the list isn't already unfiltered. */
 fun showAllShortcut(scanned: Boolean, showAll: Boolean, listed: Int): Boolean = scanned && !showAll && listed == 0
+
+/**
+ * The slots left once [missing] ones are hidden. [current] may be a newer bank than the scan's [raw] ids (known only
+ * once read): hidden ones come back from [raw] only while [current] is still a part of it.
+ */
+fun slotsWithout(current: List<DeviceSlotDto>, raw: List<DeviceSlotDto>, missing: Collection<Int>): List<DeviceSlotDto> {
+    val scanned = raw.map { it.id }.toSet()
+    return (if (current.all { it.id in scanned }) raw else current).filter { it.id !in missing }
+}
 
 // ---------------------------------------------------------------------------------------------- slot names
 

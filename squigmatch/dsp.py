@@ -65,6 +65,15 @@ def biquad_coeffs(fc, gain, q, codes, fs=FS_DEFAULT):
     alpha = sw / (2.0 * q)
 
     pk = (1.0 + alpha * A, -2.0 * cw, 1.0 - alpha * A, 1.0 + alpha / A, -2.0 * cw, 1.0 - alpha / A)
+    # A single peak code applies to the whole bank, including batched derivatives.
+    # Keep the general path for parameter broadcasting and dtype promotion.
+    if (codes.shape == (1,) and codes[0] == TYPE_CODE["PK"]
+            and fc.shape == gain.shape == q.shape
+            and (fc.ndim == 1 or (fc.ndim == 2 and fc.shape[0] == 3))
+            and fc.dtype == gain.dtype == q.dtype
+            and fc.dtype in (np.float64, np.complex128)):
+        return pk
+
     s = 2.0 * np.sqrt(A) * alpha
     ap1, am1 = A + 1.0, A - 1.0
     ls = (A * (ap1 - am1 * cw + s), 2.0 * A * (am1 - ap1 * cw), A * (ap1 - am1 * cw - s),

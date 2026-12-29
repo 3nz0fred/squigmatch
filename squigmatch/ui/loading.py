@@ -537,3 +537,120 @@ class LoadingWindow(QWidget):
         self.raise_()
         self._fade(self, b"windowOpacity", 0.0, fade_ms)
         QTimer.singleShot(fade_ms + 40, self.close)
+
+
+class _BusyBar(QWidget):
+    """Compact animated indeterminate progress bar for BusyWindow."""
+
+    def __init__(self, accent: str, track: str, parent=None):
+        super().__init__(parent)
+        self._accent = QColor(accent)
+        self._track = QColor(track)
+        self._phase = 0.0
+        self.setFixedHeight(4)
+
+    def advance(self) -> None:
+        self._phase = (self._phase + 0.035) % 1.0
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        r = h / 2.0
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self._track)
+        p.drawRoundedRect(QRectF(0, 0, w, h), r, r)
+        seg = max(48.0, w * 0.36)
+        x = (w + seg) * self._phase - seg
+        x0, x1 = max(0.0, x), min(w, x + seg)
+        if x1 > x0:
+            p.setBrush(self._accent)
+            p.drawRoundedRect(QRectF(x0, 0, x1 - x0, h), r, r)
+
+
+class BusyWindow(QWidget):
+    """Small floating info card shown while pulling data off a device or switching themes.
+
+    Frameless, theme-aware, non-blocking, and safe in headless/offscreen tests (only displays when
+    its parent window is visible). Call `set_message()` to update progress text and `finish()` to close.
+    """
+
+    def __init__(self, title: str, message: str = "", parent: QWidget | None = None):
+        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                 | Qt.WindowType.WindowDoesNotAcceptFocus)
+        super().__init__(parent, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setFixedSize(344, 96)
+        self._parent_win = parent.window() if parent is not None else None
+        self._closed = False
+        from . import style
+        self._bg = QColor(style.CARD)
+        if style.is_glass():
+            self._bg.setAlpha(232)
+        self._border = QColor(style.CARD_BORDER)
+        self._accent = style.ACCENT
+        self._track = style.FILL
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 16, 20, 16)
+        v.setSpacing(6)
+        self.title_lbl = QLabel(title, self)
+        self.title_lbl.setStyleSheet(f"color: {style.TEXT}; font-size: 10.5pt; font-weight: 600; {_FONT}")
+        self.msg_lbl = QLabel(message, self)
+        self.msg_lbl.setStyleSheet(f"color: {style.TEXT_2}; font-size: 9pt; {_FONT}")
+        self.msg_lbl.setWordWrap(False)
+        self.bar = _BusyBar(self._accent, self._track, self)
+        v.addWidget(self.title_lbl)
+        v.addWidget(self.msg_lbl)
+        v.addSpacing(2)
+        v.addWidget(self.bar)
+        self._timer = QTimer(self)
+        self._timer.setInterval(24)
+        self._timer.timeout.connect(self.bar.advance)
+
+    def _center_over_parent(self) -> None:
+        if self._parent_win is not None and self._parent_win.isVisible():
+            geo = self._parent_win.frameGeometry()
+            x = geo.x() + (geo.width() - self.width()) // 2
+            y = geo.y() + (geo.height() - self.height()) // 2
+            self.move(x, y)
+
+    def show_now(self) -> None:
+        """Show the card (if parent is visible) and flush one paint so it appears immediately."""
+        if self._closed:
+            return
+        if self._parent_win is not None and not self._parent_win.isVisible():
+            return
+        self._center_over_parent()
+        self.show()
+        self.raise_()
+        if not self._timer.isActive():
+            self._timer.start()
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    def set_message(self, text: str) -> None:
+        if self._closed:
+            return
+        self.msg_lbl.setText(str(text or ""))
+        if self.isVisible():
+            self.msg_lbl.repaint()
+
+    def finish(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._timer.stop()
+        self.hide()
+        self.close()
+        self.deleteLater()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(1.5, 1.5, self.width() - 3.0, self.height() - 3.0)
+        p.setPen(QPen(self._border, 1.2))
+        p.setBrush(self._bg)
+        p.drawRoundedRect(rect, 14.0, 14.0)

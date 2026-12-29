@@ -52,6 +52,13 @@ class PresetBridgeTests(unittest.TestCase):
         blank = json.loads(self.bridge.eq_export_named(json.dumps(EQ), "  ", "apo"))
         self.assertEqual(blank["name"], "SquigMatch profile.txt")
 
+    def test_a_preset_with_more_than_12_bands_exports_in_each_format(self):
+        band = {"type": "PK", "fc": 1000, "gain": 1.0, "q": 1.0, "enabled": True}
+        eq = json.dumps({"preamp": -3.0, "bands": [{**band, "fc": 100 * (i + 1)} for i in range(15)]})
+        for fmt in ("apo", "autoeq", "wavelet"):
+            self.assertTrue(json.loads(self.bridge.eq_export_named(eq, "big", fmt))["text"].strip())
+        self.assertEqual(json.loads(self.bridge.eq_export_named(eq, "big", "apo"))["text"].count("Filter "), 15)
+
     def test_named_export_rejects_an_unknown_format(self):
         with self.assertRaises(ValueError):
             self.bridge.eq_export_named(json.dumps(EQ), "x", "csv")
@@ -67,6 +74,32 @@ class PresetBridgeTests(unittest.TestCase):
         self.assertIn("Plain", everything)
         self.assertEqual({p["kind"] for p in json.loads(lib.presets_list("all", "")) if p["id"] in (a["id"], b["id"])},
                          {"iem", "headphone"})
+
+    def test_a_library_file_brings_the_same_presets_back_and_never_takes_any_away(self):
+        lib = self.bridge
+        lib.presets_save("Round trip", json.dumps(EQ), "iem")
+        keys = ("name", "eq", "kind", "author", "source", "favourite")
+        def mine():
+            return sorted(json.dumps({k: p[k] for k in keys}, sort_keys=True) for p in json.loads(lib.presets_list("all", "")))
+        before = mine()
+        text = json.loads(lib.presets_export_all("all"))["text"]
+        for p in json.loads(lib.presets_list("all", "")):
+            lib.presets_delete(p["id"])
+        lib.presets_save("Added later", json.dumps(EQ), "")
+        done = json.loads(lib.presets_import_all(text))
+        self.assertEqual((done["added"], done["skipped"]), (len(before), 0))
+        after = mine()
+        self.assertEqual([p for p in after if '"Added later"' not in p], before)
+        self.assertEqual(len(after), len(before) + 1)
+
+    def test_a_bad_library_file_changes_nothing(self):
+        lib = self.bridge
+        lib.presets_save("Kept", json.dumps(EQ), "iem")
+        before = lib.presets_list("all", "")
+        for bad in ("", "not json", "{}", '{"presets": 3}', "\x00\x01"):
+            with self.assertRaises(ValueError):
+                lib.presets_import_all(bad)
+        self.assertEqual(lib.presets_list("all", ""), before)
 
     def test_import_reports_added_skipped_and_warnings(self):
         lib = self.bridge

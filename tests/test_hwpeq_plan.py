@@ -10,7 +10,7 @@ from squigmatch.manual_eq import Band, ManualEq
 from tests.hwpeq_sim import SimFiio, candidate
 
 KA15 = identify(candidate())
-BTR17 = identify(candidate(pid=0x9999, product="FIIO BTR17"))  # PK / LSC / HSC only
+JA11 = identify(candidate(pid=0x0102, product=""))  # PK / LSC / HSC only
 
 FOURTEEN = [PEQFilter("LSC", 100, 4.0, 0.7), PEQFilter("HSC", 8000, -3.0, 0.7)] + [
     PEQFilter("PK", fc, g, q) for fc, g, q in (
@@ -57,10 +57,10 @@ def test_fourteen_bands_on_a_ten_band_device():
 
 def test_unstorable_type_on_a_three_type_device_is_handled():
     flt = [PEQFilter("PK", 1000, 3.0, 1.0), PEQFilter("BP", 2000, 6.0, 2.0), PEQFilter("PK", 100, -2.0, 1.0)]
-    plan = service.plan_fit(flt, BTR17)
+    plan = service.plan_fit(flt, JA11)
     assert any("Band 2 is a band-pass filter" in r and "can't store" in r for r in plan.reasons)
-    assert plan.method == "refit" and all(b.type in BTR17.types for b in plan.device.bands)
-    check_with_driver(plan, BTR17)
+    assert plan.method == "refit" and all(b.type in JA11.types for b in plan.device.bands)
+    check_with_driver(plan, JA11)
 
 
 def test_out_of_range_gain_names_the_band():

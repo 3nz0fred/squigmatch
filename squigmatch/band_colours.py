@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from functools import lru_cache
 from pathlib import Path
+
+from . import safe_file
 
 DEFAULT_SCHEME = "Sunrise"
 CUSTOM = "Custom"
@@ -269,25 +270,98 @@ def clean_state(raw) -> dict:
     return state
 
 
+WHAT = "the band colours"
+
+
+class _State(dict):
+    """A state that remembers what was on disk when it was read or saved (`base`), so saving it writes only what the
+    user changed since: another app's saved schemes stay, and a deleted one stays deleted."""
+    base: dict
+
+
+def _copy(state: dict) -> dict:
+    return json.loads(json.dumps(state))
+
+
 def load_state(path=None) -> dict:
     p = Path(path) if path is not None else state_path()
     try:
-        return clean_state(json.loads(p.read_text(encoding="utf-8")))
+        raw = safe_file.read_bytes(p)
+        state = _State(default_state() if raw is None else clean_state(safe_file.parse_json(raw)))
     except (OSError, ValueError):
-        return default_state()
+        state = _State(default_state())
+    state.base = _copy(state)
+    return state
+
+
+def _parse(raw: bytes) -> tuple[dict, bool]:
+    """(the state, whether saving it would leave out something the file holds)."""
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict):
+        raise ValueError("not a band colour file")
+    state = clean_state(data)
+
+    def text(value) -> str:     # colours may be written in either case
+        return json.dumps(value).casefold()
+    return state, any(k not in state or text(v) != text(state[k]) for k, v in data.items())
+
+
+def _merge(disk: dict, mine: dict, base: dict) -> dict:
+    out = _copy(disk)
+    for key in ("scheme", "custom"):
+        if mine[key] != base[key]:
+            out[key] = mine[key]
+    for name in base["saved"]:
+        if name not in mine["saved"]:
+            out["saved"].pop(name, None)
+    for name, stops in mine["saved"].items():
+        if base["saved"].get(name) != stops:
+            out["saved"][name] = stops
+    chosen = mine["scheme"]
+    if chosen != base["scheme"] and chosen in mine["saved"]:     # just chosen here, though another app deleted it
+        out["saved"].setdefault(chosen, mine["saved"][chosen])
+    return clean_state(out)
 
 
 def save_state(state: dict, path=None) -> bool:
-    """Write the state atomically. False (nothing raised) when the folder cannot be written."""
+    """Save what changed in `state` into the file as it is now, and bring `state` up to date with it. False (nothing
+    raised) when the file cannot be read or written; it is then left as it was."""
     p = Path(path) if path is not None else state_path()
+    mine = clean_state(state)
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(clean_state(state), indent=1), encoding="utf-8")
-        os.replace(tmp, p)
-        return True
+        with safe_file.editing(p, WHAT, _parse) as (found, raw):
+            if found is not None:
+                disk, left_out = found
+                if left_out:        # from a newer version, or edited by hand
+                    safe_file.keep_copy(p, raw)
+                mine = _merge(disk, mine, getattr(state, "base", None) or default_state())
+            safe_file.save(p, WHAT, json.dumps(mine, indent=1).encode("utf-8"))
     except OSError:
         return False
+    state.update(_copy(mine))
+    if isinstance(state, _State):
+        state.base = mine
+    return True
+
+
+def change_state(change, path=None) -> dict:
+    """Load, change and save inside the file's lock; returns the state as saved. `change(state)` edits it and raises
+    ValueError to refuse (nothing is written); OSError with a message for people when the file can't be saved."""
+    p = Path(path) if path is not None else state_path()
+
+    def parse(raw):
+        state, left_out = _parse(raw)
+        return state, raw if left_out else None
+
+    with safe_file.editing(p, WHAT, parse) as (found, _raw):
+        state, keep = found if found is not None else (default_state(), None)
+        before = _copy(state)
+        change(state)
+        if state != before:
+            if keep is not None:        # from a newer version, or edited by hand
+                safe_file.keep_copy(p, keep)
+            safe_file.save(p, WHAT, json.dumps(state, indent=1).encode("utf-8"))
+    return state
 
 
 def scheme_names(state: dict) -> list[str]:

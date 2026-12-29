@@ -42,6 +42,11 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        // -PtestBuild: a build to try on a phone. It installs beside the published app, under its own name and with
+        // its own data, because a local build has another signature and could only replace the app after an uninstall.
+        val testBuild = providers.gradleProperty("testBuild").isPresent
+        if (testBuild) applicationIdSuffix = ".test"
+        manifestPlaceholders["appLabel"] = if (testBuild) "SquigMatch Test" else "SquigMatch"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 

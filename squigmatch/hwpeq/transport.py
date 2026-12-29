@@ -7,12 +7,14 @@ HID framing ported from devicePEQ by Jerome O'Flaherty (0BSD).
 from __future__ import annotations
 
 import threading
+import time
 from collections import deque
 from typing import Callable, Protocol
 
 from .model import DeviceError
 
 LOG_LEN = 20
+REOPEN_POLL_S = 0.25
 
 
 class Transport(Protocol):
@@ -103,7 +105,12 @@ class HidapiTransport(PacketLog):
         except ImportError as e:
             raise DeviceError("Device EQ needs the 'hidapi' package (pip install hidapi).") from e
         self.report_len = report_len
-        self._dev = hid.device()
+        self._hid, self._path = hid, path
+        self._open()
+
+    def _open(self) -> None:
+        path = self._path
+        self._dev = self._hid.device()
         try:
             self._dev.open_path(path if isinstance(path, bytes) else str(path).encode())
         except (OSError, ValueError) as e:
@@ -138,6 +145,19 @@ class HidapiTransport(PacketLog):
             default=0,
         )
         self._read_len = max(max_in, self.report_len)
+
+    def reopen(self, timeout_ms: int) -> bool:
+        """Open the same device again after it restarted. False when it isn't back within `timeout_ms`."""
+        self.close()
+        deadline = time.monotonic() + timeout_ms / 1000
+        while True:
+            try:
+                self._open()
+                return True
+            except DeviceError:
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(REOPEN_POLL_S)
 
     def write(self, report_id: int, payload: bytes) -> None:
         payload_b = bytes(payload)

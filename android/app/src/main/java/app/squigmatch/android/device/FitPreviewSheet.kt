@@ -61,7 +61,9 @@ fun FitPreviewSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SmText(planHeading(plan.exact, model), size = 20.sp, weight = FontWeight.SemiBold, maxLines = 2)
+            SmText("${c.label} \u2192 ${c.slotName} on ${c.deviceName.ifBlank { model }}", color = t.tx2, size = d.small, maxLines = 3)
             SmText(planSummary(plan.rmsDb, plan.maxDb, plan.maxAtHz), color = t.tx2, size = d.small, maxLines = 3)
+            c.note?.let { SmText(it, color = t.tx2, size = d.small, maxLines = 3) }
             val yours = t.sourceCurve
             val device = t.acText
             DeviceChart(

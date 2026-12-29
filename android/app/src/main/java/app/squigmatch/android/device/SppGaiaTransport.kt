@@ -48,23 +48,26 @@ class SppGaiaTransport(context: Context, address: String) : DeviceTransport {
         var last: Exception? = null
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TOTAL_CONNECT_TIMEOUT_MS)
         for (attempt in 0 until CONNECT_TRIES) {
-            for (secure in listOf(true, false)) {
-                val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
-                if (remainingMs <= 0L) break
-                val s = try {
-                    if (secure) device.createRfcommSocketToServiceRecord(SPP) else device.createInsecureRfcommSocketToServiceRecord(SPP)
-                } catch (e: Exception) {
-                    last = e
-                    continue
+            for (uuid in listOf(SPP, GAIA_SPP)) {
+                for (secure in listOf(true, false)) {
+                    val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+                    if (remainingMs <= 0L) break
+                    val s = try {
+                        if (secure) device.createRfcommSocketToServiceRecord(uuid) else device.createInsecureRfcommSocketToServiceRecord(uuid)
+                    } catch (e: Exception) {
+                        last = e
+                        continue
+                    }
+                    try {
+                        connectWithTimeout(s, minOf(CONNECT_TIMEOUT_MS, remainingMs))
+                        opened = s
+                        break
+                    } catch (e: Exception) {
+                        last = e
+                        runCatching { s.close() }
+                    }
                 }
-                try {
-                    connectWithTimeout(s, minOf(CONNECT_TIMEOUT_MS, remainingMs))
-                    opened = s
-                    break
-                } catch (e: Exception) {
-                    last = e
-                    runCatching { s.close() }
-                }
+                if (opened != null) break
             }
             if (opened != null) break
             val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
@@ -107,13 +110,26 @@ class SppGaiaTransport(context: Context, address: String) : DeviceTransport {
 
     private fun readLoop() {
         val splitter = GaiaFrameSplitter()
+        val legacySplitter = GaiaFrameSplitter(legacy = true)
+        var legacy = false      // the older FiiO models answer in `FF 01` frames
         val buffer = ByteArray(512)
         try {
             val input = socket.inputStream
             while (open) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                for (frame in splitter.feed(buffer, n)) inbox.offer(byteArrayOf(0) + frame)
+                if (!legacy && splitter.pending == 0 && n >= 2 && buffer[0] == GaiaFrameSplitter.SYNC &&
+                    buffer[1] == GaiaFrameSplitter.VERSION_V1
+                ) {
+                    legacy = true
+                }
+                val frames = (if (legacy) legacySplitter else splitter).feed(buffer, n)
+                if (frames.isNotEmpty()) {
+                    for (frame in frames) inbox.offer(byteArrayOf(0) + frame)
+                } else if (!legacy && splitter.pending == 0 && n >= 2) {
+                    // Not GAIA at all (Qudelix-5K): its driver puts the pieces together itself
+                    inbox.offer(byteArrayOf(0) + buffer.copyOf(n))
+                }
             }
         } catch (_: IOException) {
             // closed, or the link dropped: wake any blocked read() below
@@ -172,6 +188,8 @@ class SppGaiaTransport(context: Context, address: String) : DeviceTransport {
     companion object {
         /** The standard Serial Port Profile UUID; the BTR17 has two "GAIA" records and the first answers. */
         val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        /** Qualcomm GAIA v3 dedicated RFCOMM UUID (tried alongside standard SPP). */
+        val GAIA_SPP: UUID = UUID.fromString("00001107-d102-11e1-9b23-00025b00a5a5")
         private val DISCONNECTED_SENTINEL = ByteArray(0)
         private const val CONNECT_TRIES = 3
         private const val CONNECT_TIMEOUT_MS = 10_000L

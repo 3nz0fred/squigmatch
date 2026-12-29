@@ -103,7 +103,11 @@ fun GlobalSearchDialog(
                 "Quick search",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmSegmented(listOf("Source", "Target"), sideIdx, { sideIdx = it })
+                        // which side a picked model goes to; the typed words are searched again for it
+                        SmSegmented(listOf("Use as Source", "Use as Target"), sideIdx, {
+                            sideIdx = it
+                            if (query.isNotBlank()) vm.onQuery(if (it == 0) Side.Source else Side.Target, query)
+                        })
                         SmButton(null, onDismiss, icon = Icons.Rounded.Close, contentDescription = "Close quick search")
                     }
                 },

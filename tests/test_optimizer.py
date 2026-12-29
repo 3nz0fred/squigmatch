@@ -10,7 +10,140 @@ KNOWN_EQ = [PEQFilter("LSC", 100, 4, 0.7), PEQFilter("PK", 250, -3, 1.0), PEQFil
             PEQFilter("PK", 4500, -4, 3.0), PEQFilter("PK", 6500, 3, 2.0)]
 
 
+def _reference_poly(coeffs, fs):
+    z1, z2 = dsp.z_terms(FREQ_GRID, fs)
+    c0, c1, c2 = coeffs
+    return c0[:, None] + c1[:, None] * z1 + c2[:, None] * z2
+
+
+class PolynomialTests(unittest.TestCase):
+    def test_forward_keeps_power_floor_on_both_sides(self):
+        cfg = opt.OptimizerConfig()
+        values = np.array([0., 1e-160, 1e-150, 2e-150, 1.])
+        zero = np.zeros_like(values)
+        prob = opt._Problem(np.zeros(FREQ_GRID.size), opt.default_weights(cfg), [0] * len(values), cfg)
+        with np.errstate(divide="raise", invalid="raise"):
+            _, _, db = prob._forward((values, zero, zero, values[::-1], zero, zero))
+        logs = np.log(np.maximum(values * values, 1e-300))
+        expected = dsp.DB_PER_LN_POWER * (logs - logs[::-1])
+        np.testing.assert_array_equal(db, np.broadcast_to(expected[:, None], db.shape))
+
+    def test_response_and_gradient_match_complex_polynomials(self):
+        class Reference(opt._Problem):
+            def _forward(self, coeffs):
+                n = _reference_poly(coeffs[:3], self.cfg.fs)
+                d = _reference_poly(coeffs[3:], self.cfg.fs)
+                db = dsp.DB_PER_LN_POWER * (np.log(np.maximum(dsp.abs2(n), 1e-300))
+                                            - np.log(np.maximum(dsp.abs2(d), 1e-300)))
+                return n, d, db
+
+        rng = np.random.default_rng(28)
+        for fs in (44100, 48000, 96000):
+            cfg = opt.OptimizerConfig(fs=fs)
+            for codes in ([0], [1, 0, 2], [0, 1, 2, 0, 0] * 10):
+                with self.subTest(fs=fs, bands=len(codes)):
+                    args = (rng.normal(size=FREQ_GRID.size), opt.default_weights(cfg), codes, cfg)
+                    actual, reference = opt._Problem(*args), Reference(*args)
+                    coeffs = rng.normal(size=(6, len(codes)))
+                    for response, expected in zip(actual._forward(coeffs), reference._forward(coeffs)):
+                        self.assertEqual(response.dtype, expected.dtype)
+                        np.testing.assert_array_equal(response, expected)
+                    x = rng.uniform([1.31, -12, -0.3], [4.3, 12, 1], (len(codes), 3)).ravel()
+                    np.testing.assert_array_equal(actual.band_curves(x), reference.band_curves(x))
+                    loss, grad = actual(x)
+                    expected_loss, expected_grad = reference(x)
+                    self.assertEqual(loss, expected_loss)
+                    np.testing.assert_array_equal(grad, expected_grad)
+
+
 class GradientTests(unittest.TestCase):
+    def test_problem_owns_filter_codes_used_for_peak_shortcut(self):
+        cfg = opt.OptimizerConfig()
+        codes = np.array([0, 0], dtype=np.int32)
+        problem = opt._Problem(np.zeros(FREQ_GRID.size), opt.default_weights(cfg), codes, cfg)
+        x = np.array([2., 5., 0., 3., -3., 0.])
+        expected = problem.eq_db(x)
+        codes[1] = 1
+        np.testing.assert_array_equal(problem.codes, [0, 0])
+        np.testing.assert_array_equal(problem.eq_db(x), expected)
+        with self.assertRaises(ValueError):
+            problem.codes[1] = 1
+
+    def test_multiple_peaks_match_explicit_codes_with_frozen_response(self):
+        rng = np.random.default_rng(33)
+        cfg = opt.OptimizerConfig()
+        for codes in ([0] * 8, [0] * 15, [0, 0, 2], [1, 0, 0]):
+            args = (rng.normal(size=FREQ_GRID.size), opt.default_weights(cfg), codes, cfg)
+            base = rng.normal(size=FREQ_GRID.size)
+            actual = opt._Problem(*args, base_eq=base)
+            reference = opt._Problem(*args, base_eq=base)
+            reference._coeff_codes = reference.codes
+            np.testing.assert_array_equal(actual._coeff_codes, codes if any(codes) else [0])
+            x = rng.uniform([1.31, -12, -0.3], [4.3, 12, 1], (len(codes), 3)).ravel()
+            np.testing.assert_array_equal(actual.band_curves(x), reference.band_curves(x))
+            loss, grad = actual(x)
+            expected, expected_grad = reference(x)
+            self.assertEqual(loss, expected)
+            np.testing.assert_array_equal(grad, expected_grad)
+
+    def test_penalty_slices_match_boolean_indexing_exactly(self):
+        rng = np.random.default_rng(30)
+        for start in (0.0, FREQ_GRID[400], 10000.0, 21000.0):
+            for limit in (-6.0, 100.0):
+                with self.subTest(start=start, limit=limit):
+                    cfg = opt.OptimizerConfig(treble_cap_from_hz=start, treble_boost_cap_db=limit)
+                    args = (rng.normal(size=FREQ_GRID.size), opt.default_weights(cfg), [1, 0, 0, 2], cfg)
+                    actual, reference = opt._Problem(*args), opt._Problem(*args)
+                    reference.mid = dsp.band_mask(300.0, 3000.0)
+                    reference.cap = FREQ_GRID >= start
+                    reference.n_cap = max(int(reference.cap.sum()), 1)
+                    p = rng.uniform([1.31, -6, -0.3], [4.3, 6, 1], (4, 3))
+                    eq = actual.eq_db(p.ravel())
+                    self.assertEqual(actual.loss_from(eq, p), reference.loss_from(eq, p))
+                    loss, grad = actual(p.ravel())
+                    expected, expected_grad = reference(p.ravel())
+                    self.assertEqual(loss, expected)
+                    np.testing.assert_array_equal(grad, expected_grad)
+
+    def test_batched_derivatives_match_individual_steps(self):
+        rng = np.random.default_rng(29)
+        for fs in (44100, 48000, 96000):
+            for codes in ([0], [1], [2], [0] * 8, [1, 0, 2], [0, 1, 2, 0, 0] * 20):
+                with self.subTest(fs=fs, codes=codes):
+                    p = rng.uniform([1.31, -15, -0.6], [4.3, 15, 1], (len(codes), 3))
+                    expected = []
+                    for j in range(3):
+                        pc = p.astype(np.complex128)
+                        pc[:, j] += 1j * opt._STEP
+                        coeffs = dsp.biquad_coeffs(10 ** pc[:, 0], pc[:, 1], 10 ** pc[:, 2], codes, fs)
+                        expected.append([c.imag / opt._STEP for c in coeffs])
+                    actual = opt._coefficient_derivatives(p, codes, fs).transpose(1, 0, 2)
+                    np.testing.assert_array_equal(actual, expected)
+
+    def test_response_gradients_match_individual_polynomials(self):
+        rng = np.random.default_rng(31)
+        cfg = opt.OptimizerConfig()
+        for k in (1, 3, 10, 11, 50, 100):
+            with self.subTest(bands=k):
+                prob = opt._Problem(np.zeros(FREQ_GRID.size), opt.default_weights(cfg), np.arange(k) % 3, cfg)
+                dc = rng.normal(size=(6, 3, k))
+                shape = (2, k, FREQ_GRID.size)
+                a, b = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+                expected = [2.0 * dsp.DB_PER_LN_POWER * np.real(
+                    _reference_poly(row[:3], cfg.fs) * a - _reference_poly(row[3:], cfg.fs) * b)
+                    for row in dc.transpose(1, 0, 2)]
+                np.testing.assert_array_equal(prob._response_gradients(dc, a, b), expected)
+
+    def test_single_peak_gradient_with_frozen_bands(self):
+        cfg = opt.OptimizerConfig()
+        prob = opt._Problem(iem_like_curve(), opt.default_weights(cfg), [0], cfg,
+                            base_eq=dsp.cascade_db(KNOWN_EQ))
+        x = np.array([np.log10(2500), -4., np.log10(1.2)])
+        _, gradient = prob(x)
+        h = 1e-6
+        numerical = [(prob(x + e)[0] - prob(x - e)[0]) / (2 * h) for e in np.eye(3) * h]
+        np.testing.assert_allclose(gradient, numerical, rtol=1e-5, atol=1e-7)
+
     def test_exact_gradient_matches_central_differences(self):
         cfg = opt.OptimizerConfig()
         rng = np.random.default_rng(3)

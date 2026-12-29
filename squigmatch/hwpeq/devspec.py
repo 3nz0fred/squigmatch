@@ -30,8 +30,8 @@ FILTERS = ("PK", "LSC", "HSC", "LPQ", "HPQ", "BP", "AP")
 SHELF_TYPES = ("LSC", "HSC")
 TESTED = ("developer", "test rig", "community", "untested")
 STATUSES = ("supported", "planned")
-PLANNED_FAMILIES = ("moondrop", "moondrop_freedsp1")
-SUPPORTED_FAMILIES = ("walkplay", "fiio", "ktmicro")
+PLANNED_FAMILIES = ("moondrop_freedsp1",)
+SUPPORTED_FAMILIES = ("walkplay", "fiio", "ktmicro", "moondrop", "qudelix")
 PREAMP_STEPS = (0.1, 0.5, 1.0)
 
 _ALL = frozenset(SUPPORTED_FAMILIES)
@@ -53,9 +53,9 @@ QUIRKS = {
                                                           "shelves at twice the stored gain)"),
     "freq_scale": Quirk("scale", families=_ALL, what="write every frequency times this (0.5: the DAC works out its "
                                                     "filters as if the stream ran at 24 kHz, we assume 48 kHz)"),
-    "fill_bands": Quirk("bool", families=frozenset({"fiio", "walkplay", "ktmicro"}),
+    "fill_bands": Quirk("bool", families=frozenset({"fiio", "walkplay", "ktmicro", "moondrop"}),
                         what="the DAC always holds `bands` bands: pad a shorter profile with flat 0 dB bands "
-                             "(walkplay and ktmicro drivers always do)"),
+                             "(walkplay, ktmicro and moondrop drivers always do)"),
     "write_pacing_ms": Quirk("int", 0, 2000, _ALL, "wait this long after every band write"),
     "fs_hz": Quirk("int", 8000, 384000, frozenset({"walkplay"}), "design the filters for this sample rate"),
     "preamp_read_only": Quirk("bool", families=frozenset({"walkplay"}),
@@ -175,18 +175,18 @@ def parse_spec(entry: dict) -> Spec:
             or not all(t in TESTED for t in tested) or ("untested" in tested and len(tested) > 1)):
         raise ValueError(f"'tested' must be a list from {', '.join(TESTED)} ('untested' stands alone)")
     gain = catalogue.get_range(entry, "gain", -30.0, 30.0, (-12.0, 12.0))
-    q = catalogue.get_range(entry, "q", 0.05, 50.0, (0.1, 10.0))
+    q = catalogue.get_range(entry, "q", 0.05, 128.0, (0.1, 10.0))
     freq = catalogue.get_range(entry, "freq", 1.0, 24000.0, (20.0, 20000.0))
     shelf_gain = _opt_range(entry, "shelf_gain", -30.0, 30.0)
-    shelf_q = _opt_range(entry, "shelf_q", 0.05, 50.0)
-    preamp = catalogue.get_range(entry, "preamp", -30.0, 30.0, (0.0, 0.0), allow_equal=True)
+    shelf_q = _opt_range(entry, "shelf_q", 0.05, 128.0)
+    preamp = catalogue.get_range(entry, "preamp", -80.0, 30.0, (0.0, 0.0), allow_equal=True)
     step = entry.get("preamp_step", 0.1)
     if not _is_num(step) or step not in PREAMP_STEPS:
         raise ValueError("'preamp_step' must be 0.1, 0.5 or 1.0")
     quirks = parse_quirks(entry.get("quirks"), family, planned)
-    slots = catalogue.get_int(entry, "slots", 1, 16, 1)
+    slots = catalogue.get_int(entry, "slots", 1, 20, 1)
     return Spec(name=c["name"], family=family, status=status, reason=reason.strip() if planned else "",
-                vid=c["vid"], pid=c["pid"], tokens=c["tokens"], bands=catalogue.get_int(entry, "bands", 1, 31, 10),
+                vid=c["vid"], pid=c["pid"], tokens=c["tokens"], bands=catalogue.get_int(entry, "bands", 1, 32, 10),
                 filters=tuple(filters), gain=gain, shelf_gain=shelf_gain, q=q, shelf_q=shelf_q, freq=freq,
                 preamp=preamp, preamp_step=float(step), preamp_writable=catalogue.get_bool(entry, "preamp_writable", True),
                 slots=slots, tested=tuple(tested), verified=c["verified"], note=c["note"], quirks=quirks)
@@ -350,6 +350,25 @@ def pregain_problem(info: DeviceInfo, pregain: float) -> str | None:
                 f"pre-gain of {pregain:g} dB can't be sent. Use cuts instead of boosts, or set the pre-gain to "
                 f"{fixed:g} dB.")
     return f"Pre-gain {pregain:g} dB is outside {info.model}'s {lo:g}..{hi:g} dB."
+
+
+def check_wire(info: DeviceInfo, eq, types, gain, q, fc, pregain=None, bands: int = 0) -> None:
+    """check_limits for a restore: only what the wire format can't carry is refused. Ranges are for the encoded
+    values; `pregain` is None when the device's pre-gain is never sent."""
+    from .model import DeviceUnsupported
+    eq = to_device_eq(info, eq)
+    most = max(info.profile.max_bands, bands)
+    if len(eq.bands) > most:
+        raise DeviceUnsupported(f"{len(eq.bands)} bands, but {info.model} stores {most}.")
+    for i, b in enumerate(eq.bands, 1):
+        if b.type not in types:
+            raise DeviceUnsupported(f"Band {i} is a {b.type} filter, which {info.model} can't store.")
+        w = encode_band(info, b)
+        for what, v, (lo, hi) in (("gain", w.gain, gain), ("Q", w.q, q), ("frequency", w.fc, fc)):
+            if not lo - 1e-9 <= v <= hi + 1e-9:
+                raise DeviceUnsupported(f"Band {i}'s {what} {v:g} can't be sent to {info.model}.")
+    if pregain is not None and not pregain[0] - 1e-9 <= eq.pregain <= pregain[1] + 1e-9:
+        raise DeviceUnsupported(f"Pre-gain {eq.pregain:g} dB can't be sent to {info.model}.")
 
 
 def check_limits(info: DeviceInfo, eq) -> None:

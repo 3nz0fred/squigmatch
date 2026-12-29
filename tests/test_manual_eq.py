@@ -508,3 +508,9 @@ def test_next_set_point():
     assert next_set_point(list(SET_POINTS)) is None
     assert next_set_point([f * 1.05 for f in SET_POINTS]) is None
     assert next_set_point(list(SET_POINTS[1:])) == 20.0
+
+
+def test_avoid_clipping_gives_a_5_db_boost_exactly_minus_5():
+    eq = ManualEq([Band("LSC", 105.0, 5.0, 0.7)])
+    assert eq.avoid_clipping() == -5.0
+    assert eq.peak_db() <= 0.001

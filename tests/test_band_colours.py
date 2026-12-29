@@ -3,8 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from squigmatch import band_colours as bc
+from tests.two_procs import run_two
 
 KOTLIN_TWIN = Path(__file__).resolve().parents[1] / "android/app/src/main/java/app/squigmatch/android/eq/BandColours.kt"
 
@@ -193,6 +195,125 @@ class SchemeFileTests(unittest.TestCase):
         blocker = self.dir / "file"
         blocker.write_text("x", encoding="utf-8")
         self.assertFalse(bc.save_state(bc.default_state(), blocker / "sub" / "band-colours.json"))
+
+
+class ChangeInsideTheLockTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "band-colours.json"
+
+    def test_a_change_reads_the_file_as_it_is_and_a_refused_one_writes_nothing(self):
+        bc.change_state(lambda s: bc.save_scheme(s, "One", ["#111111", "#222222"]), self.path)
+        state = bc.change_state(lambda s: bc.save_scheme(s, "Two", ["#333333", "#444444"]), self.path)
+        self.assertEqual(list(state["saved"]), ["One", "Two"])
+        before = self.path.read_bytes()
+        with self.assertRaises(ValueError):
+            bc.change_state(lambda s: bc.save_scheme(s, "Ocean", ["#111111", "#222222"]), self.path)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_busy_file_is_said_and_left_alone(self):
+        from squigmatch import safe_file
+        bc.change_state(lambda s: s.update(scheme="Ocean"), self.path)
+        before = self.path.read_bytes()
+        with safe_file.locked(self.path), self.assertRaisesRegex(OSError, "busy with the band colours"):
+            bc.change_state(lambda s: s.update(scheme="Ember"), self.path)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_what_this_version_cannot_parse_is_kept_in_a_copy(self):
+        self.path.write_text(json.dumps({"scheme": "Ocean", "from a newer version": 1}), encoding="utf-8")
+        before = self.path.read_bytes()
+        bc.change_state(lambda s: s.update(scheme="Ember"), self.path)
+        self.assertEqual([p.read_bytes() for p in Path(self.tmp.name).glob("*.bak")], [before])
+
+
+class SharedFileTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.path = self.dir / "band-colours.json"
+
+    def test_two_processes_both_keep_their_schemes(self):
+        run_two(self.dir, """
+from squigmatch import band_colours as bc
+from tests.two_procs import run_two
+state = bc.load_state()
+for i in range(8):
+    bc.save_scheme(state, f"{tag}-{i}", ["#000000", "#FFFFFF"])
+    assert bc.save_state(state)
+""")
+        self.assertEqual(set(bc.load_state(self.path)["saved"]), {f"{t}-{i}" for t in "ab" for i in range(8)})
+
+    def test_a_delete_stays_deleted_and_the_other_apps_scheme_stays(self):
+        first = bc.default_state()
+        bc.save_scheme(first, "Old", ["#000000", "#FFFFFF"])
+        self.assertTrue(bc.save_state(first, self.path))
+        mine, theirs = bc.load_state(self.path), bc.load_state(self.path)
+        bc.save_scheme(theirs, "Theirs", ["#111111", "#FFFFFF"])
+        self.assertTrue(bc.save_state(theirs, self.path))
+        self.assertTrue(bc.delete_scheme(mine, "Old"))
+        self.assertTrue(bc.save_state(mine, self.path))
+        self.assertEqual(set(bc.load_state(self.path)["saved"]), {"Theirs"})
+        self.assertEqual(set(mine["saved"]), {"Theirs"})
+
+    def test_an_unreadable_file_is_not_saved_over(self):
+        self.path.write_text(json.dumps({"saved": {"A": ["#000000", "#FFFFFF"]}}), encoding="utf-8")
+        before = self.path.read_bytes()
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError(13, "Access is denied")), \
+                mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "Access is denied")):
+            self.assertFalse(bc.save_state(bc.default_state(), self.path))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_damaged_file_is_moved_aside_and_kept(self):
+        self.path.write_bytes(b"{not json")
+        self.assertTrue(bc.save_state(bc.default_state(), self.path))
+        self.assertEqual((self.dir / "band-colours.json.bak").read_bytes(), b"{not json")
+
+    def test_what_this_version_cannot_parse_is_kept_in_a_copy(self):
+        ok = ["#000000", "#FFFFFF"]
+        self.path.write_text(json.dumps({"scheme": "Mine", "saved": {"Mine": ok, "New format": {"stops": ok}},
+                                         "extra": 1}), encoding="utf-8")
+        before = self.path.read_bytes()
+        state = bc.load_state(self.path)
+        state["scheme"] = bc.CUSTOM
+        self.assertTrue(bc.save_state(state, self.path))
+        self.assertEqual((self.dir / "band-colours.json.bak").read_bytes(), before)
+        state["scheme"] = "Mine"
+        self.assertTrue(bc.save_state(state, self.path))    # nothing left out now: no second copy
+        self.assertEqual(len(list(self.dir.glob("*.bak"))), 1)
+
+    def test_a_scheme_chosen_here_that_another_app_deleted_comes_back(self):
+        first = bc.default_state()
+        bc.save_scheme(first, "Old", ["#000000", "#FFFFFF"])
+        first["scheme"] = bc.DEFAULT_SCHEME
+        self.assertTrue(bc.save_state(first, self.path))
+        mine, theirs = bc.load_state(self.path), bc.load_state(self.path)
+        bc.delete_scheme(theirs, "Old")
+        self.assertTrue(bc.save_state(theirs, self.path))
+        mine["scheme"] = "Old"
+        self.assertTrue(bc.save_state(mine, self.path))
+        self.assertEqual((mine["scheme"], mine["saved"]["Old"]), ("Old", ["#000000", "#FFFFFF"]))
+        self.assertEqual(bc.load_state(self.path)["scheme"], "Old")
+
+    def test_the_drop_down_shows_what_is_on_disk_after_choosing(self):
+        try:
+            from PyQt6.QtWidgets import QApplication
+        except ImportError:
+            self.skipTest("no PyQt6")
+        from squigmatch import squig
+        from squigmatch.ui.band_colours import ColourSchemePicker
+        app = QApplication.instance() or QApplication([])
+        with mock.patch.object(squig, "CONFIG_DIR", self.dir):
+            picker = ColourSchemePicker()
+            theirs = bc.load_state()
+            bc.save_scheme(theirs, "Theirs", ["#111111", "#FFFFFF"])
+            self.assertTrue(bc.save_state(theirs))
+            picker.choose(bc.CUSTOM)
+            self.assertGreaterEqual(picker.combo.findData("Theirs"), 0)
+            self.assertEqual(picker.combo.currentData(), bc.CUSTOM)
+            picker.deleteLater()
+        del app
 
 
 if __name__ == "__main__":

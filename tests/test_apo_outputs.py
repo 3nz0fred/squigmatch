@@ -3,8 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from squigmatch import apo_outputs, export
+from tests.two_procs import run_two
 
 A, B, C, D = "{aaaa}", "{bbbb}", "{cccc}", "{dddd}"
 USER = "Preamp: -3 dB\nInclude: mine.txt\n"
@@ -48,7 +50,8 @@ class BlockTests(unittest.TestCase):
         self.assertNotIn("def", out)
         self.assertEqual(out.count("Include:"), 2)  # the user's own + hp
         full = export.apo_set_assignments(USER, "def.txt", {A: "hp.txt", B: "sp.txt"}, [A, B])
-        self.assertNotIn("def.txt", full)
+        self.assertNotIn("Include: def.txt", full)     # only remembered, for when an output is freed
+        self.assertEqual(export.apo_read_block(full)["default"], "def.txt")
 
     def test_channel_reset_and_idempotent(self):
         user = "Channel: L\nPreamp: -1 dB"
@@ -89,6 +92,49 @@ class BlockTests(unittest.TestCase):
             self.assertEqual(again, out)
         with self.assertRaises(UnicodeEncodeError):
             export.apo_updated_config_assignments(b"Preamp: \xe9\r\n", "\u0394.txt", {A: "\u0394.txt"}, [A])
+
+
+class SharedAssignmentFileTests(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.path = self.dir / "apo-outputs.json"
+        self.data = apo_outputs.apply_choice({"default": None, "outputs": {}}, A, "a.txt", "Headphones (KA15)")
+
+    def test_two_processes_both_keep_their_assignments(self):
+        run_two(self.dir, """
+from squigmatch import apo_outputs, apo_push
+for i in range(10):
+    with apo_push.apo_lock():
+        data = apo_outputs.load_assignments()
+        assert apo_outputs.save_assignments(apo_outputs.apply_choice(data, f"{{{tag}-{i}}}", "a.txt", "x"))
+""")
+        self.assertEqual(len(apo_outputs.load_assignments(self.path)["outputs"]), 20)
+
+    def test_a_leftover_temporary_file_does_not_stop_a_save(self):
+        (self.dir / "apo-outputs.json.tmp").mkdir()      # the one fixed name every app used to write to
+        self.assertTrue(apo_outputs.save_assignments(self.data, self.path))
+
+    def test_an_unreadable_file_is_not_saved_over(self):
+        self.assertTrue(apo_outputs.save_assignments(self.data, self.path))
+        before = self.path.read_bytes()
+        refused = PermissionError(13, "Access is denied")
+        with mock.patch.object(Path, "read_bytes", side_effect=refused), \
+                mock.patch.object(Path, "read_text", side_effect=refused):
+            self.assertFalse(apo_outputs.save_assignments({"default": "d.txt", "outputs": {}}, self.path))
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_damaged_file_is_moved_aside_and_kept(self):
+        self.path.write_bytes(b"{not json")
+        self.assertTrue(apo_outputs.save_assignments(self.data, self.path))
+        self.assertEqual((self.dir / "apo-outputs.json.bak").read_bytes(), b"{not json")
+
+    def test_a_save_after_a_failed_load_keeps_the_names_of_outputs(self):
+        self.assertTrue(apo_outputs.save_assignments(self.data, self.path))
+        unnamed = apo_outputs.apply_choice({"default": None, "outputs": {}}, A, "a.txt")
+        self.assertTrue(apo_outputs.save_assignments(unnamed, self.path))
+        self.assertEqual(apo_outputs.load_assignments(self.path)["outputs"][A]["label"], "Headphones (KA15)")
 
 
 class AssignmentFileTests(unittest.TestCase):
@@ -172,12 +218,12 @@ class ChoiceTests(unittest.TestCase):
         saved = {"default": "d.txt", "outputs": {A: {"file": "a.txt", "label": "A"}}}
         with mock.patch.object(apo_outputs, "load_assignments", return_value=saved):
             managed = export.apo_set_assignments(USER, "d.txt", {A: "a.txt"}, [A, B])
-            self.assertEqual(workspace.current_assignments(managed), saved)
+            self.assertEqual(workspace.current_assignments(managed.encode())[0], saved)
             # the block was deleted by hand: nothing SquigMatch remembered applies any more
-            self.assertEqual(workspace.current_assignments(USER), {"default": None, "outputs": {}})
+            self.assertEqual(workspace.current_assignments(USER.encode())[0], {"default": None, "outputs": {}})
         with mock.patch.object(apo_outputs, "load_assignments", return_value={"default": None, "outputs": {}}):
             old = export.apo_set_active_include(USER, "x.txt")
-            self.assertEqual(workspace.current_assignments(old)["default"], "x.txt")
+            self.assertEqual(workspace.current_assignments(old.encode())[0]["default"], "x.txt")
 
 
 if __name__ == "__main__":

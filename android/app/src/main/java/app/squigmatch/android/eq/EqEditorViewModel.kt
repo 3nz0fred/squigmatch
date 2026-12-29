@@ -6,10 +6,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineState
 import app.squigmatch.shared.EqBandDto
 import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.ExportedFile
+import app.squigmatch.shared.eq.EQ_CHANGED_MEANWHILE
+import app.squigmatch.shared.eq.EqShapeDeviceLimits
+import app.squigmatch.shared.eq.loadedMessage
 import app.squigmatch.android.presets.keepStrongest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,9 +46,13 @@ data class EqEditorUi(
     val format: String = "apo",
     /** The band colour scheme (chosen, custom and saved ones); kept between runs. */
     val colours: BandColourState = BandColourState(),
+    /** Each side's last fit by name, as it was fitted (see [FitNames]). */
+    val fitNames: Map<String, String> = emptyMap(),
     val message: String? = null,
     /** The message replaced an EQ that had bands: its snackbar offers Undo. */
     val messageUndo: Boolean = false,
+    /** A Wavelet curve is being fitted: File and Paste wait, and Cancel is offered. */
+    val fitting: Boolean = false,
 )
 
 /**
@@ -53,13 +62,18 @@ data class EqEditorUi(
  * changes in between are not recorded, and [endEdit] drops that snapshot again when nothing changed.
  * The curve maths runs in Kotlin; the text in and out goes through the engine bridge.
  */
-class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
+class EqEditorViewModel @JvmOverloads constructor(
+    app: Application,
+    /** Where work runs; null: the view model's own scope. Unit tests have no main thread, so they pass one. */
+    scope: CoroutineScope? = null,
+) : AndroidViewModel(app) {
+    private val work: CoroutineScope by lazy { scope ?: viewModelScope }
     private val eqFile = File(app.filesDir, "manual-eq.json")
     private val coloursFile = File(app.filesDir, "band-colours.json")
 
     // The EQ and the colour scheme come back as they were when the app last ran (the EQ is also what Restore
     // goes back to, as on the PC).
-    private val session = EqSession(loadEqState(eqFile) ?: EqState())
+    private val session = EqSession(loadEqState(eqFile) ?: eqBlankEqState().also { keepDamaged(eqFile) })
 
     private val _ui = MutableStateFlow(
         EqEditorUi(
@@ -70,6 +84,13 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<EqEditorUi> = _ui.asStateFlow()
 
     private var saveJob: Job? = null
+    private val fitNames = FitNames()
+
+    /** Every change of a Match side's fitting state, so that a fit is named when it is made. */
+    fun onFit(kind: String, fitting: Boolean, fitSeconds: Double?, state: EngineState?) {
+        fitNames.seen(kind, fitting, fitSeconds, state)
+        _ui.update { it.copy(fitNames = fitNames.names) }
+    }
 
     private fun publish() {
         _ui.update {
@@ -84,10 +105,13 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Writes the EQ a moment after the last change (never during a drag). */
     private fun scheduleSave() {
         saveJob?.cancel()
-        saveJob = viewModelScope.launch {
+        saveJob = work.launch {
             delay(SAVE_DELAY_MS)
             val state = session.state
-            withContext(Dispatchers.IO) { saveEqState(eqFile, state) }
+            val kept = withContext(Dispatchers.IO) {
+                saveEqState(eqFile, state) || run { delay(SAVE_DELAY_MS); saveEqState(eqFile, state) }
+            }
+            if (!kept) say("Your EQ couldn't be saved, so it may be lost when the app closes. Check that the phone has free space.")
         }
     }
 
@@ -159,6 +183,37 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     /** One band to 0 dB and Q 1.0 (one undo step). */
     fun resetBand(i: Int) = act { resetBand(i) }
 
+    // ------------------------------------------------------------------ shape and tone (a slider drag goes between beginEdit and endEdit)
+
+    fun chooseShape(id: String) { if (!session.setShape(id)) say(NO_FREE_BANDS) else publish() }
+
+    fun setStrength(percent: Double) = act { setStrength(percent) }
+
+    fun setTone(id: String, value: Double) { if (!session.setTone(id, value)) say(NO_FREE_BANDS) else publish() }
+
+    fun resetTones() = act { resetTones() }
+
+    fun turnIntoBands() {
+        if (!session.turnIntoBands()) return say(NO_FREE_BANDS)
+        publish()
+        say("Copied the shape and tone into your bands.", undo = true)
+    }
+
+    /** The chosen device's limits (on Match): the layer is rebuilt for it. */
+    fun setDeviceLimits(limits: EqShapeDeviceLimits) {
+        if (limits != session.state.limits) act { setLimits(limits) }
+    }
+
+    fun setAutoClip(on: Boolean) = act { setAutoClip(on) }
+
+    /** "Start from: Blank". */
+    fun startBlank() {
+        endFit()
+        val changed = session.load(eqBlankEqState(), clip = true)
+        publish()
+        say(replacedMessage("Five flat bands."), undo = changed)
+    }
+
     // ------------------------------------------------------------------ editing
 
     /** Selects band [i] (or none). Not an undo step. */
@@ -202,34 +257,6 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun flatten() = act { flatten() }
 
-    /** Applies EQ Shape bands (either replacing the EQ or adding on top), as a single undo step. */
-    fun applyShapeBands(newBands: List<EqBand>, stackOnTop: Boolean, label: String = "EQ shapes") {
-        if (newBands.isEmpty()) return
-        val replaced = !stackOnTop && session.state.bands.isNotEmpty()
-        val combined = if (stackOnTop) {
-            (session.state.bands + newBands.map { it.clamped() }).take(MAX_BANDS)
-        } else {
-            newBands.map { it.clamped() }.take(MAX_BANDS)
-        }
-        val preamp = if (stackOnTop) session.state.preamp else 0.0
-        act {
-            load(
-                EqState(
-                    bands = combined,
-                    preamp = preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
-                    selected = if (combined.isEmpty()) -1 else 0,
-                ),
-            )
-        }
-        val verb = if (stackOnTop) "Added" else "Applied"
-        val note = when {
-            !stackOnTop && newBands.size > MAX_BANDS -> " Kept the first $MAX_BANDS bands."
-            stackOnTop && combined.size == MAX_BANDS -> " Band limit ($MAX_BANDS) reached."
-            else -> ""
-        }
-        say("$verb $label (${newBands.size} ${bandsWord(newBands.size)}).$note", undo = replaced || stackOnTop)
-    }
-
     fun setFormat(key: String) = _ui.update { it.copy(format = key) }
 
     private fun fullMessage() = "The EQ holds up to $MAX_BANDS bands."
@@ -247,7 +274,7 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
      * of either side can be loaded, like the PC's two Load fit entries; with no fit yet it says so.
      */
     fun loadFromFit(kind: String) {
-        viewModelScope.launch {
+        work.launch {
             val doc = bridge { it.eqFromFit(kind) } ?: return@launch
             val noun = fitNoun(kind)
             if (doc.bands.isEmpty()) return@launch say("No $noun fit yet: fit an EQ for $noun first.")
@@ -283,25 +310,51 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun setColours(next: BandColourState) {
         if (next == _ui.value.colours) return
         _ui.update { it.copy(colours = next) }
-        viewModelScope.launch(Dispatchers.IO) { saveBandColours(coloursFile, next) }
+        work.launch(Dispatchers.IO) { saveBandColours(coloursFile, next) }
     }
 
-    /** Replaces the EQ with the one in [text] (Equalizer APO / AutoEQ text). */
+    /** The "Cancel" beside "Fitting…": the EQ stays as it is. */
+    fun cancelFit() { session.startImport(); endFit() }
+
+    private fun setFitting(on: Boolean) = _ui.update { it.copy(fitting = on) }
+
+    private fun endFit() {
+        if (!_ui.value.fitting) return
+        setFitting(false)
+        work.launch { bridge { it.eqFitStop() } }
+    }
+
+    /** Replaces the EQ with the one in [text] (Equalizer APO / AutoEQ / Wavelet text). */
     fun paste(text: String) {
         if (text.isBlank()) return say("The clipboard has no EQ text.")
-        viewModelScope.launch {
-            val doc = bridge { it.eqFromText(text) } ?: return@launch
-            loadDocument(doc, "Pasted the EQ.")
-        }
+        readText(text, "No EQ filters found on the clipboard.", "Pasted the EQ.")
     }
 
     /** Replaces the EQ with the one in a picked file ([name] is the file's name, for the message). */
     fun importFile(name: String, text: String) {
         if (text.isBlank()) return say("$name is empty.")
-        viewModelScope.launch {
-            val doc = bridge { it.eqFromText(text) } ?: return@launch
-            if (doc.bands.isEmpty() && doc.preamp == 0.0) return@launch say("No EQ filters found in $name.")
-            loadDocument(doc, "Imported $name.")
+        readText(text, "No EQ filters found in $name.", "Imported $name.")
+    }
+
+    /** A Wavelet curve takes a few seconds to fit: a result that is late, or lands on edits, is dropped. */
+    private fun readText(text: String, nothing: String, done: String) {
+        val import = session.startImport()
+        // a newer curve ends an older fit inside the engine; anything else has to ask for that
+        if (text.contains("graphiceq", ignoreCase = true)) setFitting(true) else endFit()
+        work.launch {
+            val doc = bridge { it.eqFromText(text) }
+            val late = session.check(import)
+            if (late == LateImport.Superseded) return@launch
+            setFitting(false)
+            if (doc == null) return@launch
+            when (late) {
+                LateImport.Edited -> return@launch say(EQ_CHANGED_MEANWHILE)
+                else -> {}
+            }
+            if (doc.bands.isEmpty() && doc.preamp == 0.0) {
+                return@launch say(doc.warnings.firstOrNull { it.startsWith("Wavelet") } ?: nothing)
+            }
+            loadDocument(doc, done)
         }
     }
 
@@ -322,8 +375,10 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the current EQ to My Library as a preset named [name] ([kind] "", "iem" or "headphone"). */
     fun saveAsPreset(name: String, kind: String) {
-        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toDocument())
-        viewModelScope.launch {
+        val over = session.state.outputBands.size - MAX_BANDS
+        if (over > 0) return say(tooMany(over))
+        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toOutputDocument())
+        work.launch {
             val saved = bridge { it.presetsSave(name, json, kind) } ?: return@launch
             say("Saved ${saved.name} to My Library.")
         }
@@ -331,41 +386,26 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the last fit of [fitKind] to My Library as a preset, without touching the editor's EQ. */
     fun saveFitAsPreset(fitKind: String, name: String, presetKind: String) {
-        viewModelScope.launch {
+        work.launch {
             val doc = bridge { it.eqFromFit(fitKind) } ?: return@launch
             if (doc.bands.isEmpty()) return@launch say("No ${fitNoun(fitKind)} fit yet: fit an EQ for ${fitNoun(fitKind)} first.")
             val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
             val saved = bridge { it.presetsSave(name, json, presetKind) } ?: return@launch
-            say("Saved ${saved.name} to My Library.")
+            say((listOf("Saved ${saved.name} to My Library.") + doc.warnings).joinToString(" "))
         }
     }
 
     private fun loadDocument(doc: EqDocument, message: String) {
-        // Replacing an EQ that has bands: the message offers Undo.
-        val replaced = session.state.bands.isNotEmpty()
-        // Low-pass, high-pass and other shapes (a device may hold them) cannot be edited here: leave them out.
-        val editable = doc.bands.filter { it.type in BAND_TYPES }
-        val bands = editable.map { it.toBand() }
-        val kept = bands.take(MAX_BANDS)
-        act {
-            load(
-                EqState(
-                    bands = kept,
-                    preamp = doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX),
-                    selected = if (kept.isEmpty()) -1 else 0,
-                ),
-            )
-        }
-        val notes = doc.warnings.toMutableList()
-        val left = doc.bands.size - editable.size
-        if (left > 0) notes += "$left low-pass, high-pass or other ${bandsWord(left)} can't be edited here and were left out."
-        if (bands.size > MAX_BANDS) notes += "Only the first $MAX_BANDS bands were kept."
-        say(if (notes.isEmpty()) message else "$message ${notes.joinToString(" ")}", undo = replaced)
+        val loaded = loadedState(doc)
+        endFit()
+        val changed = session.load(loaded.state)
+        publish()
+        say(replacedMessage(loadedMessage(message, doc.warnings + loaded.notes)), undo = changed)
     }
 
     /** The file text for the chosen format, or null (with a message) when the engine could not write it. */
     suspend fun export(format: String): ExportedFile? {
-        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toDocument())
+        val json = Engine.json.encodeToString(EqDocument.serializer(), session.state.toOutputDocument())
         return bridge { it.eqExport(json, format) }
     }
 
@@ -383,11 +423,50 @@ class EqEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+// ------------------------------------------------------------------ messages and loading (plain, so they are tested)
+
+const val NO_FREE_BANDS = "No free bands: remove one"
+
+/** Said by every "Start from" (with Undo). */
+fun replacedMessage(detail: String): String = "Replaced your EQ. $detail"
+
+/** An output that cannot take the whole EQ. */
+fun tooMany(over: Int): String = "$over ${bandsWord(over)} too many: remove some"
+
+/**
+ * Said, and nothing blocked, when the connected device takes fewer bands than [bands]: the Device tab re-fits the EQ and
+ * shows the result before it writes. Null when it fits, when no device is known, or for an all-flat EQ.
+ */
+fun refitLine(bands: List<EqBand>, deviceBands: Int?): String? =
+    if (deviceBands == null || deviceBands <= 0 || bands.size <= deviceBands || bands.none { it.enabled && it.gain != 0.0 }) null
+    else "The device takes $deviceBands bands: it will be re-fitted, and you see the result first."
+
+class LoadedState(val state: EqState, val notes: List<String>)
+
+/** An EQ from outside as the editor takes it, with what had to be left out. No layer. */
+fun loadedState(doc: EqDocument): LoadedState {
+    // Low-pass, high-pass and other shapes (a device may hold them) cannot be edited here: leave them out.
+    val editable = doc.bands.filter { it.type in BAND_TYPES }
+    val bands = editable.map { it.toBand() }
+    val kept = bands.take(MAX_BANDS)
+    val notes = mutableListOf<String>()
+    val left = doc.bands.size - editable.size
+    if (left > 0) notes += "$left low-pass, high-pass or other ${bandsWord(left)} can't be edited here and were left out."
+    if (bands.size > MAX_BANDS) notes += "Only the first $MAX_BANDS bands were kept."
+    return LoadedState(EqState(kept, doc.preamp.coerceIn(PREAMP_MIN, PREAMP_MAX), if (kept.isEmpty()) -1 else 0), notes)
+}
+
 // ------------------------------------------------------------------ conversions
 
 private fun EqBandDto.toBand(): EqBand = EqBand(type, fc, gain, q, enabled).clamped()
 
-/** The EQ as the engine's JSON document (warnings are the engine's, so none are sent). */
+/** The combined result (own bands and layer), for everything that leaves the editor. */
+fun EqState.toOutputDocument(): EqDocument = EqDocument(
+    preamp = preamp,
+    bands = outputBands.map { EqBandDto(it.type, it.fc, it.gain, it.q, it.enabled) },
+)
+
+/** The user's own bands as the engine's JSON document (warnings are the engine's, so none are sent). */
 fun EqState.toDocument(): EqDocument = EqDocument(
     preamp = preamp,
     bands = bands.map { EqBandDto(it.type, it.fc, it.gain, it.q, it.enabled) },

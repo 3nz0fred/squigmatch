@@ -87,6 +87,10 @@ fun graphLimitDb(peak: Float): Float = when {
     else -> 30f
 }
 
+/** [own] when it is visibly apart from [result] somewhere, else null (no second line). */
+fun differingCurve(own: FloatArray, result: FloatArray): FloatArray? =
+    own.takeIf { o -> o.indices.any { abs(o[it] - result[it]) > 0.05f } }
+
 /** What the graph does when the user acts on a node or on empty space. */
 class EqGraphActions(
     val onSelect: (Int) -> Unit,
@@ -123,18 +127,20 @@ fun EqGraph(
     val bandColours = LocalBandColours.current
     val measurer = rememberTextMeasurer()
     val chart = ChartColors.fromScheme()
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = app.squigmatch.shared.ui.tokens.LocalSmTokens.current.acText   // the curve: the text tone, legible on a light card
     val style = LocalStyle.current
     val glassBalls = style.glass?.takeIf { style.isGlass }?.let { GlassBallStyle(it.ball, !style.dark, MaterialTheme.colorScheme.onSurface) }
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = chart.label)
     val nodeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
     val freqs = remember { Biquad.logGrid(GRAPH_POINTS) }
-    val curve = remember(eq.bands) { Biquad.curveDb(eq.bands, freqs) }
+    // the thick line is what leaves (own bands and layer); the thin one is the user's own bands, when they differ
+    val curve = remember(eq.bands, eq.layer, eq.limits) { Biquad.curveDb(eq.outputBands, freqs) }
+    val ownCurve = remember(eq.bands, eq.layer, eq.limits) { differingCurve(Biquad.curveDb(eq.bands, freqs), curve) }
     val selectedBand = eq.band(eq.selected)
     val selectedCurve = remember(selectedBand) { selectedBand?.let { Biquad.bandDb(it, freqs) } }
     val limit = graphLimitDb(
         max(
-            curve.maxOfOrNull { abs(it) } ?: 0f,
+            max(curve.maxOfOrNull { abs(it) } ?: 0f, ownCurve?.maxOfOrNull { abs(it) } ?: 0f),
             eq.bands.maxOfOrNull { abs(it.gain).toFloat() } ?: 0f,
         ),
     )
@@ -192,7 +198,7 @@ fun EqGraph(
                 frame = frameOf(size, limit), freqs = freqs, curve = curve, selectedCurve = selectedCurve,
                 eq = eq, overlay = overlay.takeIf { showPair }, chart = chart, primary = primary,
                 labelStyle = labelStyle, nodeStyle = nodeStyle, measurer = measurer, limit = limit,
-                bandColours = bandColours, glassBalls = glassBalls,
+                bandColours = bandColours, glassBalls = glassBalls, ownCurve = ownCurve,
             )
         }
 
@@ -379,6 +385,7 @@ private fun DrawScope.drawGraph(
     limit: Float,
     bandColours: List<Long>,
     glassBalls: GlassBallStyle? = null,
+    ownCurve: FloatArray? = null,
 ) {
     val plotTop = frame.plotTop
     val plotBottom = frame.plotBottom
@@ -438,6 +445,10 @@ private fun DrawScope.drawGraph(
             }
             drawPath(fill, colour.copy(alpha = 0.25f))
             drawPath(curvePath(frame, freqs, selectedCurve, limit), colour, style = Stroke(width = 1.5.dp.toPx()))
+        }
+
+        ownCurve?.let {
+            drawPath(curvePath(frame, freqs, it, limit), primary.copy(alpha = 0.6f), style = Stroke(width = 1.5.dp.toPx()))
         }
 
         // the total curve

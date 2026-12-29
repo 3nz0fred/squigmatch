@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from .. import updates
+from .. import file_lock, safe_file, updates
 
 CATALOGUE_URL = f"https://github.com/{updates.REPO}/releases/download/devices/catalogue.json"
 SIGNATURE_URL = CATALOGUE_URL + ".sig"
@@ -50,7 +50,7 @@ MAX_DEVICES = 2000
 MAX_STATUS_SKIPPED = 50
 REFRESH_INTERVAL = 24 * 3600.0
 TIMEOUT = 15.0
-FAMILIES = ("walkplay", "fiio", "ktmicro")
+FAMILIES = ("walkplay", "fiio", "ktmicro", "moondrop", "qudelix")
 
 _TOKEN = re.compile(r"^[A-Z0-9][A-Z0-9 \-]{0,29}$")
 _MISSING = object()
@@ -58,6 +58,10 @@ _MISSING = object()
 
 class CatalogueError(Exception):
     """The whole catalogue file is unusable; str(e) says why in plain words."""
+
+
+class SaveError(Exception):
+    """A verified list that could not be written here. Not counted as a completed check."""
 
 
 @dataclass(frozen=True)
@@ -411,15 +415,9 @@ def _fetch(url: str, limit: int) -> bytes:
         resp.close()
 
 
-def _write_atomic(path, data: bytes) -> None:
-    tmp = path.with_name(path.name + ".part")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
-
-
 def _save_checked(now: float) -> None:
     try:
-        _write_atomic(_dir() / STATE_NAME, json.dumps({"checked": now}).encode("ascii"))
+        safe_file.write(_dir() / STATE_NAME, json.dumps({"checked": now}).encode("ascii"))
     except OSError:
         pass
 
@@ -431,12 +429,19 @@ def _download_one(url: str, sig_url: str, file_name: str, sig_name: str, schema:
     verify(raw, sig)                                      # nothing touches the disk before this passes
     version, _entries, _skipped = parse(raw, schema=schema)
     d = _dir()
-    with _lock:
-        have = _load_file(d, file_name, sig_name, schema)
-        if version > (have[0] if have and have[3] is None else 0):
-            d.mkdir(parents=True, exist_ok=True)
-            _write_atomic(d / file_name, raw)
-            _write_atomic(d / sig_name, sig.strip().encode("ascii") + b"\n")
+    # the list and its signature are two files: the lock keeps another app from mixing its pair into ours
+    try:
+        with _lock, safe_file.locked(d / file_name):
+            for name in (file_name, sig_name):    # OSError: there is a list we can't read, so leave it alone
+                safe_file.read_bytes(d / name)
+            have = _load_file(d, file_name, sig_name, schema)
+            if version > (have[0] if have and have[3] is None else 0):
+                safe_file.write(d / file_name, raw)
+                safe_file.write(d / sig_name, sig.strip().encode("ascii") + b"\n")
+    except file_lock.LockTimeout:
+        raise SaveError("Another SquigMatch window is busy with the device list.") from None
+    except OSError as e:
+        raise SaveError(f"The device list could not be saved ({e.strerror or type(e).__name__}).") from None
 
 
 def refresh(force: bool = False) -> dict:
@@ -455,18 +460,20 @@ def refresh(force: bool = False) -> dict:
             try:
                 _download_one(*args, schema)
                 errors[schema] = None
-            except CatalogueError as e:
+            except (CatalogueError, SaveError) as e:
                 errors[schema] = e
             except Exception as e:  # noqa: BLE001 - offline, DNS, 404, disk full ...: status only
                 errors[schema] = f"Could not check for new devices: {str(e)[:120] or type(e).__name__}"
         # an error is shown only when nothing could be downloaded; reaching the server counts as a completed check
         ok = [s for s, e in errors.items() if e is None]
-        reached = bool(ok) or any(isinstance(e, CatalogueError) for e in errors.values())
+        # a list that could not be saved (a busy file) is fetched again next time, not in a day
+        reached = not any(isinstance(e, SaveError) for e in errors.values()) and (
+            bool(ok) or any(isinstance(e, CatalogueError) for e in errors.values()))
         if ok:
             _net["error"] = None
         else:
             e = errors[SCHEMA]
-            if isinstance(errors[SCHEMA_V2], CatalogueError) and not isinstance(e, CatalogueError):
+            if isinstance(errors[SCHEMA_V2], Exception) and not isinstance(e, Exception):
                 e = errors[SCHEMA_V2]
             _net["error"] = str(e)
         if reached:

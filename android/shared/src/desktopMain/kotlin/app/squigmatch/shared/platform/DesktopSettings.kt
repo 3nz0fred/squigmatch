@@ -16,10 +16,15 @@ import java.nio.file.StandardCopyOption
 /**
  * All settings of the desktop app in one JSON file, `{"<store name>": {"<key>": value}}`, in the app's home directory.
  * Writes go to a temp file that then replaces the real one, so a crash cannot leave half a file. A file that is not
- * valid JSON is moved aside to `<name>.bad` and everything starts empty.
+ * valid JSON is moved aside to `<name>.bad` and everything starts empty. A file that can't be read (or moved aside)
+ * starts empty too, but is copied aside before the first save replaces it; while that fails, saving fails.
  */
 class DesktopSettingsFiles(private val file: File) : SettingsFiles {
     private val lock = Any()
+    /** The file on disk holds something that is in no copy yet. */
+    private var uncopied = false
+    /** The last save didn't reach the disk. */
+    private var unsaved = false
     private var root: Map<String, Map<String, JsonPrimitive>> = load()
 
     override fun open(name: String): SettingsStore = Store(name)
@@ -31,13 +36,15 @@ class DesktopSettingsFiles(private val file: File) : SettingsFiles {
 
     private fun load(): Map<String, Map<String, JsonPrimitive>> {
         if (!file.exists()) return emptyMap()
-        val obj = try {
-            JSON.parseToJsonElement(file.readText()) as? JsonObject
-        } catch (e: Exception) {
-            null
+        var text: String? = null
+        for (attempt in 1..5) {   // another program may hold the file for a moment
+            text = runCatching { file.readText() }.getOrNull()
+            if (text != null) break
+            Thread.sleep(100)
         }
+        val obj = text?.let { runCatching { JSON.parseToJsonElement(it) as? JsonObject }.getOrNull() }
         if (obj == null) {
-            runCatching { Files.move(file.toPath(), File(file.parentFile, file.name + ".bad").toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            uncopied = text == null || runCatching { Files.move(file.toPath(), aside().toPath()) }.isFailure
             return emptyMap()
         }
         return obj.mapNotNull { (store, v) ->
@@ -46,12 +53,26 @@ class DesktopSettingsFiles(private val file: File) : SettingsFiles {
         }.toMap()
     }
 
+    /** Each damaged or unread file gets its own copy: an earlier one is never replaced. */
+    private fun aside(): File = generateSequence(1) { it + 1 }
+        .map { File(file.parentFile, file.name + if (it == 1) ".bad" else ".bad$it") }.first { !it.exists() }
+
+    override fun retryFailedSave() {
+        writeExecutor.execute { synchronized(lock) { if (unsaved) runCatching { save() } } }
+    }
+
     private fun save() {
+        unsaved = true
+        if (uncopied) {
+            if (file.exists()) Files.copy(file.toPath(), aside().toPath())
+            uncopied = false
+        }
         val json = JsonObject(root.mapValues { (_, m) -> JsonObject(m) })
         file.absoluteFile.parentFile?.mkdirs()
         val tmp = File(file.absoluteFile.parentFile, file.name + ".tmp")
         tmp.writeText(JSON.encodeToString(JsonElement.serializer(), json))
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)   // replaces in one step: never deletes first
+        unsaved = false
     }
 
     private inner class Store(private val name: String) : SettingsStore {

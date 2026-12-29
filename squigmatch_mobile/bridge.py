@@ -10,9 +10,11 @@ SQUIGMATCH_HOME is set (the engine reads it at import time).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
+import re
 import threading
 import urllib.parse
 
@@ -60,6 +62,13 @@ def start(home: str) -> None:
     _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer, "rigs": rigs,
             "version": __version__, "devices": device_list, "connected": None, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
+
+
+def problem_details(message: str) -> str:
+    """JSON {"code", "data"} for an error message an earlier call raised with a machine-readable problem (a half
+    finished write, a file that would be replaced ...), or null for any other message."""
+    from squigmatch import problems
+    return _dump(problems.details(message))
 
 
 def _kind(kind: str) -> _Kind:
@@ -731,7 +740,7 @@ def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
         raise ValueError(f"unknown mode {mode!r}")
     cs, lock = _cmp()
     with lock:
-        cset, notes = cs.parse_share(text)
+        cset, notes = cs.parse_share(text, cap)
     got, failed = cs.fetch_all(cset.all_refs())   # blocking, no lock held
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), mode == "replace")
@@ -787,6 +796,9 @@ def cmp_sets_load(set_id: str, cap=None) -> str:
         cset.curves = [c for c in cset.curves if c.kind != "local"]
         if cset.baseline_id is not None and cset.get_any(cset.baseline_id) is None:
             cset.baseline_id = None
+    if cap is not None:
+        from squigmatch import compare
+        notes += compare.limit_curves(cset, cap)     # before any download
     got, failed = cs.fetch_all(cset.all_refs())
     with lock:
         notes += cs.install(cset, got, failed, None if cap is None else int(cap), True)
@@ -884,7 +896,8 @@ def find_similar(
 ) -> str:
     """Rank cached (and optionally bounded online) measurements in `kind`'s index by level-matched RMS closeness.
 
-    `curve_id` may be a non-negative index id, a negative saved id -(saved_id + 1), or a Compare curve id string.
+    `curve_id` may be a Compare curve id string, a non-negative index id or a negative saved id -(saved_id + 1).
+    A string that names a curve in Compare is that curve, even when it is all digits; other digit strings are ids.
     Returns JSON `{freqs, base, range_key, lo_hz, hi_hz, rig_policy, treble_half, checked, stopped, fetched_online, note, similar: [...]}`.
     """
     import re
@@ -906,11 +919,13 @@ def find_similar(
         base_m = None
         base_id = -1
 
-        # Compare curve id string (e.g. "c1")
-        if isinstance(curve_id, str) and not curve_id.strip().lstrip("-").isdigit():
-            cs, lock = _cmp()
+        # A Compare curve id (8 hex characters, so it can be all digits) or an index / saved id (int or digit string)
+        cs, lock = _cmp()
+        cid = curve_id.strip() if isinstance(curve_id, str) else None
+        with lock:
+            is_curve = cid is not None and (cs.set.get_any(cid) is not None or not cid.lstrip("-").isdigit())
+        if is_curve:
             with lock:
-                cid = curve_id.strip()
                 base_m = cs.loaded.get(cid)
                 if base_m is None:
                     raise ValueError(f"Curve {cid!r} is not loaded in Compare.")
@@ -1101,6 +1116,7 @@ def _state(k: _Kind) -> dict:
                      "locked": {**s.locked_limits(), **({"shelves": s.device.name} if _shelves_locked(s) else {})},
                      "wish": {**s.wish_settings(), "use_shelves": s.use_shelves if k.shelves_saved is None else k.shelves_saved},
                      "band_cap": sm.band_cap(s.device),
+                     "shape_limits": {**s.device.shape_limits(), "shelves": s.device.shelves and not _shelves_locked(s)},
                      "prefs": {"tilt": s.prefs.tilt_db_oct, "bass": s.prefs.bass_db, "treble": s.prefs.treble_db,
                                "eargain": s.prefs.eargain_db}, "max_bands": sm.MAX_BANDS,
                      "smoothing": s.smoothing, "agreement": s.agreement, "rig_comp": s.rig_comp,
@@ -1172,23 +1188,79 @@ def _curves(s) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------- manual EQ
-def _eq_arg(json_eq):
+def _eq_arg(json_eq, capped: bool = True):
     """A manual EQ from its JSON text (or dict): {"preamp", "bands": [{"type", "fc", "gain", "q", "enabled"}]}."""
     from squigmatch import manual_eq
-    return manual_eq.ManualEq.from_dict(json.loads(json_eq) if isinstance(json_eq, str) else dict(json_eq))
+    return manual_eq.ManualEq.from_dict(json.loads(json_eq) if isinstance(json_eq, str) else dict(json_eq), capped)
+
+
+# ---------------------------------------------------------------------------------------------- band colours
+# The same band-colours.json as the PC app's editor. Every change answers like band_colours_get().
+def _band_colours(state: dict) -> str:
+    """{"scheme", "names", "stops": {name: [hex]}, "editing": the current colours as a scheme editor starts}."""
+    from squigmatch import band_colours as bc
+    names = bc.scheme_names(state)
+    return _dump({"scheme": state["scheme"], "names": names,
+                  "stops": {name: list(bc.stops_for(state, name)) for name in names},
+                  "editing": bc.stops_for_editing(state)})
+
+
+def band_colours_get() -> str:
+    from squigmatch import band_colours as bc
+    return _band_colours(bc.load_state())
+
+
+def band_colours_save(name: str, stops_json: str) -> str:
+    """Keep 2 to 5 "#RRGGBB" colours under `name` (replacing one of that name) and use them."""
+    from squigmatch import band_colours as bc
+    stops = json.loads(stops_json)
+    return _band_colours(bc.change_state(lambda state: bc.save_scheme(state, name, stops)))
+
+
+def band_colours_choose(name: str) -> str:
+    from squigmatch import band_colours as bc
+
+    def choose(state):
+        if name not in bc.scheme_names(state):
+            raise ValueError(f"There are no colours called “{name}” any more.")
+        state["scheme"] = name
+    return _band_colours(bc.change_state(choose))
+
+
+def band_colours_delete(name: str) -> str:
+    """Forget a saved scheme (one already gone is fine); the one in use falls back to the default."""
+    from squigmatch import band_colours as bc
+    if name in bc.BUILTIN_SCHEMES or name == bc.CUSTOM:
+        raise ValueError(f"“{name}” is built in and stays.")
+    return _band_colours(bc.change_state(lambda state: bc.delete_scheme(state, name)))
+
+
+def band_colours_preview(stops_json: str, n: int, light: bool = False) -> str:
+    """{"colours"}: the engine's ramp of `n` band colours (lowest frequency first) for these stops."""
+    from squigmatch import band_colours as bc
+    return _dump({"colours": bc.gradient_colours(json.loads(stops_json), max(0, min(int(n), 100)), bool(light))})
 
 
 def eq_from_text(text: str) -> str:
-    """APO / AutoEq ParametricEQ text -> JSON {"preamp", "bands", "warnings"}. Never raises on bad lines."""
-    from squigmatch import manual_eq
-    eq, warnings = manual_eq.ManualEq.from_text(text)
+    """APO / AutoEq ParametricEQ or Wavelet (GraphicEQ) text -> JSON {"preamp", "bands", "warnings"}. A GraphicEQ
+    curve is fitted to bands (takes a few seconds: call it off the UI thread). Never raises on bad lines."""
+    from squigmatch import graphic_eq
+    eq, warnings = graphic_eq.eq_from_text(text)
     return _dump({**eq.to_dict(), "warnings": warnings})
 
 
+def eq_fit_stop() -> str:
+    """Give up on a GraphicEQ fit that eq_from_text is running (a newer one does the same by itself)."""
+    from squigmatch import graphic_eq
+    graphic_eq.stop()
+    return "{}"
+
+
 def eq_export(json_eq, fmt: str) -> str:
-    """JSON {"name", "text"}. fmt: "apo", "autoeq" or "wavelet" (Wavelet GraphicEQ, no preamp)."""
+    """JSON {"name", "text"}. fmt: "apo", "autoeq" or "wavelet" (Wavelet GraphicEQ, no preamp). Every band is
+    written: a preset may hold more than the editor's 12."""
     from squigmatch import export
-    eq = _eq_arg(json_eq)
+    eq = _eq_arg(json_eq, capped=False)
     if fmt == "apo":
         name, text = "Manual EQ.txt", eq.to_apo_text()
     elif fmt == "autoeq":
@@ -1211,17 +1283,25 @@ def eq_export_named(json_eq, name: str, fmt: str) -> str:
     return _dump(done)
 
 
-def eq_from_fit(kind: str) -> str:
-    """The current session's fitted filters (fit plus preferences) as a manual EQ JSON {"preamp", "bands"}."""
+def eq_from_fit(kind: str, full: bool = False) -> str:
+    """The current session's fitted filters (fit plus preferences) as an EQ JSON {"preamp", "bands", "warnings",
+    "filters"}; "filters" is how many the fit has. By default it is a manual EQ for the editor and presets: the 12
+    strongest, with a warning when some were left out. `full` keeps every filter, for Equalizer APO, Listen and
+    device writes (a device applies its own band limit); the editor and presets_save don't take more than 12."""
     from squigmatch import dsp, manual_eq
     k = _kind(kind)
     with k.lock:
         filters = k.session.all_filters()
-    kept = manual_eq.strongest_filters(filters)
+    kept = list(filters) if full else manual_eq.strongest_filters(filters)
     preamp = dsp.preamp_for(kept) if kept else 0.0
-    out = manual_eq.ManualEq.from_filters(kept, preamp).to_dict()
+    if len(kept) > manual_eq.MAX_BANDS:
+        out = {"preamp": min(preamp, 0.0),
+               "bands": [b for f in kept for b in manual_eq.ManualEq.from_filters([f]).to_dict()["bands"]]}
+    else:
+        out = manual_eq.ManualEq.from_filters(kept, preamp).to_dict()
     out["warnings"] = ([f"The fit has {len(filters)} filters; the editor kept the {len(kept)} strongest."]
                        if len(kept) < len(filters) else [])
+    out["filters"] = len(filters)
     return _dump(out)
 
 
@@ -1412,12 +1492,26 @@ class _KotlinTransport:
             return bytes(payload)
         return jarray(jbyte)([b - 256 if b > 127 else b for b in bytes(payload)])
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _as_oserror():
+        """A Java IOException is neither an OSError nor a DeviceError: make it one the device code expects."""
+        from squigmatch.hwpeq.model import DeviceError
+        try:
+            yield
+        except (DeviceError, OSError):
+            raise
+        except Exception as e:
+            raise OSError(str(e) or type(e).__name__) from e
+
     def write(self, report_id: int, payload: bytes) -> None:
         self._log._log_tx(report_id, payload)
-        self._java.write(int(report_id), self._to_java(payload))
+        with self._as_oserror():
+            self._java.write(int(report_id), self._to_java(payload))
 
     def read(self, timeout_ms: int):
-        data = self._java.read(int(timeout_ms))
+        with self._as_oserror():
+            data = self._java.read(int(timeout_ms))
         if data is None:
             return None
         raw = bytes(b & 0xFF for b in data)
@@ -1425,6 +1519,11 @@ class _KotlinTransport:
             return None
         self._log._log_rx(raw[0], raw[1:])
         return raw[0], raw[1:]
+
+    def reopen(self, timeout_ms: int) -> bool:
+        """Open the same device again after it restarted (USB only). False when it isn't back in time."""
+        fn = getattr(self._java, "reopen", None)
+        return bool(fn(int(timeout_ms))) if fn is not None else False
 
     def close(self) -> None:
         self._java.close()
@@ -1571,9 +1670,16 @@ def _desk_entry_json(cand, info, audio_names, audio_ids) -> dict:
     }
 
 
+def _no_device_scan() -> bool:
+    """Set by the tests and the packaged self-test: nothing may look for a device, or even load the code that could."""
+    return bool(os.environ.get("SQUIGMATCH_NO_DEVICE_SCAN"))
+
+
 def hw_desk_list(read_descriptors: bool = True) -> str:
     """Desktop discovery: USB HID + paired Bluetooth devices via discovery.list_all_desktop. Never opens a device
     when read_descriptors is False."""
+    if _no_device_scan():
+        return "[]"
     from squigmatch.hwpeq import discovery
     found = discovery.list_all_desktop(read_descriptors=bool(read_descriptors))
     audio_names = discovery.audio_output_names()
@@ -1583,6 +1689,8 @@ def hw_desk_list(read_descriptors: bool = True) -> str:
 
 def hw_desk_presence() -> str:
     """Quiet desktop discovery: enumeration and fresh Bluetooth connection status only. Never opens any HID device."""
+    if _no_device_scan():
+        return "[]"
     from squigmatch.hwpeq import discovery
     found = discovery.list_presence_desktop()
     audio_names = discovery.audio_output_names()
@@ -1599,7 +1707,10 @@ def _with_desk_transport(path: str, info_json, fn):
         try:
             return fn(t)
         finally:
-            t.close()
+            try:
+                t.close()
+            except Exception:  # noqa: BLE001 - closing must not turn a finished write into a failure
+                pass
 
 
 def hw_desk_read(path: str, info_json) -> str:
@@ -1626,8 +1737,8 @@ def hw_desk_enable(path: str, info_json, on: bool) -> str:
     return _with_desk_transport(path, info_json, lambda t: hw_enable(t, info_json, on))
 
 
-def hw_desk_restore(path: str, info_json, then_slot=None) -> str:
-    return _with_desk_transport(path, info_json, lambda t: hw_restore(t, info_json, then_slot))
+def hw_desk_restore(path: str, info_json, then_slot=None, backup_path=None) -> str:
+    return _with_desk_transport(path, info_json, lambda t: hw_restore(t, info_json, then_slot, backup_path))
 
 
 def hw_desk_dac(path: str, info_json) -> str:
@@ -1698,6 +1809,7 @@ def hw_identify_bt(name: str, address: str) -> str:
     out["bt"] = str(params.get("bt") or "")
     out["address"] = str(params.get("address") or address or "")
     out["needs_audio"] = bool(params.get("needs_audio", False))
+    out["ble_write_uuid"] = str(params.get("ble_write_uuid") or "")
     return _dump(out)
 
 
@@ -1813,18 +1925,6 @@ def hw_read_all(transport, info_json) -> str:
     })
 
 
-def _alt_candidate_info(info):
-    from dataclasses import replace
-    alt = info.params.get("alt_user_slots") or ()
-    alt_off = info.params.get("alt_disabled_slot")
-    return replace(
-        info,
-        slots=tuple(s for s in info.slots if not s.writable) + tuple(alt),
-        disabled_slot=alt_off if alt_off is not None else info.disabled_slot,
-        params={**info.params, "alt_user_slots": ()},
-    )
-
-
 def hw_read_slot(transport, info_json, slot_id: int) -> str:
     """Lazily read a single slot via service.read_slot_eq and restore the playing slot.
     JSON is active-slot state plus "slot_id", "slot_eq" (or null if missing), "read", and "missing"."""
@@ -1835,7 +1935,7 @@ def hw_read_slot(transport, info_json, slot_id: int) -> str:
     if info.slot(slot_id) is None and slot_id not in alt_ids:
         raise ValueError(f"{info.model} has no slot {slot_id}.")
     use_alt = info.slot(slot_id) is None and slot_id in alt_ids
-    work_info = _alt_candidate_info(info) if use_alt else info
+    work_info = service.trial_bank_info(info) if use_alt else info
     if use_alt:
         driver.info = work_info
     try:
@@ -1847,6 +1947,8 @@ def hw_read_slot(transport, info_json, slot_id: int) -> str:
     if use_alt and slot_id in r["missing"]:
         driver.info = info
         resolved = info
+        if r["slot"] == info.disabled_slot:     # an older unit with EQ off: its "off" isn't the newer bank's
+            r["eq"] = service.HwEq((), 0.0)
     elif use_alt:
         resolved = service.resolve_info(driver, info, active=slot_id)
     else:
@@ -1858,7 +1960,7 @@ def hw_read_slot(transport, info_json, slot_id: int) -> str:
     all_missing = sorted(missing if missing is not None else service.missing_slots(resolved))
     slot_eq = r["eqs"].get(slot_id)
     return _dump({
-        **_read_state_json(r, resolved),
+        **_read_state_json({**r, "info": resolved}, resolved),
         "slot_id": slot_id,
         "slot_eq": _hw_eq_json(slot_eq) if slot_eq is not None else None,
         "read": len(r["eqs"]),
@@ -1972,7 +2074,7 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
         raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
     parsed_eq = _hw_eq_from_any(eq_json)
     if target is None:
-        cand_info = _alt_candidate_info(info)
+        cand_info = service.trial_bank_info(info)
         cand_target = cand_info.slot(slot)
         if cand_target is None or not cand_target.writable:
             raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
@@ -1986,12 +2088,12 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
                 raise
             info = service.resolve_info(driver, info, active=slot)
             target = info.slot(slot) or cand_target
-            state = service.read_active_slot(driver, info)
+            state = service.state_after_write(driver, info, slot, out["read_back"])
     else:
         fitted, warnings = service.fit_for_device(parsed_eq, info)
         with service.device_lock(info.key):
             out = service.write_with_backup(driver, info, fitted, slot)
-            state = service.read_active_slot(driver, info)
+            state = service.state_after_write(driver, info, slot, out["read_back"])
     resolved = state.get("info", info)
     if out["verified"]:
         slot_name = service.slot_names_of(resolved.key).get(slot) or target.name
@@ -2002,7 +2104,12 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
                 eq_history.record_eq(hist_label, fitted, source="device_write")
             except OSError:
                 pass
-    return _dump({**out, **_read_state_json(state, resolved), "warnings": warnings})
+    del out["read_back"]
+    return _dump({**out, **_read_state_json(state, resolved), **_state_flags(state), "warnings": warnings})
+
+
+def _state_flags(state: dict) -> dict:
+    return {k: state[k] for k in ("state_available", "state_error") if k in state}
 
 
 def hw_select(transport, info_json, slot: int) -> str:
@@ -2015,20 +2122,20 @@ def hw_select(transport, info_json, slot: int) -> str:
     if info.slot(slot) is None and slot not in alt_ids:
         raise ValueError(f"{info.model} has no slot {slot}.")
     use_alt = info.slot(slot) is None and slot in alt_ids
-    cand_info = _alt_candidate_info(info) if use_alt else info
+    work_info = service.trial_bank_info(info) if use_alt else info
     with service.device_lock(info.key):
+        active = driver.read_slot() if use_alt else None
         if use_alt:
-            driver.info = cand_info
+            driver.info = work_info
         try:
             driver.select_slot(slot)
             got = driver.read_slot()
             if got is not None and got != slot:
-                if use_alt:
-                    driver.info = info
                 raise DeviceUnsupported(f"Slot {slot} isn't available on {info.model}.")
-        except BaseException:
-            if use_alt:
+        except BaseException as e:
+            if use_alt:                     # an older unit without the newer slots: back to what was playing
                 driver.info = info
+                service._put_back(driver, info, active, slot, e)
             raise
         if use_alt:
             info = service.resolve_info(driver, info, active=slot)
@@ -2050,26 +2157,45 @@ def hw_enable(transport, info_json, on: bool) -> str:
     return _dump({"enabled": bool(on), **_read_state_json(r, resolved)})
 
 
-def hw_restore(transport, info_json, then_slot=None) -> str:
-    """Write the newest backup of this device back (verified) and read post-op state. JSON {"restored", "slot",
-    "restored_slot", "verified", "diffs", "active", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}: "slot" is
-    the slot the backup went into, "active" the active slot read back at the end. `then_slot` (optional) is made
-    active afterwards, as the desktop's undo of a write does ("EQ off" for devices that have it as a slot). Raises when
-    there is no backup."""
+def hw_restore(transport, info_json, then_slot=None, backup_path=None) -> str:
+    """Write a backup of this device back (verified) and read post-op state: `backup_path` (from hw_write,
+    hw_restore or hw_backups; must be in this device's own backup folder), or without one the newest backup taken
+    before a write. What the slot holds is backed up first ("replaced_backup"). JSON {"restored", "slot",
+    "restored_slot", "verified", "diffs", "replaced_backup", "warnings", "state_available", "active", "eq",
+    "pregain", "freqs", "curve_db", "dac", "slots"}: "slot" is the slot the backup went into, "active" the active
+    slot read back at the end. `then_slot` (optional) is made active afterwards, as the desktop's undo of a write
+    does ("EQ off" for devices that have it as a slot). If the state can't be read after the restore,
+    "state_available" is false. Raises when there is no backup, or (code "restore_incomplete") when the write
+    failed part way."""
     from squigmatch.hwpeq import service
     info, driver = _hw_driver(transport, info_json)
     with service.device_lock(info.key):
-        res = service.restore_last_backup(driver, info)
-        info = service.resolve_info(driver, info, active=res.get("slot"))
-        if then_slot is not None and int(then_slot) != res.get("slot"):
+        if backup_path:
+            res = service.restore_backup_file(driver, info, backup_path)
+        else:
+            res = service.restore_last_backup(driver, info)
+        restored_slot = res["slot"]
+        read_back = res.pop("read_back")
+        info = service.resolve_info(driver, info, active=restored_slot)
+        current = restored_slot
+        if then_slot is not None and int(then_slot) != restored_slot:
             then_slot = int(then_slot)
             alt_ids = {s.id for s in (info.params.get("alt_user_slots") or ())}
-            if then_slot == info.disabled_slot:
-                service.set_enabled(driver, info, False)
-            elif info.slot(then_slot) is not None or then_slot in alt_ids:
-                driver.select_slot(then_slot)
-        restored_slot = res["slot"]
-        state = service.read_active_slot(driver, info)
+            try:
+                if then_slot == info.disabled_slot:
+                    service.set_enabled(driver, info, False)
+                    current = then_slot
+                elif info.slot(then_slot) is not None or then_slot in alt_ids:
+                    driver.select_slot(then_slot)
+                    current = then_slot
+                else:
+                    driver.put_back(then_slot)    # a factory preset (BTR17 over Bluetooth)
+                    current = then_slot
+            except Exception as e:  # noqa: BLE001 - the restore itself is done
+                current = None
+                res["warnings"].append(f"The backup was restored, but the previous slot couldn't be selected "
+                                       f"again: {e}")
+        state = service.state_after_write(driver, info, current, read_back)
     resolved = state.get("info", info)
     extra_eqs = {sid: eq for sid, eq in state["eqs"].items() if sid != restored_slot}
     if extra_eqs:
@@ -2078,9 +2204,33 @@ def hw_restore(transport, info_json, then_slot=None) -> str:
     return _dump({
         **state_json,
         **res,
+        **_state_flags(state),
         "restored_slot": restored_slot,
         "active": state_json["slot"],
     })
+
+
+def hw_backups(info_json) -> str:
+    """JSON {"backups": [...]}, this device's backups, newest first. Each: {"path", "slot", "slot_name", "saved",
+    "kind" ("write": taken before a write; "restore": what a restore replaced), "bands" (count of enabled bands),
+    "pregain", "summary", "eq", "curve_db"}, plus "freqs". Needs no transport."""
+    from squigmatch.hwpeq import service
+    info = service.resolve_info(None, _hw_info(info_json))
+    names = service.slot_names_of(info.key)
+    out = []
+    for b in service.list_backups(info):
+        eq, slot = b["eq"], b["slot"]
+        known = info.slot(slot)
+        on = [x for x in eq.bands if x.enabled]
+        strongest = sorted(on, key=lambda x: -abs(x.gain))[:3]
+        summary = f"{len(on)} band{'' if len(on) == 1 else 's'}, preamp {eq.pregain:g} dB"
+        if strongest:
+            summary += ": " + ", ".join(f"{x.fc:g} Hz {x.gain:+g}" for x in sorted(strongest, key=lambda x: x.fc))
+        out.append({"path": b["path"], "slot": slot,
+                    "slot_name": names.get(slot) or (known.name if known else f"Slot {slot}"),
+                    "saved": b["saved"], "kind": b["kind"], "bands": len(on), "pregain": eq.pregain,
+                    "summary": summary, "eq": _hw_eq_json(eq), "curve_db": _hw_curve_db(eq)})
+    return _dump({"freqs": _hw_freqs(), "backups": out})
 
 
 def hw_dac(transport, info_json) -> str:
@@ -2128,6 +2278,20 @@ def hw_rename(info_json, slot: int, name: str) -> str:
     return hw_names(info_json)
 
 
+def hw_push_slot_name(transport, info_json, slot: int, name: str) -> str:
+    """Push a custom slot name to hardware when supported (FiiO BT/USB, Qudelix) and persist locally.
+    Returns JSON {"name", "pushed", "names": {slot_id: name}}."""
+    from squigmatch.hwpeq import service
+    info, driver = _hw_driver(transport, info_json)
+    stored, pushed = service.write_slot_name(driver, info, int(slot), name or "")
+    names = {str(k): v for k, v in service.slot_names_of(info.key).items()}
+    return _dump({"name": stored, "pushed": pushed, "names": names})
+
+
+def hw_desk_push_slot_name(path: str, info_json, slot: int, name: str) -> str:
+    return _with_desk_transport(path, info_json, lambda t: hw_push_slot_name(t, info_json, slot, name))
+
+
 def hw_report(info_json, extra: str = "") -> str:
     """Text for "Copy device report": ids, the registry's verdict, `extra` (Kotlin's interface and endpoint
     description) and the last 20 packets each way of this device in this run. Needs no transport."""
@@ -2171,6 +2335,46 @@ def hw_probe(transport, info_json, descriptor_b64) -> str:
     return _dump({"text": out["text"], "suggestion": out["suggestion"]})
 
 
+def about_info() -> str:
+    """JSON {"version", "licence", "repo_url", "notices"} for About; "notices" is the address of the third-party
+    notices. No network."""
+    from squigmatch import __version__, updates
+    repo = f"https://github.com/{updates.REPO}"
+    return _dump({"version": __version__, "licence": "MIT", "repo_url": repo,
+                  "notices": f"{repo}/blob/main/THIRD_PARTY_NOTICES.md"})
+
+
+def _project_page(url) -> str:
+    """`url` when it is a page of this project on GitHub, else the project's front page."""
+    from squigmatch import updates
+    url = str(url or "")
+    plain = re.fullmatch(re.escape(updates.RELEASE_PAGE) + r"(/[A-Za-z0-9._+-]+)*/?", url)
+    return url if plain and ".." not in url else updates.RELEASE_PAGE
+
+
+def update_check(channel: str, asset: str) -> str:
+    """JSON {"current", "available", "failed", "version", "page_url", "message"}: whether `channel` ("stable" or "beta") has a
+    newer release that carries the file `asset`. Reads GitHub's list of releases and downloads nothing else. `asset` is
+    always given by the app: updates.running_asset_name() would name the engine's own file. A failed check is said in
+    "message" instead of being raised, with "failed" true."""
+    from squigmatch import __version__, updates
+    if channel not in updates.CHANNELS or not asset:
+        raise ValueError("update_check needs a channel (stable or beta) and the app's file name")
+    reply = {"current": __version__, "available": False, "failed": False, "version": "", "page_url": "",
+             "message": f"SquigMatch {__version__} is the newest {channel} version."}
+    try:
+        found = updates.check_for_update(channel, asset, __version__)
+    except Exception:  # noqa: BLE001 - offline, DNS, rate limit, an odd reply
+        return _dump({**reply, "failed": True, "message": "Couldn't check for updates: GitHub could not be reached."})
+    if found is None:
+        return _dump(reply)
+    version, rel, url = found
+    if not url:
+        return _dump({**reply, "message": "No newer version of this app has been published yet."})
+    return _dump({**reply, "available": True, "version": version, "page_url": _project_page(rel.get("html_url")),
+                  "message": f"SquigMatch {version} is available."})
+
+
 def update_expected_sha256(sums_b64: str, signature: str, asset_name: str) -> str:
     """The Android updater's check: `sums_b64` is the release's SHA256SUMS (base64), `signature` its .sig text.
     Returns the sha256 hex the signed list gives for `asset_name`; raises (a message for people) when the list is
@@ -2196,73 +2400,140 @@ def _find_apo_config_dir():
     return next((Path(p) for p in _APO_CONFIG_DIRS if Path(p).exists()), None)
 
 
-def apo_desk_status() -> str:
-    """JSON {found, config_dir, default_file, outputs: [{guid, label, active, apo_installed, assigned}]}."""
+def _apo_assignment_rows(asgn: dict, listed) -> list[dict]:
+    """What can be removed: the default (guid "") and every output with its own profile, plugged in or not."""
     from squigmatch import apo_outputs
-    cfg_dir = _find_apo_config_dir()
+    outputs = asgn.get("outputs") or {}
+    rows = []
+    if asgn.get("default"):
+        rows.append({"guid": "", "label": "All other outputs" if outputs else "All outputs",
+                     "file": asgn["default"], "connected": True})
+    known = {o.guid.casefold(): o for o in listed}
+    shown = apo_outputs.shown_labels(listed, asgn)
+    for guid, entry in outputs.items():
+        o = known.get(guid.casefold())
+        rows.append({"guid": guid, "label": shown[guid.casefold()], "file": entry["file"],
+                     "connected": bool(o and o.active)})
+    return rows
+
+
+def apo_desk_status(config_dir_override=None) -> str:
+    """JSON {found, config_dir, has_config, default_file, block_readable, outputs: [{guid, label, active, apo_installed,
+    assigned}], assignments: [{guid, label, file, connected}]}. Assignments are read from SquigMatch's block in
+    config.txt (this app's record when there is no config folder); "block_readable" false means a push would be
+    refused. "default_file" is "" when no output uses the default. "assignments" is what apo_desk_remove can remove,
+    including outputs that are remembered but not there (guid "" is the default, listed even while nothing uses it);
+    it is empty when there is no config folder or its block can't be read. `config_dir_override` (the folder the user
+    chose) is looked at instead of the installed one; if it isn't there, "found" is false: the installed folder is
+    never used in its place. "has_config" says whether the folder holds a config.txt."""
+    from pathlib import Path
+    from squigmatch import apo_outputs, apo_push, export
+    if config_dir_override:
+        chosen = Path(config_dir_override)
+        cfg_dir = chosen if chosen.is_dir() else None
+    else:
+        cfg_dir = _find_apo_config_dir()
     asgn = apo_outputs.load_assignments()
-    outs = apo_outputs.pickable(apo_outputs.list_outputs(), asgn)
-    assigned = asgn.get("outputs") or {}
+    readable, unused = True, False
+    if cfg_dir is not None:
+        try:
+            config = cfg_dir / export.APO_MAIN_CONFIG
+            asgn, others = apo_push.current_assignments(config.read_bytes() if config.exists() else b"", asgn)
+            unused = not others and bool(asgn.get("outputs"))     # only remembered: written for no output
+        except (OSError, ValueError):
+            readable = False
+    listed = apo_outputs.list_outputs()
+    outs = apo_outputs.pickable(listed, asgn)
+    shown = apo_outputs.shown_labels(listed, asgn)
+    assigned = {g.casefold(): e for g, e in (asgn.get("outputs") or {}).items()}
     return _dump({
         "found": cfg_dir is not None,
         "config_dir": str(cfg_dir) if cfg_dir is not None else "",
-        "default_file": asgn.get("default") or "",
+        "has_config": cfg_dir is not None and (cfg_dir / export.APO_MAIN_CONFIG).is_file(),
+        "default_file": "" if unused else asgn.get("default") or "",
+        "block_readable": readable,
+        "assignments": _apo_assignment_rows(asgn, listed) if cfg_dir is not None and readable else [],
         "outputs": [
             {
                 "guid": o.guid,
-                "label": o.label,
+                "label": shown[o.guid.casefold()],
                 "active": bool(o.active),
                 "apo_installed": o.apo_installed,
-                "assigned": (assigned.get(o.guid) or {}).get("file", ""),
+                "assigned": (assigned.get(o.guid.casefold()) or {}).get("file", ""),
             }
             for o in outs
         ],
     })
 
 
-def apo_desk_push(eq_json, name: str, output_guid=None, config_dir_override=None) -> str:
-    """Write a SquigMatch profile to Equalizer APO's config folder and update config.txt's managed include block."""
+def _apo_dir(config_dir_override):
     from pathlib import Path
-    from squigmatch import apo_outputs, dsp, export
     cfg_dir = Path(config_dir_override) if config_dir_override else _find_apo_config_dir()
-    if cfg_dir is None or not cfg_dir.exists():
+    if cfg_dir is None or not cfg_dir.is_dir():
         raise FileNotFoundError("Equalizer APO's config folder was not found on this PC.")
+    return cfg_dir
+
+
+def _apo_push_args(eq_json, config_dir_override):
+    from squigmatch import dsp, export
+    cfg_dir = _apo_dir(config_dir_override)
+    if config_dir_override and not (cfg_dir / export.APO_MAIN_CONFIG).is_file():
+        # Equalizer APO's installer puts one there: a chosen folder without it is one it never reads
+        from squigmatch.problems import EngineProblem
+        raise EngineProblem(
+            f"There is no config.txt in {cfg_dir}, so it isn't Equalizer APO's config folder and nothing was "
+            "written. Choose the right folder in Settings.", "apo_no_config", config_path=str(cfg_dir))
     eq = _hw_eq_from_any(eq_json)
     filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
     if not filters:
         raise ValueError("Nothing to push: fit or build an EQ first.")
-    stem = export.safe_filename(name or "SquigMatch")
-    if export.is_reserved_apo_name(stem):
-        stem = f"{stem}_squigmatch"
-    filename = f"{stem}.txt"
-    text = export.apo_text(filters, float(eq.pregain), header_lines=[f"SquigMatch profile: {stem}"])
-    profile_path = cfg_dir / filename
-    profile_path.write_text(text, encoding="utf-8", newline="\r\n")
+    return cfg_dir, filters, float(eq.pregain)
 
-    config_path = cfg_dir / "config.txt"
-    raw = config_path.read_bytes() if config_path.exists() else b""
-    asgn = apo_outputs.load_assignments()
-    all_outputs = apo_outputs.list_outputs()
-    label = ""
-    if output_guid:
-        match = next((o for o in all_outputs if o.guid == output_guid), None)
-        label = match.label if match else str(output_guid)
-    updated = apo_outputs.apply_choice(asgn, output_guid or None, filename, label)
-    per_out = apo_outputs.per_output_files(updated)
-    all_guids = [o.guid for o in all_outputs]
-    new_raw = export.apo_updated_config_assignments(
-        raw, updated.get("default"), per_out, all_guids
-    )
-    config_path.write_bytes(new_raw)
-    apo_outputs.save_assignments(updated)
-    target = label or "all outputs"
-    return _dump({
-        "ok": True,
-        "file": filename,
-        "path": str(profile_path),
-        "target": target,
-        "message": f"Pushed {filename} to Equalizer APO ({target}).",
-    })
+
+def apo_desk_preview(eq_json, name: str, output_guid=None, config_dir_override=None) -> str:
+    """What apo_desk_push with the same arguments would do; nothing is written. JSON {"file", "path",
+    "config_path", "target", "message", "warnings", "outputs": [{"guid", "label", "active", "apo_installed",
+    "file", "own"}], "uses_file": [labels], "keeps_own": [{"guid", "label", "file"}], "not_installed": [labels],
+    "replaces": "none" | "squigmatch" | "foreign", "needs_overwrite", "config_changes", "first_time"}. Raises the
+    same problems as the push, except "apo_foreign_file" (that is "needs_overwrite" here)."""
+    from squigmatch import apo_push
+    cfg_dir, filters, preamp = _apo_push_args(eq_json, config_dir_override)
+    p = apo_push.plan(cfg_dir, filters, preamp, name, output_guid)
+    return _dump({**apo_push.public(p), "message": apo_push.message(p, "Will be active", p["warnings"])})
+
+
+def apo_desk_push(eq_json, name: str, output_guid=None, config_dir_override=None, overwrite: bool = False,
+                  allow_admin: bool = False, seen: str | None = None) -> str:
+    """Write a SquigMatch profile to Equalizer APO's config folder and point SquigMatch's block in config.txt at it,
+    for `output_guid` or (None) all outputs that have no profile of their own. JSON is apo_desk_preview's plus
+    {"ok", "config_backup", "profile_backup", "record_saved"}: "config_backup" is the dated copy of config.txt made
+    before changing it ("" when nothing had to change). A file SquigMatch didn't write is only replaced with
+    `overwrite` (and is copied first, "profile_backup"). Problem codes (problem_details): "apo_foreign_file",
+    "apo_block_unreadable", "apo_reaches_nothing", "apo_encoding", "apo_write_failed", "apo_no_config" (a
+    chosen folder without config.txt); nothing is changed then. Pass the preview's "seen" as `seen`: if a push would
+    no longer do what was shown, nothing is written ("apo_changed_since_preview").
+    Where Windows refuses the write: {"ok": false, "needs_admin": true, "message"}, nothing changed; call again with
+    `allow_admin` once the user agrees. That asks Windows, and can fail with "apo_admin_declined",
+    "apo_changed_meanwhile", "apo_admin_failed" or "apo_admin_timeout" (only then is the outcome unknown)."""
+    from squigmatch import apo_push
+    from squigmatch.hwpeq import service
+    cfg_dir, filters, preamp = _apo_push_args(eq_json, config_dir_override)
+    service.begin_sending()     # end of input waits for a begun push; one not begun is refused
+    return _dump(apo_push.push(cfg_dir, filters, preamp, name, output_guid, bool(overwrite), bool(allow_admin),
+                               seen or None))
+
+
+def apo_desk_remove(output_guid, expected_file, config_dir_override=None, allow_admin: bool = False) -> str:
+    """Remove the profile of `output_guid` (null or "": the default) from SquigMatch's block in config.txt. JSON
+    {"ok", "message", "backup", "needs_admin", "record_saved"}; "backup" is the dated copy of config.txt made first.
+    "needs_admin" and `allow_admin` work as in apo_desk_push. Refused
+    ("apo_changed") when the assignment is no longer `expected_file`. Other problem codes: "apo_block_unreadable",
+    "apo_encoding", "apo_write_failed"; nothing is changed then."""
+    from squigmatch import apo_push
+    from squigmatch.hwpeq import service
+    cfg_dir = _apo_dir(config_dir_override)
+    service.begin_sending()     # as a push: end of input waits for a begun one
+    return _dump(apo_push.remove(cfg_dir, output_guid, str(expected_file or ""), allow_admin=bool(allow_admin)))
 
 
 # ---------------------------------------------------------------------------------------------- desktop A/B Listen
@@ -2293,7 +2564,13 @@ def _ab_state_locked() -> str:
         "mode": _AB_FROM_ENGINE.get(eng_mode, "eq"),
         "source": getattr(_ab_player, "source", "pink_noise") if _ab_player is not None else "pink_noise",
         "loudness_match": bool(getattr(_ab_player, "loudness_match", True)) if _ab_player is not None else True,
+        "file": str(getattr(_ab_player, "custom_name", "") or ""),
     })
+
+
+def _ab_check_source(player, source) -> None:
+    if source == "custom_file" and getattr(player, "custom_audio", None) is None:
+        raise ValueError("Load an audio file first.")
 
 
 def ab_desk_state() -> str:
@@ -2307,12 +2584,13 @@ def ab_desk_start(eq_json, mode: str = "eq", source: str = "pink_noise", loudnes
         player = _get_ab_player_locked()
         if not player.available:
             raise RuntimeError("Audio preview isn't available on this PC (sounddevice / soundfile missing).")
+        _ab_check_source(player, source)
         eq = _hw_eq_from_any(eq_json)
         filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
         player.set_filters(filters, float(eq.pregain))
         player.mode = _AB_TO_ENGINE.get(mode, "eq")
         player.loudness_match = bool(loudness_match)
-        if source and source != "custom_file":
+        if source:
             player.source = source
         player.start()
         return _ab_state_locked()
@@ -2322,13 +2600,14 @@ def ab_desk_set(eq_json=None, mode=None, source=None, loudness_match=None) -> st
     from squigmatch import dsp
     with _ab_lock:
         player = _get_ab_player_locked()
+        _ab_check_source(player, source)
         if eq_json is not None:
             eq = _hw_eq_from_any(eq_json)
             filters = [dsp.PEQFilter(b.type, b.fc, b.gain, b.q) for b in eq.bands if b.enabled]
             player.set_filters(filters, float(eq.pregain))
         if mode in _AB_TO_ENGINE:
             player.mode = _AB_TO_ENGINE[mode]
-        if source and source != "custom_file":
+        if source:
             player.source = source
         if loudness_match is not None:
             player.loudness_match = bool(loudness_match)

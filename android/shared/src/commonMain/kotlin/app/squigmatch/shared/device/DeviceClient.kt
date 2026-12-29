@@ -108,7 +108,8 @@ interface DeviceTransportClient {
     fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String = ""): HwWriteDto
     fun select(device: SharedDeviceEntry, slot: Int): HwSlotDto
     fun enable(device: SharedDeviceEntry, on: Boolean): HwEnableDto
-    fun restore(device: SharedDeviceEntry, thenSlot: Int? = null): HwRestoreDto
+    /** Writes [backupPath] back; null writes the newest backup taken before a write. */
+    fun restore(device: SharedDeviceEntry, thenSlot: Int? = null, backupPath: String? = null): HwRestoreDto
     fun dac(device: SharedDeviceEntry): JsonObject
     fun setDac(device: SharedDeviceEntry, name: String, valueJson: String): JsonObject
     fun probe(device: SharedDeviceEntry): HwProbeDto
@@ -141,8 +142,8 @@ class SidecarDeviceClient(private val engine: Engine) : DeviceTransportClient {
     override fun enable(device: SharedDeviceEntry, on: Boolean): HwEnableDto =
         engine.hwDeskEnable(device.path, device.raw, on)
 
-    override fun restore(device: SharedDeviceEntry, thenSlot: Int?): HwRestoreDto =
-        engine.hwDeskRestore(device.path, device.raw, thenSlot)
+    override fun restore(device: SharedDeviceEntry, thenSlot: Int?, backupPath: String?): HwRestoreDto =
+        engine.hwDeskRestore(device.path, device.raw, thenSlot, backupPath)
 
     override fun dac(device: SharedDeviceEntry): JsonObject =
         engine.hwDeskDac(device.path, device.raw)

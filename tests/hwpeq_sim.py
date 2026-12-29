@@ -81,7 +81,9 @@ class SimFiio:
             self.ram = (self.ram + [HwBand("PK", 1000.0, 0.0, 1.0)] * self.count)[:self.count]
         elif cmd == 0x15:
             self.ram[data[0]] = decode_band(data)[1]
-        elif cmd in (0x19, 0x21):
+        elif cmd == 0x21:
+            raise AssertionError("0x21 is the factory reset")
+        elif cmd == 0x19:
             eq = HwEq(tuple(self.ram), self.pregain)
             self.saved[data[0]] = self.tamper(eq) if self.tamper else eq
         elif cmd == 0x16:

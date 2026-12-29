@@ -1,5 +1,6 @@
 package app.squigmatch.desktop
 
+import app.squigmatch.shared.compare.matchRouteFor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,30 +14,48 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import app.squigmatch.desktop.chrome.GlobalSearchDialog
 import app.squigmatch.desktop.chrome.NativeChrome
 import app.squigmatch.desktop.chrome.TitleBar
 import app.squigmatch.shared.Engine
+import app.squigmatch.shared.about.AboutViewModel
+import app.squigmatch.shared.about.ui.AboutSection
+import app.squigmatch.shared.apo.ApoOutputsSection
+import app.squigmatch.shared.apo.ApoOutputsViewModel
+import app.squigmatch.shared.apo.ApoPushDialog
+import app.squigmatch.shared.apo.ApoRemoveDialog
+import app.squigmatch.shared.apo.ApoPushViewModel
+import app.squigmatch.shared.listen.ListenController
 import app.squigmatch.shared.compare.SharedCompareAdd
 import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.compare.ui.SharedCompareScreen
 import app.squigmatch.shared.device.QuickLoadSource
+import app.squigmatch.shared.device.SharedDeviceOutcome
 import app.squigmatch.shared.device.SharedDeviceViewModel
 import app.squigmatch.shared.device.SidecarDeviceClient
+import app.squigmatch.shared.device.ui.DeviceOutcomeDialog
 import app.squigmatch.shared.device.ui.SharedDeviceScreen
 import app.squigmatch.shared.eq.SharedEqEditorViewModel
-import app.squigmatch.shared.eq.toDocument
+import app.squigmatch.shared.eq.shapeLimitsFor
+import app.squigmatch.shared.eq.toOutputDocument
+import app.squigmatch.shared.eq.ui.EqFitChoice
 import app.squigmatch.shared.eq.ui.SharedEqEditorScreen
 import app.squigmatch.shared.match.CompareRequest
 import app.squigmatch.shared.match.MatchEvent
 import app.squigmatch.shared.match.MatchViewModel
-import app.squigmatch.shared.match.Side
+import app.squigmatch.shared.match.sendToLabel
 import app.squigmatch.shared.match.ui.ConverterControl
 import app.squigmatch.shared.match.ui.MATCH_KINDS
 import app.squigmatch.shared.match.ui.MatchLayout
@@ -50,19 +69,26 @@ import app.squigmatch.shared.settings.Defaults
 import app.squigmatch.shared.settings.SettingsRepository
 import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.ui.components.SmBackdrop
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import app.squigmatch.shared.ui.tokens.SmDensity
 import app.squigmatch.shared.ui.tokens.SmMaterial
 import app.squigmatch.shared.ui.tokens.SmMode
 import app.squigmatch.shared.ui.tokens.SmTheme
+import app.squigmatch.shared.ui.theme.CUSTOM_PREFIX
+import app.squigmatch.shared.ui.theme.ThemeController
+import app.squigmatch.shared.ui.theme.ThemeEditorDialog
+import app.squigmatch.shared.ui.theme.ThemeSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class Said(val seq: Long, val text: String)
+
+/** A fit's EQ and the screen state it was read for. */
+internal class LoadedFit(val of: Any?, val doc: app.squigmatch.shared.EqDocument?)
+
+internal fun LoadedFit?.ifStill(of: Any?, fitting: Boolean): app.squigmatch.shared.EqDocument? =
+    this?.takeIf { it.of === of && !fitting }?.doc
 
 /**
  * The whole Match window: the title bar (IEMs, Headphones, Compare, EQ editor, Device EQ, Presets) and the active
@@ -81,7 +107,7 @@ fun MatchApp(
     initialKind: String = "iem",
     /** Optional initial tab (0 = IEMs, 1 = Headphones, 2 = Compare). Defaults to [initialKind]. */
     initialTab: Int? = null,
-    /** Optional pre-built Compare view model (used by tests/renders). */
+    /** The Compare view model: Main.kt's, which is told of engine restarts; tests and renders may leave it out. */
     compareViewModel: SharedCompareViewModel? = null,
     /** Optional pre-built EQ editor view model (used by tests/renders). */
     eqEditorViewModel: SharedEqEditorViewModel? = null,
@@ -89,23 +115,43 @@ fun MatchApp(
     deviceViewModel: SharedDeviceViewModel? = null,
     /** Optional pre-built Presets view model (used by tests/renders). */
     presetsViewModel: SharedPresetsViewModel? = null,
+    /** Optional pre-built Push to APO view model (used by tests). */
+    apoViewModel: ApoPushViewModel? = null,
+    /** Optional pre-built list of APO profiles in use (used by tests/renders). */
+    apoOutputsViewModel: ApoOutputsViewModel? = null,
+    /** Asks for Equalizer APO's config folder, starting at the given one; null when cancelled. */
+    chooseFolder: suspend (String?) -> String? = ::chooseApoFolder,
+    /** Goes up when the engine was restarted: what it was playing is gone. */
+    engineRestarts: Int = 0,
     /** Start with Settings dialog open (used by tests/renders). */
     initialSettingsOpen: Boolean = false,
     /** Optional shared settings repository (Main.kt passes the single instance shared with MatchViewModels). */
     settings: SettingsRepository? = null,
+    /** The user asked to close the window; [onClose] follows once no device operation is running. */
+    closeRequested: Boolean = false,
+    onClose: () -> Unit = {},
+    onKeepOpen: () -> Unit = {},
+    /** The colour themes (Main.kt's, over themes.json); without it the settings window offers the presets only. */
+    themes: ThemeController? = null,
+    /** About and the update check (Main.kt's, which starts it); without it there is no About section. */
+    about: AboutViewModel? = null,
 ) {
     val scope = rememberCoroutineScope()
     val settingsRepo = settings ?: remember(services) { services.settings.appSettings() }
     val savedSettings by settingsRepo.settings.collectAsState()
     var liveAppearance by remember(appearance) { mutableStateOf(appearance) }
     var settingsOpen by remember { mutableStateOf(initialSettingsOpen) }
-    var listenPlaying by remember { mutableStateOf(false) }
+    val themeState = themes?.let { val state by it.state.collectAsState(); state }
+    // the theme editor: null when closed, else whether it began a new theme, and what was chosen when it opened
+    var editingTheme by remember { mutableStateOf<ThemeEditing?>(null) }
+    var themePreview by remember { mutableStateOf<ThemeSpec?>(null) }   // only drawn, never saved
     var listenMode by remember { mutableStateOf("eq") }
     var abSource by remember { mutableStateOf("pink_noise") }
     var abLoudnessMatch by remember { mutableStateOf(true) }
-    var apoStatusText by remember { mutableStateOf("Checking Equalizer APO…") }
     val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
-    val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO) }
+    val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO, store = services.settings.open("eq_editor"), writer = services.settings.writeExecutor) }
+    // a drag still going on is finished first, so that it is saved before the last write
+    val close = { eqVm.endEdit(); onClose() }
     val deviceVm = deviceViewModel ?: remember(engine) {
         SharedDeviceViewModel(engine, SidecarDeviceClient(engine), scope, Dispatchers.IO)
     }
@@ -116,22 +162,64 @@ fun MatchApp(
     val eqUi by eqVm.ui.collectAsState()
     var kind by remember { mutableStateOf(initialKind) }
     var tab by remember { mutableStateOf(initialTab ?: MATCH_KINDS.indexOfFirst { it.first == initialKind }.coerceAtLeast(0)) }
+    val apoFolder = { settingsRepo.settings.value.apoFolder }
+    val apoVm = apoViewModel ?: remember(engine) { ApoPushViewModel(engine, scope, Dispatchers.IO, configDir = apoFolder) }
+    val apoUi by apoVm.ui.collectAsState()
+    val apoListVm = apoOutputsViewModel ?: remember(engine) { ApoOutputsViewModel(engine, scope, Dispatchers.IO, apoFolder) }
+    val apoList by apoListVm.ui.collectAsState()
+    val apoAsksWindows = apoUi.admin || apoList.admin
+    // the window waits for what would be left half done: a change to the device, or the APO profile being written
+    var waitedToClose by remember { mutableStateOf(false) }
+    var forcedClose by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }   // onClose was called: it may wait for a running read
+    val holding = deviceUi.change?.line
+        ?: (if (apoAsksWindows) "Waiting for Windows permission to write to Equalizer APO…"
+            else if (apoList.removing) "Removing the Equalizer APO profile…" else "Writing the Equalizer APO profile…")
+            .takeIf { apoUi.pushing || apoList.removing }
+    LaunchedEffect(closeRequested, holding) {
+        if (forcedClose) return@LaunchedEffect
+        if (!closeRequested) { waitedToClose = false; return@LaunchedEffect }
+        // something left on screen to read or answer; a failed push has its own dialog below
+        val failed = deviceUi.errorBanner != null || deviceUi.outcome?.verified == false || apoUi.failed || apoUi.askReplace || apoUi.askAdmin != null || apoUi.notice != null ||
+            apoList.failed || apoList.askAdmin != null
+        when (closeStep(waitedToClose, holding, failed)) {
+            CloseStep.Wait -> waitedToClose = true
+            CloseStep.Close -> { leaving = true; close() }
+            CloseStep.Stay -> {
+                if (deviceUi.errorBanner != null) tab = 4   // the banner is on the Device EQ tab
+                onKeepOpen()
+            }
+        }
+    }
     var searchOpen by remember { mutableStateOf(false) }
     val vm = if (kind == "headphone") headphones else iem
+    // the editor's shapes fit the device chosen on the Match tab last seen
+    LaunchedEffect(vm.state?.settings) { vm.state?.settings?.let { eqVm.setDeviceLimits(shapeLimitsFor(it)) } }
     // one message per kind (a headphone message does not show on the IEM tab); the sequence number restarts the timer when the same text comes again
     var iemSaid by remember { mutableStateOf<Said?>(null) }
     var headphoneSaid by remember { mutableStateOf<Said?>(null) }
     val seq = remember { java.util.concurrent.atomic.AtomicLong() }
     // the kind on screen starts when it is first shown; the other one stays idle until its tab is used
     LaunchedEffect(kind, tab) { if (tab < 2) vm.ensureStarted() }
-    var iemFitDoc by remember { mutableStateOf<app.squigmatch.shared.EqDocument?>(null) }
-    var hpFitDoc by remember { mutableStateOf<app.squigmatch.shared.EqDocument?>(null) }
-    LaunchedEffect(tab, iem.canUseFit, headphones.canUseFit) {
+    // a chosen theme that is gone, or an unreadable themes file, is told once at start-up (and stays in Settings)
+    LaunchedEffect(Unit) {
+        val state = themes?.state?.value ?: return@LaunchedEffect
+        val text = themeNotice(state.message, themeFor(startThemeId(settingsRepo.settings.value), state).missing) ?: return@LaunchedEffect
+        if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), text) else iemSaid = Said(seq.incrementAndGet(), text)
+    }
+    var iemFit by remember { mutableStateOf<LoadedFit?>(null) }
+    var hpFit by remember { mutableStateOf<LoadedFit?>(null) }
+    LaunchedEffect(tab, iem.canUseFit, iem.state, headphones.canUseFit, headphones.state) {
         if (tab == 4) {
-            iemFitDoc = if (iem.canUseFit) withContext(Dispatchers.IO) { runCatching { engine.eqFromFit("iem") }.getOrNull() } else null
-            hpFitDoc = if (headphones.canUseFit) withContext(Dispatchers.IO) { runCatching { engine.eqFromFit("headphone") }.getOrNull() } else null
+            suspend fun load(kind: String, of: Any?) =
+                LoadedFit(of, withContext(Dispatchers.IO) { runCatching { engine.eqFromFitFull(kind) }.getOrNull() })   // null: it failed
+            iemFit = if (iem.canUseFit) load("iem", iem.state) else null
+            hpFit = if (headphones.canUseFit) load("headphone", headphones.state) else null
         }
     }
+    // never the fit from before under the new summary
+    val iemFitDoc = iemFit.ifStill(iem.state, iem.fitting)
+    val hpFitDoc = hpFit.ifStill(headphones.state, headphones.fitting)
     // Keep Match Fit settings locked to the currently offered connected device (skipped when injected by tests unless offer changes).
     val offerRaw = deviceUi.offer?.raw
     LaunchedEffect(offerRaw) {
@@ -151,6 +239,8 @@ fun MatchApp(
             if (currentTab != 4 && !deviceWorking) deviceVm.refresh(presenceOnly = true)
         }
     }
+    // a restarted engine has forgotten the devices it listed
+    LaunchedEffect(engineRestarts) { if (engineRestarts > 0) deviceVm.refresh(reread = false, presenceOnly = false) }
     // Refresh device list with descriptors once when opening the Device EQ tab.
     LaunchedEffect(tab, deviceViewModel) {
         if (tab == 4 && deviceViewModel == null) {
@@ -162,19 +252,8 @@ fun MatchApp(
     LaunchedEffect(tab, presetsViewModel) {
         if (tab == 5 && presetsViewModel == null) presetsVm.load()
     }
-    // Check Equalizer APO status when Settings opens.
-    LaunchedEffect(settingsOpen) {
-        if (settingsOpen) {
-            apoStatusText = withContext(Dispatchers.IO) {
-                runCatching {
-                    val obj = engine.apoDeskStatus()
-                    if (obj["found"]?.jsonPrimitive?.booleanOrNull == true) {
-                        "Found at ${obj["config_dir"]?.jsonPrimitive?.contentOrNull.orEmpty()}"
-                    } else "Equalizer APO config folder not found on this PC."
-                }.getOrElse { "Couldn't check Equalizer APO." }
-            }
-        }
-    }
+    // Read the Equalizer APO folder again each time Settings opens.
+    LaunchedEffect(settingsOpen) { if (settingsOpen) apoListVm.load() }
     // Compare, EQ editor, Device EQ, and Presets hand-offs are all live on desktop.
     fun handleMatchEvent(event: MatchEvent, onSay: (String) -> Unit) {
         when (event) {
@@ -195,7 +274,7 @@ fun MatchApp(
             }
             is MatchEvent.SendToDevice -> {
                 scope.launch {
-                    val doc = runCatching { withContext(Dispatchers.IO) { engine.eqFromFit(event.kind) } }.getOrNull()
+                    val doc = runCatching { withContext(Dispatchers.IO) { engine.eqFromFitFull(event.kind) } }.getOrNull()
                     if (doc == null || doc.bands.isEmpty()) {
                         onSay("No fit yet — run Fit EQ first.")
                     } else {
@@ -211,6 +290,11 @@ fun MatchApp(
         if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), s)
         else iemSaid = Said(seq.incrementAndGet(), s)
     }
+    // the preview's messages show on the screen that is up
+    val listenSay by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { text -> if (tab == 3) eqVm.say(text) else sayMsg(text) }
+    val listen = remember(engine) { ListenController(engine, scope, Dispatchers.IO) { listenSay(it) } }
+    val listenUi by listen.ui.collectAsState()
+    LaunchedEffect(engineRestarts) { if (engineRestarts > 0) listen.engineRestarted() }
     LaunchedEffect(iem) { iem.messages.collect { iemSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(headphones) { headphones.messages.collect { headphoneSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(iem) { iem.events.collect { handleMatchEvent(it) { s -> iemSaid = Said(seq.incrementAndGet(), s) } } }
@@ -220,22 +304,25 @@ fun MatchApp(
     LaunchedEffect(iem.notice) { if (iem.notice != null) { delay(12000); iem.noticeShown() } }
     LaunchedEffect(headphones.notice) { if (headphones.notice != null) { delay(12000); headphones.noticeShown() } }
     val message = (if (kind == "headphone") headphoneSaid else iemSaid)?.text
-    val slots = remember(engine, listenPlaying, listenMode, abSource, abLoudnessMatch) {
+    // what is playing follows the screen: the fit of the IEM or headphone tab, or the editor's EQ; other tabs leave it
+    val listenTarget = when (tab) { 0 -> "iem"; 1 -> "headphone"; 3 -> "editor"; else -> listenUi.source }
+    LaunchedEffect(listenUi.playing, listenTarget, iem.canUseFit, iem.state, headphones.canUseFit, headphones.state, eqUi.eq) {
+        if (!listenUi.playing) return@LaunchedEffect
+        val eq = if (listenTarget == "editor") eqUi.eq.toOutputDocument().takeIf { it.bands.isNotEmpty() } else {
+            val fitVm = if (listenTarget == "headphone") headphones else iem
+            if (fitVm.fitting) return@LaunchedEffect   // the new fit is sent when it is done
+            if (!fitVm.canUseFit) null
+            else withContext(Dispatchers.IO) { runCatching { engine.eqFromFitFull(listenTarget) }.getOrNull() }
+        }
+        listen.follow(listenTarget, eq)
+    }
+    val slots = remember(engine, listenUi.playing, listenMode, abSource, abLoudnessMatch) {
         MatchResultSlots(
             loadConverter = { onChanged -> ConverterControl(engine, onChanged) },
             onPushApo = { mvm ->
-                scope.launch {
-                    val res = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val doc = engine.eqFromFit(mvm.kind)
-                            val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
-                            val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
-                            val tgt = mvm.state?.side("target")?.short?.ifBlank { "Target" } ?: "Target"
-                            engine.apoDeskPush(json, "$src to $tgt")
-                        }
-                    }
-                    sayMsg(res.getOrNull()?.get("message")?.jsonPrimitive?.contentOrNull ?: res.exceptionOrNull()?.message ?: "Push to APO failed.")
-                }
+                val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
+                val tgt = mvm.state?.side("target")?.short?.ifBlank { "Target" } ?: "Target"
+                apoVm.request("$src to $tgt", say = sayMsg) { engine.eqFromFitFull(mvm.kind) }
             },
             onSavePreset = { mvm ->
                 val src = mvm.state?.side("source")?.short?.ifBlank { "Fit" } ?: "Fit"
@@ -244,38 +331,35 @@ fun MatchApp(
                 presetsVm.saveFromFit(mvm.kind, name, mvm.kind) { _, msg -> sayMsg(msg) }
             },
             onToggleListen = { mvm ->
-                scope.launch {
-                    val res = withContext(Dispatchers.IO) {
-                        runCatching {
-                            if (listenPlaying) {
-                                engine.abDeskStop()
-                                false
-                            } else {
-                                val doc = engine.eqFromFit(mvm.kind)
-                                val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
-                                engine.abDeskStart(json, listenMode, abSource, abLoudnessMatch)
-                                true
-                            }
-                        }
+                if (listenUi.playing) listen.stop()
+                else scope.launch {
+                    try {
+                        val doc = withContext(Dispatchers.IO) { engine.eqFromFitFull(mvm.kind) }
+                        listen.start(mvm.kind, doc, listenMode, abSource, abLoudnessMatch)
+                    } catch (e: Engine.EngineError) {
+                        sayMsg(e.message ?: "Audio preview unavailable.")
                     }
-                    res.onSuccess { listenPlaying = it }
-                        .onFailure { sayMsg(it.message ?: "Audio preview unavailable.") }
                 }
             },
-            listenPlaying = listenPlaying,
+            listenPlaying = listenUi.playing,
+            listenLevelMatched = abLoudnessMatch,
             listenMode = listenMode,
             onListenMode = { mode ->
                 listenMode = mode
-                if (listenPlaying) {
-                    scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(mode = mode) } } }
+                if (listenUi.playing) {
+                    listen.set(mode = mode)
                 }
             },
         )
     }
 
     CompositionLocalProvider(LocalPlatformServices provides services) {
-        SmTheme(liveAppearance.spec, liveAppearance.mode, liveAppearance.material, SmDensity.Desktop, DesktopFonts) {
+        SmTheme(themePreview ?: liveAppearance.spec, liveAppearance.mode, liveAppearance.material, SmDensity.Desktop, DesktopFonts) {
             val onMica = mica && liveAppearance.mode != SmMode.Black
+            // keys reach only what is under the focus: the window holds it whenever nothing else does
+            val keys = remember { FocusRequester() }
+            var focusInside by remember { mutableStateOf(false) }
+            LaunchedEffect(focusInside) { if (!focusInside) keys.requestFocus() }
             SmBackdrop(
                 Modifier.fillMaxSize().onPreviewKeyEvent { e ->
                     if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) {
@@ -293,11 +377,18 @@ fun MatchApp(
                             else -> false
                         }
                     } else false
-                },
+                }.onKeyEvent { e ->
+                    // after the focused part had its turn: a text field keeps its own undo
+                    val redo = e.isCtrlPressed && (e.key == Key.Y || e.key == Key.Z && e.isShiftPressed)
+                    val undo = e.isCtrlPressed && e.key == Key.Z && !e.isShiftPressed
+                    if (tab != 3 || e.type != KeyEventType.KeyDown || !(undo || redo)) false
+                    else { if (redo) eqVm.redo() else eqVm.undo(); true }
+                }.focusRequester(keys).onFocusChanged { focusInside = it.hasFocus }.focusTarget(),
                 blur = false,
                 windowBacked = onMica,
             ) {
                 Column(Modifier.fillMaxSize()) {
+                    val aboutUi = about?.let { val state by it.ui.collectAsState(); state }
                     TitleBar(
                         vm.status, vm.error == null, chrome, selected = tab,
                         onSelect = {
@@ -309,21 +400,20 @@ fun MatchApp(
                         onSearch = { searchOpen = true },
                         onSettings = { settingsOpen = true },
                         windowBacked = onMica && liveAppearance.material == SmMaterial.Glass,
+                        update = aboutUi?.update?.version,
+                        // a browser that would not open is told in Settings, beside the address
+                        onUpdate = { if (about?.openUpdate() == false) settingsOpen = true },
                     )
                     Box(Modifier.weight(1f)) {
                         when (tab) {
                             2 -> SharedCompareScreen(
                                 vm = compareVm,
                                 onUseInMatch = { curveId, side ->
-                                    val targetKind = when (compareVm.ui.value.curveKinds[curveId]) {
-                                        "headphone" -> "headphone"
-                                        "iem" -> "iem"
-                                        else -> kind
-                                    }
+                                    val (targetKind, matchSide) = matchRouteFor(compareVm.ui.value.curveKinds, curveId, side, kind)
                                     kind = targetKind
                                     val targetVm = if (targetKind == "headphone") headphones else iem
                                     targetVm.ensureStarted()
-                                    targetVm.useCompareCurve(curveId, if (side == "target") Side.Target else Side.Source)
+                                    targetVm.useCompareCurve(curveId, matchSide)
                                     tab = MATCH_KINDS.indexOfFirst { it.first == targetKind }.coerceAtLeast(0)
                                 },
                                 onSettings = null,
@@ -334,52 +424,37 @@ fun MatchApp(
                                 vm = eqVm,
                                 onSettings = null,
                                 onSendToDevice = {
-                                    val doc = eqUi.eq.toDocument()
+                                    val doc = eqUi.eq.toOutputDocument()
                                     deviceVm.receiveFromMatch(doc, eqUi.title, deviceUi.offer != null)
                                     tab = 4
                                 },
-                                onPushApo = { doc, name ->
-                                    scope.launch {
-                                        val res = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
-                                                engine.apoDeskPush(json, name)
-                                            }
-                                        }
-                                        eqVm.say(res.getOrNull()?.get("message")?.jsonPrimitive?.contentOrNull ?: res.exceptionOrNull()?.message ?: "Push to APO failed.")
-                                    }
-                                },
+                                onPushApo = { doc, name -> apoVm.request(name, say = eqVm::say) { doc } },
                                 onToggleListen = { doc ->
-                                    scope.launch {
-                                        val res = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                if (listenPlaying) {
-                                                    engine.abDeskStop()
-                                                    false
-                                                } else {
-                                                    val json = Engine.json.encodeToString(app.squigmatch.shared.EqDocument.serializer(), doc)
-                                                    engine.abDeskStart(json, listenMode, abSource, abLoudnessMatch)
-                                                    true
-                                                }
-                                            }
-                                        }
-                                        res.onSuccess { listenPlaying = it }
-                                            .onFailure { eqVm.say(it.message ?: "Audio preview unavailable.") }
-                                    }
+                                    if (listenUi.playing) listen.stop()
+                                    else listen.start("editor", doc, listenMode, abSource, abLoudnessMatch)
                                 },
-                                listenPlaying = listenPlaying,
+                                listenPlaying = listenUi.playing,
+                                listenLevelMatched = abLoudnessMatch,
                                 listenMode = listenMode,
                                 onListenMode = { mode ->
                                     listenMode = mode
-                                    if (listenPlaying) {
-                                        scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(mode = mode) } } }
+                                    if (listenUi.playing) {
+                                        listen.set(mode = mode)
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize(),
                                 layout = MatchLayout.Wide,
+                                // the match on screen last, else the other kind's
+                                pair = vm.chartData?.takeIf { it.src != null && it.tgt != null }
+                                    ?: (if (vm === iem) headphones else iem).chartData,
+                                sendLabel = sendToLabel(deviceUi.offer?.title, true),
+                                sendMaxBands = deviceUi.offer?.info?.maxBands?.takeIf { it > 0 },
+                                fits = listOfNotNull(fitChoice(iem, "iem"), fitChoice(headphones, "headphone")),
+                                onOpenPresets = { tab = 5 },
+                                onSavePreset = { doc, name -> presetsVm.saveDocument(name, doc, eqVm::say) },
                             )
                             4 -> {
-                                val editorDoc = eqUi.eq.toDocument()
+                                val editorDoc = eqUi.eq.toOutputDocument()
                                 val currentSources = buildList {
                                     add(QuickLoadSource(
                                         id = "editor",
@@ -394,6 +469,7 @@ fun MatchApp(
                                         subtitle = if (iemHas) (iem.state?.summary ?: "Ready") else "No IEM fit yet",
                                         eq = iemFitDoc,
                                         enabled = iemHas && iemFitDoc != null,
+                                        pending = iem.fitting || (iemHas && iemFit?.of !== iem.state),
                                     ))
                                     val hpHas = headphones.canUseFit
                                     add(QuickLoadSource(
@@ -402,12 +478,17 @@ fun MatchApp(
                                         subtitle = if (hpHas) (headphones.state?.summary ?: "Ready") else "No headphone fit yet",
                                         eq = hpFitDoc,
                                         enabled = hpHas && hpFitDoc != null,
+                                        pending = headphones.fitting || (hpHas && hpFit?.of !== headphones.state),
                                     ))
                                 }
                                 SharedDeviceScreen(
                                     vm = deviceVm,
                                     currentSources = currentSources,
                                     modifier = Modifier.fillMaxSize(),
+                                    onEditInEditor = { doc, name ->
+                                        eqVm.loadDocument(doc, name)
+                                        tab = 3
+                                    },
                                 )
                             }
                             5 -> SharedPresetsScreen(
@@ -426,19 +507,47 @@ fun MatchApp(
                         }
                     }
                 }
+                // what the window draws, looked up again after the themes or the saved choice changed
+                fun showChosenTheme() {
+                    if (themes == null) return
+                    liveAppearance = liveAppearance.copy(spec = themeFor(startThemeId(settingsRepo.settings.value), themes.state.value).spec)
+                }
+                fun useTheme(spec: ThemeSpec) {
+                    settingsRepo.update { it.withTheme(spec) }
+                    liveAppearance = liveAppearance.copy(spec = spec)
+                }
+                val chosen = themeState?.let { themeFor(startThemeId(savedSettings), it) }
+                val chosenId = chosen?.spec?.storedId ?: liveAppearance.spec.storedId
+                // a themes file that was locked before is read again when Settings opens, and the chosen theme drawn
+                LaunchedEffect(settingsOpen) { if (settingsOpen && themes?.reload() == true) showChosenTheme() }
                 if (settingsOpen) {
+                    fun edit(new: Boolean) {
+                        editingTheme = ThemeEditing(new, startThemeId(settingsRepo.settings.value), themes!!.state.value.custom)
+                        settingsOpen = false   // the window behind the editor shows the theme being made
+                    }
                     DesktopSettingsDialog(
                         appearance = liveAppearance,
                         onAppearanceChange = { next ->
                             liveAppearance = next
                             chrome?.setDarkTitle(!next.mode.isLight)
-                            settingsRepo.update {
-                                it.copy(
-                                    themeId = next.spec.id ?: "ocean",
-                                    theme = when (next.mode) { SmMode.Black -> "black"; SmMode.Light -> "light"; SmMode.Dark -> "dark" },
-                                    style = if (next.material == SmMaterial.Glass) "glass" else "current",
-                                )
-                            }
+                            settingsRepo.update { it.withLook(next.mode, next.material) }
+                        },
+                        onThemeChosen = ::useTheme,
+                        themes = themeState,
+                        themeId = chosenId,
+                        themeNotice = themeNotice(themeState?.message, chosen?.missing),
+                        themeActions = themes?.let { controller ->
+                            ThemeActions(
+                                new = { edit(true) },
+                                edit = { edit(false) },
+                                duplicate = {
+                                    val spec = themeFor(chosenId, controller.state.value).spec
+                                    controller.duplicate(spec.name, spec, spec.level)?.let { name ->
+                                        controller.state.value.find(CUSTOM_PREFIX + name)?.let(::useTheme)
+                                    }
+                                },
+                                delete = { name -> if (controller.delete(name)) showChosenTheme() },
+                            )
                         },
                         defaults = savedSettings.defaults,
                         onDefaultsChange = { d -> settingsRepo.update { it.copy(defaults = d) } },
@@ -446,14 +555,66 @@ fun MatchApp(
                         abLoudnessMatch = abLoudnessMatch,
                         onAbSourceChange = { src ->
                             abSource = src
-                            if (listenPlaying) scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(source = src) } } }
+                            listen.set(sound = src)
                         },
                         onAbLoudnessChange = { lm ->
                             abLoudnessMatch = lm
-                            if (listenPlaying) scope.launch { withContext(Dispatchers.IO) { runCatching { engine.abDeskSet(loudnessMatch = lm) } } }
+                            listen.set(loudnessMatch = lm)
                         },
-                        apoStatusText = apoStatusText,
-                        onDismiss = { settingsOpen = false },
+                        apoSection = {
+                            fun use(folder: String?) {
+                                settingsRepo.update { it.copy(apoFolder = folder) }
+                                apoListVm.load()
+                            }
+                            ApoOutputsSection(
+                                apoList, savedSettings.apoFolder,
+                                onChooseFolder = { scope.launch { chooseFolder(savedSettings.apoFolder ?: apoList.configDir.ifEmpty { null })?.let(::use) } },
+                                onUseInstalled = { use(null) },
+                                onRemove = apoListVm::ask,
+                            )
+                        },
+                        onDismiss = {
+                            settingsOpen = false
+                            about?.dismissLinkError()
+                        },
+                        about = about?.let { vm -> { AboutSection(vm) } },
+                    )
+                }
+                editingTheme?.let { editing ->
+                    val controller = themes ?: return@let
+                    ThemeEditorDialog(
+                        state = themeState ?: return@let,
+                        controller = controller,
+                        currentId = chosenId,
+                        showModeFields = false,
+                        onUse = { id ->
+                            controller.state.value.find(id)?.let(::useTheme)
+                        },
+                        onDismiss = {
+                            editingTheme = null
+                            themePreview = null
+                            // closing without using a theme leaves the look as it was, unless the chosen one was saved over
+                            if (startThemeId(settingsRepo.settings.value) != editing.themeId || controller.state.value.custom != editing.custom) showChosenTheme()
+                            controller.dismissMessage()
+                            settingsOpen = true
+                        },
+                        fullScreen = false,
+                        startNew = editing.new,
+                        onPreview = { themePreview = it },
+                    )
+                }
+                ApoPushDialog(apoUi, apoVm::confirm, apoVm::confirmReplace, apoVm::confirmAdmin, apoVm::cancel, apoVm::chooseOutput, apoVm::rename)
+                ApoRemoveDialog(apoList, apoListVm::confirm, apoListVm::confirmAdmin, apoListVm::cancel)
+                // here, not on the Device EQ screen: a failed write is told on whatever tab is up
+                deviceUi.outcome?.let { DeviceOutcomeDialog(it, deviceVm::dismissOutcome, onRestore = deviceVm::restoreFromOutcome) }
+                apoUi.failure?.let { DeviceOutcomeDialog(SharedDeviceOutcome("Problem updating Equalizer APO", false, detail = it), apoVm::dismissFailure) }
+                apoList.failure?.let { DeviceOutcomeDialog(SharedDeviceOutcome("Problem updating Equalizer APO", false, detail = it), apoListVm::dismissFailure) }
+                if (forcedClose || leaving) CloseWaitDialog("", onKeepOpen, closing = true, permission = apoAsksWindows)
+                else holding?.takeIf { closeRequested }?.let { line ->
+                    CloseWaitDialog(
+                        line, onKeepOpen, overdue = deviceUi.change?.overdue == true, backup = deviceUi.change?.backup == true,
+                        waiting = deviceUi.change?.waiting == true, permission = apoAsksWindows && deviceUi.change == null,
+                        onCloseAnyway = { forcedClose = true; close() },
                     )
                 }
                 if (searchOpen) {
@@ -471,3 +632,15 @@ fun MatchApp(
         }
     }
 }
+
+/** The fit "My fit" on the EQ tab can start from, by the name it was made under; null without one. */
+private fun fitChoice(vm: MatchViewModel, kind: String): EqFitChoice? {
+    if (!vm.canUseFit) return null
+    return EqFitChoice(kind, vm.fitName ?: "last fit")
+}
+
+/** What is wrong with the themes file or the last save, and with the chosen theme: both, when there are both. */
+private fun themeNotice(file: String?, missing: String?): String? = listOfNotNull(file, missing).joinToString(" ").ifEmpty { null }
+
+/** An open theme editor: a new theme or not, and the chosen id and own themes as they were when it opened. */
+private class ThemeEditing(val new: Boolean, val themeId: String, val custom: List<ThemeSpec>)

@@ -1,5 +1,141 @@
 {
-  "version": 1,
+  "version": 2,
+  "shapes": [
+    {
+      "id": "flat", "label": "Flat", "line": "No change",
+      "filters": []
+    },
+    {
+      "id": "bass_lift", "label": "Bass lift", "line": "More bass",
+      "filters": [
+        { "type": "LSC", "fc": 105.0, "db": 5.0, "q": 0.7 }
+      ]
+    },
+    {
+      "id": "deep_bass", "label": "Deep bass", "line": "Lifts only the lowest notes",
+      "filters": [
+        { "type": "LSC", "fc": 50.0, "db": 5.0, "q": 0.707 }
+      ]
+    },
+    {
+      "id": "less_boom", "label": "Less boom", "line": "Trims the upper bass",
+      "filters": [
+        { "type": "PK", "fc": 150.0, "db": -3.0, "q": 1.0 }
+      ]
+    },
+    {
+      "id": "warm", "label": "Warm", "line": "Fuller low end, softer top",
+      "filters": [
+        { "type": "LSC", "fc": 200.0, "db": 2.8, "q": 0.5 },
+        { "type": "HSC", "fc": 3000.0, "db": -2.6, "q": 0.5 }
+      ]
+    },
+    {
+      "id": "bright", "label": "Bright", "line": "Leaner low end, more top",
+      "filters": [
+        { "type": "LSC", "fc": 200.0, "db": -2.6, "q": 0.5 },
+        { "type": "HSC", "fc": 3000.0, "db": 2.8, "q": 0.5 }
+      ]
+    },
+    {
+      "id": "clear_voices", "label": "Clear voices", "line": "Voices come forward",
+      "filters": [
+        { "type": "PK", "fc": 1400.0, "db": 2.0, "q": 1.0 },
+        { "type": "PK", "fc": 2750.0, "db": 3.0, "q": 1.2 }
+      ]
+    },
+    {
+      "id": "softer_mids", "label": "Softer upper mids", "line": "Takes the edge off voices and guitars",
+      "filters": [
+        { "type": "PK", "fc": 3000.0, "db": -3.0, "q": 1.5 }
+      ]
+    },
+    {
+      "id": "softer_s", "label": "Softer S sounds", "line": "Softens \"s\" and \"t\" sounds",
+      "filters": [
+        { "type": "PK", "fc": 7000.0, "db": -4.0, "q": 3.0 }
+      ]
+    },
+    {
+      "id": "more_air", "label": "More air", "line": "Lifts the very top",
+      "filters": [
+        { "type": "HSC", "fc": 11000.0, "db": 4.0, "q": 0.707 }
+      ]
+    },
+    {
+      "id": "v", "label": "V", "line": "More bass and treble, less middle",
+      "filters": [
+        { "type": "LSC", "fc": 100.0, "db": 4.5, "q": 0.707 },
+        { "type": "PK", "fc": 1000.0, "db": -2.75, "q": 0.85 },
+        { "type": "HSC", "fc": 6000.0, "db": 4.25, "q": 0.707 }
+      ]
+    },
+    {
+      "id": "big_v", "label": "Big V", "line": "A stronger V",
+      "filters": [
+        { "type": "LSC", "fc": 105.0, "db": 6.25, "q": 0.707 },
+        { "type": "PK", "fc": 1000.0, "db": -4.0, "q": 0.8 },
+        { "type": "HSC", "fc": 5500.0, "db": 5.75, "q": 0.707 }
+      ]
+    },
+    {
+      "id": "w", "label": "W", "line": "Lifts bass, upper mids and top",
+      "filters": [
+        { "type": "LSC", "fc": 95.0, "db": 3.4, "q": 0.707 },
+        { "type": "PK", "fc": 450.0, "db": -2.2, "q": 1.2 },
+        { "type": "PK", "fc": 2500.0, "db": 2.8, "q": 1.3 },
+        { "type": "PK", "fc": 6000.0, "db": -1.8, "q": 1.8 },
+        { "type": "HSC", "fc": 11000.0, "db": 3.2, "q": 0.707 }
+      ]
+    },
+    {
+      "id": "l", "label": "L", "line": "More bass, gentler treble",
+      "filters": [
+        { "type": "LSC", "fc": 110.0, "db": 4.0, "q": 0.707 },
+        { "type": "HSC", "fc": 5000.0, "db": -2.0, "q": 0.707 }
+      ]
+    }
+  ],
+  "tones": [
+    {
+      "id": "tilt", "label": "Tilt", "min": -4.0, "max": 4.0,
+      "filters": [
+        { "type": "LSC", "fc": 125.0, "q": 0.4, "factor": -1.0 },
+        { "type": "HSC", "fc": 6300.0, "q": 0.4, "factor": 1.0 }
+      ]
+    },
+    {
+      "id": "bass", "label": "Bass", "min": -8.0, "max": 8.0,
+      "filters": [
+        { "type": "LSC", "fc": 105.0, "q": 0.7, "factor": 1.0 }
+      ]
+    },
+    {
+      "id": "warmth", "label": "Warmth", "min": -4.0, "max": 4.0,
+      "filters": [
+        { "type": "PK", "fc": 250.0, "q": 0.7, "factor": 1.0 }
+      ]
+    },
+    {
+      "id": "voices", "label": "Voices", "min": -4.0, "max": 4.0,
+      "filters": [
+        { "type": "PK", "fc": 2750.0, "q": 1.0, "factor": 1.0 }
+      ]
+    },
+    {
+      "id": "treble", "label": "Treble", "min": -6.0, "max": 6.0,
+      "filters": [
+        { "type": "HSC", "fc": 4500.0, "q": 0.7, "factor": 1.0 }
+      ]
+    },
+    {
+      "id": "low_volume", "label": "Low volume", "min": 0.0, "max": 8.0,
+      "filters": [
+        { "type": "LSC", "fc": 100.0, "q": 0.7, "factor": 1.0 },
+        { "type": "HSC", "fc": 10000.0, "q": 0.7, "factor": 0.4 }
+      ]
+    }
+  ],
   "amount_presets": [
     { "id": "subtle", "label": "Subtle", "db": 2.0 },
     { "id": "moderate", "label": "Moderate", "db": 4.0 },

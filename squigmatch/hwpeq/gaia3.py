@@ -29,6 +29,8 @@ from .model import (DeviceError, DeviceInfo, DeviceProtocolError, DeviceTimeout,
 FAMILY = "gaia3"
 VENDOR = 0x001D
 VERSION = 3
+VERSION_V4 = 4
+VERSIONS = (VERSION, VERSION_V4)
 
 FEATURE_MUSIC = 5
 USER_SET = 0x3F
@@ -79,12 +81,15 @@ def make_info(key: str, product: str, address: str) -> DeviceInfo:
 
 
 # ---------------------------------------------------------------------------------------------- frames
-def frame(cmd: int, payload: bytes = b"", vendor: int = VENDOR) -> bytes:
-    """One complete GAIA v3 frame (no check byte)."""
+def frame(cmd: int, payload: bytes = b"", vendor: int = VENDOR, version: int = VERSION) -> bytes:
+    """One complete GAIA v3/v4 RFCOMM frame (no check byte)."""
     payload = bytes(payload)
     if len(payload) > 254:
+        if version >= VERSION_V4 and len(payload) <= 65535:
+            return (bytes([0xFF, version, 0x02, len(payload) >> 8, len(payload) & 0xFF,
+                           vendor >> 8, vendor & 0xFF, cmd >> 8, cmd & 0xFF]) + payload)
         raise DeviceProtocolError("A GAIA frame can't carry more than 254 payload bytes.")
-    return bytes([0xFF, VERSION, 0, len(payload), vendor >> 8, vendor & 0xFF, cmd >> 8, cmd & 0xFF]) + payload
+    return bytes([0xFF, version, 0, len(payload), vendor >> 8, vendor & 0xFF, cmd >> 8, cmd & 0xFF]) + payload
 
 
 def frame_check(data: bytes) -> int:
@@ -96,21 +101,33 @@ def frame_check(data: bytes) -> int:
 
 
 def parse_frame(data: bytes) -> tuple[int, int, bytes]:
-    """(vendor, command, payload) of one complete frame. DeviceProtocolError if it isn't one."""
+    """(vendor, command, payload) of one complete GAIA v3/v4 frame. DeviceProtocolError if it isn't one."""
     data = bytes(data)
-    if len(data) < 8 or data[0] != 0xFF or data[1] != VERSION:
-        raise DeviceProtocolError("The BTR17 sent something that isn't a GAIA frame.")
-    flags, n = data[2], data[3]
-    if len(data) < 8 + n + (1 if flags & 1 else 0):
-        raise DeviceProtocolError("The BTR17 sent a cut-off GAIA frame.")
-    if (flags & 1) and data[8 + n] != frame_check(data[:8 + n]):
-        raise DeviceProtocolError("The BTR17 sent a GAIA frame with a bad check byte.")
-    return (data[4] << 8) | data[5], (data[6] << 8) | data[7], data[8:8 + n]
+    if len(data) < 8 or data[0] != 0xFF or data[1] not in VERSIONS:
+        raise DeviceProtocolError("The device sent something that isn't a GAIA frame.")
+    ver, flags = data[1], data[2]
+    has_len_ext = ver >= VERSION_V4 and bool(flags & 2)
+    if has_len_ext:
+        if len(data) < 9:
+            raise DeviceProtocolError("The device sent a cut-off GAIA frame.")
+        n = (data[3] << 8) | data[4]
+        pdu_off = 5
+    else:
+        n = data[3]
+        pdu_off = 4
+    body_end = pdu_off + 4 + n
+    if len(data) < body_end + (1 if flags & 1 else 0):
+        raise DeviceProtocolError("The device sent a cut-off GAIA frame.")
+    if (flags & 1) and data[body_end] != frame_check(data[:body_end]):
+        raise DeviceProtocolError("The device sent a GAIA frame with a bad check byte.")
+    return (data[pdu_off] << 8) | data[pdu_off + 1], (data[pdu_off + 2] << 8) | data[pdu_off + 3], data[pdu_off + 4:body_end]
 
 
 def frame_length(header: bytes) -> int:
-    """Total length of the frame whose first 4 bytes are `header`: 8 + len (+1 with a check byte). For transports
-    that cut a byte stream into frames."""
+    """Total length of the frame whose first 4-5 bytes are `header`: 8 + len (+1 with check byte), or
+    9 + len16 (+1 with check byte) for GAIA v4 with length-extension flag 0x02."""
+    if len(header) >= 5 and header[1] >= VERSION_V4 and (header[2] & 2):
+        return 9 + ((header[3] << 8) | header[4]) + (1 if header[2] & 1 else 0)
     return 8 + header[3] + (1 if header[2] & 1 else 0)
 
 
@@ -213,26 +230,41 @@ class GaiaV3Driver(Driver):
                 raise DeviceUnsupported(f"{info.model} over Bluetooth can only change the gain of its ten fixed "
                                         f"bands (band {i + 1} is {fc:g} Hz, Q {q:g}). Use the USB connection for "
                                         "a full parametric EQ.")
-            if not p.gain_min - 1e-9 <= b.gain <= p.gain_max + 1e-9:
+            lo, hi = ((-32767 / GAIN_SCALE, 32767 / GAIN_SCALE) if self.restoring else (p.gain_min, p.gain_max))
+            if not lo - 1e-9 <= b.gain <= hi + 1e-9:
                 raise DeviceUnsupported(f"Band {i + 1}'s gain {b.gain:g} is outside {info.model}'s "
                                         f"{p.gain_min:g}..{p.gain_max:g} dB.")
             gains[i] = b.gain if b.enabled else 0.0
         return gains
 
-    def _check_not_parametric(self) -> None:
+    def check_current(self, current: HwEq) -> None:
+        self._check_not_parametric(current)
+
+    def check_restorable(self, eq: HwEq) -> None:
+        was, self.restoring = self.restoring, True
+        try:
+            self._check(eq, SLOT_USER)
+        finally:
+            self.restoring = was
+
+    def _check_not_parametric(self, current: HwEq | None = None) -> None:
         """Protect USB-written parametric EQs: refuse to write gains-only if current bands have custom
         frequencies, Qs, or non-peaking filter types."""
-        current = self.read_eq()
+        if current is None:
+            try:
+                current = self.read_eq()
+            except (DeviceError, OSError) as e:     # nothing has been sent yet
+                raise DeviceUnsupported(f"{e} Nothing was written.") from e
         fixed = [tuple(b) for b in self.info.params.get("fixed_bands") or FIXED_BANDS]
         for i, cur in enumerate(current.bands):
             if i >= len(fixed):
-                raise DeviceError(
+                raise DeviceUnsupported(
                     f"{self.info.model}'s Custom slot holds {len(current.bands)} bands (a parametric EQ). "
                     "Writing gains-only over Bluetooth would corrupt it; use USB or reset the slot first."
                 )
             fc, q = fixed[i]
             if not cur.enabled or cur.type != "PK" or abs(cur.fc - fc) > FC_MATCH * fc or abs(cur.q - q) > 0.05:
-                raise DeviceError(
+                raise DeviceUnsupported(
                     f"{self.info.model}'s Custom slot currently holds a parametric EQ (band {i + 1} is {cur.type} "
                     f"{cur.fc:g} Hz, Q {cur.q:.2f}). Writing gains-only over Bluetooth would overwrite its gains "
                     "without matching its bands; use the USB connection or reset the slot in FiiO Control first."
@@ -250,6 +282,12 @@ class GaiaV3Driver(Driver):
         data = self._request(CMD_GET_EQ_SET)
         if not data or data[-1] != USER_SET:      # read first: only change the set when it isn't already the user's
             self._request(CMD_SET_EQ_SET, bytes([USER_SET]))
+
+    def put_back(self, slot: int) -> None:
+        if slot in FACTORY_PRESETS:     # the set the device itself reported before the write switched away
+            self._request(CMD_SET_EQ_SET, bytes([slot]))
+        else:
+            self.select_slot(slot)
 
     def set_enabled(self, on: bool) -> None:
         if not on:

@@ -84,7 +84,7 @@ _p = palette(DEFAULT_THEME)
  ON_TERTIARY_CONTAINER, ERROR, ERROR_CONTAINER, ON_ERROR_CONTAINER, OUTLINE, ACCENT_TEXT, TERTIARY_TEXT, ERROR_TEXT) = (_p[k] for k in _NAMES)
 SIDE_COLOUR = _p["SIDE_COLOUR"]
 
-# The colours of compared slots on the device tab: Android's CompareColours (device/DeviceCharts.kt), same order. Fixed
+# The colours of compared slots on the device tab: Android's CompareColours (shared/device/ui/SharedDeviceParts.kt), same order. Fixed
 # colours, not roles: the shown slot is ACCENT and is never in this list.
 COMPARE_COLOURS = ("#FF9F43", "#34D399", "#F472B6", "#C084FC", "#22D3EE", "#FECA57")
 

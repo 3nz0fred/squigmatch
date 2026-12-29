@@ -78,11 +78,10 @@ def hexb(b):
 # ================================================================== the file itself
 def test_repo_file_validates_and_lists_every_dac():
     version, entries, skipped = catalogue.parse(REPO_V2.read_bytes(), check_app=False, schema=2)
-    assert skipped == [] and version >= 1
-    assert len(entries) == 23
-    assert {e.family for e in entries} == {"walkplay", "fiio", "ktmicro", "moondrop", "moondrop_freedsp1"}
-    assert sorted(e.spec.name for e in entries if e.planned) == ["Moondrop DUSK-SP", "Moondrop Dawn Pro 2",
-                                                                  "Moondrop FreeDSP Mini"]
+    assert skipped == [] and version >= 4
+    assert len(entries) == len(REPO_ENTRIES)
+    assert {e.family for e in entries} == {"walkplay", "fiio", "ktmicro", "moondrop", "moondrop_freedsp1", "qudelix"}
+    assert sorted(e.spec.name for e in entries if e.planned) == ["Moondrop DUSK-SP"]
     for e in entries:
         assert e.spec.tested and e.spec.status in ("supported", "planned")
 
@@ -135,7 +134,7 @@ BAD = [
     ("tested unknown", lambda e: e.update(tested=["somebody"]), "tested"),
     ("untested + more", lambda e: e.update(tested=["untested", "developer"]), "tested"),
     ("status unknown", lambda e: e.update(status="soon"), "status"),
-    ("planned family on supported", lambda e: e.update(family="moondrop"), "unknown family"),
+    ("planned family on supported", lambda e: e.update(family="moondrop_freedsp1"), "unknown family"),
     ("slots over users", lambda e: e.update(slots=9), "slots"),
     ("bands zero", lambda e: e.update(bands=0), "bands"),
     ("vid bool", lambda e: e.update(vid=True), "vid"),
@@ -157,7 +156,7 @@ def test_bad_fiio_entries_are_skipped_with_a_reason(cat_dir, label, mutate, reas
 
 
 def test_bad_planned_entries(cat_dir):
-    planned = repo_entry("Moondrop FreeDSP Mini")
+    planned = repo_entry("Moondrop DUSK-SP")
     cases = [dict(planned, reason=""), {k: v for k, v in planned.items() if k != "reason"},
              dict(planned, family="fiio"), dict(planned, quirks={"made_up": True}), dict(planned, reason="x" * 301)]
     install(cat_dir, doc2([planned] + cases), True)
@@ -203,7 +202,7 @@ def test_v2_is_preferred_over_v1(cat_dir):
     install(cat_dir, doc1([V1_NEW], version=7), False)
     install(cat_dir, REPO_V2.read_bytes(), True)
     st, det = catalogue.status(), catalogue.details()
-    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, json.loads(REPO_V2.read_bytes())["version"], 23, None, None)
+    assert (det["schema"], st["version"], st["devices"], st["error"], det["fallback"]) == (2, json.loads(REPO_V2.read_bytes())["version"], len(REPO_ENTRIES), None, None)
     assert not identify(cand(0x3302, 0x7777)).supported          # the v1-only entry isn't read
 
 
@@ -249,7 +248,7 @@ def test_status_keeps_exactly_the_keys_the_apps_read(repo):
     st = catalogue.status()
     assert set(st) == {"version", "source", "devices", "checked", "error", "skipped"}
     assert st["source"] == "downloaded"
-    assert catalogue.details()["planned"] == ["Moondrop Dawn Pro 2", "Moondrop FreeDSP Mini", "Moondrop DUSK-SP"]
+    assert sorted(catalogue.details()["planned"]) == ["Moondrop DUSK-SP"]
 
 
 class Served:
@@ -273,7 +272,7 @@ def test_refresh_downloads_v2_and_keeps_v1_current(cat_dir, monkeypatch):
     served = Served(v2=REPO_V2.read_bytes(), v1=doc1([V1_NEW], version=3))
     monkeypatch.setattr(catalogue, "_fetch", served)
     st = catalogue.refresh(True)
-    assert (catalogue.details()["schema"], st["devices"], st["error"]) == (2, 23, None)
+    assert (catalogue.details()["schema"], st["devices"], st["error"]) == (2, len(REPO_ENTRIES), None)
     assert served.calls[0] == catalogue.CATALOGUE_V2_URL
     assert (cat_dir / catalogue.FILE_NAME_V2).exists() and (cat_dir / catalogue.SIG_NAME_V2).exists()
     assert (cat_dir / catalogue.FILE_NAME).exists()
@@ -321,7 +320,7 @@ def test_shared_id_31b2_0111_is_told_apart_by_usb_name(repo):
 
 def test_another_name_on_the_shared_id_is_left_to_the_built_in_table(repo):
     other = identify(cand(0x31B2, 0x0111, "Kiwi Ears Allegro Pro"))
-    assert other.family == "ktmicro" and other.model.startswith("KT Micro 0111")
+    assert not other.supported and other.model.startswith("KT Micro 0111")   # its frequency scale isn't known
 
 
 def test_retro_nano_is_matched_by_name_on_its_own_vendor_id(repo):
@@ -341,7 +340,7 @@ def test_ad1_without_the_catalogue_is_ktmicro_not_walkplay():
     """The WalkPlay pid range 0x2000-0x20FF used to claim it; 0x20E3 is excluded and the built-in ktmicro table has it."""
     info = identify(cand(0x3302, 0x20E3, "AD1"))
     assert (info.family, info.model) == ("ktmicro", "Kiwi Ears AD1")
-    assert identify(cand(0x3302, 0x20E4, "")).family == "walkplay"   # the rest of the range is unchanged
+    assert not identify(cand(0x3302, 0x20E4, "")).supported   # the rest of the range is a chip without a driver
 
 
 def test_builtin_devices_still_identify_without_a_catalogue():
@@ -360,8 +359,7 @@ def test_catalogue_beats_builtin_numbers_for_the_same_device(cat_dir):
 
 
 # ================================================================== planned devices
-PLANNED = [(0x35D8, 0x011D, "DAWN PRO2", "Moondrop Dawn Pro 2"), (0x35D8, 0x98D4, "FreeDSP Mini", "Moondrop FreeDSP Mini"),
-           (0x35D8, 0x1499, "DUSK-SP", "Moondrop DUSK-SP")]
+PLANNED = [(0x35D8, 0x1499, "DUSK-SP", "Moondrop DUSK-SP")]
 
 
 @pytest.mark.parametrize("vid,pid,product,name", PLANNED)
@@ -385,12 +383,12 @@ def test_dawn_pro_2_with_a_space_is_a_different_version_and_not_claimed(repo):
 
 
 def test_planned_devices_are_unknown_without_the_catalogue():
-    info = identify(cand(0x35D8, 0x98D4, "FreeDSP Mini"))
+    info = identify(cand(0x35D8, 0x1499, "DUSK-SP"))
     assert info.family == "unsupported" and not info.params.get("planned")
 
 
 def test_catalogue_status_counts_planned_entries(repo):
-    assert catalogue.status()["devices"] == 23
+    assert catalogue.status()["devices"] == len(REPO_ENTRIES)
 
 
 # ================================================================== quirk plumbing (pure functions)
@@ -506,7 +504,7 @@ def test_retro_nano_refuses_what_it_cannot_store(repo):
     slot = next(s.id for s in info.slots if s.writable)
     assert [s.name for s in info.slots if s.writable] == ["USER1", "USER2", "USER3"]
     for band, msg in ((HwBand("PK", 1000, 1.0, 0.2), "Q"), (HwBand("PK", 1000, 1.0, 8.5), "Q"),
-                      (HwBand("AP", 1000, 0.0, 1.0), "AP filter"), (HwBand("BP", 1000, 0.0, 1.0), "BP filter")):
+                      (HwBand("PK", 1000, 13.0, 1.0), "gain"), (HwBand("PK", 1000, -13.0, 1.0), "gain")):
         with pytest.raises(DeviceUnsupported, match=msg):
             d.write_eq(HwEq((band,), 0.0), slot)
     assert tr.writes == []                                                      # refused before anything was sent

@@ -74,7 +74,7 @@ import app.squigmatch.android.MainViewModel
 import app.squigmatch.android.UiState
 import app.squigmatch.android.compare.ConverterSettingsCard
 import app.squigmatch.android.ui.theme.LocalStyle
-import app.squigmatch.android.ui.theme.ThemeEditorDialog
+import app.squigmatch.shared.ui.theme.ThemeEditorDialog
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.update.Updater
 import app.squigmatch.shared.EngineState
@@ -265,6 +265,7 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val themes by vm.themes.state.collectAsState()
+    LaunchedEffect(Unit) { vm.themes.reload() }   // a themes file that could not be read before
     var editing by remember { mutableStateOf(false) }
     val wallpaperOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp, spacing = 10.dp) {
@@ -344,7 +345,7 @@ private fun AppearanceCard(settings: AppSettings, vm: MainViewModel) {
     }
     if (editing) {
         ThemeEditorDialog(
-            state = themes, controller = vm.themes, currentId = settings.themeId,
+            state = themes, controller = vm.themes, currentId = settings.themeId, showModeFields = true,
             onUse = { vm.setThemeId(it) }, onDismiss = { editing = false; vm.themes.dismissMessage() },
         )
     }

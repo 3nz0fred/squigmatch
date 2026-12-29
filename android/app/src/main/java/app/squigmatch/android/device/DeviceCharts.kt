@@ -140,27 +140,3 @@ fun DeviceChart(
         }
     }
 }
-
-/** A tiny curve for a slot card: no axes, the 0 dB line only. */
-@Composable
-fun CurveThumbnail(freqs: List<Double>, db: List<Double>, color: Color, modifier: Modifier = Modifier) {
-    val zero = LocalSmTokens.current.line2
-    Canvas(modifier) {
-        val h = size.height
-        val w = size.width
-        drawLine(zero, Offset(0f, h / 2), Offset(w, h / 2), strokeWidth = 1.dp.toPx())
-        if (db.isEmpty()) return@Canvas
-        val yMax = max(6.0, ceil((db.maxOfOrNull { abs(it) } ?: 0.0) / 3.0) * 3.0)
-        drawPath(curvePath(freqs, db, 0f, 2.dp.toPx(), w, h - 4.dp.toPx(), yMax), color, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
-    }
-}
-
-/** Fixed colours for compared slots (the shown slot uses the theme's primary). */
-val CompareColours = listOf(
-    Color(0xFFFF9F43), Color(0xFF34D399), Color(0xFFF472B6), Color(0xFFC084FC), Color(0xFF22D3EE), Color(0xFFFECA57),
-)
-
-/** Light-mode-aware colours for compared slots so yellow/cyan never vanish on light backgrounds. */
-fun compareColours(dark: Boolean): List<Color> = if (dark) CompareColours else listOf(
-    Color(0xFFC25400), Color(0xFF047857), Color(0xFFBE185D), Color(0xFF6D28D9), Color(0xFF0E7490), Color(0xFF9A6700),
-)

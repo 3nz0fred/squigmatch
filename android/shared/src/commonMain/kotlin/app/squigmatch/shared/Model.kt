@@ -8,6 +8,19 @@ import kotlinx.serialization.Serializable
 
 // What the Python bridge returns (android/ENGINE_API.md), as Kotlin types.
 
+/** The band colour schemes (band-colours.json, shared with the PC app); [names] in the order they are offered. */
+@Serializable
+data class BandColours(
+    val scheme: String = "Sunrise",
+    val names: List<String> = emptyList(),
+    val stops: Map<String, List<String>> = emptyMap(),
+    /** The colours in use as a scheme editor starts with them (2 to 5). */
+    val editing: List<String> = emptyList(),
+)
+
+@Serializable
+data class BandRamp(val colours: List<String> = emptyList())
+
 @Serializable
 data class SearchHit(
     val id: Int,
@@ -117,6 +130,21 @@ data class Settings(
     val wish: WishSettings = WishSettings(),
     /** The most bands the chosen device takes (chips above it are greyed). */
     @SerialName("band_cap") val bandCap: Int = 100,
+    /** What ready-made EQ shapes must stay inside on the chosen device (null from an engine that doesn't say). */
+    @SerialName("shape_limits") val shapeLimits: ShapeLimits? = null,
+)
+
+@Serializable
+data class ShapeLimits(
+    val shelves: Boolean = true,
+    @SerialName("max_boost_db") val maxBoostDb: Double,
+    @SerialName("max_cut_db") val maxCutDb: Double,
+    @SerialName("min_q") val minQ: Double,
+    @SerialName("max_q") val maxQ: Double,
+    @SerialName("shelf_max_boost_db") val shelfMaxBoostDb: Double,
+    @SerialName("shelf_max_cut_db") val shelfMaxCutDb: Double,
+    @SerialName("shelf_min_q") val shelfMinQ: Double,
+    @SerialName("shelf_max_q") val shelfMaxQ: Double,
 )
 
 /** One entry of the target-curve list. */
@@ -321,10 +349,14 @@ data class DeviceInfoDto(
     val slots: List<DeviceSlotDto> = emptyList(),
     @SerialName("pregain_min") val pregainMin: Double = 0.0,
     @SerialName("pregain_max") val pregainMax: Double = 0.0,
+    @SerialName("q_min") val qMin: Double = 0.0,
+    @SerialName("q_max") val qMax: Double = 0.0,
     /** Bluetooth devices only (`hw_identify_bt`): "ble" or "spp" (the transport), the address, and whether silence must play while talking. */
     val bt: String = "",
     val address: String = "",
     @SerialName("needs_audio") val needsAudio: Boolean = false,
+    /** The BLE channel commands go to, when the model has one of its own; empty: the usual one. */
+    @SerialName("ble_write_uuid") val bleWriteUuid: String = "",
 )
 
 /** One entry from `eq_history_list`: a recent match or verified DAC write for Quick-Load. */
@@ -373,12 +405,18 @@ data class HwWriteDto(
     val dac: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
     val slots: List<DeviceSlotDto> = emptyList(),
     @SerialName("disabled_slot") val disabledSlot: Int? = null,
+    /** False when the device couldn't be read again afterwards: keep the DAC settings already shown. */
+    @SerialName("state_available") val stateAvailable: Boolean = true,
 )
 
 @Serializable
 data class HwRestoreDto(
     val restored: String = "",
     val slot: Int = 0,
+    /** What the slot held before this restore; restoring it undoes the restore. */
+    @SerialName("replaced_backup") val replacedBackup: String = "",
+    val warnings: List<String> = emptyList(),
+    @SerialName("state_available") val stateAvailable: Boolean = true,
     val verified: Boolean = false,
     val diffs: List<String> = emptyList(),
     /** The active slot read back after the restore (and the optional re-activation); null if the device can't say. */

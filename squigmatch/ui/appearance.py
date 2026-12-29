@@ -385,11 +385,24 @@ class AppearanceGallery(QWidget):
             return
         if not themes.readable(ui_settings.find_theme(theme_id), material, mode):
             theme_id = SLATE_ID                                   # the chosen theme does not read in this look
-        ui_settings.save_style(material)
-        ui_settings.set_setting("theme", mode)
-        ui_settings.save_theme_id(theme_id)
-        style.apply_look(QApplication.instance(), material, mode, theme_id)
-        self.sync()
+        from . import loading
+        spec = ui_settings.find_theme(theme_id)
+        tname = (spec.get("name") if isinstance(spec, dict) else None) or theme_id.replace("custom:", "")
+        busy = loading.BusyWindow(
+            "Switching theme",
+            f"Applying {tname} ({material}, {mode})…",
+            parent=self.window(),
+        )
+        busy.show_now()
+        try:
+            saved = ui_settings.save_look(material, mode, theme_id)
+            style.apply_look(QApplication.instance(), material, mode, theme_id)
+            self.sync()
+        finally:
+            busy.finish()
+        if not saved:
+            QMessageBox.warning(self, "Appearance", "The look could not be saved: ui.json is busy or cannot be "
+                                "written. It lasts until SquigMatch is closed.")
 
     # ---- Make your own
     def open_make_your_own(self, name: str | None = None) -> None:
@@ -618,7 +631,7 @@ class MakeYourOwn(QDialog):
         if problem:
             self.status.setText(problem)
             return False
-        name = self.name_edit.text().strip()[:40]
+        name = self.name_edit.text().strip()[:40].strip()
         if not name:
             self.status.setText("Give your theme a name.")
             return False
@@ -643,7 +656,7 @@ class MakeYourOwn(QDialog):
         if not self._orig_name:
             return
         new, ok = QInputDialog.getText(self, "Rename theme", "Name", text=self._orig_name)
-        new = new.strip()[:40]
+        new = new.strip()[:40].strip()
         if not ok or not new or new == self._orig_name:
             return
         problem = ui_settings.rename_custom_theme(self._orig_name, new)

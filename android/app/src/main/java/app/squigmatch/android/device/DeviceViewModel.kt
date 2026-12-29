@@ -1,8 +1,21 @@
 package app.squigmatch.android.device
 
+import app.squigmatch.shared.device.searchFailedNote
+import app.squigmatch.shared.device.keptRestoreDialog
+import app.squigmatch.shared.device.deviceMissingNote
 import app.squigmatch.shared.device.DacSpecDto
 import app.squigmatch.shared.device.HwPlanDto
+import app.squigmatch.shared.device.SharedDeviceAsk
+import app.squigmatch.shared.device.SharedDeviceOutcome
+import app.squigmatch.shared.device.activeAfterRestore
+import app.squigmatch.shared.device.dacTook
+import app.squigmatch.shared.device.partSlotOf
+import app.squigmatch.shared.device.replacedWorthUndoing
+import app.squigmatch.shared.device.restoreFailureOutcome
+import app.squigmatch.shared.device.resultUnknown
+import app.squigmatch.shared.device.writeFailureOutcome
 import app.squigmatch.shared.device.KnownSlotDto
+import app.squigmatch.shared.device.canGoBackTo
 import app.squigmatch.shared.device.catalogueLine
 
 import app.squigmatch.android.AndroidEngine
@@ -46,7 +59,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -88,12 +100,17 @@ data class AttachedDevice(
     val sig: DeviceSig get() = DeviceSig(name, permitted, raw, audio, connected)
 }
 
+private const val FITTING_TO_DEVICE = "Fitting to the device…"
+
 /** The fit preview waiting for the user's choice: what will be stored (after fitting) and how far it is from the ask. */
 data class PlanUi(
     val label: String,
     val plan: HwPlanDto,
     val slot: Int,
     val slotName: String,
+    val deviceName: String = "",
+    /** How close a fitted Wavelet curve came to the pasted one (null: the EQ was not one). */
+    val note: String? = null,
 )
 
 /** What a finished write or restore tells the user. */
@@ -105,10 +122,15 @@ data class DeviceOutcome(
     val detail: String = "",
 )
 
+/** Which attached device a dialog's Restore goes to: the same one, else one with its ids that still needs permission. */
+fun dialogTarget(found: List<AttachedDevice>, key: String, vid: Int?, pid: Int?): AttachedDevice? =
+    found.firstOrNull { it.permitted && it.info.key == key }
+        ?: found.firstOrNull { !it.permitted && it.info.vid == vid && it.info.pid == pid }
+
 /** A question waiting for yes or no. */
 sealed interface DeviceAsk {
     data class Reset(val slot: Int) : DeviceAsk
-    data object Restore : DeviceAsk
+    data class Restore(val choice: SharedDeviceAsk.Restore) : DeviceAsk
 }
 
 data class DeviceUi(
@@ -142,6 +164,8 @@ data class DeviceUi(
     val plan: PlanUi? = null,
     val ask: DeviceAsk? = null,
     val outcome: DeviceOutcome? = null,
+    /** A write or restore that stopped part way, or whose result is unknown. */
+    val problem: SharedDeviceOutcome? = null,
     val message: String? = null,
     /** Inline dismissible error banner text (with optional Retry button). */
     val errorBanner: String? = null,
@@ -187,11 +211,13 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<DeviceUi> = _ui.asStateFlow()
 
     private val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
-    private val lock = Mutex()
+    private val ops = DeviceOps.app
+    private val lock = ops.lock
     private var scanJob: Job? = null
     private var pendingReread = false
     private var planJob: Job? = null
     private var retryAction: (() -> Unit)? = null
+    private val partSlots = ops.partSlots
     /** Device name + identity already read automatically once, so a scan doesn't read it again. */
     private var autoRead: String? = null
 
@@ -204,6 +230,14 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             onDevicesChanged = { refresh() },
             onMessage = { say(it) },
         )
+        viewModelScope.launch {       // also what a write left behind after the screen that asked for it closed
+            ops.kept.collect { k ->
+                _ui.update { u ->
+                    val undo = k?.undo?.takeIf { it !in u.undo.entries }?.let { u.undo.push(it) } ?: u.undo
+                    u.copy(problem = k?.outcome, undo = undo)
+                }
+            }
+        }
         refresh()
         refreshQuickLoad()
         checkCatalogue()
@@ -242,9 +276,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
                 try {
-                    val engine = AndroidEngine.get(getApplication())
-                    usb.deviceList.values.filter { UsbHidTransport.hasHid(it) }.sortedBy { it.deviceName }
-                        .map { describe(engine, it) } + bondedBluetooth(engine)
+                    attached()
                 } catch (e: Exception) {
                     say(e.message ?: "Couldn't list the USB devices.")
                     null
@@ -291,6 +323,12 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun attached(): List<AttachedDevice> {
+        val engine = AndroidEngine.get(getApplication())
+        return usb.deviceList.values.filter { UsbHidTransport.hasHid(it) }.sortedBy { it.deviceName }
+            .map { describe(engine, it) } + bondedBluetooth(engine)
+    }
+
     /** The Device tab came on screen: read the selected USB device if it hasn't been read yet (a background look doesn't). */
     fun onTabShown() {
         val d = _ui.value.device ?: return
@@ -309,8 +347,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         u.copy(devices = u.devices.map { d ->
             if (d.raw != raw || raw.isEmpty()) d
             else {
-                val all = runCatching { parseDeviceInfo(raw).slots }.getOrDefault(d.info.slots)
-                d.copy(info = d.info.copy(slots = all.filter { it.id !in missing }))
+                val scanned = runCatching { parseDeviceInfo(raw).slots }.getOrDefault(d.info.slots)
+                d.copy(info = d.info.copy(slots = slotsWithout(d.info.slots, scanned, missing)))
             }
         })
     }
@@ -370,7 +408,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val bt = d.btTarget
         val usbDevice = d.usb
         if (usbDevice != null) {
-            val t = UsbHidTransport(usb, usbDevice)
+            val t = ReopeningTransport(UsbHidTransport(usb, usbDevice)) {
+                usb.deviceList.values
+                    .firstOrNull { it.vendorId == usbDevice.vendorId && it.productId == usbDevice.productId && usb.hasPermission(it) }
+                    ?.let { UsbHidTransport(usb, it) }
+            }
             return try {
                 block(t)
             } finally {
@@ -438,13 +480,14 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun select(device: AttachedDevice) {
-        if (_ui.value.selected == device.name) return
+        if (_ui.value.busy != null || _ui.value.selected == device.name) return
         autoRead = null
         _ui.update { it.copy(selected = device.name, userPicked = true).forgetDevice() }
         onDeviceSelected()
     }
 
     fun setShowAll(on: Boolean) {
+        if (_ui.value.busy != null) return
         prefs.edit().putBoolean(SHOW_ALL, on).apply()
         var selectionChanged = false
         _ui.update { old ->
@@ -550,24 +593,24 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Makes [slot] the active one and updates state in one single bridge call. */
     fun activate(slot: Int, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        val prev = _ui.value.activeSlot
         operate("Switching…", retry = { activate(slot, record, onSuccess) }, onSuccess = onSuccess) { d, t ->
-            val prev = _ui.value.activeSlot
             val info = d.info
             val r = AndroidEngine.get(getApplication()).hwSelect(t, d.raw, slot)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = slot)
-            if (record && prev != null && prev != slot) {
+            if (record && prev != null && prev != slot && canGoBackTo(prev, r.disabledSlot ?: info.disabledSlot, info.slots + r.slots)) {
                 pushUndo(d, backToText(prev, r.disabledSlot ?: info.disabledSlot) { slotName(info, it) }, UndoAction.GoBackTo(prev))
             }
         }
     }
 
     fun setEnabled(on: Boolean, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
+        val prev = _ui.value.activeSlot
         operate(
             if (on) "Turning the EQ on…" else "Turning the EQ off…",
             retry = { setEnabled(on, record, onSuccess) },
             onSuccess = onSuccess,
         ) { d, t ->
-            val prev = _ui.value.activeSlot
             val info = d.info
             val r = AndroidEngine.get(getApplication()).hwEnable(t, d.raw, on)
             applyState(d, r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.slot)
@@ -582,7 +625,61 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun askRestore() = _ui.update { it.copy(ask = DeviceAsk.Restore) }
+    /** Lists this device's backups for the user to choose from. */
+    fun askRestore() {
+        val d = _ui.value.device ?: return
+        viewModelScope.launch {
+            val backups = io { it.hwBackups(d.raw) }?.backups ?: return@launch
+            _ui.update {
+                if (it.device?.name != d.name) it
+                else it.copy(ask = DeviceAsk.Restore(SharedDeviceAsk.Restore(d.info.key, d.title, backups)))
+            }
+        }
+    }
+
+    fun selectBackup(path: String) = _ui.update {
+        val a = it.ask as? DeviceAsk.Restore ?: return@update it
+        it.copy(ask = DeviceAsk.Restore(a.choice.copy(selected = path)))
+    }
+
+    fun dismissProblem() {
+        ops.taken()
+        _ui.update { it.copy(problem = null) }
+    }
+
+    /** The Restore button of a write or restore that stopped part way. */
+    fun restoreFromProblem() {
+        val kept = ops.kept.value ?: return
+        val o = kept.outcome
+        val path = o.restorePath ?: return
+        if (_ui.value.busy != null) return
+        _ui.update { it.copy(problem = null, busy = "Looking for the device…") }
+        viewModelScope.launch {
+            // the device may have been replugged or switched off: look again, and go on only with the same one
+            val search = lock.withLock { withContext(Dispatchers.IO) { runCatching { attached() } } }
+            val found = search.getOrNull().orEmpty()
+            _ui.update { it.copy(busy = null) }
+            val d = dialogTarget(found, o.deviceKey, kept.ids?.first, kept.ids?.second)
+            fun stay(note: String) = showProblem(kept.copy(outcome = keptRestoreDialog(o, note)))
+            if (d != null && !d.permitted) {
+                stay("Allow access to the device, then choose ${o.restoreLabel}.")
+                requestPermission(d)
+            } else if (d == null || (d.isBluetooth && d.connected == false)) {
+                stay(search.exceptionOrNull()?.let { searchFailedNote(o.restoreLabel, it) } ?: deviceMissingNote(o.restoreLabel))
+            } else {
+                refresh()   // the list catches up
+                // the listed entry knows the slot ids found by reading
+                val listed = _ui.value.devices.firstOrNull { it.name == d.name && it.permitted && it.info.key == d.info.key } ?: d
+                restore(o.thenSlot, backupPath = path, target = listed, again = o, onSuccess = {
+                    _ui.update { u ->
+                        u.copy(undo = u.undo.copy(entries = u.undo.entries.filterNot {
+                            it.deviceKey == d.info.key && (it.action as? UndoAction.RestoreBackup)?.backupPath == path
+                        }))
+                    }
+                })
+            }
+        }
+    }
 
     fun askReset() {
         val s = _ui.value.let { u -> u.device?.info?.let { targetSlot(it, u.shownSlot, u.activeSlot) } } ?: return say("This device has no slot that can be written.")
@@ -595,7 +692,11 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val a = _ui.value.ask ?: return
         _ui.update { it.copy(ask = null) }
         when (a) {
-            DeviceAsk.Restore -> restore()
+            is DeviceAsk.Restore -> {
+                val path = a.choice.selected ?: return
+                if (_ui.value.device?.info?.key != a.choice.deviceKey) return say("Selected device changed before restoring; please choose again.")
+                restore(backupPath = path, recordUndo = true)
+            }
             is DeviceAsk.Reset -> {
                 val info = _ui.value.device?.info ?: return
                 doWrite("Reset to flat", flatEqDocument(), a.slot, slotName(info, a.slot))
@@ -607,31 +708,73 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         thenSlot: Int? = null,
         label: String = "Restoring the backup…",
         detail: String? = null,
+        backupPath: String,
+        recordUndo: Boolean = false,
+        target: AttachedDevice? = _ui.value.device,
+        /** The half-written dialog this was asked for from: a failure brings it back with its button. */
+        again: SharedDeviceOutcome? = null,
+        againIds: Pair<Int, Int>? = ops.kept.value?.ids,
+        againUndo: UndoEntry? = ops.kept.value?.undo,
         onSuccess: (() -> Unit)? = null,
-    ) = operate(label, onSuccess = onSuccess) { d, t ->
-        val r: HwRestoreDto = AndroidEngine.get(getApplication()).hwRestore(t, d.raw, thenSlot)
-        val name = slotName(d.info, r.slot)
-        _ui.update { u ->
-            if (u.selected != d.name || u.device?.info?.key != d.info.key) u
-            else u.copy(
-                outcome = DeviceOutcome(
-                    title = if (r.verified) "Backup restored" else "Restored, but the read-back differs",
-                    verified = r.verified, diffs = r.diffs, detail = detail ?: "The last backup was written back to $name.",
-                ),
-            )
+    ) {
+        var verified = false
+        var opened = false
+        val prevActive = _ui.value.activeSlot
+        operate(
+            label, onSuccess = { if (verified) onSuccess?.invoke() }, target = target, survives = true,
+            // the device couldn't even be opened: the dialog comes back, or its Restore button is gone
+            onFailure = { e -> if (!opened) again?.let { o -> showProblem(KeptProblem(keptRestoreDialog(o, "Couldn't reach the device: ${e.message ?: "it didn't answer."}"), againIds, againUndo)) } },
+        ) { d, t ->
+            opened = true
+            if (again != null) ops.taken()
+            val engine = AndroidEngine.get(getApplication())
+            val r: HwRestoreDto = try {
+                engine.hwRestore(t, d.raw, thenSlot, backupPath)
+            } catch (e: Exception) {
+                val problem = runCatching { engine.problemDetails(e.message.orEmpty()) }.getOrNull()
+                val slot = partSlotOf(problem)
+                val alreadyPart = slot != null && !partSlots.add("${d.info.key}/$slot")
+                // only a restore picked from the list lacks an undo entry: an undo keeps its own until it works
+                val kept = if (recordUndo) replacedWorthUndoing(problem, again != null || alreadyPart) else ""
+                val then = thenSlot ?: prevActive
+                val told = restoreFailureOutcome(
+                    d.title, d.info.key, e, problem, slotName = slot?.let { slotName(d.info, it) },
+                    retryPath = backupPath.takeIf { again != null }, kept = kept,
+                ).copy(thenSlot = then)
+                if (told.restorePath == null && !resultUnknown(e)) throw e   // a plain refusal: the banner says it
+                tellProblem(d, told, undoForRestore(d.info.key, then, kept))
+                if (slot != null || resultUnknown(e)) forgetWhatPlays(d, slot)
+                return@operate
+            }
+            // a previous slot that couldn't be selected again isn't an undo that worked
+            verified = r.verified && r.warnings.isEmpty()
+            if (r.verified) partSlots.remove("${d.info.key}/${r.slot}")
+            if (recordUndo) undoForRestore(d.info.key, prevActive, r.replacedBackup)?.let { entry -> _ui.update { it.copy(undo = it.undo.push(entry)) } }
+            val name = slotName(d.info, r.slot)
+            _ui.update { u ->
+                u.copy(
+                    outcome = DeviceOutcome(
+                        title = (if (r.verified) "Backup restored: " else "Restored, but the read-back differs: ") + "$name on ${d.title}",
+                        verified = r.verified, diffs = r.diffs, warnings = r.warnings, detail = detail ?: "The backup was written back to $name on ${d.title}.",
+                    ),
+                )
+            }
+            applyState(d, activeAfterRestore(r), r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.active ?: r.slot, keepDac = !r.stateAvailable)
         }
-        applyState(d, r.active ?: r.slot, r.eq, r.pregain, r.freqs, r.curveDb, r.dac, r.slots, r.disabledSlot, show = r.active ?: r.slot)
     }
 
     fun setDac(name: String, valueJson: String, record: Boolean = true, onSuccess: (() -> Unit)? = null) {
         val what = _ui.value.dacSpecs[name]?.label ?: name
-        operate("Changing $what…", onSuccess = onSuccess) { d, t ->
+        var took = false
+        operate("Changing $what…", onSuccess = { if (took) onSuccess?.invoke() }) { d, t ->
             val old = _ui.value.dac[name]
             val dac = AndroidEngine.get(getApplication()).hwSetDac(t, d.raw, name, valueJson)
+            took = dacTook(dac, name, valueJson)
             _ui.update { u ->
-                if (u.selected != d.name || u.device?.info?.key != d.info.key) u else u.copy(dac = dac)
+                if (u.selected != d.name || u.device?.info?.key != d.info.key) u else u.copy(dac = dac.takeIf { it.isNotEmpty() } ?: u.dac)
             }
-            if (record && old != null && old.toString() != valueJson) {
+            if (!took) _ui.update { it.copy(errorBanner = "The ${d.title} didn't take the new $what value.") }
+            else if (record && old != null && old.toString() != valueJson) {
                 pushUndo(d, "set $what back", UndoAction.DacBack(name, old.toString()))
             }
         }
@@ -651,7 +794,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             }
             is UndoAction.SetEnabled -> setEnabled(a.on, record = false, onSuccess = pop)
             is UndoAction.DacBack -> setDac(a.name, a.oldValueJson, record = false, onSuccess = pop)
-            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.", onSuccess = pop)
+            is UndoAction.RestoreBackup -> restore(a.thenSlot, "Undoing: ${top.text}…", "Put back what was there before the write.", a.backupPath, onSuccess = pop)
         }
     }
 
@@ -732,20 +875,25 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     fun writeFit(kind: String, slot: Int? = null) {
         val what = if (kind == "iem") "IEM" else "headphone"
         prepare("The last $what fit", slot) { engine ->
-            val doc = engine.eqFromFit(kind)
+            val doc = engine.eqFromFitFull(kind)
             if (doc.bands.isEmpty()) throw Engine.EngineError("There is no $what fit yet. Fit one on the main page first.")
             doc
         }
     }
 
     /** EQ text from the clipboard (APO or AutoEQ). */
-    fun writePasted(text: String, slot: Int? = null) = prepare("The pasted EQ", slot) { engine ->
+    fun writePasted(text: String, slot: Int? = null) = prepare(
+        "The pasted EQ", slot,
+        first = if (text.contains("graphiceq", ignoreCase = true)) "Fitting bands to the curve…" else FITTING_TO_DEVICE,
+    ) { engine ->
         val doc = engine.eqFromText(text)
-        if (doc.bands.isEmpty() && doc.preamp == 0.0) throw Engine.EngineError("The clipboard has no EQ in it.")
+        if (doc.bands.isEmpty() && doc.preamp == 0.0) {
+            throw Engine.EngineError(doc.warnings.firstOrNull { it.startsWith("Wavelet") } ?: "The clipboard has no EQ in it.")
+        }
         doc
     }
 
-    private fun prepare(label: String, slot: Int?, source: (Engine) -> EqDocument) {
+    private fun prepare(label: String, slot: Int?, first: String = FITTING_TO_DEVICE, source: (Engine) -> EqDocument) {
         val u = _ui.value
         val d = u.device ?: return
         if (u.busy != null) return
@@ -753,11 +901,13 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         val name = slotName(d.info, target)
         planJob?.cancel()
         planJob = viewModelScope.launch {
-            _ui.update { it.copy(planning = "Fitting to the device…") }
+            _ui.update { it.copy(planning = first) }
             val planUi = io { engine ->
-                val doc = source(engine).copy(warnings = emptyList())
+                val read = source(engine)
+                val note = read.warnings.firstOrNull { it.startsWith("Wavelet") }
+                val doc = read.copy(warnings = emptyList())
                 if (doc.bands.isEmpty() && doc.preamp == 0.0) throw Engine.EngineError("There is nothing to write: add a band first.")
-                PlanUi(label, engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw), target, name)
+                PlanUi(label, engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), doc), d.raw), target, name, d.info.product.ifBlank { d.info.model }, note)
             }
             _ui.update { cur ->
                 if (cur.selected != d.name || cur.device?.info?.key != d.info.key) cur.copy(planning = null)
@@ -776,25 +926,59 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun doWrite(label: String, doc: EqDocument, slot: Int, slotName: String) {
-        operate("Writing to $slotName…") { d, t ->
-            val prevActive = _ui.value.activeSlot
+        val prevActive = _ui.value.activeSlot
+        operate("Writing to $slotName…", survives = true) { d, t ->
             val json = Engine.json.encodeToString(EqDocument.serializer(), doc.copy(warnings = emptyList()))
-            val w: HwWriteDto = AndroidEngine.get(getApplication()).hwWrite(t, d.raw, json, slot, label)
+            val engine = AndroidEngine.get(getApplication())
+            val w: HwWriteDto = try {
+                engine.hwWrite(t, d.raw, json, slot, label)
+            } catch (e: Exception) {
+                val problem = runCatching { engine.problemDetails(e.message.orEmpty()) }.getOrNull()
+                val told = writeFailureOutcome(slotName, d.title, d.info.key, e, problem).copy(thenSlot = prevActive)
+                if (told.restorePath == null && !resultUnknown(e)) throw e   // refused before writing: the banner says why
+                // a write that stopped part way saved a backup first: the dialog and Undo can put it back
+                partSlotOf(problem)?.let { partSlots += "${d.info.key}/$it" }
+                tellProblem(d, told, undoForWrite(d.info.key, slotName, prevActive, told.restorePath.orEmpty()))
+                forgetWhatPlays(d, slot)
+                return@operate
+            }
+            if (w.verified) partSlots.remove("${d.info.key}/${w.slot ?: slot}")
             val displayLabel = if (label == "Reset to flat") "A flat EQ" else label
+            // told whatever is selected now: the outcome names the device
             _ui.update { u ->
-                if (u.selected != d.name || u.device?.info?.key != d.info.key) u
-                else u.copy(
+                u.copy(
                     outcome = DeviceOutcome(
-                        title = if (w.verified) "Written and verified" else "Written, but the read-back differs",
+                        title = (if (w.verified) "Written and verified: " else "Written, but the read-back differs: ") + "$slotName on ${d.title}",
                         verified = w.verified, diffs = w.diffs, warnings = w.warnings,
                         detail = "$displayLabel is now in $slotName. The old contents were saved first (${w.backup.substringAfterLast('/')}); Restore backup puts them back.",
                     ),
                 )
             }
-            applyState(d, w.slot ?: slot, w.eq, w.pregain, w.freqs, w.curveDb, w.dac, w.slots, w.disabledSlot, show = slot)
-            pushUndo(d, "put back what $slotName held before the write", UndoAction.RestoreBackup(prevActive))
+            applyState(d, w.slot ?: slot, w.eq, w.pregain, w.freqs, w.curveDb, w.dac, w.slots, w.disabledSlot, show = slot, keepDac = !w.stateAvailable)
+            undoForWrite(d.info.key, slotName, prevActive, w.backup)?.let { entry -> _ui.update { it.copy(undo = it.undo.push(entry)) } }
             if (w.verified) refreshQuickLoad()
         }
+    }
+
+    /** Shows the dialog, and drops a broken Bluetooth link so that its Restore connects afresh. */
+    private fun tellProblem(d: AttachedDevice, told: SharedDeviceOutcome, undo: UndoEntry?) {
+        showProblem(KeptProblem(told, d.usb?.let { it.vendorId to it.productId }, undo))
+        d.btTarget?.let { DeviceTransport.discardBluetooth(it.address) }
+    }
+
+    /** Held by [ops] until dismissed, so that the next screen shows it if this one is gone. */
+    private fun showProblem(kept: KeptProblem) {
+        ops.keep(kept)
+        _ui.update { u ->
+            val undo = kept.undo?.takeIf { it !in u.undo.entries }?.let { u.undo.push(it) } ?: u.undo
+            u.copy(problem = kept.outcome, undo = undo)
+        }
+    }
+
+    /** After a write that may have changed the device: which slot plays, and what [slot] holds, aren't known. */
+    private fun forgetWhatPlays(d: AttachedDevice, slot: Int?) = _ui.update { u ->
+        if (u.selected != d.name || u.device?.info?.key != d.info.key) u
+        else u.copy(activeSlot = null, known = if (slot == null) u.known else u.known - slot, compare = if (slot == null) u.compare else u.compare - slot)
     }
 
     fun dismissOutcome() = _ui.update { it.copy(outcome = null) }
@@ -824,6 +1008,8 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         resolvedDisabled: Int?,
         show: Int? = null,
         missing: Collection<Int> = emptyList(),
+        /** The device couldn't be read again: [dac] is empty, keep the settings already shown. */
+        keepDac: Boolean = false,
     ) {
         val engine = AndroidEngine.get(getApplication())
         val known = try { engine.hwKnown(d.raw) } catch (_: Exception) { null }
@@ -849,7 +1035,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
             val keepShown = u.shownSlot?.takeIf { s -> currentInfo.slots.any { sl -> sl.id == s } || s == currentInfo.disabledSlot }
             u.copy(
                 devices = updatedDevices,
-                read = readDto, readAt = at, activeSlot = slot, dac = dac,
+                read = readDto, readAt = at, activeSlot = slot, dac = if (keepDac) u.dac else dac,
                 freqs = freqs.ifEmpty { u.freqs },
                 known = known?.slots?.associateBy { k -> k.slot } ?: u.known,
                 shownSlot = validShow ?: keepShown ?: slot ?: defaultTargetSlot(currentInfo, slot),
@@ -863,11 +1049,15 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
         label: String,
         retry: (() -> Unit)? = null,
         onSuccess: (() -> Unit)? = null,
+        target: AttachedDevice? = _ui.value.device,
+        onFailure: ((Exception) -> Unit)? = null,
+        /** A write or restore: it goes on when this screen is closed. */
+        survives: Boolean = false,
         block: (AttachedDevice, DeviceTransport) -> Unit,
     ) {
-        val d = _ui.value.device ?: return
+        val d = target ?: return
         if (!d.permitted || !d.info.supported) return
-        viewModelScope.launch {
+        (if (survives) ops.scope else viewModelScope).launch {
             lock.withLock {
                 _ui.update { it.copy(busy = label, errorBanner = null, canRetryError = false) }
                 try {
@@ -880,6 +1070,7 @@ class DeviceViewModel(app: Application) : AndroidViewModel(app) {
                     val msg = e.message ?: "Something went wrong."
                     retryAction = retry
                     _ui.update { it.copy(errorBanner = msg, canRetryError = retry != null) }
+                    onFailure?.invoke(e)
                 } finally {
                     _ui.update { it.copy(busy = null) }
                 }

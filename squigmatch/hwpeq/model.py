@@ -21,8 +21,18 @@ class DeviceProtocolError(DeviceError):
     """The device answered with something this driver can't make sense of."""
 
 
+class DeviceRestarting(DeviceError):
+    """The device stored what was sent, restarts because of that, and isn't back yet: nothing went wrong, but
+    the stored EQ hasn't been read back."""
+
+
 class DeviceUnsupported(DeviceError):
     """The device, a slot or a filter type can't be used for this. The message says why."""
+
+
+class BackupStale(DeviceUnsupported):
+    """Refused with nothing written because the slot changed after it was read: the backup just made isn't to be
+    trusted."""
 
 
 @dataclass(frozen=True)
@@ -34,6 +44,7 @@ class HwBand:
     gain: float
     q: float
     enabled: bool = True
+    code: int | None = None   # the device's own type code when this app has no name for it; only a restore sends it
 
 
 @dataclass(frozen=True)

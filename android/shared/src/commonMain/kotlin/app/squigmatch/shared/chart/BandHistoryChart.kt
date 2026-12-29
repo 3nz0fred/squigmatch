@@ -65,7 +65,7 @@ fun BandHistoryChart(
     points: List<HistoryPoint>,
     placeboBands: Int,
     modifier: Modifier = Modifier,
-    lineColor: Color = MaterialTheme.colorScheme.primary,
+    lineColor: Color = app.squigmatch.shared.ui.tokens.LocalSmTokens.current.acText,
     placeboColor: Color = MaterialTheme.colorScheme.tertiary,
     gridColor: Color = MaterialTheme.colorScheme.outlineVariant,
     labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -90,7 +90,7 @@ fun BandHistoryChart(
             drawLabel(measurer, labelStyle, "%.0f".format(v), Offset(left - 4.dp.toPx(), y(v)), alignRight = true)
         }
         drawLabel(measurer, labelStyle, "bands", Offset((left + right) / 2, bottom + 2.dp.toPx()), centre = true)
-        drawLabel(measurer, labelStyle, "${b.maxBands}", Offset(right, bottom + 2.dp.toPx()), centre = true)
+        drawLabel(measurer, labelStyle, "${b.maxBands}", Offset(right - 8.dp.toPx(), bottom + 2.dp.toPx()), centre = true)
 
         if (showsPlacebo(b, placeboBands)) {
             val px = x(placeboBands)

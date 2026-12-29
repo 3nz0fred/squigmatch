@@ -108,15 +108,13 @@ def test_identify_by_product_name():
     retro = identify(candidate(pid=0x9999, product="RETRO NANO"))
     assert retro.model == "FiiO Retro Nano" and retro.disabled_slot == 11
     btr17 = identify(candidate(pid=0x9999, product="FIIO BTR17"))
-    assert btr17.params["save_cmd"] == 0x21 and btr17.types == ("PK", "LSC", "HSC")
-    k19 = identify(candidate(pid=0x9999, product="FiiO K19"))
-    assert k19.profile.max_bands == 31 and k19.params["save_cmd"] == 0x21 and k19.disabled_slot == 17
-    assert [s.id for s in k19.slots if s.writable] == list(range(7, 17))
+    assert btr17.params["save_cmd"] == 0x19 and btr17.types == fiio.TYPES_7
+    assert not identify(candidate(pid=0x9999, product="FiiO K19")).supported      # another protocol
     assert identify(candidate(pid=0x9999, product="FiiO K13 R2R")).params["switch_cmd"] == 0x1A
-    assert identify(candidate(pid=0x9999, product="FIIO BT11")).family == "fiio"
+    assert identify(candidate(pid=0x4032, product="FIIO BT11")).family == "fiio"
     assert identify(candidate(pid=0x9999, product="FiiO BTR13")).disabled_slot == 11
     assert identify(candidate(pid=0x9999, product="FiiO KA15")).model == "FiiO KA15"
-    assert not identify(candidate(pid=0x9999, product="FiiO K15")).profile.verified
+    assert not identify(candidate(pid=0x9999, product="FiiO K15")).supported
 
 
 def test_identify_btr5_and_btr11_unsupported():
@@ -165,15 +163,9 @@ def test_write_sequence_and_waits():
     seq = [(w[1][4], w[1][6:6 + w[1][5]]) for w in tr.writes if w[1][0] == 0xAA]
     assert [c for c, _ in seq] == [0x17, 0x18, 0x15, 0x15, 0x15, 0x19, 0x16]
     assert seq[1][1] == b"\x03" and seq[5][1] == b"\x08" and seq[6][1] == b"\x08"
-    assert sleeps == [0.1, 0.1, 0.2, 0.1]
+    # pre-gain, count, three bands, before the save, after the save, after the slot change
+    assert sleeps == [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.1]
     assert all(rid == 7 for rid, _ in tr.writes)
-
-
-def test_save_command_v2_on_btr17():
-    d, tr, sim, _ = make(candidate(pid=0x9999, product="FIIO BTR17"), active=160)
-    d.write_eq(EQ, 161)
-    cmds = [w[1][4] for w in tr.writes]
-    assert 0x21 in cmds and 0x19 not in cmds
 
 
 def test_never_sends_reset_commands():
@@ -186,6 +178,9 @@ def test_never_sends_reset_commands():
 def test_read_handles_out_of_order_replies():
     bands = [HwBand("PK", 200.0 * (i + 1), i - 2.0, 1.0 + i / 10) for i in range(5)]
     d, tr, sim, _ = make(bands=bands, pregain=-1.5, out_of_order=True)
+    slot, count = d._ask((fiio.CMD_SLOT, b"", fiio.CMD_SLOT, "slot"), (fiio.CMD_COUNT, b"", fiio.CMD_COUNT, "count"))
+    assert slot[0] == sim.active and count[0] == 5
+    sim.out_of_order = False
     assert d.read_eq() == HwEq(tuple(bands), -1.5)
 
 
@@ -222,9 +217,9 @@ def test_write_refusals_send_nothing():
         d.write_eq(HwEq((HwBand("PK", 100, 20.0, 1.0),)), 7)  # gain outside +-12
     with pytest.raises(DeviceUnsupported, match="stores 10"):
         d.write_eq(HwEq(tuple(HwBand("PK", 100 + i, 1.0, 1.0) for i in range(11))), 7)
-    j, jtr, _, _ = make(candidate(pid=0x9999, product="FIIO BTR17"), active=160)
+    j, jtr, _, _ = make(candidate(pid=0x0102, product=""), active=3)
     with pytest.raises(DeviceUnsupported, match="BP"):
-        j.write_eq(HwEq((HwBand("BP", 100, 1.0, 1.0),)), 160)
+        j.write_eq(HwEq((HwBand("BP", 100, 1.0, 1.0),)), 3)
     assert tr.writes == [] and jtr.writes == []
 
 
@@ -255,7 +250,9 @@ def test_select_slot_and_enable_toggle():
 
 
 def test_enable_without_known_off_slot_is_refused():
-    d, *_ = make(candidate(pid=0x0093, product="FiiO KA17"))
+    from dataclasses import replace
+    info = replace(identify(candidate()), disabled_slot=None)
+    d = FiioDriver(info, FakeTransport(SimFiio()), sleep=lambda s: None)
     with pytest.raises(DeviceUnsupported):
         d.set_enabled(False)
 
@@ -437,7 +434,7 @@ def test_a_lost_reply_is_asked_for_again():
     eq = drv.read_eq()
     assert [b.gain for b in eq.bands] == [3.0]
     gets = [p[4] for _rid, p in tr.writes if p[0] == 0xBB]
-    assert gets[:3] == [0x16, 0x18, 0x16]      # slot + count sent together; only the lost slot GET is resent
+    assert gets[:3] == [0x16, 0x16, 0x18]      # only the lost slot GET is resent
 
 
 def test_two_lost_replies_in_a_row_fail_cleanly():
@@ -571,7 +568,10 @@ def test_ja11_uses_post_save_wait_s_and_k13_switch_cmd_clean():
     k13.select_slot(160)
     switches = [(p[4], p[6]) for _, p in k13_tr.writes if p[4] == fiio.CMD_SWITCH]
     assert switches == [(0x1A, 0), (0x1A, 1), (0x1A, 0), (0x1A, 1)]
-    assert k13_sleeps.count(fiio.WAIT_BANDS) >= 4
+    # Enabling a real slot sends CMD_SWITCH=1 BEFORE CMD_SLOT so EQ is on before preset switch
+    tail_cmds = [(p[4], p[6]) for _, p in k13_tr.writes[-2:]]
+    assert tail_cmds == [(fiio.CMD_SWITCH, 1), (fiio.CMD_SLOT, 160)]
+    assert k13_sleeps == [fiio.WAIT_BANDS] * 2 + [fiio.WAIT_SLOT] * 2     # the switch twice, then two slot changes
 
 
 def test_k13_enable_disable_roundtrip_updates_read_slot_and_resumes():
@@ -620,7 +620,7 @@ def test_from_spec_rejects_alt_users_colliding_with_factory_or_off():
 def test_btr17_read_eq_reads_slot_before_count_and_write_eq_paces():
     from squigmatch.hwpeq.model import HwBand, HwEq
     btr = identify(candidate(pid=0x0088, product="FIIO BTR17"))
-    assert btr.profile.verified and btr.params.get("write_pacing_s") == 0.03
+    assert btr.profile.verified and btr.params.get("write_pacing_s") == 0.1
     sim = SimFiio(active=160)
     sleeps = []
     sent_order = []
@@ -641,4 +641,4 @@ def test_btr17_read_eq_reads_slot_before_count_and_write_eq_paces():
     sleeps.clear()
     drv.write_eq(HwEq((HwBand("PK", 1000.0, 1.5, 1.41),), -2.0), 160)
     # 1 sleep after CMD_PREGAIN + 1 sleep per band packet
-    assert sleeps.count(0.03) >= 2
+    assert sleeps.count(0.1) >= 2

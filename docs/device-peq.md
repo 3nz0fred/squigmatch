@@ -9,15 +9,18 @@ fiio-k13-control (MIT); no vendor bundle is copied. Both projects are credited i
 
 | Family | Devices (examples) | Read | Write | Slots | DAC settings |
 |---|---|---|---|---|---|
-| FiiO HID | KA15, KA17, BTR13/17, Retro Nano, SnowSky Melody, QX13, K13/K15/K17/K19, JA11 | yes | yes | user slots, select, EQ off | – |
+| FiiO HID | KA15, KA17, BTR13/17, Retro Nano, SnowSky Melody, QX13, K13, JA11 | yes | yes | user slots, select, EQ off | – |
 | WalkPlay HID | TRN Black Pearl, CrinEar Protocol Max, EPZ TP13/TP35, Tanchjim, NiceHCK, Truthear KeyX… | yes | yes | one "Custom" slot, EQ on/off | DAC filter, gain mode (high/low) |
-| KT Micro HID | KT02H20 / Kiwi Ears / Chu2 / Tanchjim One/Bunny/Fission | yes | yes | Custom on/off | – |
-| FiiO Bluetooth, BLE | Retro Nano (full 10-band PEQ; needs audio playing, silence is enough) | yes | yes | one "Custom" slot, EQ on/off | – |
-| FiiO Bluetooth, serial | BTR17 (gains of ten fixed bands only) | yes | yes | one "Custom" slot, no EQ off | – |
+| KT Micro HID | JM12 (KT02H20) / Kiwi Ears Allegro Mini, AD1 / Chu2 / Tanchjim Bunny, Fission | yes | yes | Custom on/off | – |
+| FiiO Bluetooth | BTR17, Retro Nano, BTR7/13/15/19/25, K7, K9, K13, Q7, Q15, EH11, EH13, FW3, FW5, UTWS5 (most untested) | yes | yes | user slots, select, EQ off where the model has it | – |
 
 Not supported, with the reason shown in the app:
 - **FiiO BTR5 2021 and BTR11:** no USB PEQ is known, and SquigMatch has no Bluetooth channel for them (the BTR11 has no Bluetooth control channel at all).
 - **Moondrop Dawn Pro 2, FreeDSP Mini and DUSK-SP:** recognised, but their protocols have no driver yet.
+- **FiiO K15, K17, K17 R2R, K19 and KG13:** FiiO's web app uses a USB serial port for the first four and other formats for all but the K15.
+- **WalkPlay product ids 2000-20FF and 2300-23FF** (schemes 17 and 19): another chip with another protocol.
+- **Other devices with id 31B2:0111** (Kiwi Ears Allegro Pro, Tanchjim One DSP): some devices with this id store half of
+  every frequency, and reading back can't show whether this one does.
 - **Kiwi Ears Chorus and S-Link:** not written to, because their register table is only partly documented.
 - **Qudelix 5K:** needs Bluetooth LE.
 - **Topping D90 MQA:** has no PEQ.
@@ -102,17 +105,22 @@ Android: `hw_probe` in `android/ENGINE_API.md`.
 
 ## Safety rules (all families)
 
-1. **Never send** WalkPlay `0x05` / `0x17` (erase flash, factory reset), FiiO `0x1C` (reset all), or any command
+1. **Never send** WalkPlay `0x05` / `0x16` / `0x17` (erase flash, factory reset), FiiO `0x1C` (reset all) or `0x21` (factory reset), or any command
    not listed in the research doc.
 2. **Back up before every write.** Read the slot first and save it to
    `CONFIG_DIR/device-backups/<vid>-<pid>-<serial or name>/<timestamp>-<slot>.json`. **Restore backup** writes it
    back.
 3. **Verify after every write.** Read the slot again and compare each value within the device's rounding step.
-   A mismatch is reported as an error showing both values; it never fails silently.
+   A mismatch is reported as an error showing both values; it never fails silently. KT Micro dongles restart after a
+   save: the driver opens a new connection (`Transport.reopen`) before it reads.
 4. **Fit before writing.** Clamp to the device's limits (`DeviceProfile`) and keep the strongest bands if there are
    too many. Refuse filter types the device can't do, saying which band and why; never relabel a shelf as a peak.
    Compute the pregain so the result doesn't clip (`dsp.preamp_for`), clamped to the device's pregain range.
-5. **One operation at a time per device.** Each device has a lock, so two writes never interleave.
+5. **One operation at a time per device.** Each device has a lock, so two writes never interleave. The lock also holds
+   against a second SquigMatch window.
+6. **Only write what can be undone.** A write is refused if SquigMatch could not write back what the slot holds now.
+7. **Restores are safe to undo.** What a restore is about to replace is saved first, and only this device's own backups
+   can be restored. On Android you can pick which backup to restore.
 
 ## Python core: `squigmatch/hwpeq/`
 
@@ -127,6 +135,7 @@ class HwBand:            # one band as stored on the device
     gain: float          # dB
     q: float
     enabled: bool = True
+    code: int | None = None  # the device's own type code when the app has no name for it; only a restore sends it
 
 @dataclass(frozen=True)
 class HwEq:

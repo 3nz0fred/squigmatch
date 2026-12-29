@@ -18,8 +18,8 @@ SnowSky Melody quirks (measured on hardware, 2026-12-04): GET 0x16 doesn't repor
 first data byte of the device's previous reply (10 after a count GET, n after band n, 0xFF after a pre-gain of
 -9 dB); it is only true straight after a slot select. Pre-gain is stored in whole dB, the fraction dropped
 (-9.5 -> -9), and a Q comes back about 0.3 % higher than written.
-Only commands listed in the research doc are ever sent: 0x15 0x16 0x17 0x18 0x19/0x21 0x1A. 0x1B (reset) and
-0x1C (reset all) are never sent.
+Only commands listed in the research doc are ever sent: 0x15 0x16 0x17 0x18 0x19 0x1A. 0x1B (reset), 0x1C
+(reset all) and 0x21 (RESET_TO_FACTORY in FiiO's web app) are never sent.
 """
 from __future__ import annotations
 
@@ -45,7 +45,14 @@ FIIO_VIDS = (0x2972, 0x0A12)  # 0x0A12 is the CSR/Qualcomm id some FiiO Bluetoot
 FIIO_VID = 0x2972
 
 CMD_BAND, CMD_SLOT, CMD_PREGAIN, CMD_COUNT = 0x15, 0x16, 0x17, 0x18
-CMD_SAVE, CMD_SAVE_V2, CMD_SWITCH = 0x19, 0x21, 0x1A
+CMD_SAVE, CMD_FACTORY_RESET, CMD_SWITCH, CMD_NAME = 0x19, 0x21, 0x1A, 0x30
+
+# USB models whose slots can be named (0x30) in FiiO's own apps
+_USB_SLOT_NAME_TOKENS = (
+    "KA15", "MELODY", "ROO", "KORA", "JIEZI", "TRUSTBLU", "TINY A", "TINY B", "MAGE",
+    "K15", "BR15 R2R", "FG3", "JD1 GAMING", "JK13", "TS13", "KG13",
+    "GAME ENGINE", "AIR AMP", "BT11", "AIR LINK", "QX11", "QX13",
+)
 
 SET_HEAD = bytes([0xAA, 0x0A, 0x00, 0x00])
 GET_HEAD = bytes([0xBB, 0x0B, 0x00, 0x00])
@@ -57,9 +64,15 @@ TYPE_CODES = {"PK": 0, "LSC": 1, "HSC": 2, "BP": 3, "LPQ": 4, "HPQ": 5, "AP": 6}
 CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
 TYPES_3 = ("PK", "LSC", "HSC")
 TYPES_7 = tuple(TYPE_CODES)
+TYPES_NO_BP = tuple(t for t in TYPES_7 if t != "BP")
+TYPES_NO_HSC = tuple(t for t in TYPES_7 if t != "HSC")
+TYPES_NO_AP = tuple(t for t in TYPES_7 if t != "AP")
 
 WAIT_BANDS = 0.1   # devicePEQ pauses 100 ms around the band writes
 WAIT_SAVE = 0.2    # fiio-k13-control pauses 200 ms after a save
+WAIT_SLOT = 1.0    # after a slot change. A BTR17 sends the old slot's EQ for another 0.55 s (measured 2026-12-26), longer
+                   # if it is asked meanwhile. FiiO's web app waits 1 s on the BTR15/19/25, else for a report, up to 2 s
+WAIT_SLOT_QUICK = 0.1   # models seen on real devices to give each slot's own EQ this soon
 READ_TIMEOUT_MS = 1000
 MAX_PUMPS = 300    # reports read while waiting for one reply, so a chatty device can't hold us forever
 GET_RETRIES = 1    # extra sends of an unanswered GET
@@ -169,9 +182,9 @@ def _users(ids, first=1):
 USERS_A = _users((7, 8, 9))                  # KA15, BTR13, BT11 ...
 USERS_B = _users(range(160, 170))            # QX13, Retro Nano, Melody, BTR17, K13, Oak Nano
 USERS_JA11 = _users((3,))                    # JA11: one user slot, id 3 ("EQ off" is 4)
-USERS_K = _users(range(7, 17))               # K15, K17, K19
+USERS_K = _users(range(7, 17))               # a slot set the published device lists may name
 FACTORY = tuple(enumerate(FACTORY_NAMES))
-FACTORY_KA17 = ((0, "Jazz"), (1, "Pop"), (2, "Rock"), (3, "Dance"), (5, "Classic"), (7, "Hip-hop"))
+FACTORY_KA17 = ((0, "Jazz"), (1, "Pop"), (2, "Rock"), (3, "Dance"), (5, "R&B"), (6, "Classic"), (7, "Hip-hop"))
 
 
 @dataclass(frozen=True)
@@ -190,6 +203,8 @@ class Model:
     switch_cmd: int | None = None  # explicit on/off command (K13 only)
     verified: bool = False    # real capture exists in devicePEQ
     note: str = ""
+    blocked: str = ""         # non-empty: listed but not written to, with this reason
+    q: tuple = (0.25, 8.0)    # FiiO's web app sends nothing outside this
     pregain_step: float = 0.1  # dB the device stores pre-gain in; it drops the rest, so writes round down to it
     preamp: tuple | None = None   # pre-gain range when it isn't the gain range (JA11: -24..0)
     preamp_offset: float = 0.0    # dB the device's pre-gain register holds on top of the pre-gain (JA11: 12)
@@ -199,21 +214,23 @@ class Model:
     spec: object = None       # schema 2: the devspec.Spec (limits, filter types, quirks)
     alt_users: tuple[tuple[int, str], ...] = ()  # alternate firmware user slot bank (e.g. KA15 USERS_B 160..162)
     alt_off: int | None = None                   # alternate firmware EQ-off slot id (e.g. KA15 newer fw: 240)
-    write_pacing_s: float = 0.0                  # pause between HID writes (BTR17 drops 0 ms back-to-back writes)
+    write_pacing_s: float = 0.1  # pause between HID writes: 100 ms in FiiO's web app, longer for some models
+    slot_wait_s: float = WAIT_SLOT               # quiet pause after a slot change
 
 
 _UNCONFIRMED = "Slot ids on this model haven't been confirmed on hardware yet. Every write is read back and checked."
+_OTHER_PROTOCOL = "This model uses another protocol than the other FiiO DACs, so SquigMatch can't change its EQ yet."
 
 # Order matters for name matching: first hit wins, so specific words come before generic ones.
 MODELS = (
     Model("FiiO KA15", pids=(0x0104,), tokens=("KA15",), types=TYPES_7, off=10, verified=True, pregain_step=1.0,
-          alt_users=USERS_B[:3], alt_off=240),
-    Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, users=_users((4, 8, 9)),
-          factory=FACTORY_KA17, verified=True,
-          note="KA17's slot map is unusual (USER1 = 4); its 'EQ off' slot isn't known, so EQ off is unavailable."),
-    Model("FiiO QX13", pids=(0x0128,), tokens=("QX13",), gain=(-24.0, 12.0), users=USERS_B, off=240, verified=True),
+          alt_users=USERS_B[:3], alt_off=240, slot_wait_s=WAIT_SLOT_QUICK),
+    Model("FiiO KA17", pids=(0x0093,), tokens=("KA17",), report_id=1, types=TYPES_7, users=_users((4, 8, 9)),
+          factory=FACTORY_KA17, off=10, verified=True, write_pacing_s=0.2,
+          note="KA17's slot map is unusual (USER1 = 4, EQ off = 10)."),
+    Model("FiiO QX13", pids=(0x0128,), tokens=("QX13",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240, verified=True),
     Model("SnowSky Melody", pids=(0x0126,), tokens=("MELODY",), users=USERS_B, off=240, verified=True,
-          pregain_step=1.0, slot_echo=True),
+          pregain_step=1.0, slot_echo=True, slot_wait_s=WAIT_SLOT_QUICK),
     # JA11: USER1 is slot 3 and "EQ off" is slot 4 (register reads from the Contour protocol notes). Its pre-gain
     # register holds the pre-gain plus 12 dB, in 0.1 dB steps.
     Model("JadeAudio JA11", pids=(0x0102,), tokens=("JA11",), report_id=2, bands=5, users=USERS_JA11, factory=(),
@@ -223,29 +240,64 @@ MODELS = (
     # JIEZI: report 7, USER1-3 are slots 160-162, EQ off is 240; whole-dB pre-gain written as is.
     Model("JadeAudio JIEZI", pids=(0x0151,), tokens=("JIEZI",), types=TYPES_7, users=USERS_B[:3], off=240,
           preamp=(-12.0, 12.0), pregain_step=1.0, note=_UNCONFIRMED),
-    Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), users=USERS_B, off=240, verified=True),
+    Model("FiiO Oak Nano", pids=(0x4016,), tokens=("OAK NANO",), gain=(-24.0, 12.0), users=USERS_B[:1], bands=8, verified=True),
     Model("FiiO Retro Nano", pids=(0x4007,), tokens=("RETRO NANO",), types=TYPES_7, users=USERS_B, off=11, verified=True,
-          pregain=False,
+          pregain=False, slot_wait_s=WAIT_SLOT_QUICK,
           note="Works over USB when the Retro Nano is in a USB mode: bands read and write and read back exactly. "
                "It has no pre-gain over USB. Its 'EQ off' slot (11) isn't confirmed."),
-    Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), users=USERS_B, off=240, save_cmd=CMD_SAVE_V2,
-          verified=True, write_pacing_s=0.03),
-    Model("FiiO BTR13", tokens=("BTR13",), off=11, note=_UNCONFIRMED),
-    Model("FiiO K19", tokens=("K19",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,
+    Model("FiiO BTR17", pids=(0x0088,), tokens=("BTR17",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
+          verified=True),
+    Model("FiiO BTR19", tokens=("BTR19",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B,
           note=_UNCONFIRMED),
-    Model("FiiO K17", tokens=("K17",), bands=31, gain=(-24.0, 12.0), users=USERS_K, off=17, save_cmd=CMD_SAVE_V2,
+    Model("FiiO BTR25", tokens=("BTR25",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
           note=_UNCONFIRMED),
-    Model("FiiO K15", tokens=("K15",), gain=(-24.0, 12.0), users=USERS_K, off=17, note=_UNCONFIRMED),
-    Model("FiiO K13 R2R", tokens=("K13",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
-          switch_cmd=CMD_SWITCH, note=_UNCONFIRMED),
-    Model("FiiO QX11", tokens=("QX11",), types=TYPES_7, off=11, note=_UNCONFIRMED),
-    Model("FiiO BT11", tokens=("BT11",), off=11, note=_UNCONFIRMED),
+    Model("FiiO BTR13", tokens=("BTR13",), types=TYPES_7, off=11, note=_UNCONFIRMED),
+    Model("FiiO BTR15", tokens=("BTR15",), types=TYPES_3, users=USERS_A, off=11, note=_UNCONFIRMED),
+    # FiiO's web app talks to these over a USB serial port; the K17s and K19 in frames and band tables of their own.
+    Model("FiiO K19", tokens=("K19",), blocked=_OTHER_PROTOCOL),
+    Model("FiiO K17 R2R", tokens=("K17 R2R",), blocked=_OTHER_PROTOCOL),
+    Model("FiiO K17", tokens=("K17",), blocked=_OTHER_PROTOCOL),
+    Model("FiiO K15", tokens=("K15",), blocked=_OTHER_PROTOCOL),
+    Model("FiiO K13 R2R", tokens=("K13 R2R", "K13"), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
+          switch_cmd=CMD_SWITCH, write_pacing_s=0.2, note=_UNCONFIRMED),
+    Model("FiiO BR15 R2R", tokens=("BR15 R2R",), gain=(-24.0, 12.0), types=TYPES_NO_BP, users=USERS_B, off=240,
+          write_pacing_s=0.2, note=_UNCONFIRMED),
+    Model("FiiO QX11", pids=(0x0130, 0x4014), tokens=("QX11",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B,
+          note=_UNCONFIRMED),
+    Model("FiiO BT11", pids=(0x4032,), tokens=("BT11",), gain=(-12.0, 12.0), types=TYPES_NO_BP, users=USERS_B[:3],
+          write_pacing_s=0.3, note=_UNCONFIRMED),
+    Model("FiiO Air Link", pids=(0x4033,), tokens=("AIR LINK",), gain=(-12.0, 12.0), types=TYPES_NO_BP, users=USERS_B[:3],
+          write_pacing_s=0.3, note=_UNCONFIRMED),
+    Model("SnowSky Kora", tokens=("KORA",), gain=(-12.0, 12.0), types=TYPES_3, users=USERS_B[:3], off=240, note=_UNCONFIRMED),
+    Model("SnowSky Mage", tokens=("MAGE",), gain=(-24.0, 12.0), types=TYPES_NO_HSC, users=USERS_B[:3], off=240, note=_UNCONFIRMED),
+    Model("SnowSky Tiny B", tokens=("TINY B",), gain=(-12.0, 12.0), types=TYPES_7, users=USERS_B[:3], off=240, note=_UNCONFIRMED),
+    Model("JadeAudio ROO", tokens=("ROO",), gain=(-12.0, 12.0), types=TYPES_3, users=USERS_B[:3], off=240, note=_UNCONFIRMED),
+    Model("JadeAudio Trustblu", tokens=("TRUSTBLU",), gain=(-12.0, 12.0), types=TYPES_7, users=USERS_B, note=_UNCONFIRMED),
+    Model("FiiO LS-TC2", tokens=("LS-TC2", "FIIO DSP AUDIO"), gain=(-12.0, 12.0), types=TYPES_3, users=USERS_B[:1], bands=8, note=_UNCONFIRMED),
+    Model("FiiO FG3", tokens=("FG3",), gain=(-12.0, 12.0), types=TYPES_NO_AP, users=USERS_B[:3], factory=(), note=_UNCONFIRMED),
+    Model("FiiO AIR AMP", tokens=("AIR AMP",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240,
+          write_pacing_s=0.2, note=_UNCONFIRMED),
+    Model("FiiO FP3", tokens=("FP3",), gain=(-24.0, 12.0), types=TYPES_3, users=USERS_B[:1], bands=8, note=_UNCONFIRMED),
+    Model("FiiO FX17", tokens=("FX17",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B[:1], bands=8, note=_UNCONFIRMED),
+    Model("FiiO FX25", tokens=("FX25",), gain=(-12.0, 12.0), types=TYPES_3, users=USERS_B[:1], bands=8, note=_UNCONFIRMED),
+    Model("FiiO GAME ENGINE MINI", tokens=("GAME ENGINE MINI",), gain=(-24.0, 12.0), types=TYPES_NO_AP, users=USERS_B[:3],
+          factory=(), note=_UNCONFIRMED),
+    Model("FiiO GAME ENGINE", tokens=("GAME ENGINE",), gain=(-24.0, 12.0), types=TYPES_NO_AP, users=USERS_B[:3],
+          factory=(), note=_UNCONFIRMED),
+    Model("FiiO JD1 GAMING", tokens=("JD1 GAMING",), gain=(-12.0, 12.0), types=TYPES_NO_AP, users=USERS_B[:3],
+          factory=(), note=_UNCONFIRMED),
+    Model("FiiO JK13", tokens=("JK13",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240, note=_UNCONFIRMED),
+    Model("FiiO KG13", tokens=("KG13",), blocked=_OTHER_PROTOCOL),     # reads and writes whole presets (0x60-0x62)
+    Model("FiiO TS13", tokens=("TS13",), gain=(-24.0, 12.0), types=TYPES_7, users=USERS_B, off=240, note=_UNCONFIRMED),
     Model("FiiO Q7", tokens=("Q7",), off=11, note=_UNCONFIRMED),
 )
 
 # Bluetooth-only EQ: matched before the table so a "BTR5" never falls through to a guess.
 BT_ONLY_TOKENS = ("BTR5", "BTR11")
 BT_ONLY_NOTE = "EQ on this model is Bluetooth-only (FiiO Control app); no USB PEQ is known."
+# FiiO's own app shows an EQ on these in one of their USB modes only, which has its own USB ids.
+ONE_MODE_TOKENS, ONE_MODE_PIDS = ("BT11", "AIR LINK"), (0x4032, 0x4033)
+ONE_MODE_NOTE = "This device has no EQ in the USB mode it is in now; FiiO's own app offers none here either."
 
 
 def _has_word(upper_product: str, token: str) -> bool:
@@ -253,29 +305,38 @@ def _has_word(upper_product: str, token: str) -> bool:
 
 
 def _find_model(c: UsbCandidate) -> Model | None:
+    up = c.product.upper()
+    # VID 0x0A12 is Qualcomm's shared vendor id (also used by Qudelix-5K on PID 0x4007): never claim Qudelix.
+    if "QUDELIX" in up:
+        return None
     if c.vid in FIIO_VIDS:
         for m in MODELS:
             if c.pid in m.pids:
                 return m
-    up = c.product.upper()
     return next((m for m in MODELS if any(_has_word(up, t) for t in m.tokens)), None)
 
 
 def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
-    profile = DeviceProfile(m.name, max_bands=m.bands, gain_min=m.gain[0], gain_max=m.gain[1], q_min=0.1, q_max=10.0,
+    profile = DeviceProfile(m.name, max_bands=m.bands, gain_min=m.gain[0], gain_max=m.gain[1], q_min=m.q[0], q_max=m.q[1],
                             fc_min=20.0, fc_max=20000.0, shelves=True, fc_step=1.0, gain_step=0.1, q_step=0.01,
                             verified=m.verified, note=m.note)
     slots = tuple(Slot(i, n, False) for i, n in m.factory) + tuple(Slot(i, n, True) for i, n in m.users)
+    up_name = m.name.upper()
+    name_limit = 5 if "AIR AMP" in up_name else (8 if any(t in up_name for t in _USB_SLOT_NAME_TOKENS) else 0)
     info = DeviceInfo(key=device_key(c.vid, c.pid, c.serial, c.product), vid=c.vid, pid=c.pid, product=c.product,
                       family=FAMILY, model=m.name, profile=profile, types=m.types, slots=slots,
                       disabled_slot=m.off, pregain_range=(m.preamp or m.gain) if m.pregain else (0.0, 0.0), note=m.note,
                       params={"report_id": m.report_id, "save_cmd": m.save_cmd, "switch_cmd": m.switch_cmd,
                               "pregain_step": m.pregain_step, "slot_echo": m.slot_echo,
                               "preamp_offset": m.preamp_offset, "post_save_wait_s": m.post_save_wait_s,
+                              "hw_slot_name_limit": name_limit,
+                              "hw_slot_name_charset": "word" if name_limit > 0 else "",
                               **({"alt_user_slots": tuple(Slot(i, n, True) for i, n in m.alt_users)}
                                  if m.alt_users else {}),
                               **({"alt_disabled_slot": m.alt_off} if m.alt_off is not None else {}),
                               **({"write_pacing_s": m.write_pacing_s} if m.write_pacing_s > 0 else {}),
+                              "slot_wait_s": m.slot_wait_s,
+                              **({"slot_memory": 2} if m.slot_wait_s > WAIT_SLOT_QUICK else {}),   # see service._load_slots
                               **({} if m.pregain else {"has_preamp": False, "preamp_writable": False,
                                                        "preamp_fixed": 0.0})})
     return devspec.apply(info, m.spec) if m.spec is not None else info
@@ -284,7 +345,8 @@ def _info(c: UsbCandidate, m: Model) -> DeviceInfo:
 _USER_SETS = {"USERS_A": USERS_A, "USERS_B": USERS_B, "USERS_K": USERS_K, "USERS_JA11": USERS_JA11}
 _FACTORY_SETS = {"FACTORY": FACTORY, "FACTORY_KA17": FACTORY_KA17}
 _TYPE_SETS = {"TYPES_3": TYPES_3, "TYPES_7": TYPES_7}
-_SAVE_CMDS = {"v1": CMD_SAVE, "v2": CMD_SAVE_V2}
+# "v2" was 0x21, which is FiiO's factory reset. Device lists published before 9.1.4 still name it for the BTR17.
+_SAVE_CMDS = {"v1": CMD_SAVE, "v2": CMD_SAVE}
 
 
 def _slot_list(value, key: str, names: dict, default: tuple, most: int, least: int) -> tuple:
@@ -344,7 +406,7 @@ def from_catalogue(entry: dict) -> Model:
     post_wait = (_post_save_wait(entry) if "post_save_wait_s" in entry
                  else (builtin.post_save_wait_s if builtin is not None else WAIT_SAVE))
     return Model(c["name"], pids=(c["pid"],), tokens=c["tokens"],
-                 report_id=catalogue.get_int(entry, "report_id", 1, 255, 7),
+                 report_id=catalogue.get_int(entry, "report_id", 0, 255, 7),
                  bands=catalogue.get_int(entry, "bands", 1, 31, 10),
                  gain=catalogue.get_range(entry, "gain", -24.0, 24.0, (-12.0, 12.0)),
                  types=_TYPE_SETS[catalogue.get_choice(entry, "types", tuple(_TYPE_SETS), "TYPES_3")],
@@ -353,7 +415,8 @@ def from_catalogue(entry: dict) -> Model:
                  pregain=catalogue.get_bool(entry, "pregain", True),
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
                  post_save_wait_s=post_wait, alt_users=alt_users, alt_off=alt_off,
-                 write_pacing_s=builtin.write_pacing_s if builtin is not None else 0.0)
+                 write_pacing_s=builtin.write_pacing_s if builtin is not None else Model.write_pacing_s,
+                 slot_wait_s=builtin.slot_wait_s if builtin is not None else WAIT_SLOT)
 
 
 def from_spec(spec, entry: dict) -> Model:
@@ -399,18 +462,20 @@ def from_spec(spec, entry: dict) -> Model:
     post_wait = (_post_save_wait(entry) if "post_save_wait_s" in entry
                  else (builtin.post_save_wait_s if builtin is not None else WAIT_SAVE))
     write_pace = (0.0 if (getattr(spec, "quirks", None) or {}).get("write_pacing_ms") is not None
-                  else (builtin.write_pacing_s if builtin is not None else 0.0))
+                  else (builtin.write_pacing_s if builtin is not None else Model.write_pacing_s))
     return Model(spec.name, pids=(spec.pid,), tokens=spec.tokens,
-                 report_id=catalogue.get_int(entry, "report_id", 1, 255, 7), bands=spec.bands, gain=spec.gain,
+                 report_id=catalogue.get_int(entry, "report_id", 0, 255, 7), bands=spec.bands, gain=spec.gain,
                  types=tuple(spec.filters), users=users, factory=factory, off=off, save_cmd=_SAVE_CMDS[save],
                  switch_cmd=switch, verified=spec.verified, note=note, pregain_step=spec.preamp_step,
                  slot_echo=catalogue.get_bool(entry, "slot_echo", False),
                  post_save_wait_s=post_wait, spec=spec, alt_users=alt_users, alt_off=alt_off,
-                 write_pacing_s=write_pace)
+                 write_pacing_s=write_pace, slot_wait_s=builtin.slot_wait_s if builtin is not None else WAIT_SLOT)
 
 
 def match(c: UsbCandidate) -> DeviceInfo | None:
     """Registry hook: a FiiO device, an unsupported FiiO model, or None when it isn't FiiO's."""
+    if c.vid in FIIO_VIDS and c.pid not in ONE_MODE_PIDS and any(_has_word(c.product.upper(), t) for t in ONE_MODE_TOKENS):
+        return unsupported(c, c.product, ONE_MODE_NOTE, audio=True)
     cat = catalogue.match(FAMILY, c)
     if cat is not None:
         return _info(c, cat)
@@ -420,6 +485,8 @@ def match(c: UsbCandidate) -> DeviceInfo | None:
     if any(_has_word(up, t) for t in BT_ONLY_TOKENS):
         return unsupported(c, c.product, BT_ONLY_NOTE, audio=True)
     m = _find_model(c)
+    if m is not None and m.blocked:
+        return unsupported(c, m.name, m.blocked, audio=True)
     return _info(c, m) if m else None
 
 
@@ -443,6 +510,8 @@ class FiioDriver(Driver):
 
     # -- plumbing
     def _set(self, cmd: int, data: bytes = b"") -> None:
+        if cmd == CMD_FACTORY_RESET:
+            raise DeviceUnsupported("Command 0x21 resets the device; SquigMatch never sends it.")
         self._slot_fresh = cmd == CMD_SLOT
         self.transport.write(self._rid, set_packet(cmd, data))
 
@@ -540,13 +609,12 @@ class FiioDriver(Driver):
 
     def read_eq(self) -> HwEq:
         self._drain()
-        if float(self.info.params.get("write_pacing_s", 0.0)) > 0:
-            self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"))
-            (count,) = self._ask((CMD_COUNT, b"", CMD_COUNT, "band count"))
-        else:
-            _slot, count = self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"),
-                                     (CMD_COUNT, b"", CMD_COUNT, "band count"))
-        count = min(self._need(count, 1, "band count")[0], self.info.profile.max_bands)
+        self._ask((CMD_SLOT, b"", CMD_SLOT, "active slot"))      # one question at a time: the BTR17 drops a second one
+        (count,) = self._ask((CMD_COUNT, b"", CMD_COUNT, "band count"))
+        count = self._need(count, 1, "band count")[0]
+        if count > self.info.profile.max_bands:     # never a part of the EQ: it would be backed up as all of it
+            raise DeviceProtocolError(f"The {self.info.model} says it has {count} bands; SquigMatch expected at most "
+                                      f"{self.info.profile.max_bands}, so it leaves its EQ alone.")
         bands = []
         for idx in range(count):
             (data,) = self._ask((CMD_BAND, bytes([idx]), (CMD_BAND, idx), f"band {idx + 1}"))
@@ -565,7 +633,16 @@ class FiioDriver(Driver):
         s = info.slot(slot)
         if s is None or not s.writable:
             raise DeviceUnsupported(f"Slot {slot} isn't a user slot on {info.model}, so it can't be written.")
-        devspec.check_limits(info, eq)
+        if self.restoring:
+            self.check_restorable(eq)
+        else:
+            devspec.check_limits(info, eq)
+
+    def check_restorable(self, eq: HwEq) -> None:
+        sent = devspec.has_preamp(self.info) and devspec.preamp_writable(self.info)
+        offset = devspec.preamp_offset(self.info)
+        devspec.check_wire(self.info, eq, TYPE_CODES, gain=(-3276.8, 3276.7), q=(0.0, 655.35), fc=(0.0, 65535.0),
+                           pregain=(-3276.8 - offset, 3276.7 - offset) if sent else None)
 
     def _kept_count(self) -> int | None:
         """How many bands the device says it holds now, or None if it doesn't answer."""
@@ -614,13 +691,15 @@ class FiioDriver(Driver):
         known = self.info.slot(slot) is not None or slot == self.info.disabled_slot
         if not known:
             raise DeviceUnsupported(f"{self.info.model} has no slot {slot}.")
+        switch = self.info.params.get("switch_cmd")
+        if switch is not None and slot != self.info.disabled_slot:
+            self._set(switch, bytes([1]))
         self._set(CMD_SLOT, bytes([slot]))
         if self._slot_echo:
             _last_selected[self.info.key] = slot
-        switch = self.info.params.get("switch_cmd")
-        if switch is not None:
-            self._set(switch, bytes([0 if slot == self.info.disabled_slot else 1]))
-        self._sleep(WAIT_BANDS)
+        if switch is not None and slot == self.info.disabled_slot:
+            self._set(switch, bytes([0]))
+        self._sleep(float(self.info.params.get("slot_wait_s", WAIT_SLOT)))
 
     def set_enabled(self, on: bool, resume_slot: int | None = None) -> None:
         off = self.info.disabled_slot
@@ -668,6 +747,41 @@ class FiioDriver(Driver):
         if target is None:
             raise DeviceUnsupported(f"{self.info.model} has no slot to switch the EQ back on with.")
         self.select_slot(target)
+
+    def slot_name_limit(self) -> int:
+        return int(self.info.params.get("hw_slot_name_limit", 0))
+
+    def read_slot_names(self) -> dict[int, str]:
+        if self.slot_name_limit() <= 0:
+            return {}
+        out: dict[int, str] = {}
+        writable = [s for s in self.info.slots if s.writable]
+        for s in writable:
+            try:
+                self._drain()
+                (data,) = self._ask((CMD_NAME, bytes([s.id & 0xFF]), CMD_NAME, "slot name"))
+            except (DeviceTimeout, DeviceProtocolError):
+                break
+            if len(data) < 2 or data[0] != (s.id & 0xFF):
+                continue
+            txt = data[1:].replace(b"\x00", b"").decode("utf-8", "ignore").strip()
+            if txt:
+                out[s.id] = txt
+        return out
+
+    def write_slot_name(self, slot: int, name: str) -> str:
+        limit = self.slot_name_limit()
+        if limit <= 0:
+            raise DeviceUnsupported(f"{self.info.model} doesn't store slot names on the device.")
+        slot_obj = self.info.slot(slot)
+        if slot_obj is None or not slot_obj.writable:
+            raise DeviceUnsupported(f"Slot {slot} isn't a writable user slot on {self.info.model}.")
+        # FiiO Control Web strips non-word chars (`/\W/g`) and slices to model limit (5 for Air Amp, 8 otherwise)
+        clean = re.sub(r"[^A-Za-z0-9_]", "", str(name or ""))[:limit]
+        wire_text = clean or re.sub(r"[^A-Za-z0-9_]", "", slot_obj.name)[:limit] or "USER"
+        self._set(CMD_NAME, bytes([slot & 0xFF]) + wire_text.encode("ascii"))
+        self._sleep(WAIT_BANDS)
+        return clean
 
 
 DRIVER = FiioDriver

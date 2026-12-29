@@ -293,9 +293,14 @@ class ColourSchemePicker(QWidget):
         if name not in bc.scheme_names(self.state):
             return
         self.state["scheme"] = name
-        bc.save_state(self.state)
-        self.combo.setCurrentIndex(max(0, self.combo.findData(name)))
+        self._save()
+        self._populate()        # saving may have brought in another app's schemes, or lost this one
         self._set_stops(bc.stops_for(self.state))
+
+    def _save(self) -> None:
+        if not bc.save_state(self.state):
+            QMessageBox.warning(self, "Band colours", "Your band colours could not be saved, so they last only until "
+                                "SquigMatch is closed.")
 
     def _set_stops(self, stops) -> None:
         stops = tuple(stops)
@@ -334,7 +339,7 @@ class ColourSchemePicker(QWidget):
         except ValueError:
             return False
         self.state["scheme"] = bc.CUSTOM
-        bc.save_state(self.state)
+        self._save()
         self._populate()
         self._set_stops(bc.stops_for(self.state))
         return True
@@ -354,13 +359,13 @@ class ColourSchemePicker(QWidget):
         except ValueError as e:
             QMessageBox.warning(self, "Save colours", str(e))
             return None
-        bc.save_state(self.state)
+        self._save()
         self._populate()
         self._set_stops(bc.stops_for(self.state))
         return name
 
     def delete(self, name: str) -> None:
         if bc.delete_scheme(self.state, name):
-            bc.save_state(self.state)
+            self._save()
             self._populate()
             self._set_stops(bc.stops_for(self.state))

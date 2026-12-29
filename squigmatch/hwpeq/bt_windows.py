@@ -25,7 +25,7 @@ from queue import Empty, Queue
 from typing import Callable
 
 from . import bluetooth, gaia3
-from .discovery import SD_LOCK, UsbCandidate
+from .discovery import SD_LOCK, UsbCandidate, ensure_portaudio, hold_stream, restart_portaudio
 from .model import DeviceError, DeviceTimeout
 from .transport import PacketLog
 
@@ -145,28 +145,27 @@ class SilentStream:
                 return st, sr
 
             with SD_LOCK:
+                ensure_portaudio(sd)
                 dev = find()
                 refreshed = False
                 if dev is None:
-                    sd._terminate()
-                    sd._initialize()    # endpoints appear after a reconnect: re-read the list (only when needed, it
-                    refreshed = True
-                    dev = find()        # would cut off a stream the app is playing)
+                    # endpoints appear after a reconnect: re-read the list (only when needed, it would cut off a
+                    refreshed = restart_portaudio(sd)     # stream the app is playing)
+                    dev = find() if refreshed else None
                 if dev is None:
                     self.error = f"Windows has no audio output called '{name}'."
                     return
                 try:
                     self._stream, rate = open_stream(dev)
                 except Exception:
-                    if refreshed:
+                    if refreshed or not restart_portaudio(sd):
                         raise
-                    sd._terminate()
-                    sd._initialize()
                     dev = find()
                     if dev is None:
                         self.error = f"Windows has no audio output called '{name}'."
                         return
                     self._stream, rate = open_stream(dev)
+                hold_stream(1)
             self._zeros = np.zeros((rate // 10, 2), np.float32)
         except Exception as e:  # noqa: BLE001 - the EQ may still work if something else is playing
             self.error = f"Couldn't start a silent audio stream ({e})."
@@ -202,6 +201,8 @@ class SilentStream:
                         stream.close()
                     except Exception:  # noqa: BLE001
                         pass
+                    finally:
+                        hold_stream(-1)
 
 
 # ---------------------------------------------------------------------------------------------- BLE
@@ -213,13 +214,18 @@ class BleGaiaTransport(PacketLog):
     """GAIA v1 over GATT (Retro Nano). Connects in the constructor, with retries."""
 
     def __init__(self, address: str, name: str = "", needs_audio: bool = True, tries: int = CONNECT_TRIES,
-                 stop: Callable[[], bool] | None = None):
+                 stop: Callable[[], bool] | None = None, cmd_char: str = CMD_CHAR, rsp_char: str = RSP_CHAR):
         super().__init__()
         try:
             from bleak import BleakClient
         except ImportError as e:
             raise DeviceError(MISSING_TEXT) from e
         self.address = bluetooth.normalise_address(address)
+        self._name = str(name or "Bluetooth device").strip()
+        self._cmd_char = cmd_char or CMD_CHAR
+        self._rsp_char = rsp_char or RSP_CHAR
+        self.is_ble = True
+        self._write_response = True
         self._q: Queue = Queue()
         self._client = None
         self._silence = None
@@ -260,7 +266,28 @@ class BleGaiaTransport(PacketLog):
             try:
                 self._loop.run(client.connect(), CONNECT_TIMEOUT_S + 5)
                 time.sleep(SETTLE_S)
-                self._loop.run(client.start_notify(RSP_CHAR, lambda _h, d: self._q.put(bytes(d))), 10)
+                # Resolve actual write/notify characteristics (fall back across known vendor pairs if needed)
+                pairs = [
+                    (self._cmd_char, self._rsp_char),
+                    ("00001101-04a5-1000-1000-40ed981a04a5", "00001102-04a5-1000-1000-40ed981a04a5"),
+                    ("9eca0001-7f3a-4f32-9a38-a91b2c6e0100", "9eca0003-7f3a-4f32-9a38-a91b2c6e0100"),
+                    ("0000ae01-0000-1000-8000-00805f9b34fb", "0000ae02-0000-1000-8000-00805f9b34fb"),
+                    ("43484152-2dab-3141-6972-6f6861424c45", "43484152-2dab-3241-6972-6f6861424c45"),
+                    ("65786365-6c70-6f69-6e74-2e636f820001", "65786365-6c70-6f69-6e74-2e636f820002"),
+                    (CMD_CHAR, RSP_CHAR),
+                ]
+                services = getattr(client, "services", None)
+                if services is not None:
+                    by_uuid = {c.uuid.lower(): c for s in services for c in s.characteristics}
+                    for w_u, r_u in pairs:
+                        wc = by_uuid.get(w_u.lower())
+                        rc = by_uuid.get(r_u.lower())
+                        if wc is not None and rc is not None:
+                            self._cmd_char, self._rsp_char = wc.uuid, rc.uuid
+                            props = {p.lower() for p in getattr(wc, "properties", ())}
+                            self._write_response = ("write" in props) or ("write-without-response" not in props)
+                            break
+                self._loop.run(client.start_notify(self._rsp_char, lambda _h, d: self._q.put(bytes(d))), 10)
                 self._client = client
                 return
             except Exception as e:  # noqa: BLE001 - bleak raises BleakError, OSError, TimeoutError ...
@@ -269,6 +296,9 @@ class BleGaiaTransport(PacketLog):
                     self._loop.run(client.disconnect(), 5)
                 except Exception:  # noqa: BLE001
                     pass
+                msg_low = str(e).lower()
+                if "authentication" in msg_low or "access is denied" in msg_low or "access denied" in msg_low:
+                    break
                 if attempt + 1 < tries:
                     if stop is not None and stop():
                         raise DeviceError("Bluetooth connection cancelled.") from e
@@ -278,24 +308,26 @@ class BleGaiaTransport(PacketLog):
                             raise DeviceError("Bluetooth connection cancelled.") from e
                         time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         detail = str(last).strip() or type(last).__name__
-        raise DeviceError(f"Couldn't connect to the Retro Nano over Bluetooth LE ({detail}). Make sure it is on, in "
-                          "range and paired in Windows (including its LE side: see Settings > Bluetooth). If it "
-                          "keeps failing, turn it off and on.")
+        raise DeviceError(f"Couldn't connect to {self._name} over Bluetooth LE ({detail}). Make sure it is on, in "
+                          "range and paired in Windows (Settings > Bluetooth). If it keeps failing, turn it off and on.")
 
     def write(self, report_id: int, payload: bytes) -> None:
         payload = bytes(payload)
         self._log_tx(0, payload)
         try:
-            self._loop.run(self._client.write_gatt_char(CMD_CHAR, payload, response=True), WRITE_TIMEOUT_S)
+            self._loop.run(
+                self._client.write_gatt_char(self._cmd_char, payload, response=self._write_response),
+                WRITE_TIMEOUT_S,
+            )
         except DeviceError:
             raise
         except Exception as e:  # noqa: BLE001
             text = str(e)
             if "authentication" in text.lower() or "access denied" in text.lower():
-                raise DeviceError("Windows refused the write: the Retro Nano's Bluetooth LE side isn't paired yet. "
+                raise DeviceError(f"Windows refused the write: {self._name}'s Bluetooth LE side isn't paired yet. "
                                   "Put it in pairing mode and pair it in Windows Settings > Bluetooth & devices, "
                                   "then try again.") from e
-            raise DeviceError(f"Writing to the Retro Nano failed ({e}).") from e
+            raise DeviceError(f"Writing to {self._name} failed ({e}).") from e
 
     def read(self, timeout_ms: int):
         if self.closed and self._q.empty():
@@ -339,16 +371,22 @@ def sdp_service_name(raw: bytes) -> str:
     return ""
 
 
-def split_frames(buffer: bytearray) -> list[bytes]:
-    """Take every complete GAIA v3 frame off the front of `buffer` (total = 8 + len, +1 with a check byte).
-    Bytes before a `0xFF 0x03` frame header are dropped."""
+def split_frames(buffer: bytearray, versions: tuple = gaia3.VERSIONS) -> list[bytes]:
+    """Take every complete GAIA v3/v4 frame off the front of `buffer` (total = 8 + len, +1 with a check byte,
+    or 9 + len16 for v4 length extension). Bytes before a `0xFF 0x03` / `0xFF 0x04` frame header are dropped."""
     out = []
     while True:
-        while buffer and (buffer[0] != 0xFF or (len(buffer) >= 2 and buffer[1] != gaia3.VERSION)):
+        while buffer and (buffer[0] != 0xFF or (len(buffer) >= 2 and buffer[1] not in versions)):
             del buffer[0]
         if len(buffer) < 4:
             return out
-        total = 8 + buffer[3] + (1 if buffer[2] & 1 else 0)
+        has_len_ext = buffer[1] >= gaia3.VERSION_V4 and bool(buffer[2] & 2)
+        if has_len_ext:
+            if len(buffer) < 5:
+                return out
+            total = 9 + ((buffer[3] << 8) | buffer[4]) + (1 if buffer[2] & 1 else 0)
+        else:
+            total = 8 + buffer[3] + (1 if buffer[2] & 1 else 0)
         if len(buffer) < total:
             return out
         out.append(bytes(buffer[:total]))
@@ -356,16 +394,21 @@ def split_frames(buffer: bytearray) -> list[bytes]:
 
 
 class SppGaiaTransport(PacketLog):
-    """GAIA v3 over a classic RFCOMM serial port (BTR17). Connects in the constructor. write() takes one complete
-    frame; a reader thread cuts the incoming stream into frames, and read() returns one per call."""
+    """Classic RFCOMM serial port (GAIA v3 for FiiO/Moondrop, or raw frames for Qudelix-5K). Connects in the
+    constructor. write() takes one complete frame; a reader thread cuts the incoming stream into frames, and read()
+    returns one per call."""
 
-    def __init__(self, address: str, name: str = "", tries: int = 3, stop: Callable[[], bool] | None = None):
+    def __init__(self, address: str, name: str = "", tries: int = 3, stop: Callable[[], bool] | None = None,
+                 raw_frames: bool = False, versions: tuple = gaia3.VERSIONS):
         super().__init__()
         try:
             import winrt.windows.devices.bluetooth  # noqa: F401
         except ImportError as e:
             raise DeviceError(MISSING_TEXT) from e
         self.address = bluetooth.normalise_address(address)
+        self._name = str(name or "Bluetooth device").strip()
+        self._raw_frames = raw_frames
+        self._versions = versions
         self._q: Queue = Queue()
         self._loop = _LoopThread()
         self._sock = None
@@ -389,18 +432,27 @@ class SppGaiaTransport(PacketLog):
             raise OSError("Windows doesn't know this Bluetooth device. Pair it first.")
         try:
             res = await dev.get_rfcomm_services_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
-            services = [s for s in res.services if str(s.service_id.uuid).startswith("00001101")]
-            matching = []
-            for s in services:
-                attrs = await s.get_sdp_raw_attributes_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
-                if attrs.has_key(0x0100):
-                    buf = attrs.lookup(0x0100)
-                    arr = bytearray(buf.length)
-                    DataReader.from_buffer(buf).read_bytes(arr)
-                    if sdp_service_name(bytes(arr)) == SPP_NAME:
-                        matching.append(s)
+            gaia_uuid_prefix = "00001107-d102-11e1-9b23-00025b00a5a5"
+            gaia_services = [s for s in res.services if str(s.service_id.uuid).lower() == gaia_uuid_prefix]
+            spp_services = [s for s in res.services if str(s.service_id.uuid).lower().startswith("00001101")]
+            matching = list(gaia_services)
+            named_spp, other_spp = [], []
+            for s in spp_services:
+                is_gaia = False
+                try:
+                    attrs = await s.get_sdp_raw_attributes_with_cache_mode_async(BluetoothCacheMode.UNCACHED)
+                    if attrs.has_key(0x0100):
+                        buf = attrs.lookup(0x0100)
+                        arr = bytearray(buf.length)
+                        DataReader.from_buffer(buf).read_bytes(arr)
+                        is_gaia = sdp_service_name(bytes(arr)) == SPP_NAME
+                except Exception:  # noqa: BLE001
+                    pass
+                (named_spp if is_gaia else other_spp).append(s)
+            matching.extend(named_spp)
+            matching.extend(other_spp)
             if not matching:
-                raise OSError("The device has no serial port named GAIA.")
+                raise OSError("The device has no Bluetooth serial (SPP/GAIA) port.")
             last_err = None
             for s in matching:
                 sock = StreamSocket()
@@ -435,9 +487,12 @@ class SppGaiaTransport(PacketLog):
                     break
                 arr = bytearray(n)
                 self._reader.read_bytes(arr)
-                buffer += arr
-                for f in split_frames(buffer):
-                    self._q.put(f)
+                if self._raw_frames:
+                    self._q.put(bytes(arr))
+                else:
+                    buffer += arr
+                    for f in split_frames(buffer, self._versions):
+                        self._q.put(f)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - the socket closed (or the device left): reads just stop
@@ -471,8 +526,8 @@ class SppGaiaTransport(PacketLog):
                             raise DeviceError("Bluetooth connection cancelled.") from e
                         time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         detail = str(last).strip() or type(last).__name__
-        raise DeviceError(f"Couldn't open the BTR17's Bluetooth serial port ({detail}). Make sure it is on, paired "
-                          "and connected in Windows, and that no other program (FiiO Control) is using it.")
+        raise DeviceError(f"Couldn't open {self._name}'s Bluetooth serial port ({detail}). Make sure it is on, paired "
+                          "and connected in Windows, and that no other companion app is using it.")
 
     def write(self, report_id: int, payload: bytes) -> None:
         payload = bytes(payload)
@@ -486,7 +541,7 @@ class SppGaiaTransport(PacketLog):
         except DeviceError:
             raise
         except Exception as e:  # noqa: BLE001
-            raise DeviceError(f"Writing to the BTR17 failed ({e}).") from e
+            raise DeviceError(f"Writing to {self._name} failed ({e}).") from e
 
     def read(self, timeout_ms: int):
         if self.closed and self._q.empty():
@@ -682,6 +737,10 @@ class _Lease:
         self._pool, self._key, self._t = pool, key, transport
 
     @property
+    def is_ble(self) -> bool:
+        return bool(getattr(self._t, "is_ble", False))
+
+    @property
     def silence_error(self) -> str:
         return str(getattr(self._t, "silence_error", "") or "")
 
@@ -830,10 +889,35 @@ def open_transport(cand, stop: Callable[[], bool] | None = None):
     except ValueError as e:
         raise DeviceError("That isn't a Bluetooth device.") from e
     if kind == "ble":
+        info = bluetooth.identify_bluetooth(cand.product, address)
+        cmd_char = (info.params.get("ble_write_uuid") if info else None) or CMD_CHAR
+        rsp_char = (info.params.get("ble_notify_uuid") if info else None) or RSP_CHAR
         return POOL.acquire(
             cand.path,
-            lambda: BleGaiaTransport(address, cand.product, needs_audio == "1", stop=stop),
+            lambda: BleGaiaTransport(address, cand.product, needs_audio == "1", stop=stop,
+                                     cmd_char=cmd_char, rsp_char=rsp_char),
         )
     if kind == "spp":
-        return POOL.acquire(cand.path, lambda: SppGaiaTransport(address, cand.product, stop=stop))
+        info = bluetooth.identify_bluetooth(cand.product, address)
+        raw_frames = info is not None and info.family == "qudelix"
+        # the older FiiO models frame with `FF 01`; a serial stream can cut or join frames, so those are split too
+        versions = (1, *gaia3.VERSIONS) if info is not None and info.params.get("gaia") == 1 else gaia3.VERSIONS
+
+        def _make_spp_or_ble():
+            try:
+                return SppGaiaTransport(address, cand.product, stop=stop, raw_frames=raw_frames,
+                                        versions=versions)
+            except DeviceError as err:
+                # Some FiiO connect_mode=2 units (e.g. QCC51xx firmware like Retro Nano) omit Classic SPP
+                # and expose their FiiO control channel on BLE GATT instead: fall back automatically.
+                msg = str(err).lower()
+                if (info is not None and info.family == "fiio_bt"
+                        and ("gaia" in msg or "serial" in msg or "rfcomm" in msg or "service" in msg)):
+                    cmd_char = info.params.get("ble_write_uuid") or CMD_CHAR
+                    rsp_char = info.params.get("ble_notify_uuid") or RSP_CHAR
+                    return BleGaiaTransport(address, cand.product, False, stop=stop,
+                                            cmd_char=cmd_char, rsp_char=rsp_char)
+                raise
+
+        return POOL.acquire(cand.path, _make_spp_or_ble)
     raise DeviceError("There is no Bluetooth EQ channel for this device.")

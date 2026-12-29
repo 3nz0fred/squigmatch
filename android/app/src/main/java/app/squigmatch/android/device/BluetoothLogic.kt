@@ -25,13 +25,17 @@ fun btKindOf(bt: String): BtKind? = when (bt.lowercase()) {
 }
 
 /** What Kotlin must know to open a Bluetooth device: the address, the transport and whether silence must play. */
-data class BtTarget(val address: String, val kind: BtKind, val needsAudio: Boolean)
+data class BtTarget(val address: String, val kind: BtKind, val needsAudio: Boolean, val commandUuid: String = "")
+
+/** [items] with the one the engine named (by its command channel) first, so a device with two channels gets the right one. */
+fun <T> preferredFirst(items: List<T>, commandUuid: String, uuidOf: (T) -> String): List<T> =
+    if (commandUuid.isEmpty()) items else items.sortedByDescending { uuidOf(it).equals(commandUuid, ignoreCase = true) }
 
 /** The target for a supported Bluetooth device, null when it isn't one or has no usable channel. */
 fun btTargetOf(info: DeviceInfoDto, address: String?): BtTarget? {
     if (address.isNullOrEmpty() || !info.supported) return null
     val kind = btKindOf(info.bt) ?: return null
-    return BtTarget(address, kind, info.needsAudio)
+    return BtTarget(address, kind, info.needsAudio, info.bleWriteUuid)
 }
 
 /**
@@ -78,7 +82,7 @@ fun bluetoothActive(optedIn: Boolean, sdkInt: Int, granted: Boolean): Boolean = 
 
 /** A plain-words reason for a GATT failure status (Android's numbers), or null when the number isn't a known one. */
 fun gattStatusText(status: Int): String? = when (status) {
-    5, 15 -> "The Retro Nano needs Bluetooth LE pairing as well as its audio pairing. Put it in pairing mode, accept " +
+    5, 15 -> "This device needs Bluetooth LE pairing as well as its audio pairing. Put it in pairing mode, accept " +
         "Android's pairing request, then try again."
     8, 19, 22 -> "The device dropped the Bluetooth link. Try again."
     133 -> "Couldn't reach the device over Bluetooth LE. Make sure it is on and near, then try again."
@@ -114,29 +118,67 @@ fun btPoolKeysForAddress(address: String): List<String> = BtKind.entries.map { b
 
 const val DEFAULT_BT_POOL_IDLE_MS = 90_000L
 
+/** Broadcasts to register for, and whether their receiver must be exported. */
+data class ReceiverGroup(val actions: List<String>, val exported: Boolean)
+
 /**
- * Splits a GAIA v3 serial stream (classic RFCOMM) into whole frames. A frame is `FF 03 flags len` + vendor(2) +
- * command(2) + payload(len) (+ 1 checksum byte when `flags & 1`), so its total size is 8 + len (+ 1). Bytes before a
- * `FF 03` frame header are dropped (matching Windows `bt_windows.py:split_frames()`); a partial frame waits for the
- * rest. Feed it whatever chunks the socket delivers.
+ * Bluetooth broadcasts come from the Bluetooth process, not the system user, so a receiver that isn't exported never
+ * gets them (developer.android.com, "Broadcasts overview", context-registered receivers). All of them are protected
+ * broadcasts, which other apps can't send. USB and our own permission answer stay private.
  */
-class GaiaFrameSplitter {
+fun systemReceiverGroups(permissionAction: String): List<ReceiverGroup> = listOf(
+    ReceiverGroup(
+        listOf(
+            "android.hardware.usb.action.USB_DEVICE_ATTACHED",
+            "android.hardware.usb.action.USB_DEVICE_DETACHED",
+            permissionAction,
+        ),
+        exported = false,
+    ),
+    ReceiverGroup(
+        listOf(
+            "android.bluetooth.adapter.action.STATE_CHANGED",
+            "android.bluetooth.device.action.BOND_STATE_CHANGED",
+            "android.bluetooth.device.action.ACL_CONNECTED",
+            "android.bluetooth.device.action.ACL_DISCONNECTED",
+        ),
+        exported = true,
+    ),
+)
+
+/**
+ * Splits a GAIA v3/v4 serial stream (classic RFCOMM) into whole frames. A frame is `FF <03|04> flags len` + vendor(2) +
+ * command(2) + payload(len) (+ 1 checksum byte when `flags & 1`), or for v4 with `flags & 2` a 2-byte big-endian length
+ * (`9 + len16 (+ 1)`). Bytes before a `FF 03` or `FF 04` frame header are dropped (matching Windows
+ * `bt_windows.py:split_frames()`); a partial frame waits for the rest. Feed it whatever chunks the socket delivers.
+ * `legacy` also takes the `FF 01` frames of the older FiiO models.
+ */
+class GaiaFrameSplitter(private val legacy: Boolean = false) {
     private var buffer = ByteArray(0)
 
-    /** Adds `chunk[0, length)` and returns every complete GAIA v3 (`FF 03`) frame, oldest first. */
+    /** Adds `chunk[0, length)` and returns every complete GAIA v3/v4 (`FF 03` / `FF 04`) frame, oldest first. */
     fun feed(chunk: ByteArray, length: Int = chunk.size): List<ByteArray> {
         if (length > 0) buffer += chunk.copyOf(length)
         val frames = ArrayList<ByteArray>()
         var offset = 0
         while (offset < buffer.size) {
             while (offset < buffer.size &&
-                (buffer[offset] != SYNC || (offset + 1 < buffer.size && buffer[offset + 1] != VERSION_V3))
+                (buffer[offset] != SYNC || (offset + 1 < buffer.size && !isSupportedVersion(buffer[offset + 1])))
             ) {
                 offset++
             }
             val remaining = buffer.size - offset
             if (remaining < HEADER) break
-            val total = frameSize(buffer[offset + 2].toInt() and 0xFF, buffer[offset + 3].toInt() and 0xFF)
+            val version = buffer[offset + 1]
+            val flags = buffer[offset + 2].toInt() and 0xFF
+            val hasLenExt = version == VERSION_V4 && (flags and FLAG_LEN_EXT) != 0
+            val total = if (hasLenExt) {
+                if (remaining < HEADER_V4_EXT) break
+                val len16 = ((buffer[offset + 3].toInt() and 0xFF) shl 8) or (buffer[offset + 4].toInt() and 0xFF)
+                FIXED_V4_EXT + len16 + (flags and 1)
+            } else {
+                frameSize(flags, buffer[offset + 3].toInt() and 0xFF)
+            }
             if (remaining < total) break
             frames += buffer.copyOfRange(offset, offset + total)
             offset += total
@@ -148,11 +190,19 @@ class GaiaFrameSplitter {
     /** Bytes held back waiting for the rest of a frame. */
     val pending: Int get() = buffer.size
 
+    private fun isSupportedVersion(version: Byte): Boolean =
+        version == VERSION_V3 || version == VERSION_V4 || (legacy && version == VERSION_V1)
+
     companion object {
         const val SYNC: Byte = 0xFF.toByte()
+        const val VERSION_V1: Byte = 0x01
         const val VERSION_V3: Byte = 0x03
+        const val VERSION_V4: Byte = 0x04
+        private const val FLAG_LEN_EXT = 0x02
         private const val HEADER = 4
+        private const val HEADER_V4_EXT = 5
         private const val FIXED = 8
+        private const val FIXED_V4_EXT = 9
 
         /** The whole frame's size from the header's flags and length bytes. */
         fun frameSize(flags: Int, len: Int): Int = FIXED + len + (flags and 1)
@@ -170,11 +220,18 @@ class GaiaFrameSplitter {
 class TransportPool(
     private val idleTtlMs: Long = DEFAULT_BT_POOL_IDLE_MS,
     private val scheduler: ScheduledExecutorService = SHARED_SCHEDULER,
+    private val clock: () -> Long = System::nanoTime,
 ) {
     private class Entry(
         val transport: DeviceTransport,
+        /** When the link was up: a disconnect heard before this is about an earlier attempt. */
+        val since: Long,
         var timer: ScheduledFuture<*>? = null,
         var timerToken: Any? = null,
+        /** Leases not yet released: a leased link is never closed under its user, only when the last one lets go. */
+        var leases: Int = 0,
+        /** Asked to go while leased. */
+        var doomed: Boolean = false,
     )
 
     private val globalLock = Any()
@@ -184,6 +241,9 @@ class TransportPool(
 
     val size: Int get() = synchronized(globalLock) { items.size }
     val isClosed: Boolean get() = synchronized(globalLock) { closed }
+
+    /** The pool's clock, to stamp a disconnect when it is heard. */
+    fun now(): Long = clock()
 
     private fun lockFor(key: String): ReentrantLock = keyLocks.computeIfAbsent(key) { ReentrantLock() }
 
@@ -197,12 +257,15 @@ class TransportPool(
             synchronized(globalLock) {
                 if (closed) throw IOException("Transport pool is closed.")
                 val existing = items[key]
-                if (existing != null) {
+                if (existing != null && existing.doomed) {
+                    items.remove(key)     // its lease closes it
+                } else if (existing != null) {
                     existing.timer?.cancel(false)
                     existing.timer = null
                     existing.timerToken = null
                     if (existing.transport.isOpen) {
-                        return@withLock PooledLease(this, key, existing.transport)
+                        existing.leases++
+                        return@withLock PooledLease(this, key, existing)
                     }
                     stale = existing.transport
                     items.remove(key)
@@ -210,61 +273,71 @@ class TransportPool(
             }
             stale?.let { runCatching { it.close() } }
             val created = make()
-            val closeCreated = synchronized(globalLock) {
-                if (closed) {
-                    true
-                } else {
-                    items[key] = Entry(created)
-                    false
-                }
+            val entry = synchronized(globalLock) {
+                if (closed) null else Entry(created, clock(), leases = 1).also { items[key] = it }
             }
-            if (closeCreated) {
+            if (entry == null) {
                 runCatching { created.close() }
                 throw IOException("Transport pool is closed.")
             }
-            PooledLease(this, key, created)
+            PooledLease(this, key, entry)
         }
     }
 
-    internal fun release(key: String, transport: DeviceTransport) {
-        synchronized(globalLock) {
-            if (closed) return
-            val entry = items[key] ?: return
-            if (entry.transport !== transport) return
-            entry.timer?.cancel(false)
-            val token = Any()
-            entry.timerToken = token
-            entry.timer = scheduler.schedule({ expire(key, transport, token) }, idleTtlMs, TimeUnit.MILLISECONDS)
+    private fun release(key: String, entry: Entry) {
+        val close = synchronized(globalLock) {
+            entry.leases--
+            if (entry.leases > 0) return
+            val current = items[key] === entry
+            if (current && !entry.doomed && entry.transport.isOpen) {
+                entry.timer?.cancel(false)
+                val token = Any()
+                entry.timerToken = token
+                entry.timer = scheduler.schedule({ expire(key, entry.transport, token) }, idleTtlMs, TimeUnit.MILLISECONDS)
+                false
+            } else {
+                if (current) items.remove(key)
+                // an entry that left the map without being doomed was already closed by whoever removed it
+                current || entry.doomed
+            }
+        }
+        if (close) runCatching { entry.transport.close() }
+    }
+
+    /** The lease's own link failed: it is closed now. */
+    private fun drop(key: String, entry: Entry) {
+        lockFor(key).withLock {
+            synchronized(globalLock) {
+                if (items[key] === entry) items.remove(key)
+                entry.timer?.cancel(false)
+            }
+            runCatching { entry.transport.close() }
         }
     }
 
-    /** Discards and closes [transport] for [key] if it is still the pooled entry. */
-    fun discard(key: String, transport: DeviceTransport) {
+    /**
+     * Discards whatever transport is pooled under [key]: closed now when idle, on release when leased. With [heardAt]
+     * (from [now]) a link that came up after that is kept.
+     */
+    fun discard(key: String, heardAt: Long? = null) {
         lockFor(key).withLock {
             val removed = synchronized(globalLock) {
                 val entry = items[key]
-                if (entry != null && entry.transport === transport) {
-                    items.remove(key)
-                    entry.timer?.cancel(false)
-                    true
-                } else {
-                    false
-                }
-            }
-            if (removed) {
-                runCatching { transport.close() }
-            }
-        }
-    }
-
-    /** Discards and closes whatever transport is currently pooled under [key]. */
-    fun discard(key: String) {
-        lockFor(key).withLock {
-            val removed = synchronized(globalLock) {
-                items.remove(key)?.also { it.timer?.cancel(false) }?.transport
+                if (entry == null || (heardAt != null && entry.since > heardAt)) null else retire(key, entry)
             }
             removed?.let { runCatching { it.close() } }
         }
+    }
+
+    /** Under [globalLock]: the transport to close now, or null when a lease still holds it and will close it. */
+    private fun retire(key: String, entry: Entry): DeviceTransport? {
+        entry.timer?.cancel(false)
+        if (entry.leases > 0) {
+            entry.doomed = true
+            return null
+        }
+        items.remove(key)
+        return entry.transport
     }
 
     private fun expire(key: String, transport: DeviceTransport, token: Any) {
@@ -295,11 +368,8 @@ class TransportPool(
         }
         for (key in keys) {
             lockFor(key).withLock {
-                val entry = synchronized(globalLock) { items.remove(key) }
-                if (entry != null) {
-                    entry.timer?.cancel(false)
-                    runCatching { entry.transport.close() }
-                }
+                val idle = synchronized(globalLock) { items[key]?.let { retire(key, it) } }
+                idle?.let { runCatching { it.close() } }
             }
         }
     }
@@ -307,8 +377,9 @@ class TransportPool(
     private class PooledLease(
         private val pool: TransportPool,
         private val key: String,
-        private val underlying: DeviceTransport,
+        private val entry: Entry,
     ) : DeviceTransport {
+        private val underlying = entry.transport
         private val released = AtomicBoolean(false)
 
         override val isOpen: Boolean get() = !released.get() && underlying.isOpen
@@ -319,7 +390,7 @@ class TransportPool(
                 underlying.write(reportId, payload)
             } catch (t: Throwable) {
                 released.set(true)
-                pool.discard(key, underlying)
+                pool.drop(key, entry)
                 throw t
             }
         }
@@ -330,18 +401,13 @@ class TransportPool(
                 underlying.read(timeoutMs)
             } catch (t: Throwable) {
                 released.set(true)
-                pool.discard(key, underlying)
+                pool.drop(key, entry)
                 throw t
             }
         }
 
         override fun close() {
-            if (!released.compareAndSet(false, true)) return
-            if (underlying.isOpen) {
-                pool.release(key, underlying)
-            } else {
-                pool.discard(key, underlying)
-            }
+            if (released.compareAndSet(false, true)) pool.release(key, entry)
         }
     }
 

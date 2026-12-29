@@ -14,6 +14,154 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+The engine preview branch includes a standalone Compose package check and optional Windows startup and memory measurements for both desktop apps.
+
+The Windows download is still the Qt app. Most entries about the PC, the desktop, the title bar or the window describe
+the new Windows app, which is in the source but not in the downloads yet. All fixes in 9.1.2 and 9.1.3 are included.
+
+### Added
+- **Device EQ over Bluetooth for more FiiO models**: among others the BTR7, BTR13, BTR15, BTR19, BTR25, K7, K9, K13, Q7, Q15, BT11, Air Link, EH11, EH13, SA1, FW3, FW5 and UTWS5. The BTR17 and Retro Nano now have full bands and all their user slots. Most of these are not tested on a real device yet; every write is backed up, read back and checked.
+- **Device EQ over USB for Moondrop DACs** (Dawn Pro 2, Moonriver 3, FreeDSP Pro and Mini, Rays, Marigold, DHA15, MM3A, GM01 Pro and others) and more FiiO, SnowSky and JadeAudio models. Not tested on real devices yet.
+- **Slot names and slot choice**: on devices that can store a name for a slot, SquigMatch shows it and can set it (Auto, Manual or Off). The Fit window lists every writable slot and writes to the one you choose.
+- **New EQ tab, on Windows (the new app) and Android**: start from your fit, a saved or online EQ, a file, pasted text or a blank EQ; pick one of 14 shapes with its own strength; set six tone sliders (tilt, bass, warmth, voices, treble, low volume); then fine-tune bands. Shapes and tone sit on top of your own bands and never overwrite them, and "Turn into bands" makes them ordinary bands. The graph shows the result as a thick line and your own bands as a thin one. This replaces the ready-made shapes with Apply, Reverse and Add on top.
+- **Wavelet files in the EQ tab** (Android and the new Windows app): import or paste Wavelet (GraphicEQ) text. The curve is turned into up to 12 bands, the app says how close it is, and you can cancel while it works.
+- **EQ editor on the PC**: "Zero all gains" and "Clear all bands" (which asks first), each taken back by one Undo; Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
+- **Band menu and your own band colours on the PC**: right-click a band (on the graph, a fader, a knob or its number in the table) to change its type, turn it off, duplicate or delete it; "Edit colours…" makes, changes and deletes colour schemes, the same ones the current PC app shows.
+- **Icon on the PC**: the new Windows app shows the SquigMatch icon on its shortcut, window, taskbar and title bar.
+- **Your own colour themes on the PC**: make, edit, duplicate and delete themes from Settings, with the window showing the theme as you change it; Cancel puts the old look back. A theme of your own is kept after a restart, and if it cannot be found you are told that Ocean is shown instead.
+- **Push to APO on the PC**: choose which output the profile is for and give it a name; what will change is shown again after each change, and if it changes before you confirm (another window, say), nothing is written and you are asked again. A folder you chose without a config.txt is refused.
+- **Equalizer APO profiles in Settings on the PC**: see which output uses which profile, remove one (it asks first, and works for outputs that are unplugged), and choose Equalizer APO's config folder if it is not where it is expected. Outputs with the same name are told apart.
+- **About and updates on the PC**: Settings shows the version, licence, GitHub page, Stable or Beta, "Check for updates on start", Check now and the supported-device list. A newer version is told quietly in the title bar and opens its release page; nothing is downloaded or installed.
+- **Preset library on the PC**: import a whole library file as well as a single preset, export the library or the favourites, export one preset for Equalizer APO, AutoEQ or Wavelet, show only IEM or headphone presets, see what an online search is doing, and be told when a file cannot be opened.
+- **Colour theme editor**: a Randomise button picks a new colour and style. A theme whose text would be hard to read says so, and cannot be saved or used.
+
+### Changed
+- EQ fitting runs faster, including when a device accepts only peaking filters. Both Windows apps now default to one OpenBLAS thread and respect an existing `OPENBLAS_NUM_THREADS` setting.
+- **Push to APO on the PC**: where Windows does not let SquigMatch write to Equalizer APO's folder, it says nothing was changed and offers to continue as administrator; closing waits while Windows is asking.
+- **Push to APO on the PC**: a profile named "config" (Equalizer APO's own settings file) is now refused with the reason, instead of being saved under another name.
+- **EQ editor on the PC**: presets and files, export, band colours and shapes are all in one column, with a Presets library button and Save as preset.
+- **EQ editor on the PC**: "Show pair" draws Source + EQ and the target from your match; "Avoid clipping" is now a switch; the peak and clipping status stays when a message appears.
+- **Device EQ on the PC**: your writable slots come first, with Edit in EQ editor, Copy EQ and Paste EQ (pasting never writes on its own), numbered band dots on the graph, and Undo and Restore backup at the bottom.
+- **Device EQ on the phone**: the new layout. A device card with the EQ switch and your devices (one that is off says so), a row of slot chips with locked presets marked, the graph, and a write button that stays at the bottom, names the slot it writes to and says why when it cannot. Slot actions, every slot's curve, quick load, the band table, DAC settings and diagnostics follow. TalkBack reads out the slot, the preset and which slot is playing.
+- Presets and dialogs: clearer band table and preset kinds; larger small print in device dialogs on the phone.
+- **Match on the PC**: no search boxes above the sides (Browse opens ready to type, and the title bar search picks a model as Source or Target); each side has reviewer, rig and variant chips and a More button with the saved lists, the average, Every reviewer and target curves.
+- **Match results**: all seven regions show the dB needed and the error left, the error by number of bands is always shown, filters sit in a grid with Q, and the columns end on one line.
+- **Send buttons** name the connected device ("Send to KA15"), and Listen sits at the right end of the output bar with "level-matched" shown.
+- **Match on the phone**: the IEMs / Headphones switch is in the top bar so the graph is on the first screen, the pick card shows reviewer, rig and variants, the floating bar has a play button, and the long explanations under Fit settings are behind "What these settings do".
+- **Shared look**: text has normal letter and line spacing; segmented choices fill their box; in light themes curves and selection outlines use the darker tone, so they show on white, and filled buttons, switches and band dots are a deep tone with white on it.
+- **Match graph**: quieter legend chips with line swatches, a duller EQ colour than Source + EQ, a dashed source curve, region names above the plot and an "EQ and error" label.
+- **Phone**: Match and Compare have their own icons in the bottom bar, the floating bar is solid and its buttons are pills.
+- **Title bar**: the search box shows its whole hint or just "Search", and the status dot appears only for a problem.
+- **Compare**: the lower EQ graph marks both ends of its scale, and its caption is never cut off.
+- **Compare, one colour per curve**: the curve list, the graph and the ranked results use the same colour for a curve, and the list shows every match on the graph with how far apart it is.
+- **Compare graph controls**: Level, Smooth, L / R / Avg and a new Baseline switch stay above the graph while Find similar results show; "Back to Compare" takes the matches off the graph without throwing the results away.
+- **Find similar**: the base is shown large with a Change button, the range is one row (More has every band and custom Hz), the ranked rows are smaller so eight fit, and names are written in full.
+- **Compare export**: PNG of the graph (twice screen size, with title and legend) and a squig.link button; the bar says which curve is A and which is B.
+- **Compare on the phone**: Find similar comes first, then the graph and the matches, with a floating Match A to B button. A curve now goes to IEMs or Headphones by its own kind, as on the PC.
+- **Avoid clipping** never makes anything louder: it only lowers the preamp below the one your EQ had, and never above 0 dB. Switching it on can be undone, and Restore brings back the loaded preamp. The phone's "Avoid clipping" button follows the same rule.
+- **Variant names** that do not fit in one box are shown as separate buttons on the PC, and as one button that opens the list on the phone, so every name can be read. Other segmented choices move to a second line instead of squeezing an option.
+- **Find similar** has a "Clear results" button that empties the ranked list and keeps your curves.
+- **Export PNG** shows "Saving…" while it works and no longer freezes the window while compressing the picture.
+- **Device EQ** shows the Q range of the connected device.
+- **EQ editor on the PC**: the export and band colour sections are tighter, so EQ shapes starts on the first screen at 1440 x 900.
+- On the PC the start-up status no longer says "Search below", and "Add as separate filters" has its explanation as a tooltip again.
+
+### Fixed
+- **Renamed Bluetooth devices**: a BTR13, BTR15, BTR17, Q15 or Retro Nano is now recognised by its Bluetooth address, so it still works after you give it another name. Other models still go by name.
+- **FiiO over USB: each slot shows its own EQ**: the BTR17 needs about half a second after a slot change, and SquigMatch read it sooner. Every slot then showed the EQ that was playing, and the backup made before a write to another slot could hold the wrong EQ. SquigMatch now waits a second on every FiiO model that hasn't been seen to be faster, and forgets the slot copies it read too early. Reading all slots takes longer.
+- **FiiO over USB**: the BTR17, BTR19 and BTR25 are saved with the same command as the other models. The one used before is FiiO's factory reset; SquigMatch now refuses to send it.
+- **FiiO over USB**: user slots, "EQ off", band counts, the Q range and the pauses between commands now follow FiiO's own app. The K15, K17, K17 R2R, K19 and KG13 use other protocols, so they are listed as not supported yet; so are the BT11 and Air Link in USB modes that have no EQ.
+- **JCally JM12, Moondrop CHU II DSP, Kiwi Ears Allegro Mini, AD1 and AD1 Pro**: these restart after each save. SquigMatch now waits for them, connects again and checks the EQ, instead of showing an error although the EQ was saved. On Android you may have to allow USB access again. The JM12's EQ is also checked before it is saved.
+- **EQ can no longer be written on more DACs SquigMatch got wrong**: WalkPlay DACs with USB product ids 2000–20FF and 2300–23FF use another protocol. Kiwi Ears Allegro Pro, Tanchjim One DSP and other unnamed DACs with USB id 31B2:0111 may store frequencies differently, which would put every band an octave off. They are still listed, with the reason.
+- **Tanchjim Stargate II**: the gain, Q and pre-gain limits are those of Tanchjim's app, and its second USB id is recognised.
+- A FiiO device that reports more bands than expected is left alone, instead of having only part of its EQ backed up.
+- **Listen**: no more loud thump or clicks when the EQ changes to a very different one while playing (Windows and Android).
+- **Device EQ**: a blank EQ in the editor is no longer offered before your fit.
+- **EQ editor**: Restore leaves "Avoid clipping" as you set it; Undo and Restore bring back the EQ's name as well (the new Windows app); clicking in and out of Preamp changes nothing.
+- **Preset library import**: importing the same library file again no longer adds copies of presets you renamed or edited, or of presets in a file without ids.
+- **Presets with more than 12 bands** (some online and imported ones) can be copied and exported on Android and in the new Windows app; this used to fail.
+- **Push to APO as administrator**: a profile or folder name with a quote mark in it (such as the curly apostrophe in “Bob’s”) no longer breaks the write, and a crafted name can no longer run commands with administrator rights.
+- **Push to APO on the PC**: when the administrator write fails or takes too long, the message says where the dated copies of your earlier files are.
+- **Colour themes**: saving over the theme in use with the name typed in other capitals keeps it chosen.
+- **Compare on the PC**: your comparison comes back after the engine restarts, and curves from your own files that cannot come back are named.
+- **Last comparison**: if it cannot be restored, adding a curve no longer saves over it; Compare offers Try again or Start a new comparison.
+- **Saved comparisons** now open again: with any saved comparison, Compare could not read the list, so Last comparison never came back.
+- **Compare after a restart**: curves added while nothing could be saved are kept by Try again or named, adding curves and targets works without switching kind, and opening another comparison over an unrestored one asks first.
+- **Saving on the PC**: a save that fails (exported files, settings, your colour themes) keeps the file that was there.
+- **Slate on the PC**: the Slate theme now stays Slate after a restart instead of turning into Ocean.
+- **Undo after a device write** now goes back to what the device really held, also values or filter types outside SquigMatch's own limits (set by another app). If it couldn't be written back, the write is refused first.
+- **Backups**: one made on another device is refused, and Undo no longer moves a pre-gain stored 1 dB outside SquigMatch's limit onto the limit.
+- **Retro Nano undo** no longer fails for a band at 20 Hz.
+- **BTR17 over Bluetooth**: Undo selects the factory preset that was playing again, and says so if it can't.
+- **Phone**: closing the app during a device write no longer cuts it off, and a partly written result is shown when you come back.
+- **Phone**: Bluetooth connect, disconnect and unpair are noticed again, and a late disconnect no longer closes a newer connection.
+- **Phone**: a Bluetooth drop just before a BTR17 write now says nothing was written.
+- **Desktop presets**: leaving an online preset while it loads shows no error, and an imported preset no longer keeps ".txt" in its name.
+- **Avoid clipping**: Reset on flat bands adds no empty undo step, and a saved session opens with the preamp already at or below 0 dB.
+- **Phone**: the floating bar shows the same error figure as the result card.
+- **Title bar search**: switching between Source and Target searches the typed words again.
+- **Fits with more than 12 filters**: Push to APO, Listen and device writes now use the whole fit, not the first 12 filters. The EQ editor and presets still hold 12, and now say when a fit was cut.
+- **Push to APO**: a file you made yourself is no longer overwritten without asking, profiles you had assigned to other outputs (for example in the Qt app) are kept, a dated copy of config.txt is saved before it changes, and the result says which outputs now use the profile. A push that would play nowhere is reported as a failure, and you are warned when the EQ can clip.
+- **Closing during a device write**: a write or restore that has started sending is now allowed to finish, instead of being cut off; one that hasn't started yet is refused, with nothing written.
+- **Two SquigMatch windows**: two windows (or the Qt and desktop apps) can no longer talk to one device at the same time.
+- **Retro Nano write refused part way**: it now says the slot may be partly written and where the earlier EQ is saved, instead of reading as if nothing had been written.
+- **Equalizer APO in the Qt app**: pushing or removing a profile now keeps what the desktop app had assigned to other outputs, saves a dated copy of config.txt before changing it, and leaves a block it can't read untouched.
+- **Preset library**: opening or searching it no longer waits for another window to finish saving, a successful save is no longer reported as failed, and presets can be saved on drives that don't support file locks.
+- **Push to APO file names** that differ only in capital letters are now treated as the same file when saying which outputs use it.
+- **Restore backup**: what a restore is about to replace is now saved first, so a restore can itself be undone. Only this device's own backups can be restored.
+- **Device write results**: a write that worked is no longer reported as failed when the device can't be read back a second time afterwards, and a write or restore that stops part way now says the slot may be partly written and where the earlier EQ is saved.
+- **Find similar**: now and then it failed with "no IEM with id … (search again)" for a curve you had added to Compare, when that curve happened to get an all-number internal id. It now always searches from the curve you picked.
+- **Windows title bar**: the close button could be pushed off the edge of the window, for example with a device connected. Minimise, maximise and close now always keep their full size; when space is short the status text, search box and device name shrink first, then the tabs become icons.
+- **Title bar status**: when there is no room for the status text it is hidden instead of cut off. Point at its dot to read it.
+- **Undo after a device write**: undo now restores the backup taken by that write, not whichever backup is newest, and stays available if the restore fails (desktop and Android).
+- **EQ sent to Device EQ**: an EQ sent from Match, the editor or Presets has its own row under "Load EQ to slot". It is never swapped for a different EQ before you write it.
+- **Device writes in progress**: the result is always shown and names the device, even if you change the selection. Closing the window waits for the write to finish and says so. A device that is slow to answer is reported as unknown rather than failed.
+- **Restore on desktop**: you can pick which backup to restore, with its slot, date and a summary of its filters.
+- **Push to APO**: it now asks first, showing the file name, which outputs change and any clipping warning, and asks again before replacing a file SquigMatch didn't write.
+- **Listen**: playback now follows the EQ as you edit it, re-fit or load a preset. The tooltip only says "level-matched" when level matching is on.
+- **Desktop EQ editor**: your EQ is now saved as you work and is there when you open the app again.
+- **Second launch**: opening SquigMatch again brings the open window to the front.
+- **Compare sets**: deleting a saved set, or saving over one, now asks first.
+- **Small fixes**: a failed APO file save is reported; a DAC setting the device didn't accept is reported; loading an EQ shape over your EQ on Android sets a safe preamp.
+- **Restore on Android**: you can now pick which backup to restore, and undo that restore.
+- **A write that stops part way, on Android**: a dialog says the slot may be partly written and offers to restore it, and Restore is now the main button there on both platforms.
+- **A write with no answer**: if the engine stops during a write or restore, the app says the result is unknown and asks you to read the slot again.
+- **Undo after turning the EQ off and on**: Undo no longer fails with "has no slot" and blocks the older undos.
+- **A new-firmware KA15, first connection**: the write button and EQ switch now use the slot numbers the device reports.
+- **A failed write is shown on every tab**, not only on Device EQ.
+- **Closing while the device is busy**: reading no longer holds the window. A write or setting change does, and if the device still hasn't answered after two minutes you can choose to close anyway. Writing an Equalizer APO profile also holds it.
+- **EQ editor saves**: a damaged saved EQ is kept aside, a failed save is tried again and reported, and an earlier damaged settings file is never overwritten.
+- **Listen**: a change that didn't arrive is sent again, and the button shows stopped if the engine restarts.
+- **More fixes**: a failed Restore keeps its button; the old fit is no longer offered for a moment after a new one; a data folder that can't be used now says so at start; Compare no longer saves over a set when it can't check your saved sets.
+- **Closing just as a write starts**: a write or restore refused because the app is closing, or because the backup can't be saved, now leaves the device playing what it played before.
+- **Closing during "Read all" or a slot read**: the device is switched back to the slot that was playing before the engine exits, and an Equalizer APO push that has begun is allowed to finish.
+- **BTR17 over Bluetooth and Retro Nano refusals**: a write refused before anything changed (a parametric EQ in the Custom slot, or the Retro Nano's first command) no longer says the slot may be partly written.
+- **Restore into a newer KA15's slots** right after a write to them stopped part way now works instead of saying the slot doesn't exist.
+- **Qt app**: a device that fails to close after a finished write no longer turns it into an error.
+- **After a refused write**: EQ on returns to the same slot as before, and a device that stopped answering still gets the advice about the cable.
+- **Older KA15**: asking for one of the newer firmware's slots now leaves what was playing in place, and a restore into one never selects an older slot the unit doesn't have.
+- **Closing during Read all** (Windows): the app now gives the engine up to 10 seconds to select the slot that was playing again.
+- **A restore that stops part way** keeps the EQ it replaced under Undo, names the backup it was writing, and offers to try it again. A half-written slot is no longer shown as before, and Restore goes back to the slot that was playing.
+- **Device EQ on Android**: the result and any problem show on every tab, the device can't be switched while busy, and an ignored DAC setting or an undo that couldn't go back to the earlier slot is no longer reported as done.
+- **Settings file held by another program** (Windows): it is copied aside before anything replaces it, and a save that failed is tried again when you quit.
+- **Closing and APO** (Windows): a failed push is shown on any tab, and closing no longer drops the "replace file?" question.
+- **Closing while Restore looks for the device** (Windows): the window now waits and the restore runs, instead of the app closing without it. A close that waits for a read now says it is closing.
+- **A search for devices that fails** shows why in the Restore dialog, instead of asking you to plug the device in.
+- **A push to Equalizer APO with no answer** now says it isn't known whether the file was updated.
+- **Settings changed together** are all tried again when you quit, not only the first.
+- **Equalizer APO, your own files**: a file of yours that appears while the Qt app is asking something is no longer replaced without a question, a dated copy is kept when you confirm, and a config.txt changed while Windows asks for admin permission is no longer overwritten.
+- **Equalizer APO, failed or declined push**: the profile and config.txt are left as they were, and a file that is briefly open elsewhere is waited for.
+- **Equalizer APO, hand-edited block**: a block with extra lines between SquigMatch's marker and its Include line is left alone instead of getting a second profile added beside it.
+- **Equalizer APO, several outputs**: you are told when a profile name is shared with another output, the default profile is remembered while every output has its own, a push nothing would play is refused, and Remove only removes what its row showed.
+- **Preset library**: a change that couldn't be saved is no longer saved later, a copy is kept before an unreadable preset is dropped, a good library is no longer moved aside as damaged, and saving works again once a damaged file is deleted.
+- **Equalizer APO, folder that refuses new files**: pushing and removing ask for admin rights (or say there is no permission) again instead of hanging, and so does saving a preset in such a folder.
+- **Equalizer APO, a file another program is saving**: what it saves while SquigMatch waits is kept, and a file it only shares for reading is reported as open instead of bringing up the admin prompt.
+- **Equalizer APO, smaller fixes**: a block typed as "Include :" no longer gets a second profile, and a remembered default is no longer reported as in use.
+- **Qt app, file held open**: a push now fails, with nothing changed, while another program keeps config.txt open for reading, where it used to succeed.
+- **Your small saved files** (recent EQs, band colours, output profiles, slot names, the rig converter and the device list) are no longer written over when they cannot be read; a damaged one is set aside, two SquigMatch apps keep each other's changes, and a replaced rig converter keeps one copy of the old one.
+- **Listen** works again after the sound device is lost (press Play; no restart needed), your own loaded file can be chosen again after a test signal, and loading a long file is no longer cut off after 15 seconds.
+- **The new Windows app** says "SquigMatch is incomplete. Please install it again." when its engine is missing, instead of trying to start Python from the PC.
+
 ## [9.2.0-beta.5] - 2026-12-22
 
 ### Added
@@ -85,8 +233,6 @@ in the source but not in the downloads.
 
 ## [9.1.2] - 2026-12-23
 
-Stable release, made after 9.2.0-beta.5. That beta does not have these fixes yet.
-
 ### Fixed
 - **Presets**: with two SquigMatch windows open, saving in one no longer erases what the other saved.
 - **Themes (Android)**: duplicating a theme with a long name no longer freezes the app, and saved themes are no longer reset when their file can't be read for a moment.
@@ -102,8 +248,6 @@ Stable release, made after 9.2.0-beta.5. That beta does not have these fixes yet
 - **Importing a share code** in the Qt app keeps a baseline that is a reference curve.
 
 ## [9.1.1] - 2026-12-22
-
-Stable release, made after 9.2.0-beta.5. That beta does not have this fix yet.
 
 ### Fixed
 - **Device EQ backup**: on a device that can't report which slot is playing (SnowSky Melody), the backup taken before a write could hold a different slot's EQ, so the overwritten one was lost. The slot being written is now selected and confirmed before it is backed up; if the device doesn't confirm it, nothing is written.

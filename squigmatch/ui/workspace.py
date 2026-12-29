@@ -21,13 +21,14 @@ from PyQt6.QtWidgets import (
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, apo_outputs, audio, dsp, elevate, eq_history, export, library, measurements, optimizer, prefs, rigs, squig
+from .. import __version__, apo_outputs, apo_push, audio, dsp, elevate, eq_history, export, library, measurements, optimizer, prefs, rigs, squig
 from .. import target_curves
 from ..dsp import FREQ_GRID, PEQFilter
+from ..problems import EngineProblem
 from . import plot_style, glass_paint, rig_converter, style
 from .graph import ResponseGraph
 from .tasks import TaskRunner
-from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, repolish, toolbar_frame
+from .widgets import Card, Segmented, StatTile, Switch, control_height, glass_strip, label, plain, repolish, toolbar_frame
 
 SIDES = ("source", "target")
 ACOUSTIC_RANGES = [
@@ -155,34 +156,76 @@ def _run_keeping_ui_alive(fn):
     return box.get("result")
 
 
-def write_protected(parent, status, files: dict, folder: Path) -> bool:
-    """Write {path: bytes}, in order. Where Windows refuses (Program Files), ask for admin rights once and
-    write them all that way. Returns False (with the reason shown) if nothing could be written."""
+def _put_back(written, keep) -> list[Path]:
+    """Undo [(path, what it held or None, what was written)], newest first; the dated copies in `keep` go last, once nothing needs
+    them. Returns the files that couldn't be put back."""
+    stuck = []
+    for path, old, data in sorted(reversed(written), key=lambda w: w[0] in keep):
+        if path in keep and stuck:
+            continue
+        try:
+            if old is None:
+                apo_push._delete(path, data)
+            else:
+                apo_push._replace(path, old, expected=data)
+        except (OSError, elevate.DestinationChanged):
+            stuck.append(path)
+    return stuck
+
+
+def write_protected(parent, status, files: dict, folder: Path, expected=None, keep=()) -> bool:
+    """Write {path: bytes}, in order, each swapped in whole; if one can't be, those before it are put back. Where
+    Windows refuses (Program Files), ask for admin rights once and write them all that way. `expected` is {path: the
+    bytes read from it, or None}, for elevate.DestinationChanged (raised here too), and `keep` names the dated
+    copies among `files`. Returns False (with the reason shown) if nothing could be written."""
+    def saved() -> str:
+        copies = [str(p) for p in keep if p.exists()]
+        return f" The earlier file is saved as {', '.join(copies)}." if copies else ""
+
+    written = []
     try:
         for path, data in files.items():
-            path.write_bytes(data)
+            old = path.read_bytes() if path.exists() else None
+            apo_push._replace(path, data, expected=(expected or {}).get(path, old))
+            written.append((path, old, data))
         return True
-    except PermissionError:
-        pass
-    if not elevate.available():
-        status(f"Not pushed: no permission to write to {folder}.")
-        QMessageBox.warning(parent, "Permission needed", f"There is no permission to write to {folder}.")
-        return False
+    except (OSError, elevate.DestinationChanged) as e:
+        stuck = _put_back(written, keep)
+        if isinstance(e, elevate.DestinationChanged) and not stuck:
+            raise
+        if stuck:
+            why = f"{', '.join(map(str, stuck))} could not be put back.{saved()}"
+        elif not isinstance(e, PermissionError):
+            why = f"{e.strerror or e}. Nothing was changed."
+        elif apo_push.only_held(e):     # admin rights wouldn't help
+            why = f"{Path(e.filename).name} may be open in another program. Nothing was changed."
+        elif not elevate.available():
+            why = f"there is no permission to write to {folder}. Nothing was changed."
+        else:
+            why = ""
+        if why:
+            status(f"Not pushed: {why}")
+            QMessageBox.warning(parent, "Could not write", f"Could not write to {folder}: {why}")
+            return False
     status("Waiting for admin permission to write to Equalizer APO's folder…")
     try:
-        _run_keeping_ui_alive(lambda: elevate.write_files_as_admin(files))
+        _run_keeping_ui_alive(lambda: elevate.write_files_as_admin(files, expected=expected, keep=keep))
         return True
     except elevate.ElevationCancelled:
         status("Not pushed: admin permission was declined, so nothing was changed.")
+    except elevate.DestinationChanged:
+        raise
     except elevate.ElevationFailed as e:
         status("Not pushed: the admin write failed.")
         QMessageBox.warning(parent, "Could not write with admin rights",
-                            f"Writing to {folder} with admin rights failed:\n\n{e}\n\n"
+                            f"Writing to {folder} with admin rights failed:\n\n{e}{saved()}\n\n"
                             "You can save the file with “Save APO / ParametricEQ…” and copy it there yourself.")
     return False
 
 
 APO_NO_APO_HINT = "Equalizer APO isn't installed on this output — run its Configurator"
+ADMIN_TRIES = 3     # how often a write starts again when a file changes under it (admin prompt, held file)
+KEPT_CHANGING = "a file in Equalizer APO's folder kept changing while SquigMatch was writing it. Try again."
 
 
 def output_choices(outputs, assignments) -> list[tuple[str, str, bool, str]]:
@@ -237,31 +280,55 @@ def _push_dialog(parent, default_name: str, outputs, assignments):
     return edit.text(), combo.currentData()
 
 
-def current_assignments(old_cfg_text: str) -> dict:
-    """The saved assignments; for a config.txt SquigMatch wrote before per-output profiles existed (no saved
-    file), the single profile its block includes counts as the default. config.txt wins: once its block
-    has been removed by hand, the saved assignments no longer apply."""
-    if not export.apo_has_managed_include(old_cfg_text):
-        return {"default": None, "outputs": {}}
-    a = apo_outputs.load_assignments()
-    if a["default"] is None and not a["outputs"]:
-        a["default"] = export.apo_managed_default(old_cfg_text)
-    return a
+def current_assignments(old_cfg: bytes) -> tuple[dict, list[str]]:
+    """(assignments, the outputs the default is written for) as config.txt has them now, read exactly as the Compose
+    app reads them (the block wins over this app's record). ValueError when the block can't be understood."""
+    return apo_push.current_assignments(old_cfg, apo_outputs.load_assignments())
 
 
-def write_assignments(parent, status, assignments: dict, cfg_dir: Path, outputs, extra_files=None) -> bool:
+def unreadable_block(main_cfg: Path, error: ValueError) -> str:
+    return (f"SquigMatch can't read its own block in {main_cfg}: {error}. Nothing was changed. Fix or remove the "
+            "block by hand.")
+
+
+def _all_guids(outputs, others) -> list[str]:
+    """Every output the default is written for: the ones listed, plus any config.txt names that can't be seen now."""
+    listed = [o.guid for o in outputs]
+    seen = {g.casefold() for g in listed}
+    return listed + [g for g in others if g.casefold() not in seen]
+
+
+def _assign(assignments: dict, choice, filename: str, label: str) -> dict:
+    if choice:      # keep config.txt's own spelling, so one output is never listed twice
+        choice = next((g for g in assignments["outputs"] if g.casefold() == choice.casefold()), choice)
+    return apo_outputs.apply_choice(assignments, choice or None, filename, label)
+
+
+RECORD_UNSAVED = apo_push.RECORD_UNSAVED
+
+
+def write_assignments(parent, status, assignments: dict, cfg_dir: Path, outputs, extra_files=None, others=(),
+                      replaced=None, copies=(), notes=None) -> bool:
     """Regenerate SquigMatch's block in config.txt for `assignments` and write it (plus `extra_files`) in one
-    write_protected call, then remember the assignments. Raises UnicodeEncodeError like apo_updated_config."""
+    write_protected call, keeping a dated copy of a config.txt that changes, then remember the assignments. `replaced`
+    is {path: what it holds now or None} for the extra files, `copies` the dated copies among them. Call it holding
+    apo_push.apo_lock(), so no dialog is opened for what can wait: it goes into `notes`. Raises UnicodeEncodeError like apo_updated_config, and elevate.DestinationChanged."""
     main_cfg = cfg_dir / export.APO_MAIN_CONFIG
-    old_cfg = main_cfg.read_bytes() if main_cfg.exists() else b""
+    exists = main_cfg.exists()
+    old_cfg = main_cfg.read_bytes() if exists else b""
     new_cfg = export.apo_updated_config_assignments(
-        old_cfg, assignments["default"], apo_outputs.per_output_files(assignments), [o.guid for o in outputs])
-    files = dict(extra_files or {})
-    if new_cfg != old_cfg:
+        old_cfg, assignments["default"], apo_outputs.per_output_files(assignments), _all_guids(outputs, others))
+    changed = new_cfg != old_cfg
+    files = {apo_push.backup_path(main_cfg): old_cfg} if changed and exists else {}     # written first
+    keep = [*files, *copies]
+    files.update(extra_files or {})
+    if changed:
         files[main_cfg] = new_cfg
-    if files and not write_protected(parent, status, files, cfg_dir):
+    expected = {**dict.fromkeys(keep), **(replaced or {}), main_cfg: old_cfg if exists else None}
+    if files and not write_protected(parent, status, files, cfg_dir, expected, tuple(keep)):
         return False
-    apo_outputs.save_assignments(assignments)
+    if not apo_outputs.save_assignments(assignments) and notes is not None:
+        notes.append(RECORD_UNSAVED)
     return True
 
 
@@ -290,7 +357,15 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
         status(f"Not pushed: {e}")
         QMessageBox.critical(parent, "Could not read config.txt", str(e))
         return False
-    assignments = current_assignments(export.decode_config(old_cfg)[0])
+    def unreadable(error: ValueError) -> bool:
+        status(f"Not pushed: {unreadable_block(main_cfg, error)}")
+        QMessageBox.warning(parent, "Could not read config.txt", unreadable_block(main_cfg, error))
+        return False
+
+    try:
+        assignments, others = current_assignments(old_cfg)
+    except ValueError as e:
+        return unreadable(e)
     outputs = apo_outputs.list_outputs()
     picked = _push_dialog(parent, default_name, outputs, assignments)
     if picked is None:
@@ -300,52 +375,112 @@ def push_profile(parent, status, filters, preamp: float, header_for, default_nam
     filename = f"{stem}.txt"
     target = cfg_dir / filename
     if export.is_reserved_apo_name(stem):
-        QMessageBox.warning(parent, "Choose another name",
-                            f"{export.APO_MAIN_CONFIG} is Equalizer APO's own settings file, so a profile "
-                            "can't be saved under that name. Nothing was changed.")
+        QMessageBox.warning(parent, "Choose another name", apo_push.reserved_name())
         status("Not pushed: choose a profile name other than 'config'.")
         return False
     label = next((o.label for o in outputs if o.guid == choice), choice or "")
-    new_assign = apo_outputs.apply_choice(assignments, choice or None, filename, label)
+    activate = None         # the answer to "Activate…", once it has been asked
+    confirmed = None        # what the user agreed to change: (a file of their own, the other outputs using the name)
+    changed_under_us = 0
+    notes: list[str] = []
+    succeeded = False
     try:
-        # Everything that can fail or needs an answer happens before the first byte is written.
-        if target.exists() and not export.is_squigmatch_profile(target.read_bytes()):
-            ans = QMessageBox.question(parent, "Replace this file?",
-                                       f"{target} already exists and was not written by SquigMatch.\n\nReplace it?")
-            if ans != QMessageBox.StandardButton.Yes:
-                status(f"Not pushed: {filename} was left as it is.")
-                return False
-        try:
-            export.apo_updated_config_assignments(old_cfg, new_assign["default"],
-                                                  apo_outputs.per_output_files(new_assign), [o.guid for o in outputs])
-        except UnicodeEncodeError:
-            QMessageBox.warning(parent, "Choose another name",
-                                f"{main_cfg} is saved in an encoding that can't hold some characters of "
-                                f"'{stem}'. Use a name with plain letters and digits, or re-save config.txt "
-                                "as UTF-8. Nothing was changed.")
-            status("Not pushed: the profile name doesn't fit config.txt's encoding.")
-            return False
-        allowed = export.apo_has_managed_include(export.decode_config(old_cfg)[0])
-        if not allowed:
-            ans = QMessageBox.question(
-                parent, "Activate in Equalizer APO?",
-                f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
-                "it. Let SquigMatch manage one marked block at the end of config.txt? Each push updates that "
-                "block, which includes your profile for all outputs or for the output you picked (different "
-                "outputs can have different profiles); nothing else in config.txt is changed.")
-            allowed = ans == QMessageBox.StandardButton.Yes
         # the profile as a text-mode write would store it (the platform's line endings)
-        text = export.apo_text(filters, preamp, header_for(stem))
-        profile_files = {target: text.replace("\n", os.linesep).encode("utf-8")}
-        if allowed:
-            if not write_assignments(parent, status, new_assign, cfg_dir, outputs, profile_files):
-                return False
-            status(_describe_active(new_assign, choice, filename, label))
-            return True
-        if not write_protected(parent, status, profile_files, cfg_dir):
-            return False
-        status(f"Wrote {target} — not active (config.txt unchanged).")
-        return True
+        data = export.apo_text(filters, preamp, header_for(stem)).replace("\n", os.linesep).encode("utf-8")
+        # Everything that can fail or needs an answer happens before the first byte is written. The dialogs can stay
+        # open a long time, so each pass starts from what the files say now, under the lock; questions are asked
+        # outside it and then everything is looked at again.
+        while True:
+            with apo_push.apo_lock():
+                exists = main_cfg.exists()
+                old_cfg = main_cfg.read_bytes() if exists else b""
+                try:
+                    assignments, others = current_assignments(old_cfg)
+                except ValueError as e:
+                    return unreadable(e)
+                old = target.read_bytes() if target.exists() else None
+                foreign = old is not None and not export.is_squigmatch_profile(old)
+                also = [] if old is None else apo_push.also_uses(assignments, outputs, choice or None, filename)
+                risk = (old if foreign else None, also) if foreign or also else None
+                new_assign = _assign(assignments, choice, filename, label)
+                try:
+                    new_cfg = export.apo_updated_config_assignments(
+                        old_cfg, new_assign["default"], apo_outputs.per_output_files(new_assign),
+                        _all_guids(outputs, others))
+                except UnicodeEncodeError:
+                    refusal = ("Choose another name", "Not pushed: the profile name doesn't fit config.txt's encoding.",
+                               f"{main_cfg} is saved in an encoding that can't hold some characters of '{stem}'. Use "
+                               "a name with plain letters and digits, or re-save config.txt as UTF-8. Nothing was "
+                               "changed.")
+                    break
+                if activate is not False and not apo_push.reaches(new_cfg, choice or None, filename):
+                    why = apo_push.nothing_plays(filename)
+                    refusal = ("Choose an output", f"Not pushed: {why}", why)
+                    break
+                managed = export.apo_has_managed_include(export.decode_config(old_cfg)[0])
+                asking = "replace" if risk and risk != confirmed else (
+                    "activate" if activate is None and not managed else "")
+                if not asking:
+                    copies = {apo_push.backup_path(target): old} if foreign else {}
+                    files = {**copies, target: data}
+                    try:
+                        if activate is not False:
+                            if not write_assignments(parent, status, new_assign, cfg_dir, outputs, files, others,
+                                                     {target: old}, tuple(copies), notes):
+                                return False
+                            done = _describe_active(new_assign, choice, filename, label)
+                            if not notes:
+                                status(done)
+                                return True
+                            succeeded = True
+                            refusal = ("Equalizer APO", f"{done}. {notes[0]}", notes[0])     # said once the lock is free
+                            break
+                        named = [assignments["default"], *apo_outputs.per_output_files(assignments).values()]
+                        if any(f and f.casefold() == filename.casefold() for f in named):
+                            status(f"Not pushed: config.txt uses {filename} now, so it was left as it is.")
+                            return False
+                        if not write_protected(parent, status, files, cfg_dir,
+                                               {**dict.fromkeys(copies), target: old}, tuple(copies)):
+                            return False
+                        status(f"Wrote {target} — not active (config.txt unchanged).")
+                        return True
+                    except elevate.DestinationChanged:
+                        changed_under_us += 1
+                        if changed_under_us >= ADMIN_TRIES:
+                            status(f"Not pushed: {KEPT_CHANGING}")
+                            QMessageBox.warning(parent, "Could not write", f"Not pushed: {KEPT_CHANGING}")
+                            return False
+            if asking == "replace":
+                shared = f"{', '.join(also)} also uses {filename}, so that EQ changes too." if also else ""
+                if foreign:
+                    title = "Replace this file?"
+                    text = (f"{target} already exists and was not written by SquigMatch.\n\nReplace it? A dated "
+                            f"copy is kept. {shared}").rstrip()
+                else:
+                    title, text = "Change other outputs too?", f"{shared}\n\nReplace it?"
+                if QMessageBox.question(parent, title, text) != QMessageBox.StandardButton.Yes:
+                    status(f"Not pushed: {filename} was left as it is.")
+                    return False
+                confirmed = risk
+            elif asking == "activate":
+                ans = QMessageBox.question(
+                    parent, "Activate in Equalizer APO?",
+                    f"The profile will be saved as {target}.\n\nEqualizer APO only loads it if config.txt includes "
+                    "it. Let SquigMatch manage one marked block at the end of config.txt? Each push updates that "
+                    "block, which includes your profile for all outputs or for the output you picked (different "
+                    "outputs can have different profiles); nothing else in config.txt is changed.")
+                activate = ans == QMessageBox.StandardButton.Yes
+        title, line, text = refusal         # the loop only ends this way; said once the lock is free
+        status(line)
+        QMessageBox.warning(parent, title, text)
+        return succeeded
+    except EngineProblem as e:      # another SquigMatch window holds the lock
+        status(f"Not pushed: {e}")
+        QMessageBox.warning(parent, "Could not write", str(e))
+        return False
+    except UnicodeEncodeError:
+        status("Not pushed: config.txt's encoding can't hold the profile names; nothing changed.")
+        return False
     except OSError as e:
         status(f"Not pushed: {e}")
         QMessageBox.critical(parent, "Could not write", str(e))
@@ -576,6 +711,7 @@ class Workspace(QWidget):
         for side in SIDES:
             card = Card()
             self._side_titles[side] = card.title_lbl
+            card.title_lbl.setTextFormat(Qt.TextFormat.RichText)
             card.title_lbl.setText(self._side_title(side))
             card.body.addLayout(card.header)
             rig = label("", "pill")
@@ -824,7 +960,7 @@ class Workspace(QWidget):
         self._seg_tips: list = []            # the band chips' own tooltips, to put back
         self._wish: dict = {}                # the user's own value of each setting the chosen device overrides (key -> value)
         self._lock_tips: dict = {}           # the tooltips of the controls the device greyed out, to put back
-        self.send_to_device = None           # callback(kind), given by the main window
+        self.send_to_device = None           # callback(kind, slot id or None), given by the main window
         g = QGridLayout()
         g.setHorizontalSpacing(10)
         g.setVerticalSpacing(8)
@@ -834,7 +970,15 @@ class Workspace(QWidget):
             self.device_combo.addItem(d.name + ("" if d.verified else " *"), d)
         self.device_combo.currentIndexChanged.connect(self._on_device_changed)
         g.addWidget(self.device_combo, 0, 1)
-        g.addWidget(label("Bands", "secondary"), 1, 0)
+        self.slot_lbl = label("Slot", "secondary")
+        self.slot_combo = QComboBox()
+        self.slot_combo.setToolTip("Choose which writable slot on the connected device to send this fit to")
+        self.slot_combo.currentIndexChanged.connect(lambda _i: self._update_send_btn())
+        self.slot_lbl.hide()
+        self.slot_combo.hide()
+        g.addWidget(self.slot_lbl, 1, 0)
+        g.addWidget(self.slot_combo, 1, 1)
+        g.addWidget(label("Bands", "secondary"), 2, 0)
         bands = QHBoxLayout()
         bands.setSpacing(8)
         self.bands_spin = QSpinBox()
@@ -853,7 +997,7 @@ class Workspace(QWidget):
                 b.setToolTip("Placebo mode. Works exactly as well as you believe it does.")
         self.bands_seg.clicked.connect(lambda i: self.bands_spin.setValue(BAND_PRESETS[i]))
         bands.addWidget(self.bands_seg, stretch=1)
-        g.addLayout(bands, 1, 1)
+        g.addLayout(bands, 2, 1)
         g.setColumnStretch(1, 1)
         card.add(g)
         self.placebo_lbl = label("", "placebo", wrap=True)
@@ -1227,7 +1371,7 @@ class Workspace(QWidget):
     def _fail(self, title):
         def handler(msg):
             self.status_lbl.setText(f"{title}: {msg}")
-            QMessageBox.warning(self, title, msg)
+            QMessageBox.warning(self, title, plain(msg))
         return handler
 
     def _resolve(self, text):
@@ -1359,7 +1503,7 @@ class Workspace(QWidget):
         try:
             m = squig.load_local_measurement(path)
         except (OSError, ValueError) as e:
-            QMessageBox.critical(self, "Import failed", str(e))
+            QMessageBox.critical(self, "Import failed", plain(str(e)))
             return
         replace_stack = True
         if self.stacks[side] and not (side == "target" and self.target_curve() is not None):
@@ -1389,8 +1533,8 @@ class Workspace(QWidget):
         for m in ms:
             rigs_in = {x.rig for x in stack} - {"unknown"}
             if rigs_in and m.rig != "unknown" and m.rig not in rigs_in:
-                QMessageBox.warning(self, "Different rig", f"{m.label} was measured on a {m.rig} rig, but the {side} "
-                                    f"average uses {rigs_in.pop()}. Averaging across rigs would smear the treble, so it was not added.")
+                QMessageBox.warning(self, "Different rig", plain(f"{m.label} was measured on a {m.rig} rig, but the {side} "
+                                    f"average uses {rigs_in.pop()}. Averaging across rigs would smear the treble, so it was not added."))
                 continue
             ident = self._identity(m)
             if ident is not None and any(self._identity(x) == ident for x in stack):
@@ -1472,7 +1616,12 @@ class Workspace(QWidget):
         if item.is_curve and name == library.OWNED:
             self.status_lbl.setText(f"A target curve can be a favourite (☆), not one of {self.list_title(name)}.")
             return
-        now_in = self.library.toggle(self.kind, name, item)
+        try:
+            button = (self.fav_btn if name == library.FAVOURITES else self.mine_btn)[side]
+            now_in = self.library.toggle(self.kind, name, item, shown=button.property("on"))
+        except OSError as e:
+            self.status_lbl.setText(str(e))
+            return
         self.status_lbl.setText(f"{'Added' if now_in else 'Removed'} {item.display()} "
                                 f"{'to' if now_in else 'from'} {self.list_title(name)}.")
         self.refresh_library_views()
@@ -1827,15 +1976,65 @@ class Workspace(QWidget):
         self.shelves_chk.setChecked(on)
         self.shelves_chk.blockSignals(False)
 
+    def _refresh_device_slots(self) -> None:
+        """List all writable slots in the Fit section whenever a multi-slot connected device is selected."""
+        info = self._connected_info if self._connected_selected() else None
+        if info is None:
+            self.slot_combo.blockSignals(True)
+            self.slot_combo.clear()
+            self.slot_combo.blockSignals(False)
+            self.slot_lbl.hide()
+            self.slot_combo.hide()
+            return
+        from ..hwpeq import service
+        try:
+            missing = service.missing_slots(info)
+        except OSError:
+            missing = set()
+        try:
+            all_names = service.load_slot_names()
+            names = all_names.get(info.key, {}) if isinstance(all_names, dict) else {}
+        except OSError:
+            names = {}
+        writable = [s for s in info.slots if s.writable and s.id not in missing]
+        if len(writable) <= 1:
+            self.slot_combo.blockSignals(True)
+            self.slot_combo.clear()
+            self.slot_combo.blockSignals(False)
+            self.slot_lbl.hide()
+            self.slot_combo.hide()
+            return
+        prev_id = self.slot_combo.currentData()
+        self.slot_combo.blockSignals(True)
+        self.slot_combo.clear()
+        sel = 0
+        for i, s in enumerate(writable):
+            custom = str(names.get(str(s.id), "") or "").strip()
+            text = f"{s.name} — {custom}" if custom else s.name
+            self.slot_combo.addItem(text, s.id)
+            if prev_id is not None and s.id == prev_id:
+                sel = i
+        self.slot_combo.setCurrentIndex(sel)
+        self.slot_combo.blockSignals(False)
+        self.slot_lbl.show()
+        self.slot_combo.show()
+
+    def selected_device_slot_id(self) -> int | None:
+        if self.slot_combo.isVisible() and self.slot_combo.count() > 0:
+            data = self.slot_combo.currentData()
+            return int(data) if data is not None else None
+        return None
+
     def _update_send_btn(self) -> None:
         show = self._connected_selected() and bool(self.base_filters)
         if show:
-            self.send_btn.setToolTip(f"Write this fit to {self._connected_info.profile.name} (shows a preview first)")
+            slot_txt = f" ({self.slot_combo.currentText()})" if self.slot_combo.isVisible() else ""
+            self.send_btn.setToolTip(f"Write this fit to {self._connected_info.profile.name}{slot_txt} (shows a preview first)")
         self.send_btn.setVisible(show)
 
     def _send_to_device(self) -> None:
         if self.send_to_device is not None:
-            self.send_to_device(self.kind)
+            self.send_to_device(self.kind, self.selected_device_slot_id())
 
     def _on_device_changed(self, *_):
         d = self._device()
@@ -1850,6 +2049,7 @@ class Workspace(QWidget):
                 self._set_shelves(self._shelves_saved)
                 self._shelves_saved = None
             self.shelves_chk.setEnabled(d.shelves)
+        self._refresh_device_slots()
         self._update_send_btn()
         if self.max_out_chk.isChecked():
             self._show_max_limits()
@@ -2022,7 +2222,7 @@ class Workspace(QWidget):
             QMessageBox.information(self, f"Load both {self.noun_plural}", f"Load a source and a target {self.noun} first.")
             return
         if not c["fit_ok"]:
-            QMessageBox.warning(self, "Different rigs", c["warn"])
+            QMessageBox.warning(self, "Different rigs", plain(c["warn"]))
             return
         cfg = self._config()
         src, tgt, valid = c["src"], c["tgt_fit"], c["valid"]

@@ -78,7 +78,7 @@ class FitConnectedDeviceTests(unittest.TestCase):
             from squigmatch.dsp import PEQFilter
             w = MainWindow(); ws = ws_of(w)
             calls = []
-            w.device_tab.write_fit = lambda kind: calls.append(kind)
+            w.device_tab.write_fit = lambda kind, slot_id=None: calls.append(kind)
             assert ws.send_btn.isHidden()
             ws.base_filters = [PEQFilter("PK", 1000.0, 2.0, 1.0)]
             ws._update_send_btn()

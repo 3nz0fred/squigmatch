@@ -51,6 +51,7 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     dist = Path(argv[0] if argv else ROOT / "dist").resolve()
     from squigmatch import __version__, audio
+    from squigmatch.hwpeq.registry import FAMILY_MODULES
 
     failures = []
 
@@ -105,7 +106,7 @@ def main(argv=None) -> int:
         expect(report.get("version") == __version__, f"is version {__version__}", str(report))
         expect(report.get("tabs") == ["IEMs", "Headphones", "Compare", "EQ editor", "Device EQ"], "has the IEMs, Headphones, Compare, EQ editor and Device EQ tabs",
                str(report))
-        expect(report.get("device_families") == ["fiio", "walkplay", "ktmicro", "gaia1", "gaia3"], "bundles every Device EQ family",
+        expect(report.get("device_families") == list(FAMILY_MODULES), "bundles every Device EQ family",
                str(report))
         expect(report.get("iems") == 60, "read the cached index (no network needed)", str(report))
         expect(report.get("colour_presets", 0) > 0, "bundles the colour presets (squigmatch/data/themes.json)", str(report))

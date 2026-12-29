@@ -78,7 +78,7 @@ class DesktopDeviceRenderTest {
         override fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String) = HwWriteDto()
         override fun select(device: SharedDeviceEntry, slot: Int) = HwSlotDto()
         override fun enable(device: SharedDeviceEntry, on: Boolean) = HwEnableDto()
-        override fun restore(device: SharedDeviceEntry, thenSlot: Int?) = HwRestoreDto()
+        override fun restore(device: SharedDeviceEntry, thenSlot: Int?, backupPath: String?) = HwRestoreDto()
         override fun dac(device: SharedDeviceEntry) = JsonObject(emptyMap())
         override fun setDac(device: SharedDeviceEntry, name: String, valueJson: String) = JsonObject(emptyMap())
         override fun probe(device: SharedDeviceEntry) = HwProbeDto()
@@ -147,7 +147,8 @@ class DesktopDeviceRenderTest {
                 160 to KnownSlotDto(slot = 160, eq = user1Eq, pregain = -4.2, saved = "2026-12-21T20:58:00", source = "read", curveDb = user1Curve),
             ),
             names = mapOf(160 to "USER1", 161 to "USER2", 162 to "USER3"),
-            selectedQuickId = "iem",
+            selectedQuickId = "handed",
+            handed = QuickLoadSource("handed", "IEM fit", "10 bands \u00b7 preamp \u22124.2 dB", user1Eq),
         )
         val sources = listOf(
             QuickLoadSource("iem", "IEM fit \u00b7 Blessing 2 \u2192 Monarch MkIV", "10 filters \u00b7 preamp \u22125.2 dB", user1Eq),

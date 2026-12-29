@@ -16,8 +16,8 @@ from squigmatch.hwpeq.discovery import UsbCandidate
 from squigmatch.hwpeq.transport import FakeTransport
 
 ADDR = "40:ED:98:00:00:01"
-RETRO = bluetooth.identify_bluetooth("RETRO NANO", ADDR)
-BTR17 = bluetooth.identify_bluetooth("FIIO BTR17", "40:ED:98:00:00:02")
+RETRO = gaia1.make_info(bluetooth.key_for(ADDR), "RETRO NANO", ADDR)
+BTR17 = gaia3.make_info(bluetooth.key_for("40:ED:98:00:00:02"), "FIIO BTR17", "40:ED:98:00:00:02")
 
 
 def hx(text: str) -> bytes:
@@ -33,22 +33,19 @@ def config_dir(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ identify
 def test_identify_retro_nano():
     i = bluetooth.identify_bluetooth("RETRO NANO", "40-ed-98-00-00-01")
-    assert i.family == "gaia1" and i.supported and (i.vid, i.pid) == (0, 0)
+    assert i.family == "fiio_bt" and i.supported and (i.vid, i.pid) == (0, 0)
     assert i.key == "bt:40ed98000001" and i.product == "RETRO NANO"
     assert i.params["bt"] == "ble" and i.params["address"] == ADDR
-    assert i.params["needs_audio"] is True and i.params["gaia"] == 1
-    assert i.profile.max_bands == 10 and i.types == ("PK", "LSC", "HSC")
-    assert [(s.id, s.name, s.writable) for s in i.slots] == [(1, "Custom", True)]
-    assert i.pregain_range[1] == 0 and i.pregain_range[0] < 0
-    assert "EQ resets when the Retro Nano turns off; SquigMatch can re-send it." in i.note
+    assert i.params["fiio_feature"] == 0x66 and i.params["gaia"] == 1
+    assert i.profile.max_bands == 10 and "PK" in i.types and "LSC" in i.types
+    assert [(s.id, s.name, s.writable) for s in i.slots] == [(160, "USER1", True), (161, "USER2", True), (162, "USER3", True)]
 
 
 def test_identify_btr17_and_others():
-    i = BTR17
-    assert i.family == "gaia3" and i.params["bt"] == "spp" and i.params["needs_audio"] is False
-    assert i.params["gaia"] == 3 and i.pregain_range == (0.0, 0.0) and i.types == ("PK",)
-    assert [b[0] for b in i.params["fixed_bands"]] == [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-    assert "USB" in i.note
+    i = bluetooth.identify_bluetooth("FIIO BTR17", "40:ED:98:00:00:02")
+    assert i.family == "fiio_bt" and i.params["bt"] == "spp" and i.params["needs_audio"] is False
+    assert i.params["gaia"] == 3 and i.params["fiio_feature"] == 0x66 and len(i.slots) == 10
+    assert [s.id for s in i.slots] == list(range(160, 170))
     j = bluetooth.identify_bluetooth("FIIO BTR11", "40:ED:98:00:00:03")
     assert j.family == "unsupported" and not j.supported and "No Bluetooth EQ channel" in j.note
     assert j.key == "bt:40ed98000003"
@@ -59,7 +56,9 @@ def test_identify_btr17_and_others():
 
 
 def test_info_round_trips_through_key_fields():
-    for info in (RETRO, BTR17, bluetooth.identify_bluetooth("FIIO BTR11", "40:ED:98:00:00:03")):
+    for info in (bluetooth.identify_bluetooth("RETRO NANO", ADDR),
+                 bluetooth.identify_bluetooth("FIIO BTR17", "40:ED:98:00:00:02"),
+                 bluetooth.identify_bluetooth("FIIO BTR11", "40:ED:98:00:00:03")):
         d = {"key": info.key, "vid": 0, "pid": 0, "product": info.product, "family": info.family}
         again = bluetooth.info_from_key_fields(json.dumps(d))
         assert again.key == info.key and again.family == info.family and again.params == info.params
@@ -69,9 +68,10 @@ def test_info_round_trips_through_key_fields():
 
 def test_bridge_serialiser_accepts_bluetooth_info():
     bridge = pytest.importorskip("squigmatch_mobile.bridge")
-    d = bridge._hw_info_json(RETRO, {})
-    assert d["family"] == "gaia1" and d["key"] == "bt:40ed98000001" and d["max_bands"] == 10
-    assert bluetooth.info_from_key_fields(d).params == RETRO.params
+    retro_bt = bluetooth.identify_bluetooth("RETRO NANO", ADDR)
+    d = bridge._hw_info_json(retro_bt, {})
+    assert d["family"] == "fiio_bt" and d["key"] == "bt:40ed98000001" and d["max_bands"] == 10
+    assert bluetooth.info_from_key_fields(d).params == retro_bt.params
 
 
 def test_registry_has_the_bluetooth_families():
@@ -95,6 +95,12 @@ class SimRetro:
     def __init__(self, dsp_on=True, truncate=False, stray=False):
         self.dsp_on, self.truncate, self.stray = dsp_on, truncate, stray
         self.eq_on = 0
+        self.slot = 160
+        self.fiio_pg = {0: 0, 1: 0, 2: 0}
+        self.fiio_bands = {
+            s: [(0, int(hz), 71, 0) for hz in gaia1.FACTORY_BANDS]
+            for s in (0, 1, 2)
+        }
         self.params = {}            # (band, field) -> raw u16
         for b, hz in enumerate(gaia1.FACTORY_BANDS, 1):
             self.params[(b, 0)] = 13
@@ -106,6 +112,46 @@ class SimRetro:
 
     def __call__(self, rid, p):
         assert rid == 0 and p[:2] == b"\x00\x0a"
+        # FiiO GAIA v1 custom prefix `00 0A 04 <cmd16>` (Retro Nano f66_2 BLE protocol)
+        if len(p) >= 5 and p[2] == 0x04:
+            fcmd = (p[3] << 8) | p[4]
+            pl = bytes(p[5:])
+            self.log.append((fcmd, pl))
+
+            def frep(body: bytes = b"", status: int = 0):
+                return [(0, bytes([0x00, 0x0A, 0x84, p[3], status, p[4]]) + body)]
+
+            if fcmd == 0x0301:
+                return frep(bytes([self.eq_on]))
+            if fcmd == 0x1301 and pl:
+                self.eq_on = pl[0]
+                return frep()
+            if fcmd == 0x0304:
+                return frep(bytes([self.slot]))
+            if fcmd == 0x1304 and pl:
+                # Real Retro Nano refuses SET_SLOT with status 0x05 while EQ is off
+                if not self.eq_on:
+                    return frep(status=0x05)
+                self.slot = pl[0]
+                return frep()
+            if fcmd == 0x0308 and pl:
+                sidx = pl[0]
+                return frep(struct.pack(">Bh", sidx, self.fiio_pg.get(sidx, 0)))
+            if fcmd == 0x1308 and len(pl) >= 3:
+                sidx, pg = struct.unpack_from(">Bh", pl, 0)
+                self.fiio_pg[sidx] = pg
+                return frep()
+            if fcmd == 0x0302 and len(pl) >= 2:
+                sidx, bidx = pl[0], pl[1]
+                g, fc, qv, t = self.fiio_bands.get(sidx, self.fiio_bands[0])[bidx]
+                return frep(struct.pack(">BBhHHB", sidx, bidx, g, fc, qv, t))
+            if fcmd == 0x1302 and len(pl) >= 9:
+                sidx, bidx, g, fc, qv, t = struct.unpack_from(">BBhHHB", pl, 0)
+                self.fiio_bands.setdefault(sidx, [(0, 1000, 71, 0)] * 10)[bidx] = (g, fc, qv, t)
+                self.params[(bidx + 1, 1)] = fc * 3
+                self.params[(bidx + 1, 2)] = int(round((g / 10.0) * 60))
+                return frep()
+            return frep()
         cmd = (p[2] << 8) | p[3]
         self.log.append((cmd, bytes(p[4:])))
         out = []
@@ -238,12 +284,16 @@ def test_gaia1_band_zero_reply_echoing_0103_is_accepted_only_for_master_gain():
 
 def test_gaia1_status_6_is_the_audio_message():
     drv, _ = retro(dsp_on=False)
-    for call in (drv.read_eq, drv.read_slot, lambda: drv.write_eq(HwEq((), 0.0), 1)):
+    message = ("The Retro Nano only accepts EQ changes while audio is playing to it. Start playback "
+               "(silence is fine) and try again.")
+    for call in (drv.read_eq, drv.read_slot):
         with pytest.raises(DeviceError) as e:
             call()
-        assert str(e.value) == ("The Retro Nano only accepts EQ changes while audio is playing to it. Start playback "
-                                "(silence is fine) and try again.")
+        assert str(e.value) == message
         assert type(e.value) is DeviceError
+    with pytest.raises(DeviceUnsupported) as e:     # refused at the first set: a plain refusal
+        drv.write_eq(HwEq((), 0.0), 1)
+    assert str(e.value) == message + " Nothing was written."
 
 
 def test_gaia1_waits_for_the_dsp_to_wake_before_giving_up():
@@ -272,6 +322,8 @@ def test_gaia1_other_statuses():
     with pytest.raises(DeviceProtocolError):
         gaia1.GaiaV1Driver(RETRO, FakeTransport(answer(5)), timeout_ms=1).set_enabled(True)
     with pytest.raises(DeviceUnsupported):
+        gaia1.GaiaV1Driver(RETRO, FakeTransport(answer(1)), timeout_ms=1).read_slot()
+    with pytest.raises(DeviceProtocolError):     # a refused set is never "nothing was sent"
         gaia1.GaiaV1Driver(RETRO, FakeTransport(answer(1)), timeout_ms=1).set_enabled(True)
 
 
@@ -910,16 +962,15 @@ def test_spp_read_loop_eof_sets_closed_and_shutdown_awaits_task():
 def test_bluetooth_discovery_connected_le_paired_and_retro_hint(monkeypatch):
     from squigmatch.hwpeq import bt_windows
 
-    # Retro Nano paired only on Classic (not LE): unsupported with clear Windows Settings hint
+    # Retro Nano over Classic SPP (fiio_bt) works even without separate LE pairing
     no_le = bluetooth.identify_bluetooth("RETRO NANO", ADDR, connected=True, le_paired=False, bt_name="RETRO NANO")
-    assert not no_le.supported
-    assert "Pair the Retro Nano's Bluetooth LE side in Windows Settings > Bluetooth" in no_le.note
+    assert no_le.supported and no_le.family == "fiio_bt"
     assert no_le.params["connected"] is True and no_le.params["le_paired"] is False
     assert no_le.params["bt_name"] == "RETRO NANO"
 
-    # Retro Nano paired on LE too, but offline (connected=False)
+    # Retro Nano offline (connected=False)
     offline = bluetooth.identify_bluetooth("RETRO NANO", ADDR, connected=False, le_paired=True, bt_name="RETRO NANO")
-    assert offline.supported and offline.family == "gaia1"
+    assert offline.supported and offline.family == "fiio_bt"
     assert offline.params["connected"] is False and offline.params["le_paired"] is True
     assert offline.params["bt_name"] == "RETRO NANO"
 

@@ -1,8 +1,13 @@
 package app.squigmatch.android.eq
 
+import app.squigmatch.shared.eq.EqLayer
+import app.squigmatch.shared.eq.EqLayerBands
+import app.squigmatch.shared.eq.EqShapeDeviceLimits
+import app.squigmatch.shared.eq.SharedEqBand
+import app.squigmatch.shared.eq.SharedEqState
+import app.squigmatch.shared.eq.eqBlankState
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -53,21 +58,47 @@ data class EqBand(
     )
 }
 
+fun EqBand.toShared(): SharedEqBand = SharedEqBand(type, fc, gain, q, enabled)
+fun SharedEqBand.toAppBand(): EqBand = EqBand(type, fc, gain, q, enabled)
+
+/** A new EQ, and "Blank": the shared one (five flat bands with Avoid clipping on). */
+fun eqBlankEqState(): EqState = eqBlankState().let {
+    EqState(it.bands.map { b -> b.toAppBand() }, it.preamp, it.selected, clipBase = it.clipBase)
+}
+
 /**
  * The editor's EQ: bands in list order (the number on each band), a preamp, and the selected band
- * (-1 when there are no bands). Immutable: every operation returns a new state.
+ * (-1 when there are no bands), with the shared shape-and-tone layer on top. Immutable: every operation returns a new state.
+ * The layer maths is the shared editor's ([core]).
  */
 data class EqState(
     val bands: List<EqBand> = emptyList(),
     val preamp: Double = 0.0,
     val selected: Int = -1,
+    /** Set while "Avoid clipping" is on: the preamp may go below it to stop clipping, never above. Null: off. */
+    val clipBase: Double? = null,
+    /** The shape and tone sliders on top of [bands]. */
+    val layer: EqLayer = EqLayer(),
+    /** What the chosen device takes; not part of the EQ (not saved). */
+    val limits: EqShapeDeviceLimits = EqShapeDeviceLimits(),
 ) {
+    /** This EQ as the shared editor's state; worked out once. */
+    val core: SharedEqState by lazy { SharedEqState(bands.map { it.toShared() }, preamp, selected, clipBase, layer, limits) }
+    val layerResult: EqLayerBands get() = core.layerResult
+    /** What graph, listen, save, copy, export and send use: own bands and layer together. */
+    val outputBands: List<EqBand> by lazy { core.outputBands.map { it.toAppBand() } }
+    /** The preamp that stops clipping without ever going above the switch's base. */
+    fun followingPeak(): EqState = clipBase?.let { copy(preamp = core.safePreamp(it)) } ?: this
+
+    /** Nothing that would be heard: no switched-on band with a gain in what leaves the editor. */
+    val soundsFlat: Boolean get() = outputBands.none { it.enabled && it.gain != 0.0 }
+
     val isFull: Boolean get() = bands.size >= MAX_BANDS
     val enabledCount: Int get() = bands.count { it.enabled }
     fun band(i: Int): EqBand? = bands.getOrNull(i)
 
-    /** The same bands and preamp (ignores the selection): undo and drag use this to tell what changed. */
-    fun sameContent(other: EqState): Boolean = bands == other.bands && preamp == other.preamp
+    /** The same bands, preamp and layer (ignores the selection): undo and drag use this to tell what changed. */
+    fun sameContent(other: EqState): Boolean = bands == other.bands && preamp == other.preamp && layer == other.layer
 
     fun select(i: Int): EqState = copy(selected = if (i in bands.indices) i else if (bands.isEmpty()) -1 else selected.coerceIn(-1, bands.lastIndex))
 
@@ -192,8 +223,8 @@ fun curvePeakDb(bands: List<EqBand>): Double {
     return best
 }
 
-/** The highest point of the EQ curve (without the preamp). */
-fun EqState.curvePeak(): Double = curvePeakDb(bands)
+/** The highest point of what leaves the editor (without the preamp), by the shared rule. */
+fun EqState.curvePeak(): Double = core.curvePeak()
 
 /** Highest point of the curve plus the preamp: what the output reaches at the worst frequency. */
 fun EqState.peakDb(): Double = curvePeak() + preamp
@@ -202,13 +233,10 @@ fun EqState.peakDb(): Double = curvePeak() + preamp
 fun EqState.clippingOverDb(): Double = max(0.0, peakDb())
 
 /**
- * Sets the preamp to minus the curve's highest point, rounded down to 0.1 dB, so the output peaks at or
- * below 0 dB.
+ * Lowers the preamp to minus the curve's highest point, rounded down to 0.1 dB, so the output peaks at or
+ * below 0 dB. It never raises the preamp and never leaves it above 0 dB (the shared editor's rule).
  */
-fun EqState.avoidClipping(): EqState {
-    val target = floor(-curvePeak() * 10.0) / 10.0
-    return setPreamp(target)
-}
+fun EqState.avoidClipping(): EqState = setPreamp(core.safePreamp(preamp))
 
 /**
  * The centre (Hz) for a new band: the middle of the widest gap between existing bands on the log axis

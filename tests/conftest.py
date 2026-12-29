@@ -10,3 +10,13 @@ def _forget_selected_slots():
     fiio._last_selected.clear()
     yield
     fiio._last_selected.clear()
+
+
+@pytest.fixture(autouse=True)
+def _never_ask_windows_for_admin_rights(monkeypatch):
+    """No test may raise a real Windows permission prompt: one that needs the admin copy puts its own runner here."""
+    from squigmatch import elevate
+
+    def refuse(*_a):
+        raise AssertionError("a test asked Windows for administrator permission")
+    monkeypatch.setattr(elevate, "_run_elevated", refuse)

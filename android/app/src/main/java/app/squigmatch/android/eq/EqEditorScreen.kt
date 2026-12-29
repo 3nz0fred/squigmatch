@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,13 +35,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -59,7 +55,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,10 +77,10 @@ import app.squigmatch.android.audio.AbCard
 import app.squigmatch.android.audio.AbPlayer
 import app.squigmatch.android.presets.SavePresetDialog
 import app.squigmatch.android.ui.ExportSheet
+import app.squigmatch.android.ui.PageSlider
 import app.squigmatch.android.ui.readPickedFile
+import app.squigmatch.shared.eq.ui.EqFittingRow
 import app.squigmatch.shared.chart.ChartData
-import app.squigmatch.shared.eq.EqShapeDeviceLimits
-import app.squigmatch.shared.eq.EqShapes
 import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
@@ -94,9 +89,7 @@ import app.squigmatch.shared.ui.components.SmField
 import app.squigmatch.shared.ui.components.SmLabelled
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmPhoneBar
-import app.squigmatch.shared.ui.components.SmRangeField
 import app.squigmatch.shared.ui.components.SmSegmented
-import app.squigmatch.shared.ui.components.SmSlider
 import app.squigmatch.shared.ui.components.SmSwitchRow
 import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
@@ -104,17 +97,18 @@ import app.squigmatch.shared.ui.tokens.LocalSmTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 
-/** The manual EQ editor screen: graph, band inspector, band controls, shapes, preamp, listen, and colours. */
+/** The manual EQ editor screen: graph, Start from, Shape, Tone, bands, preamp, listen, save and share, and colours. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EqEditorScreen(
     vm: EqEditorViewModel,
-    kind: String,
     chart: ChartData?,
+    fits: List<FitStart>,
+    /** How many bands the connected device takes; null when none is known. */
+    deviceBands: Int?,
     onPresets: () -> Unit,
     onSendToDevice: () -> Unit,
 ) {
@@ -135,7 +129,19 @@ fun EqEditorScreen(
     val enabled = eq.enabledCount
     // A/B listening: leaving the editor stops its playback (audio/AbPlayer.kt)
     DisposableEffect(Unit) { onDispose { AbPlayer.stopIfOwner("editor") } }
-    val hasBands = eq.bands.isNotEmpty()
+    // what leaves: own bands and the layer together
+    val output = eq.outputBands
+    val hasBands = output.isNotEmpty()
+    val saveOver = (output.size - MAX_BANDS).coerceAtLeast(0)
+    val refit = refitLine(output, deviceBands)
+    // what fits depends on how many bands of your own are in use, the layer and the device: not worked out again at
+    // every step of a drag (the layer is taken as it was when the drag began)
+    var fitsLayer by remember { mutableStateOf(eq.layer) }
+    if (!ui.dragging) fitsLayer = eq.layer
+    val ownInUse = eq.bands.count { it.enabled && it.gain != 0.0 }
+    val layerFits = remember(ownInUse, fitsLayer, eq.limits) { layerFits(eq) }
+    // Listen follows every change, also with its card scrolled off screen.
+    LaunchedEffect(output, eq.preamp) { AbPlayer.updateEq("editor", output, eq.preamp) }
 
     // Import file...: an APO / AutoEQ text file into the editor (the Windows editor's Import file).
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -145,6 +151,12 @@ fun EqEditorScreen(
             if (file == null) vm.say("Could not read that file.") else vm.importFile(file.first, file.second)
         }
     }
+
+    val pasteClipboard = {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
+    }
+    val openFile = { importer.launch(arrayOf("text/plain", "text/*", "*/*")) }
 
     val graphActions = remember(vm) {
         EqGraphActions(
@@ -180,7 +192,7 @@ fun EqEditorScreen(
                             icon = Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo",
                         )
                         SmButton(
-                            null, { savingPreset = true }, enabled = hasBands,
+                            null, { savingPreset = true }, enabled = hasBands && saveOver == 0,
                             icon = Icons.Rounded.BookmarkAdd, contentDescription = "Save as preset",
                         )
                         Box {
@@ -212,33 +224,6 @@ fun EqEditorScreen(
                                     onClick = { toolsOpen = false; onSendToDevice() },
                                 )
                                 HorizontalDivider(color = t.line)
-                                listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
-                                    DropdownMenuItem(
-                                        text = { SmText("Load ${fitNoun(fitKind)} fit") },
-                                        leadingIcon = { Icon(Icons.Rounded.FileDownload, null, tint = t.tx) },
-                                        onClick = { toolsOpen = false; vm.loadFromFit(fitKind) },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { SmText("Open a preset…") },
-                                    leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null, tint = t.tx) },
-                                    onClick = { toolsOpen = false; onPresets() },
-                                )
-                                DropdownMenuItem(
-                                    text = { SmText("Import file…") },
-                                    leadingIcon = { Icon(Icons.Rounded.FileDownload, null, tint = t.tx) },
-                                    onClick = { toolsOpen = false; importer.launch(arrayOf("text/plain", "text/*", "*/*")) },
-                                )
-                                DropdownMenuItem(
-                                    text = { SmText("Paste from clipboard") },
-                                    leadingIcon = { Icon(Icons.Rounded.ContentPaste, null, tint = t.tx) },
-                                    onClick = {
-                                        toolsOpen = false
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        vm.paste(cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
-                                    },
-                                )
-                                HorizontalDivider(color = t.line)
                                 DropdownMenuItem(
                                     text = { SmText("Sort by frequency") },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, tint = t.tx) },
@@ -257,7 +242,7 @@ fun EqEditorScreen(
                                 DropdownMenuItem(
                                     text = { SmText("Clear all bands", color = t.bad) },
                                     leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = t.bad) },
-                                    enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0,
+                                    enabled = eq.bands.isNotEmpty() || eq.preamp != 0.0 || !eq.layer.isEmpty,
                                     onClick = { toolsOpen = false; confirmClear = true },
                                 )
                             }
@@ -269,7 +254,7 @@ fun EqEditorScreen(
             if (confirmZero) {
                 EditorConfirmDialog(
                     title = "Zero all gains",
-                    body = "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and shapes stay. You can undo this.",
+                    body = "Set every band to 0 dB with Q 1.0, and the preamp to 0 dB? Frequencies and band types stay; Shape and Tone are cleared. You can undo this.",
                     confirmLabel = "Zero gains",
                     onConfirm = { confirmZero = false; vm.zeroGains() },
                     onDismiss = { confirmZero = false },
@@ -278,7 +263,7 @@ fun EqEditorScreen(
             if (confirmClear) {
                 EditorConfirmDialog(
                     title = "Clear all bands",
-                    body = "Remove all ${eq.bands.size} bands and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.",
+                    body = "Remove all ${eq.bands.size} bands, clear Shape and Tone and set the preamp to 0 dB? Add band brings them back one at a time, and you can undo this.",
                     confirmLabel = "Clear all",
                     onConfirm = { confirmClear = false; vm.clearAll() },
                     onDismiss = { confirmClear = false },
@@ -308,6 +293,8 @@ fun EqEditorScreen(
                     eq = eq, chart = chart, showPair = showPair, onShowPair = { showPair = it },
                     collapsed = graphCollapsed, onCollapsed = { graphCollapsed = it }, actions = graphActions,
                 )
+                // pinned with the graph: in sight however far the list is scrolled, and no snackbar covers it
+                if (ui.fitting) EqFittingRow(vm::cancelFit, Modifier.padding(horizontal = 12.dp))
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(
@@ -316,27 +303,15 @@ fun EqEditorScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (eq.bands.isEmpty()) {
-                        item(key = "empty") {
-                            EqCard(title = "No bands yet") {
-                                SmText(
-                                    "Double-tap the graph to add a band, or start from a fit, a shape, or a preset.",
-                                    color = t.tx2, size = d.small, maxLines = 3,
-                                )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(kind, if (kind == "iem") "headphone" else "iem").forEach { fitKind ->
-                                        SmButton(
-                                            "Load ${fitNoun(fitKind)} fit",
-                                            { vm.loadFromFit(fitKind) },
-                                            kind = SmButtonKind.Tonal,
-                                            icon = Icons.Rounded.FileDownload,
-                                        )
-                                    }
-                                    SmButton("Open a preset", onPresets, icon = Icons.Rounded.LibraryMusic)
-                                }
-                            }
-                        }
+                    item(key = "start") {
+                        StartFromCard(
+                            // your own bands, not what is heard: a slider must not take this line away mid-drag
+                            empty = eq.bands.isEmpty(), fits = fits, onFit = vm::loadFromFit, onPresets = onPresets,
+                            onFile = openFile, onPaste = pasteClipboard, onBlank = vm::startBlank, fitting = ui.fitting,
+                        )
                     }
+                    item(key = "shape") { ShapeCard(eq, layerFits, vm) }
+                    item(key = "tone") { ToneCard(eq, layerFits, vm) }
 
                     val selected = eq.band(eq.selected)
                     if (selected != null) {
@@ -345,13 +320,23 @@ fun EqEditorScreen(
 
                     item(key = "controls") { BandControls(eq, ui.canUndo, ui.canRedo, ui.canRestore, vm, view, onView = { view = it }) }
 
-                    item(key = "shapes") { EqShapesCard(eq, vm) }
-
                     item(key = "preamp") { PreampCard(eq, ui.dragging, vm) }
 
                     // --- A/B listening (audio/AbCard.kt): plays the editor's EQ and follows edits live ---
                     item(key = "listen") {
-                        AbCard(owner = "editor", bands = eq.bands, preamp = eq.preamp)
+                        AbCard(owner = "editor", bands = output, preamp = eq.preamp)
+                    }
+
+                    item(key = "share") {
+                        EqCard(title = "Save and share") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmButton("Save as preset", { savingPreset = true }, icon = Icons.Rounded.BookmarkAdd, enabled = hasBands && saveOver == 0)
+                                SmButton("Export or share", { exporting = true }, icon = Icons.Rounded.Share, enabled = hasBands)
+                                SmButton("Send to DAC", onSendToDevice, icon = Icons.Rounded.Usb, enabled = hasBands)
+                            }
+                            if (saveOver > 0) SmText(tooMany(saveOver), color = t.warn, size = d.small, maxLines = 2)
+                            if (refit != null) SmText(refit, color = t.tx2, size = d.small, maxLines = 4)
+                        }
                     }
 
                     item(key = "colours") {
@@ -504,7 +489,7 @@ enum class EqView(val label: String) { Knobs("Knobs"), Faders("Faders"), Table("
 
 /** A card with a title, a subtitle and content in a column, backed by [SmPane]. */
 @Composable
-private fun EqCard(
+internal fun EqCard(
     title: String,
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -588,7 +573,7 @@ private fun BandControls(
         EditorConfirmDialog(
             title = "Reset the EQ",
             body = "Reset all $n ${if (n == 1) "band" else "bands"}? They stay, but each becomes a flat peak (0 dB, on), " +
-                "spread evenly from 20 Hz to 20 kHz with a matching width, and the preamp goes to 0 dB. You can undo this.",
+                "spread evenly from 20 Hz to 20 kHz with a matching width, Shape and Tone are cleared and the preamp goes to 0 dB. You can undo this.",
             confirmLabel = "Reset",
             onConfirm = { confirmReset = false; vm.resetAll() },
             onDismiss = { confirmReset = false },
@@ -600,7 +585,7 @@ private fun BandControls(
             onInsert = { text -> if (vm.insertAtFrequency(text)) insertAt = false },
         )
     }
-    EqCard(title = "Band controls") {
+    EqCard(title = "Bands") {
         SmSegmented(
             options = options.map { it.label },
             selected = options.indexOf(view).coerceAtLeast(0),
@@ -635,127 +620,14 @@ private fun BandControls(
     }
 }
 
-/** Shared EQ Shapes card backed by `eq_shapes.json` via [EqShapes]. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EqShapesCard(eq: EqState, vm: EqEditorViewModel) {
-    val t = LocalSmTokens.current
-    val d = LocalSmDensity.current
-    val lib = remember { EqShapes.library() }
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var amount by rememberSaveable { mutableDoubleStateOf(lib.defaultAmountDb) }
-    var reverse by rememberSaveable { mutableStateOf(false) }
-    var stackOnTop by rememberSaveable { mutableStateOf(false) }
+/** The preamp slider and value, the Avoid clipping switch, and the clipping warning. */
+/**
+ * How far over 0 dB the EQ goes. [drawnPeak] is the peak from before a running drag; with Avoid clipping on the preamp
+ * moves with the drag, so the peak of now (already worked out for it) is used.
+ */
+internal fun clipOver(eq: EqState, drawnPeak: Double): Double =
+    max(0.0, (if (eq.clipBase != null) eq.curvePeak() else drawnPeak) + eq.preamp)
 
-    val preview = remember(selectedIds, amount, reverse) {
-        EqShapes.buildBands(
-            shapes = selectedIds,
-            amount = amount,
-            reverse = reverse,
-            limits = EqShapeDeviceLimits(maxBands = MAX_BANDS),
-        )
-    }
-    val totalBands = if (stackOnTop) eq.bands.size + preview.size else preview.size
-
-    EqCard(
-        title = "EQ shapes",
-        subtitle = "Quick tonal tilts & presets",
-        trailing = {
-            SmButton(
-                null, { expanded = !expanded },
-                icon = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Collapse EQ shapes" else "Expand EQ shapes",
-            )
-        },
-    ) {
-        if (!expanded) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                lib.presets.take(4).forEach { p ->
-                    SmChip(p.label, onClick = {
-                        val bands = EqShapes.buildBands(p.shapes, p.amount, p.reverse, EqShapeDeviceLimits(maxBands = MAX_BANDS))
-                            .map { EqBand(it.type, it.fc, it.gain, it.q, it.enabled) }
-                        vm.applyShapeBands(bands, stackOnTop = false, label = p.label)
-                    })
-                }
-            }
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmText("Range shapes", color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lib.rangeShapes.forEach { s ->
-                        val on = s.id in selectedIds
-                        SmChip(s.label, selected = on, onClick = {
-                            selectedIds = if (on) selectedIds - s.id else selectedIds + s.id
-                        })
-                    }
-                }
-                SmText("Overall shapes", color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lib.overallShapes.forEach { s ->
-                        val on = s.id in selectedIds
-                        SmChip(s.label, selected = on, onClick = {
-                            selectedIds = if (on) selectedIds - s.id else selectedIds + s.id
-                        })
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmText("Amount", Modifier.weight(1f), color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
-                    SmRangeField(amount, 1.0..12.0, onCommit = { amount = it }, decimals = 1, unit = "dB", modifier = Modifier.width(110.dp))
-                }
-                SmSlider(
-                    value = amount.toFloat().coerceIn(1f, 12f),
-                    onValueChange = { amount = it.toDouble() },
-                    modifier = Modifier.fillMaxWidth(),
-                    valueRange = 1f..12f,
-                    contentDescription = "Shape amount",
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    lib.amountPresets.forEach { ap ->
-                        SmChip(ap.label, selected = abs(amount - ap.db) < 0.1, onClick = { amount = ap.db })
-                    }
-                }
-                SmSwitchRow("Reverse range shapes", reverse, { reverse = it })
-                SmSwitchRow("Add on top of current EQ", stackOnTop, { stackOnTop = it })
-                SmText(
-                    "Band count: $totalBands / $MAX_BANDS",
-                    color = if (totalBands > MAX_BANDS) t.warn else t.tx2,
-                    size = d.small,
-                    mono = true,
-                )
-                SmButton(
-                    text = if (stackOnTop) "Add shape bands" else "Apply shapes",
-                    onClick = {
-                        val bands = preview.map { EqBand(it.type, it.fc, it.gain, it.q, it.enabled) }
-                        vm.applyShapeBands(bands, stackOnTop = stackOnTop, label = "EQ shapes")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = SmButtonKind.Primary,
-                    enabled = selectedIds.isNotEmpty() && preview.isNotEmpty(),
-                )
-                HorizontalDivider(color = t.line)
-                SmText("Ready-made presets", color = t.tx2, size = d.small, weight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    lib.presets.forEach { p ->
-                        SmButton(
-                            p.label,
-                            {
-                                val bands = EqShapes.buildBands(p.shapes, p.amount, p.reverse, EqShapeDeviceLimits(maxBands = MAX_BANDS))
-                                    .map { EqBand(it.type, it.fc, it.gain, it.q, it.enabled) }
-                                vm.applyShapeBands(bands, stackOnTop = stackOnTop, label = p.label)
-                            },
-                            kind = SmButtonKind.Tonal,
-                            horizontalPadding = 12.dp,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** The preamp slider and value, and the clipping warning with Avoid clipping. */
 @Composable
 private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
     val t = LocalSmTokens.current
@@ -763,16 +635,18 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
     // The peak search is the heavy part: it runs off the main thread, only when the bands change and no
     // drag is running (so a knob or node drag never waits for it). The preamp is added on top, which is cheap.
     var curvePeak by remember { mutableStateOf(eq.curvePeak()) }
-    LaunchedEffect(eq.bands, dragging) {
-        if (!dragging) curvePeak = withContext(Dispatchers.Default) { curvePeakDb(eq.bands) }
+    LaunchedEffect(eq.bands, eq.layer, eq.limits, dragging) {
+        if (!dragging) curvePeak = withContext(Dispatchers.Default) { eq.curvePeak() }
     }
-    val over = max(0.0, curvePeak + eq.preamp)
+    val over = clipOver(eq, curvePeak)
     EqCard(title = "Preamp") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SmSlider(
+            PageSlider(
                 value = eq.preamp.coerceIn(PREAMP_MIN, 0.0).toFloat(),
-                onValueChange = { v -> vm.beginEdit(); vm.setPreamp(v.toDouble()) },
-                onValueChangeFinished = { vm.endEdit() },
+                onChange = { v -> vm.setPreamp(v.toDouble()) },
+                onStart = vm::beginEdit,
+                onEnd = vm::endEdit,
+                valueText = "%+.1f dB".format(eq.preamp),
                 valueRange = PREAMP_MIN.toFloat()..0f,
                 modifier = Modifier.weight(1f),
                 contentDescription = "Preamp",
@@ -785,6 +659,7 @@ private fun PreampCard(eq: EqState, dragging: Boolean, vm: EqEditorViewModel) {
                 SmText("%+.1f dB".format(eq.preamp), weight = FontWeight.Medium, mono = true)
             }
         }
+        SmSwitchRow("Avoid clipping", eq.clipBase != null, vm::setAutoClip)
         if (over > 0.05) {
             Row(
                 Modifier.fillMaxWidth()

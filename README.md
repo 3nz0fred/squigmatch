@@ -1,5 +1,7 @@
 # SquigMatch
 
+**Engine beta preview** · [Windows builds and portable self-test](windows-preview/README.md) · [Startup and memory report](docs/plans/engine-beta.md) · [EQ review](docs/plans/eq-engine-review-2026-12-29.md)
+
 **Make one IEM (or headphone) sound like another.** Pick what you have and what you want from any
 [squig.link](https://squig.link) database (or your own measurement files), and SquigMatch fits a parametric EQ
 that turns one frequency response into the other. Use it in Equalizer APO, Wavelet, Poweramp or your DAC's PEQ app.
@@ -13,7 +15,7 @@ Project page: <https://3nz0fred.github.io/squigmatch/>.
 You are reading the `beta` branch. The stable version is on the [`main` branch](https://github.com/3nz0fred/squigmatch/tree/main), and the download links here give the stable release. Beta builds are the pre-releases on the [releases page](https://github.com/3nz0fred/squigmatch/releases), or choose the Beta channel in Settings.
 
 * **Find similar** (Compare, on Windows and Android): lists the IEMs or headphones closest to a curve you have loaded, over the whole range, one frequency band or your own range.
-* **EQ shapes** (EQ editor, on Android): ready-made bass, vocal, treble and V shapes with an adjustable amount. The current Windows app does not have them.
+* **New EQ tab** (Android, and the new Windows app): start from your fit, a saved EQ, a file or a blank one, pick one of 14 shapes, set six tone sliders, then fine-tune bands. Shapes and tone never overwrite your own bands. The current Windows app does not have it.
 * **Connected device in Fit EQ** (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit stays within its limits, and **Send to device** writes it.
 * **A new Windows app** is in development (Compose for Desktop, in `android/desktop/`, with shared screens in `android/shared/`). It is not in any download: the Windows files on the releases page, betas included, are still the PyQt6 app. To build the new one, run `python packaging/build_compose_desktop.py`.
 

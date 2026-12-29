@@ -41,6 +41,11 @@ _LEGACY_INCLUDE = "include: squigmatch.txt"  # what SquigMatch 7.0 wrote
 APO_MARKER_MULTI = ("# SquigMatch active profile (managed by SquigMatch: the lines from here to "
                     "'# End of SquigMatch block' are replaced on each push)")
 APO_END_MARKER = "# End of SquigMatch block"
+# written above the "all other outputs" lines when they name a single output, which would otherwise read back as that
+# output's own profile
+APO_OTHERS_COMMENT = "# SquigMatch: all other outputs"
+# remembers the default while every known output has its own profile, so that freeing one brings it back
+APO_DEFAULT_COMMENT = "# SquigMatch: default for outputs without a profile:"
 _RESET_LINE = re.compile(r"(device|channel)\s*:\s*all", re.IGNORECASE)
 _SELECTOR_LINE = re.compile(r"\s*(device|channel)\s*:", re.IGNORECASE)
 APO_MAIN_CONFIG = "config.txt"
@@ -49,6 +54,12 @@ PROFILE_SIGNATURE = "# SquigMatch "  # first line of every profile SquigMatch wr
 
 def _is_marker(line: str) -> bool:
     return line.strip().lower().startswith(_MARKER_PREFIX)
+
+
+def _command(line: str, name: str) -> str | None:
+    """The value of a `name:` line ("Include : a.txt" is one too), or None."""
+    key, colon, value = line.partition(":")
+    return value.strip() if colon and key.strip().lower() == name else None
 
 
 def apo_has_managed_include(config_text: str) -> bool:
@@ -72,7 +83,7 @@ def _without_managed_block(config_text: str) -> list[str]:
             i += 1
             while i < len(lines) and _RESET_LINE.fullmatch(lines[i].strip()):
                 i += 1
-            if i < len(lines) and lines[i].strip().lower().startswith("include:"):
+            if i < len(lines) and _command(lines[i], "include") is not None:
                 i += 1
             if out and not out[-1].strip():  # the blank separator line SquigMatch put before its block
                 out.pop()
@@ -122,8 +133,8 @@ def apo_managed_default(config_text: str) -> str | None:
             j = i + 1
             while j < len(lines) and _RESET_LINE.fullmatch(lines[j]):
                 j += 1
-            if j < len(lines) and lines[j].lower().startswith("include:"):
-                return lines[j][len("include:"):].strip() or None
+            if j < len(lines) and _command(lines[j], "include") is not None:
+                return _command(lines[j], "include") or None
     return None
 
 
@@ -148,14 +159,86 @@ def apo_set_assignments(config_text: str, default_file: str | None, per_output: 
     block = [APO_MARKER_MULTI, "Device: all"]
     if any((m := _SELECTOR_LINE.match(ln)) and m.group(1).lower() == "channel" for ln in user):
         block.append("Channel: all")
-    for guid, file in per_output.items():
-        block += [f"Device: {guid}", f"Include: {file}"]
     assigned = {g.casefold() for g in per_output}
     others = [g for g in dict.fromkeys(all_guids) if g.casefold() not in assigned]
+    if default_file and not others:
+        block.append(f"{APO_DEFAULT_COMMENT} {default_file}")
+    for guid, file in per_output.items():
+        block += [f"Device: {guid}", f"Include: {file}"]
     if default_file and others:
+        if len(others) == 1:
+            block.append(APO_OTHERS_COMMENT)
         block += ["Device: " + "; ".join(others), f"Include: {default_file}"]
     block += ["Device: all", APO_END_MARKER]
     return body + (nl if body else "") + nl.join(block) + nl
+
+
+def apo_read_block(config_text: str) -> dict | None:
+    """What SquigMatch's block in config.txt assigns: {"default": file | None, "outputs": {guid: file},
+    "others": [the guids the default is written for], "maybe_others": guid | None}; None when there is no block.
+    "maybe_others" is a lone last output in a block without APO_OTHERS_COMMENT: its own profile, or the default.
+    ValueError when the block holds anything SquigMatch didn't write, so rewriting it would lose something."""
+    lines = [ln.strip() for ln in config_text.splitlines()]
+    out = {"default": None, "outputs": {}, "others": [], "maybe_others": None}
+    markers = [i for i, ln in enumerate(lines) if _is_marker(ln)]
+    if len(markers) > 1:
+        raise ValueError("it has more than one SquigMatch block")
+    if not markers:
+        if any(ln.lower() == _LEGACY_INCLUDE for ln in lines):
+            return {**out, "default": "squigmatch.txt"}
+        return None
+    start = markers[0]
+    end = next((j for j in range(start + 1, len(lines)) if lines[j].lower() == APO_END_MARKER.lower()), None)
+
+    if end is None:
+        if "end of squigmatch block" in lines[start].lower():
+            raise ValueError(f"the line '{APO_END_MARKER}' is missing")
+        j = start + 1
+        while j < len(lines) and _RESET_LINE.fullmatch(lines[j]):
+            j += 1
+        include = _command(lines[j], "include") if j < len(lines) else None
+        if include is None and any(_command(ln, "include") is not None for ln in lines[j:]):
+            raise ValueError("it was edited between SquigMatch's marker and its Include line")
+        out["default"] = include or None
+        return out
+
+    body = [ln for ln in lines[start + 1:end] if ln]
+    resets = 0
+    while resets < len(body) and _RESET_LINE.fullmatch(body[resets]):
+        resets += 1
+    body = body[resets:]
+    if not resets or not body or not _RESET_LINE.fullmatch(body[-1]):
+        raise ValueError("it doesn't start and end with 'Device: all'")
+    body = body[:-1]
+    marked = False
+    i = 0
+    while i < len(body):
+        if body[i].lower() == APO_OTHERS_COMMENT.lower():
+            marked = True
+            i += 1
+            continue
+        if body[i].lower().startswith(APO_DEFAULT_COMMENT.lower()):
+            out["default"] = body[i][len(APO_DEFAULT_COMMENT):].strip() or None
+            i += 1
+            continue
+        device = _command(body[i], "device")
+        file = _command(body[i + 1], "include") if i + 1 < len(body) else None
+        guids = [g.strip() for g in (device or "").split(";") if g.strip()]
+        if not file or not guids or not all(g.startswith("{") and g.endswith("}") for g in guids):
+            raise ValueError(f"it has a line SquigMatch didn't write: '{body[i]}'")
+        if out["others"]:
+            raise ValueError("it has lines after the ones for all other outputs")
+        if marked or len(guids) > 1:
+            out["default"], out["others"] = file, guids
+        elif guids[0].casefold() in {g.casefold() for g in out["outputs"]}:
+            raise ValueError(f"it names the output {guids[0]} twice")
+        else:
+            out["outputs"][guids[0]] = file
+            out["maybe_others"] = guids[0] if i + 2 == len(body) else None
+        i += 2
+    if out["others"]:
+        out["maybe_others"] = None
+    return out
 
 
 def decode_config(raw: bytes) -> tuple[str, str, bytes]:

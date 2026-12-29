@@ -117,8 +117,9 @@ class UsbHidTransport(manager: UsbManager, device: UsbDevice) : DeviceTransport 
             connection.bulkTransfer(out, data, data.size, WRITE_TIMEOUT_MS)
         } else {
             // No OUT endpoint: SET_REPORT carries the report id in wValue, and includes/omits the id byte in data
-            // matching whether reportId != 0 (HID 1.11 section 7.2.2).
-            val wireSize = HidFraming.outputWireSize(reports, reportId, 0)
+            // matching whether reportId != 0 (HID 1.11 section 7.2.2). Pad to 64/65 bytes when descriptor is missing.
+            val fallbackSize = if (reportId != 0) 65 else 64
+            val wireSize = HidFraming.outputWireSize(reports, reportId, fallbackSize)
             val data = HidFraming.frame(reportId, payload, wireSize)
             connection.controlTransfer(
                 HidFraming.SET_REPORT_REQUEST_TYPE, HidFraming.SET_REPORT_REQUEST,

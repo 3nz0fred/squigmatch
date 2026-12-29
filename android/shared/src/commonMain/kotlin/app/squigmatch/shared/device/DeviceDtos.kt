@@ -76,3 +76,19 @@ fun catalogueLine(c: CatalogueStatusDto): String =
 /** `hw_probe`: the read-only dump to send for support, and (when the engine recognised the device) a [suggestion]. */
 @Serializable
 data class HwProbeDto(val text: String = "", val suggestion: JsonObject? = null)
+
+/** One saved copy of a slot, from `hw_backups`. [kind] "write": taken before a write; "restore": what a restore replaced. */
+@Serializable
+data class HwBackupDto(
+    val path: String = "",
+    val slot: Int = 0,
+    @SerialName("slot_name") val slotName: String = "",
+    val saved: String = "",
+    val kind: String = "write",
+    val bands: Int = 0,
+    val pregain: Double = 0.0,
+    val summary: String = "",
+)
+
+@Serializable
+data class HwBackupsDto(val backups: List<HwBackupDto> = emptyList())

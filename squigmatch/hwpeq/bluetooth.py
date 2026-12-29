@@ -36,7 +36,7 @@ import json
 import re
 
 from ..devices import DeviceProfile
-from . import gaia1, gaia3
+from . import fiio_bt, gaia1, gaia3, moondrop_bt, qudelix, tanchjim_bt
 from .model import DeviceInfo
 
 KEY_PREFIX = "bt:"
@@ -76,28 +76,18 @@ def _unsupported(name: str, address: str) -> DeviceInfo:
 
 def identify_bluetooth(name: str, address: str, *, connected: bool | None = None,
                        le_paired: bool | None = None, bt_name: str | None = None) -> DeviceInfo | None:
-    """The DeviceInfo of a paired Bluetooth device by its name, or None if it isn't a FiiO device. Never touches the
+    """The DeviceInfo of a paired Bluetooth device by its address, else its name, or None if it isn't a FiiO device. Never touches the
     device. Raises ValueError for an address that isn't one."""
     address = normalise_address(address)
     squashed = _squash(name)
     name = str(name or "").strip()
     raw_name = str(bt_name if bt_name is not None else name).strip()
     key = key_for(address)
-    info: DeviceInfo | None = None
-    if "RETRONANO" in squashed:
-        if le_paired is False:
-            info = DeviceInfo(
-                key=key, vid=0, pid=0, product=name, family="unsupported", model="FiiO Retro Nano",
-                profile=gaia1.make_profile(), types=(), slots=(), disabled_slot=None,
-                pregain_range=(0.0, 0.0),
-                note="Pair the Retro Nano's Bluetooth LE side in Windows Settings > Bluetooth.",
-                params={"bt": "none", "address": address, "needs_audio": False, "gaia": 0, "audio": True},
-            )
-        else:
-            info = gaia1.make_info(key, name, address)
-    elif "BTR17" in squashed:
-        info = gaia3.make_info(key, name, address)
-    elif "FIIO" in squashed or re.match(r"^BTR\d", squashed):
+    from . import fiio_bt, modules
+    # the address first: people rename their devices
+    info: DeviceInfo | None = (fiio_bt.match_address(key, name, address)
+                               or modules.identify_bluetooth(squashed, key, name, address))
+    if info is None and ("FIIO" in squashed or re.match(r"^BTR\d", squashed)):
         info = _unsupported(name, address)
     if info is None:
         return None

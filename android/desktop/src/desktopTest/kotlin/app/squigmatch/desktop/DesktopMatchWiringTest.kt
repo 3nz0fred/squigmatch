@@ -75,7 +75,8 @@ class DesktopMatchWiringTest {
         private fun vm(k: String) = MatchViewModel(engine, scope, Dispatchers.Unconfined, k, ReplayPolicy.Replay, services, settings)
         val iem = vm("iem")
         val headphones = vm("headphone")
-        val scene = ImageComposeScene(1440, 900, Density(1f)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind) }
+        val restarts = androidx.compose.runtime.mutableStateOf(0)
+        val scene = ImageComposeScene(1440, 900, Density(1f)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
         var t = 0L
 
         fun settle(frames: Int = 12) { repeat(frames) { scene.render(t); t += 50_000_000L } }
@@ -91,6 +92,10 @@ class DesktopMatchWiringTest {
             n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
                 n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
         }
+        fun all(label: String): List<SemanticsNode> = nodes().filter { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+                n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        }.also { check(it.isNotEmpty()) { "no \"$label\" on the page" } }
         fun button(label: String): SemanticsNode = labelled(label) ?: error("no \"$label\" on the page")
         /** Renders (with real time passing, for what runs on other threads) until [label] is on the page. */
         fun await(label: String): SemanticsNode {
@@ -131,7 +136,7 @@ class DesktopMatchWiringTest {
             w.settle()
             assertEquals(listOf<Any?>("headphone"), bridge.kindsOf("load_index"))
             assertNull(w.iem.state, "the IEM view model never started")
-            assertNotNull(w.labelled("Search headphone or brand"), "the headphone page says headphone")
+            assertNotNull(w.labelled("HP"), "the headphone page says headphone")
             w.click("Fit EQ")
             assertEquals(listOf<Any?>("headphone"), bridge.kindsOf("fit"), "the fit is for the kind on screen")
         } finally { w.close() }
@@ -147,6 +152,20 @@ class DesktopMatchWiringTest {
         } finally { w.close() }
     }
 
+    @Test fun anEngineRestartListsTheDevicesAgainOnce() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        fun listed() = bridge.calls.count { it.first == "hw_desk_list" }
+        try {
+            w.settle()
+            assertEquals(0, listed())
+            w.restarts.value = 1
+            var i = 0
+            while (listed() == 0 && i++ < 100) { w.settle(1); Thread.sleep(20) }
+            w.settle()
+            assertEquals(1, listed())
+        } finally { w.close() }
+    }
+
     @Test fun theMissingDestinationsAreDisabledControlsThatSayWhichPhase() {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
@@ -155,7 +174,7 @@ class DesktopMatchWiringTest {
             for (live in listOf("Push to Equalizer APO", "Send to device", "Edit in EQ editor", "Save as preset", "Listen to the EQ")) {
                 assertTrue(w.enabled(live), "$live is live")
             }
-            for (visible in listOf("Push to APO", "Send", "Edit EQ", "Save preset")) assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == visible } == true }, "\"$visible\" is on the bar")
+            for (visible in listOf("Push to APO", "Send to device", "Edit EQ", "Save preset", "level-matched")) assertTrue(w.nodes().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == visible } == true }, "\"$visible\" is on the bar")
             for (name in listOf("Wavelet", "Wavelet clone", "APO", "Device PEQ")) assertNotNull(w.labelled(name), "the export switch has $name")
             assertTrue(w.enabled("Save\u2026") && w.enabled("Copy to the clipboard"), "export to a file and the clipboard is on")
         } finally { w.close() }
@@ -166,7 +185,8 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             val labels = listOf("Output", "Push to Equalizer APO", "Send to device", "Edit in EQ editor", "Save as preset", "Export", "Wavelet", "APO", "Device PEQ", "Save\u2026", "Copy to the clipboard", "Listen", "Listen to the EQ", "Original", "Difference")
-            val centres = labels.map { it to w.button(it).boundsInRoot.center.y }
+            // the hero has a Send button of its own: the bar's is the lower one
+            val centres = labels.map { label -> label to w.all(label).maxOf { it.boundsInRoot.center.y } }
             val min = centres.minOf { it.second }; val max = centres.maxOf { it.second }
             assertTrue(max - min < 4f, "every control of the output bar is on one row: $centres")
             assertTrue(w.button("Difference").boundsInRoot.right <= 1440f, "nothing runs off the window")
@@ -189,7 +209,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            for (text in listOf("Source: what you have", "Target: what you want", "Measurement", "Fit settings", "Shape the target", "Result", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
+            for (text in listOf("Source: what you have", "Target: what you want", "Measurement", "Fit settings", "Shape the target", "Filters", "Import file\u2026", "Browse\u2026", "Load converter\u2026", "Profiles\u2026", "Library")) {
                 assertNotNull(w.await(text), "\"$text\" is on the page")
             }
         } finally { w.close() }
@@ -243,6 +263,9 @@ class DesktopMatchWiringTest {
 
     private val keyEscape = androidx.compose.ui.input.key.Key.Escape
     private val keyEnter = androidx.compose.ui.input.key.Key.Enter
+    private val twoHits = """[{"id":5,"label":"Moondrop Blessing 2"},{"id":6,"label":"Moondrop Blessing 3"}]"""
+
+    private fun Window.focused(label: String) = all(label).any { it.config.getOrNull(SemanticsProperties.Focused) == true }
 
     @Test fun escapeClosesTheLibraryEvenWithAFieldFocused() {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
@@ -255,78 +278,104 @@ class DesktopMatchWiringTest {
         } finally { w.close() }
     }
 
-    @Test fun escapeClearsTheSearchAndEnterPicksTheFirstHit() {
-        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"},{"id":6,"label":"Moondrop Blessing 3"}]"""); val w = Window(bridge, Picker())
-        try {
-            w.settle()
-            w.iem.onQuery(Side.Source, "moon")
-            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
-            assertEquals(2, w.iem.hits(Side.Source).size)
-            w.focus("Search IEM or brand")
-            w.key(keyEscape)
-            assertEquals("", w.iem.query(Side.Source), "Escape clears the search")
-            assertTrue(w.iem.hits(Side.Source).isEmpty())
-            w.iem.onQuery(Side.Source, "moon")
-            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
-            w.focus("Search IEM or brand")
-            bridge.calls.clear()
-            w.key(keyEnter)
-            val loads = bridge.calls.filter { it.first == "load" }
-            assertEquals(1, loads.size, "Enter loads one hit")
-            assertEquals(5, loads.single().second[2], "the first one")
-        } finally { w.close() }
-    }
-
-    @Test fun theHeroSearchHitsCloseOnAPressOutsideAndOpenAgainOnTyping() {
-        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 2"},{"id":6,"label":"Moondrop Blessing 3"}]"""); val w = Window(bridge, Picker())
-        try {
-            w.settle()
-            w.iem.onQuery(Side.Source, "moon")
-            repeat(100) { if (w.iem.hits(Side.Source).isNotEmpty()) return@repeat; w.settle(2); Thread.sleep(30) }
-            w.focus("Search IEM or brand")
-            w.settle()
-            assertNotNull(w.labelled("Moondrop Blessing 3"), "the hits drop down")
-            // a press on the page (the middle of the result chart) outside the field and the list closes them
-            fun press(x: Float, y: Float) {
-                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(x, y)); w.settle(2)
-                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, androidx.compose.ui.geometry.Offset(x, y)); w.settle(2)
-                w.scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, androidx.compose.ui.geometry.Offset(x, y)); w.settle()
-            }
-            press(720f, 700f)
-            assertNull(w.labelled("Moondrop Blessing 3"), "a press outside closes the hits")
-            assertEquals("moon", w.iem.query(Side.Source), "the search itself is kept")
-            // a press inside the field (focus is still there) brings them back
-            val field = w.button("Search IEM or brand").boundsInRoot
-            press(field.center.x, field.center.y)
-            assertNotNull(w.labelled("Moondrop Blessing 3"), "a press in the field opens the hits again")
-            press(720f, 700f)
-            assertNull(w.labelled("Moondrop Blessing 3"), "closed again by an outside press")
-            w.iem.onQuery(Side.Source, "moons")
-            repeat(100) { if (w.labelled("Moondrop Blessing 3") != null) return@repeat; w.settle(2); Thread.sleep(30) }
-            assertNotNull(w.labelled("Moondrop Blessing 3"), "typing again opens them again")
-        } finally { w.close() }
-    }
-
-    @Test fun theHeroSearchHitsCloseWhenTheFieldLosesFocus() {
-        val bridge = Recording(fitted("iem"), hits = """[{"id":5,"label":"Moondrop Blessing 99"}]"""); val w = Window(bridge, Picker())
-        try {
-            w.settle()
-            w.focus("Search IEM or brand"); w.settle()
-            w.iem.onQuery(Side.Source, "moon")
-            repeat(100) { if (w.labelled("Moondrop Blessing 99") != null) return@repeat; w.settle(2); Thread.sleep(30) }
-            assertNotNull(w.labelled("Moondrop Blessing 99"), "the hit is listed while the field has focus")
-            w.focus("Swap source and target"); w.settle()   // another control takes the focus
-            assertNull(w.labelled("Moondrop Blessing 99"), "losing focus closes the hits")
-        } finally { w.close() }
-    }
-
-    @Test fun theSearchFieldIsNamedOnceNotTwice() {
+    @Test fun browseOpensWithItsSearchFocusedForTheSideItWasOpenedFrom() {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            // the hero's search names the field by its hint; the phone layout's by the caption, which is not repeated on the field
-            val named = w.nodes().filter { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == "Search IEM or brand" } == true }
-            assertTrue(named.isNotEmpty() && named.all { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)!!.count { it == "Search IEM or brand" } == 1 }, "named once")
+            w.all("Browse\u2026").maxBy { it.boundsInRoot.left }.config[SemanticsActions.OnClick].action!!.invoke(); w.settle()
+            assertEquals(Side.Target, w.iem.browsing)
+            assertTrue(w.focused("Search the library"), "the library's search has the focus")
+        } finally { w.close() }
+    }
+
+    @Test fun theHeroHasNoSearchFieldAndTheTitleBarSearchPicksForEitherSide() {
+        val bridge = Recording(fitted("iem"), hits = twoHits); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertNull(w.labelled("Search IEM or brand"), "no search field in the hero")
+            for ((use, side) in listOf("Use as Target" to "target", "Use as Source" to "source")) {
+                w.click("Global search")
+                w.click(use)
+                w.shoot("desktop-overlay-search")
+                w.button("Search IEMs or actions\u2026").config[SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("moon")); w.settle()
+                w.await("Moondrop Blessing 3")
+                bridge.calls.clear()
+                w.click("Moondrop Blessing 3")
+                val load = bridge.calls.single { it.first == "load" }
+                assertEquals(side, load.second[1], "the picked model goes to the $side")
+                assertEquals(6, load.second[2])
+                assertNull(w.labelled("Quick search"), "picking closes the search")
+            }
+        } finally { w.close() }
+    }
+
+    @Test fun switchingTheSideInQuickSearchSearchesTheTypedWordsForIt() {
+        val bridge = Recording(fitted("iem"), hits = twoHits); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Global search")
+            w.button("Search IEMs or actions\u2026").config[SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("moon")); w.settle()
+            w.await("Moondrop Blessing 3")
+            w.click("Use as Target")
+            w.await("Measurements for Target")
+            w.await("Moondrop Blessing 3")
+        } finally { w.close() }
+    }
+
+    @Test fun thePcSaysReadyAndKeepsTheSeparateFiltersNoteAsATooltip() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertTrue(w.iem.status.endsWith(" ready."), w.iem.status)
+            assertTrue(w.nodes().any { it.config.getOrNull(SemanticsProperties.StateDescription)?.startsWith("On: extra filters") == true }, "the note is there for the label")
+        } finally { w.close() }
+    }
+
+    @Test fun moreHoldsWhatTheHeroHasNoRoomFor() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertNull(w.labelled("Every reviewer (median)"), "behind More")
+            // the source is an average of two: its button says so
+            w.click("More (2)")
+            w.shoot("desktop-overlay-more")
+            for (text in listOf("Every reviewer (median)", "Variant", "My IEMs & Favourites", "In the average (2, median)", "Clear stack")) {
+                assertNotNull(w.labelled(text), "\"$text\" is behind More")
+            }
+            bridge.calls.clear()
+            w.click("Clear stack")
+            assertTrue(bridge.calls.any { it.first == "stack_clear" && it.second[1] == "source" }, "${bridge.calls}")
+            w.key(keyEscape)
+            assertNull(w.labelled("Every reviewer (median)"), "Escape closes it")
+            w.click("More")
+            w.click("Target curves\u2026")
+            assertNotNull(w.labelled("Close the target curves"), "the curve list opens from More")
+        } finally { w.close() }
+    }
+
+    @Test fun theSendButtonsNameTheConnectedDevice() {
+        val bridge = Recording(EngineJson.json.encodeToString(EngineState.serializer(), fittedState())); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            assertEquals(2, w.all("Send to KA15").count { SemanticsActions.OnClick in it.config }, "the hero's and the output bar's")
+            bridge.calls.clear()
+            w.click("Send to KA15")
+            repeat(100) { if (bridge.calls.any { it.first.startsWith("eq_from_fit") }) return@repeat; w.settle(2); Thread.sleep(30) }
+            assertTrue(bridge.calls.any { it.first.startsWith("eq_from_fit") }, "the fit is sent on: ${bridge.calls}")
+        } finally { w.close() }
+    }
+
+    @Test fun theLevelMatchChoicesAreBothInSightAndTheErrorHistoryIsNotFolded() {
+        val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            for (text in listOf("Average 300 Hz \u2013 3 kHz", "At 1 kHz", "Error by number of bands")) assertNotNull(w.labelled(text), "\"$text\"")
+            assertNull(w.labelled("Error by bands"))
+            // needed dB and the error left, per region
+            for (text in listOf("Bass", "-0.4 dB", "0.20", "Mids", "+0.2 dB", "0.30")) assertNotNull(w.labelled(text), "the region tiles show \"$text\"")
+            bridge.calls.clear()
+            w.click("At 1 kHz")
+            assertTrue(bridge.calls.any { "frequency" in it.second.toString() }, "${bridge.calls}")
         } finally { w.close() }
     }
 
@@ -334,14 +383,12 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            val heroBottom = w.button("Stop").boundsInRoot.bottom
-            for (label in listOf("Source: what you have", "Target: what you want", "Fit EQ", "Stop", "Swap source and target")) {
-                assertTrue(w.button(label).boundsInRoot.bottom <= heroBottom + 1f, "$label is in the hero band")
+            val heroBottom = w.all("Measurement").first().boundsInRoot.top
+            for (label in listOf("Source: what you have", "Target: what you want", "Fit EQ", "Stop", "Swap source and target", "More", "More (2)")) {
+                assertTrue(w.button(label).boundsInRoot.bottom <= heroBottom, "$label is in the hero band")
             }
-            assertTrue(w.nodes().count { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Browse\u2026" } == true } == 2, "Browse in both halves of the hero")
-            assertTrue(heroBottom < 330f, "the hero is a band, not a column ($heroBottom)")
-            // the sides' secondary controls are in the left column and are reachable by scrolling it
-            for (label in listOf("Source: more", "Target: more", "Variant", "Every reviewer (median)")) assertNotNull(w.labelled(label), "\"$label\" is in the left column")
+            assertTrue(w.all("Browse\u2026").size == 2, "Browse in both halves of the hero")
+            assertTrue(heroBottom < 280f, "the hero is a band, not a column ($heroBottom)")
         } finally { w.close() }
     }
 
@@ -349,7 +396,7 @@ class DesktopMatchWiringTest {
         val bridge = Recording(fitted("iem")); val w = Window(bridge, Picker())
         try {
             w.settle()
-            w.click("Target curve (instead of a target IEM)")
+            w.click("Target curve")
             val title = w.button("Target curves")
             assertTrue(title.boundsInRoot.center.x in 400f..1040f, "centred over the window, not a bottom sheet")
             assertTrue(title.boundsInRoot.top < 600f)
@@ -366,7 +413,7 @@ class DesktopMatchWiringTest {
             w.click("Library"); w.settle(30); w.shoot("desktop-overlay-library"); w.iem.closeBrowse(); w.settle()
             w.click("Profiles\u2026"); w.settle(20); w.shoot("desktop-overlay-profiles")
             w.click("Done"); w.settle()
-            w.click("Target curve (instead of a target IEM)"); w.settle(30); w.shoot("desktop-overlay-target-curves")
+            w.click("Target curve"); w.settle(30); w.shoot("desktop-overlay-target-curves")
         } finally { w.close() }
     }
 

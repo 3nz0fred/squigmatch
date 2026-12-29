@@ -2,6 +2,7 @@ package app.squigmatch.shared
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -21,6 +22,16 @@ class SidecarBridgeBundledTest {
         val exe = File(File(res, "sidecar"), "squigmatch-sidecar.exe").apply { parentFile.mkdirs(); writeText("stub") }
         val found = SidecarBridge.findBundledSidecar(overrideProp = null, resourcesDir = res.absolutePath, isWindows = true)
         assertEquals(exe.absolutePath, found?.absolutePath)
+    }
+
+    @Test
+    fun packagedAppWithoutItsEngineSaysSoAndNeverStartsPython(@TempDir tmp: Path) {
+        val bridge = SidecarBridge(tmp.toString(), python = listOf("no-such-python"), packaged = true)
+        bridge.use {
+            val e = assertThrows(Engine.EngineError::class.java) { it.call("progress", listOf("iem")) }
+            assertEquals("SquigMatch is incomplete. Please install it again.", e.message)
+            assertEquals(null, it.lastProcess)
+        }
     }
 
     @Test

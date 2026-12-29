@@ -1,5 +1,7 @@
 package app.squigmatch.shared.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.ui.tokens.LocalSmDensity
 import app.squigmatch.shared.ui.tokens.LocalSmFonts
 import app.squigmatch.shared.ui.tokens.LocalSmForcedState
@@ -96,9 +99,28 @@ fun SmText(
 ) = Text(
     text, modifier, color = color, fontSize = size, fontWeight = weight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     fontFamily = LocalSmFonts.current.pick(mono, weight), textAlign = align,
-    // with desktop sizing the text's lines sit close (Material's default would space 11.5 sp text 24 sp apart); the phone keeps Material's
-    lineHeight = if (LocalSmDensity.current.target < 48.dp) size * 1.4f else TextUnit.Unspecified,
+    // the font's normal spacing and close lines (Material's inherited style would add 0.5 sp between letters and 24 sp between lines)
+    letterSpacing = 0.sp, lineHeight = size * 1.4f,
 )
+
+/**
+ * [text] (empty: nothing) in a space that always fits the longest of [room], so that nothing around it moves when the
+ * text changes, comes or goes.
+ */
+@Composable
+fun SmReservedText(
+    text: String,
+    room: List<String>,
+    modifier: Modifier = Modifier,
+    color: Color = LocalSmTokens.current.tx,
+    size: TextUnit = LocalSmDensity.current.body,
+    weight: FontWeight = FontWeight.Normal,
+) {
+    Box(modifier) {
+        room.forEach { SmText(it, Modifier.alpha(0f).clearAndSetSemantics {}, size = size, weight = weight, maxLines = 6) }
+        if (text.isNotEmpty()) SmText(text, color = color, size = size, weight = weight, maxLines = 6)
+    }
+}
 
 /** The bubble of a tooltip: a raised panel with a border. */
 @Composable

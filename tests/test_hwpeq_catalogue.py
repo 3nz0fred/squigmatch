@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from squigmatch import ed25519, squig, updates
+from squigmatch import file_lock
 from squigmatch.hwpeq import catalogue, fiio, ktmicro, walkplay
 from squigmatch.hwpeq.discovery import UsbCandidate
 from squigmatch.hwpeq.registry import identify
@@ -88,7 +89,7 @@ class LoadTests(CatalogueCase):
         self.assertEqual(catalogue.status()["skipped"], [])
         f = identify(cand(0x2972, 0x9999, "FiiO FT9"))
         self.assertEqual((f.family, f.model, f.params["report_id"], f.params["save_cmd"], f.disabled_slot),
-                         ("fiio", "FiiO Test", 2, fiio.CMD_SAVE_V2, 9))
+                         ("fiio", "FiiO Test", 2, fiio.CMD_SAVE, 9))
         self.assertEqual([s.id for s in f.slots], [0, 1, 2])
         self.assertEqual(f.pregain_range, (-6.0, 6.0))
         by_name = identify(cand(0x2972, 0x1, "FiiO FT9 Dongle"))
@@ -211,6 +212,53 @@ class RefreshTests(CatalogueCase):
         with mock.patch.object(catalogue, "_fetch", side_effect=self.served(raw, sig)) as f:
             catalogue.refresh(force)
         return f
+
+    def test_refresh_does_not_save_over_a_list_it_cannot_read(self):
+        self.install(doc([NEW], version=5))
+        before = (self.dir / catalogue.FILE_NAME).read_bytes()
+        real = Path.read_bytes
+
+        def refuse(path):
+            if path.name == catalogue.FILE_NAME:
+                raise PermissionError(13, "Access is denied")
+            return real(path)
+
+        with mock.patch.object(Path, "read_bytes", refuse):
+            self.refresh(doc([NEW], version=2))
+        self.assertEqual((self.dir / catalogue.FILE_NAME).read_bytes(), before)
+
+    def test_refresh_does_not_save_over_a_list_whose_signature_it_cannot_read(self):
+        self.install(doc([NEW], version=5))
+        before = (self.dir / catalogue.FILE_NAME).read_bytes()
+
+        def refuse(real):
+            def read(path, *a, **kw):
+                if path.name == catalogue.SIG_NAME:
+                    raise PermissionError(13, "Access is denied")
+                return real(path, *a, **kw)
+            return read
+
+        with mock.patch.object(Path, "read_bytes", refuse(Path.read_bytes)), \
+                mock.patch.object(Path, "read_text", refuse(Path.read_text)):
+            self.refresh(doc([NEW], version=2))
+        self.assertEqual((self.dir / catalogue.FILE_NAME).read_bytes(), before)
+
+    def test_a_list_that_could_not_be_saved_is_fetched_again_next_time(self):
+        for failure in (PermissionError(13, "Access is denied"), file_lock.LockTimeout("busy")):
+            with mock.patch.object(catalogue.safe_file, "write" if isinstance(failure, OSError) else "locked",
+                                   side_effect=failure):
+                self.refresh(doc([NEW], version=2), force=False)
+            st = catalogue.status()
+            self.assertIsNone(st["checked"])
+            self.assertIn("device list", st["error"])
+            self.assertNotIn("Could not check", st["error"])
+        self.refresh(doc([NEW], version=2), force=False)
+        self.assertEqual(catalogue.status()["version"], 2)
+
+    def test_a_leftover_temporary_file_does_not_stop_a_refresh(self):
+        (self.dir / (catalogue.FILE_NAME + ".part")).mkdir()     # the one fixed name every app used to write to
+        self.refresh(doc([NEW], version=2))
+        self.assertEqual(catalogue.status()["version"], 2)
 
     def test_refresh_downloads_verifies_and_caches(self):
         self.refresh(doc([NEW], version=2))

@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
 
 from .. import compare
 from . import style
-from .widgets import Card, button, label
+from .widgets import Card, button, label, plain
 
 TILT_FIELDS = (("tilt_db_oct", "Tilt", " dB/oct", 0.1), ("bass_db", "Bass", " dB", 0.5),
                ("treble_db", "Treble", " dB", 0.5), ("ear_db", "Ear gain", " dB", 0.5))
@@ -40,8 +40,8 @@ class RefRow(QWidget):
         self.swatch.setStyleSheet(self._swatch_qss())
         self.swatch.clicked.connect(lambda _=False: tab.pick_ref_colour(cid))
         top.addWidget(self.swatch)
-        self.name_lbl = QLabel(legend or ref.label or ref.name)
-        self.name_lbl.setToolTip(legend or ref.label or ref.name)
+        self.name_lbl = label(legend or ref.label or ref.name)
+        self.name_lbl.setToolTip(plain(legend or ref.label or ref.name))
         self.name_lbl.setMinimumWidth(40)
         self.name_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(self.name_lbl, stretch=1)
@@ -62,8 +62,7 @@ class RefRow(QWidget):
         text = state if state and state != "loading" else ("loading…" if state else who)
         if converted and not state:
             text += f" · {converted}"
-        self.state_lbl = QLabel(text)
-        self.state_lbl.setObjectName("caption")
+        self.state_lbl = label(text, "caption")
         self._failed = bool(state and state != "loading")
         if self._failed:
             self.state_lbl.setStyleSheet(f"color: {style.ERROR_TEXT};")

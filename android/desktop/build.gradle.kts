@@ -56,6 +56,8 @@ compose.desktop {
             modules("java.instrument", "java.management", "jdk.unsupported", "java.prefs")
             appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
             windows {
+                // the launcher and installer icon; the window and title bar read the same file (AppIcon.kt)
+                iconFile.set(project.file("src/desktopMain/resources/squigmatch.ico"))
                 menuGroup = "SquigMatch"
                 shortcut = true
                 perUserInstall = true

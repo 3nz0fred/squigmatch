@@ -115,6 +115,8 @@ class MatchViewModel(
     /** Re-index can be pressed: the index is ready, or its load failed. */
     val canReindex: Boolean get() = indexReady || indexFailed
     var fitting by mutableStateOf(false); private set
+    /** What the fit was made from and for, kept from when it was made: a later choice on the tab does not rename it. */
+    var fitName by mutableStateOf<String?>(null); private set
     var fit by mutableStateOf(FitProgress()); private set
     /** Seconds the last fit took (null before the first one). */
     var fitSeconds by mutableStateOf<Double?>(null); private set
@@ -265,7 +267,7 @@ class MatchViewModel(
                 try { withContext(io) { engine.loadIndex(kind, force) } } finally { poll.cancel() }
                 serial { fetchState() }
                 indexReady = true
-                status = "${"%,d".format(state?.indexCount ?: 0)} ${kindNoun} ready. Search below."
+                status = "${"%,d".format(state?.indexCount ?: 0)} ${kindNoun} ready."
                 // what was typed while the index loaded is searched now
                 for (side in Side.entries) if (query(side).trim().length >= 2) onQuery(side, query(side))
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -313,6 +315,11 @@ class MatchViewModel(
     /** [chart] is the state's curves as chart arrays, made off the UI thread by the caller when it can. */
     private fun applyState(s: EngineState, chart: ChartData? = s.curves.toChartData()) {
         stateGeneration++
+        val filters = s.curves.filters
+        if (filters.isEmpty()) fitName = null
+        else if (fitName == null || filters != state?.curves?.filters) {
+            fitName = listOf("source", "target").map { s.side(it).short }.filter { it.isNotBlank() }.joinToString(" to ").ifEmpty { null }
+        }
         state = s
         baseChart = chart
         refreshChart()

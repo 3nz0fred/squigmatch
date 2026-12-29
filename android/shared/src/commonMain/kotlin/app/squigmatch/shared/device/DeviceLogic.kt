@@ -1,6 +1,9 @@
 package app.squigmatch.shared.device
 
 import app.squigmatch.shared.DeviceInfoDto
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineProblem
+import app.squigmatch.shared.HwRestoreDto
 import app.squigmatch.shared.DeviceSlotDto
 import app.squigmatch.shared.EqBandDto
 import app.squigmatch.shared.EqDocument
@@ -76,7 +79,8 @@ sealed interface UndoAction {
     data class GoBackTo(val slot: Int) : UndoAction
     data class SetEnabled(val on: Boolean) : UndoAction
     data class DacBack(val name: String, val oldValueJson: String) : UndoAction
-    data class RestoreBackup(val thenSlot: Int?) : UndoAction
+    /** Writes [backupPath] (the file that write saved) back, then makes [thenSlot] active. */
+    data class RestoreBackup(val thenSlot: Int?, val backupPath: String) : UndoAction
 }
 
 data class UndoEntry(val deviceKey: String, val text: String, val action: UndoAction)
@@ -92,6 +96,9 @@ data class UndoStack(val entries: List<UndoEntry> = emptyList(), val max: Int = 
 
 fun backToText(prev: Int, disabledSlot: Int?, nameOf: (Int) -> String): String =
     if (prev == disabledSlot) "turn the EQ back off" else "switch back to ${nameOf(prev)}"
+
+/** Whether Undo can go back to [prev]: some earbuds play presets of their own that SquigMatch can't select again. */
+fun canGoBackTo(prev: Int, disabledSlot: Int?, slots: List<DeviceSlotDto>): Boolean = prev == disabledSlot || slots.any { it.id == prev }
 
 fun undoLabel(text: String): String = "Undo: $text"
 
@@ -138,7 +145,7 @@ data class DacChoice(val valueJson: String, val label: String)
 
 data class DacRow(val name: String, val label: String, val choices: List<DacChoice>, val selected: Int)
 
-private fun sameDacValue(a: JsonElement, b: JsonElement): Boolean {
+fun sameDacValue(a: JsonElement, b: JsonElement): Boolean {
     val x = a as? JsonPrimitive ?: return a == b
     val y = b as? JsonPrimitive ?: return false
     val xn = x.content.toDoubleOrNull()
@@ -156,6 +163,26 @@ fun dacRows(dac: JsonObject, specs: Map<String, DacSpecDto>): List<DacRow> =
         }
         DacRow(name, spec?.label ?: name, choices, at)
     }
+
+/** Whether the device reports the DAC setting it was asked for (some ignore one without saying). */
+fun dacTook(updated: JsonObject, name: String, valueJson: String): Boolean =
+    updated[name]?.let { sameDacValue(Engine.json.parseToJsonElement(valueJson), it) } == true
+
+// ---------------------------------------------------------------------------------------------- stopped part way
+
+/** The slot a write or restore left part way, or null when it didn't. */
+fun partSlotOf(problem: EngineProblem?): Int? =
+    problem?.takeIf { it.code == "write_incomplete" || it.code == "restore_incomplete" }?.int("slot")
+
+/**
+ * The backup of what a restore that stopped part way replaced, when it is worth an Undo entry; else "". [alreadyPart]:
+ * the slot was half written before (a retry), so what it "replaced" is only the half.
+ */
+fun replacedWorthUndoing(problem: EngineProblem?, alreadyPart: Boolean): String =
+    if (alreadyPart || problem?.code != "restore_incomplete") "" else problem.text("backup")
+
+/** The slot that plays after a restore; null (not known) when the earlier one couldn't be selected again. */
+fun activeAfterRestore(res: HwRestoreDto): Int? = res.active ?: res.slot.takeIf { res.warnings.isEmpty() }
 
 // ---------------------------------------------------------------------------------------------- tiles & legend
 
@@ -193,3 +220,25 @@ fun filterTypeLabel(type: String): String = when (type) {
     "AP" -> "All-pass"
     else -> type
 }
+
+// ---------------------------------------------------------------------------------------------- what to load
+
+/** The row the user selected, if it is still there and usable; never another one in its place. */
+fun chosenSource(items: List<QuickLoadSource>, selectedId: String?): QuickLoadSource? =
+    items.firstOrNull { it.id == selectedId && it.enabled }
+
+/**
+ * The row taken when the user has picked none: the first usable one. An EQ editor that does nothing (all 0 dB) is passed
+ * over, and nothing is taken past a row that is still loading. Either can still be picked by hand.
+ */
+fun firstChoice(items: List<QuickLoadSource>): String? {
+    for (item in items) {
+        if (item.pending) return null
+        val flat = item.id == "editor" && item.eq?.let { eq -> eq.bands.none { it.enabled && it.gain != 0.0 } } == true
+        if (item.enabled && !flat) return item.id
+    }
+    return null
+}
+
+/** The id of the row handed over from Match, the editor or Presets. */
+const val HANDED_SOURCE_ID = "handed"

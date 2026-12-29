@@ -25,6 +25,10 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.chart.CORNER_RADIUS
+import app.squigmatch.shared.chart.ChartData
+import app.squigmatch.shared.chart.interpolateLog2
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.shared.chart.ChartPainter
 import app.squigmatch.shared.chart.DbRange
@@ -70,8 +74,10 @@ fun EqResponseChart(
     onAddAt: (fc: Double, gain: Double) -> Unit,
     modifier: Modifier = Modifier,
     dbHalfSpan: Float = 15f,
-    /** Optional preview overlay curve (e.g. Match fit or selected shapes before applying). */
-    previewBands: List<SharedEqBand> = emptyList(),
+    /** The current match's source and target: drawn as Source + this EQ, and Target ("Show pair"). */
+    pair: ChartData? = null,
+    /** A right-click on a band's ball, with where it was in the window. */
+    onMenu: (Int, Offset) -> Unit = { _, _ -> },
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label)
@@ -98,6 +104,12 @@ fun EqResponseChart(
             .clip(RoundedCornerShape(CORNER_RADIUS))
             .background(colors.background)
             .onSizeChanged { sizeRef[0] = it.width.toFloat(); sizeRef[1] = it.height.toFloat() }
+            .bandMenu { pos, at ->
+                val f = frameFor(sizeRef[0], sizeRef[1], densityVal)
+                fun distance(i: Int) = currentEq.bands[i].let { hypot(pos.x - f.x(it.fc.toFloat()), pos.y - f.y(it.gain.toFloat().coerceIn(range.lo, range.hi))) }
+                val hit = currentEq.bands.indices.minByOrNull { distance(it) }
+                if (hit != null && distance(hit) < 24f * densityVal) onMenu(hit, at)
+            }
             .pointerInput(densityVal, dbHalfSpan) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -185,6 +197,8 @@ fun EqResponseChart(
                 val y0 = frame.y(0f)
                 drawLine(colors.grid.copy(alpha = 0.85f), Offset(frame.plotLeft, y0), Offset(frame.plotRight, y0), 1.2.dp.toPx())
 
+                pair?.let { drawPair(frame, it, eq.outputBands, colors) }
+
                 // Individual band curves (subtle fill for selected)
                 eq.bands.forEachIndexed { i, b ->
                     val col = Color(bandColours.getOrElse(i) { 0xFF60A5FAL })
@@ -203,22 +217,14 @@ fun EqResponseChart(
                     drawPath(path, col.copy(alpha = alpha), style = Stroke(width = (if (i == eq.selected) 2.dp else 1.3.dp).toPx()))
                 }
 
-                // Optional shapes preview curve (dashed accent)
-                if (previewBands.isNotEmpty()) {
-                    val prevDb = SharedBiquad.curveDb(previewBands, EQ_GRID)
-                    val prevPath = curvePath(frame, EQ_GRID, prevDb)
-                    drawPath(
-                        prevPath,
-                        colors.source.copy(alpha = 0.85f),
-                        style = Stroke(width = 1.8.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))),
-                    )
+                // thin: your own bands, when the shape or tone makes the result differ; thick: the result
+                if (eq.layerResult.bands.isNotEmpty() && eq.bands.any { it.enabled }) {
+                    val own = curvePath(frame, EQ_GRID, SharedBiquad.curveDb(eq.bands, EQ_GRID))
+                    drawPath(own, colors.post.copy(alpha = 0.7f), style = Stroke(width = 1.2.dp.toPx()))
                 }
-
-                // Summed total EQ curve
-                if (eq.bands.any { it.enabled }) {
-                    val total = SharedBiquad.curveDb(eq.bands, EQ_GRID)
-                    val totalPath = curvePath(frame, EQ_GRID, total)
-                    drawPath(totalPath, colors.eq, style = Stroke(width = 2.6.dp.toPx()))
+                if (eq.outputBands.any { it.enabled }) {
+                    val total = curvePath(frame, EQ_GRID, SharedBiquad.curveDb(eq.outputBands, EQ_GRID))
+                    drawPath(total, colors.post, style = Stroke(width = 3.dp.toPx()))
                 }
 
                 // Draggable numbered balls
@@ -239,4 +245,26 @@ fun EqResponseChart(
             drawRegionLabels(frame)
         }
     }
+}
+
+/** Both curves of the pair, shifted by the source's average so they sit near 0 dB like the EQ does. */
+private fun DrawScope.drawPair(frame: PlotFrame, pair: ChartData, bands: List<SharedEqBand>, colors: ChartColors) {
+    val (sourceEq, target) = pairCurves(pair, bands, EQ_GRID) ?: return
+    drawPath(
+        curvePath(frame, EQ_GRID, target), colors.label,
+        style = Stroke(width = 1.4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+    )
+    drawPath(curvePath(frame, EQ_GRID, sourceEq), colors.target.copy(alpha = 0.85f), style = Stroke(width = 1.4.dp.toPx()))
+}
+
+/** Source + [bands] and the target on [grid], both less the source's average; null without both curves. */
+fun pairCurves(pair: ChartData, bands: List<SharedEqBand>, grid: FloatArray): Pair<FloatArray, FloatArray>? {
+    val source = pair.src ?: return null
+    val target = pair.tgt ?: return null
+    val finite = source.filter { it.isFinite() }
+    if (finite.isEmpty()) return null
+    val shift = finite.average().toFloat()
+    val eq = SharedBiquad.curveDb(bands, grid)
+    return FloatArray(grid.size) { interpolateLog2(pair.freqs, source, grid[it]) - shift + eq[it] } to
+        FloatArray(grid.size) { interpolateLog2(pair.freqs, target, grid[it]) - shift }
 }

@@ -1,5 +1,6 @@
 package app.squigmatch.shared
 
+import app.squigmatch.shared.apo.ApoPreviewDto
 import app.squigmatch.shared.browse.BrowseFilters
 import app.squigmatch.shared.browse.BrowseResult
 import app.squigmatch.shared.browse.parseBrowseResult
@@ -19,9 +20,12 @@ import app.squigmatch.shared.compare.parseCmpState
 import app.squigmatch.shared.compare.parseConverter
 import app.squigmatch.shared.compare.parseSimilarProgress
 import app.squigmatch.shared.compare.parseSimilarResult
+import app.squigmatch.shared.about.AboutDto
+import app.squigmatch.shared.about.UpdateCheckDto
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.device.DacSpecDto
 import app.squigmatch.shared.device.DeskDeviceDto
+import app.squigmatch.shared.device.HwBackupsDto
 import app.squigmatch.shared.device.HwKnownDto
 import app.squigmatch.shared.device.HwPlanDto
 import app.squigmatch.shared.device.HwProbeDto
@@ -32,6 +36,13 @@ import app.squigmatch.shared.presets.parsePresetList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+
+/** `problem_details`: the machine-readable side of an engine error (see android/ENGINE_API.md). */
+@kotlinx.serialization.Serializable
+data class EngineProblem(val code: String = "", val data: JsonObject = JsonObject(emptyMap())) {
+    fun text(key: String): String = (data[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+    fun int(key: String): Int? = (data[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+}
 
 /**
  * Carries one engine call to the Python engine and returns the bridge's text. Android: Chaquopy (in-process, ChaquopyBridge in :app).
@@ -53,7 +64,10 @@ interface EngineBridge {
 class Engine(private val bridge: EngineBridge) {
 
 
-    class EngineError(message: String) : Exception(message)
+    open class EngineError(message: String) : Exception(message)
+
+    /** The call was sent and no answer came (the engine stopped): it may or may not have run. */
+    class EngineLost(message: String) : EngineError(message)
 
     fun loadIndex(kind: String, force: Boolean = false): JsonObject = obj(call("load_index", kind, force))
     fun progress(kind: String): String = call("progress", kind)
@@ -86,8 +100,31 @@ class Engine(private val bridge: EngineBridge) {
     /** Parses Equalizer APO / AutoEQ text (or anything the bridge reads) into an EQ. Throws [EngineError]. */
     fun eqFromText(text: String): EqDocument = json.decodeFromString(call("eq_from_text", text))
 
+    /** Gives up on a Wavelet curve [eqFromText] is still fitting (a newer curve does that by itself). */
+    fun eqFitStop() { call("eq_fit_stop") }
+
+    fun bandColoursGet(): BandColours = json.decodeFromString(call("band_colours_get"))
+    fun bandColoursSave(name: String, stops: List<String>): BandColours =
+        json.decodeFromString(call("band_colours_save", name, json.encodeToString(stops)))
+    fun bandColoursChoose(name: String): BandColours = json.decodeFromString(call("band_colours_choose", name))
+    fun bandColoursDelete(name: String): BandColours = json.decodeFromString(call("band_colours_delete", name))
+    /** The engine's ramp of [n] colours for these [stops], lowest frequency first. */
+    fun bandColoursPreview(stops: List<String>, n: Int, light: Boolean): List<String> =
+        json.decodeFromString<BandRamp>(call("band_colours_preview", json.encodeToString(stops), n, light)).colours
+
     /** The fitted EQ of [kind] ("iem" or "headphone") as an editable EQ. Throws [EngineError] with no fit. */
     fun eqFromFit(kind: String): EqDocument = json.decodeFromString(call("eq_from_fit", kind))
+
+    /**
+     * The whole fit, however many filters it has: for what plays or gets written to a device (Equalizer APO, Listen,
+     * device writes). The editor and presets hold 12, so they use [eqFromFit].
+     */
+    fun eqFromFitFull(kind: String): EqDocument = json.decodeFromString(call("eq_from_fit", kind, true))
+
+    /** The code and data behind an error [message] of an earlier call, or null when it has none. */
+    fun problemDetails(message: String): EngineProblem? =
+        (json.parseToJsonElement(call("problem_details", message)) as? JsonObject)
+            ?.let { json.decodeFromJsonElement(EngineProblem.serializer(), it) }
 
     /** The EQ as file text in [format] ("apo", "autoeq" or "wavelet"); [eqJson] is an [EqDocument] as JSON. */
     fun eqExport(eqJson: String, format: String): ExportedFile = json.decodeFromString(call("eq_export", eqJson, format))
@@ -241,8 +278,10 @@ class Engine(private val bridge: EngineBridge) {
         json.decodeFromString(call("hw_desk_select", path, infoJson, slot))
     fun hwDeskEnable(path: String, infoJson: String, on: Boolean): HwEnableDto =
         json.decodeFromString(call("hw_desk_enable", path, infoJson, on))
-    fun hwDeskRestore(path: String, infoJson: String, thenSlot: Int? = null): HwRestoreDto =
-        json.decodeFromString(call("hw_desk_restore", path, infoJson, thenSlot))
+    fun hwDeskRestore(path: String, infoJson: String, thenSlot: Int? = null, backupPath: String? = null): HwRestoreDto =
+        json.decodeFromString(call("hw_desk_restore", path, infoJson, thenSlot, backupPath))
+    /** This device's backups, newest first (no transport needed). */
+    fun hwBackups(infoJson: String): HwBackupsDto = json.decodeFromString(call("hw_backups", infoJson))
     fun hwDeskDac(path: String, infoJson: String): JsonObject = obj(call("hw_desk_dac", path, infoJson))
     fun hwDeskSetDac(path: String, infoJson: String, name: String, valueJson: String): JsonObject =
         obj(call("hw_desk_set_dac", path, infoJson, name, valueJson))
@@ -250,9 +289,18 @@ class Engine(private val bridge: EngineBridge) {
         json.decodeFromString(call("hw_desk_probe", path, infoJson))
 
     // ---- desktop Equalizer APO push & A/B Listen
-    fun apoDeskStatus(): JsonObject = obj(call("apo_desk_status"))
-    fun apoDeskPush(eqJson: String, name: String, outputGuid: String? = null): JsonObject =
-        obj(call("apo_desk_push", eqJson, name, outputGuid))
+    /** [configDir]: the folder the user chose, instead of the installed one. */
+    fun apoDeskStatus(configDir: String? = null): JsonObject = obj(call("apo_desk_status", configDir))
+    /** What [apoDeskPush] would do; writes nothing. */
+    fun apoDeskPreview(eqJson: String, name: String, outputGuid: String? = null, configDir: String? = null): ApoPreviewDto =
+        json.decodeFromString(call("apo_desk_preview", eqJson, name, outputGuid, configDir))
+    /** [overwrite] replaces a file SquigMatch didn't write (a copy is kept): only after the user said so. */
+    fun apoDeskPush(eqJson: String, name: String, outputGuid: String? = null, overwrite: Boolean = false,
+                    allowAdmin: Boolean = false, configDir: String? = null, seen: String? = null): JsonObject =
+        obj(call("apo_desk_push", eqJson, name, outputGuid, configDir, overwrite, allowAdmin, seen))
+    /** Takes the profile of [outputGuid] ("": the default) out of Equalizer APO, only if it is still [expectedFile]. */
+    fun apoDeskRemove(outputGuid: String, expectedFile: String, allowAdmin: Boolean = false, configDir: String? = null): JsonObject =
+        obj(call("apo_desk_remove", outputGuid, expectedFile, configDir, allowAdmin))
     fun abDeskState(): JsonObject = obj(call("ab_desk_state"))
     fun abDeskStart(eqJson: String, mode: String = "eq", source: String = "pink_noise", loudnessMatch: Boolean = true): JsonObject =
         obj(call("ab_desk_start", eqJson, mode, source, loudnessMatch))
@@ -261,6 +309,11 @@ class Engine(private val bridge: EngineBridge) {
     fun abDeskLoadFile(path: String): JsonObject = obj(call("ab_desk_load_file", path))
     fun abDeskStop(): JsonObject = obj(call("ab_desk_stop"))
 
+
+    // ---- About and the desktop app's update check
+    fun aboutInfo(): AboutDto = json.decodeFromString(call("about_info"))
+    /** Whether [channel] has a newer release carrying the file [asset]. Nothing is downloaded. */
+    fun updateCheck(channel: String, asset: String): UpdateCheckDto = json.decodeFromString(call("update_check", channel, asset))
 
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())
 

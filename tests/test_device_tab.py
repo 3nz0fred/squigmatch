@@ -93,6 +93,38 @@ class DeviceTabTests(unittest.TestCase):
             print("OK")
         """)
 
+    def test_a_transport_that_fails_to_close_still_releases_the_device(self):
+        self._check("""
+            from squigmatch.hwpeq import service
+            class BadClose(FakeTransport):
+                def close(self):
+                    raise RuntimeError("close failed")
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            tab._open = lambda cand: BadClose(sim)
+            tab._run(lambda drv: drv.read_slot(), lambda r: None, modal_errors=False)
+            idle(tab)
+            lock = service.device_lock(tab.info().key)
+            assert lock.acquire(blocking=False), "still held"
+            lock.release()
+            print("OK")
+        """)
+
+    def test_a_transport_that_fails_to_close_keeps_the_finished_result(self):
+        self._check("""
+            class BadClose(FakeTransport):
+                def close(self):
+                    raise RuntimeError("close failed")
+            w, tab, sim = make([entry(KA15)])
+            loaded(tab)
+            tab._open = lambda cand: BadClose(sim)
+            got, errors = [], []
+            tab._run(lambda drv: drv.read_slot(), got.append, modal_errors=False, on_error=errors.append)
+            idle(tab)
+            assert got == [sim.active] and not errors, (got, errors)
+            print("OK")
+        """)
+
     def test_send_editor_eq_previews_with_device_and_explains_without(self):
         self._check("""
             w, tab, sim = make([entry(KA15)])
@@ -480,7 +512,7 @@ class DeviceTabTests(unittest.TestCase):
             loaded(tab)
             assert "Retro Nano" in tab.device_combo.itemText(0) and "Bluetooth" in tab.device_combo.itemText(0)
             assert "Bluetooth" in tab.device_report() and "0000:0000" not in tab.device_report()
-            assert len(tab.entries) == 1 and tab.current is not None and tab.current.bands == ()
+            assert len(tab.entries) == 1 and tab.current is not None and all(b.gain == 0.0 for b in tab.current.bands)
             ed = w.eq_editor
             ed.model.reset(); ed.model.add(2000.0, "PK", 4.0, 1.5)
             auto_fit_dialog("write")
@@ -648,8 +680,10 @@ class DeviceTabTests(unittest.TestCase):
             wait_for(lambda: tab.current is not None and not tab.busy)
             assert len(opened) == 1 and tab.connect_read_btn.isHidden()
 
-            # BTR17 BT (can_disable=False) disables eq_switch with clear tooltip
-            btr = bluetooth.identify_bluetooth("FIIO BTR17", "11:22:33:44:55:66", connected=True)
+            # Stock GAIA v3 BTR17 (can_disable=False) disables eq_switch with clear tooltip
+            from squigmatch.hwpeq import gaia3
+            btr = gaia3.make_info("bt:112233445566", "FIIO BTR17", "11:22:33:44:55:66")
+            btr.params["connected"] = True
             assert btr.params.get("can_disable") is False
             tab._update_conn(btr)
             tab.entries = [(bt_windows.candidate(btr), btr)]

@@ -7,12 +7,11 @@ folder: {"default": file | null, "outputs": {guid: {"file": ..., "label": ...}}}
 from __future__ import annotations
 
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import squig
+from . import safe_file, squig
 
 RENDER_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render"
 CLSID_KEY = r"SOFTWARE\Classes\CLSID"
@@ -182,20 +181,33 @@ def load_assignments(path: Path | None = None) -> dict:
         return empty
 
 
+WHAT = "the list of which output uses which profile"
+
+
+def _parse(raw: bytes) -> dict:
+    data = safe_file.parse_json(raw)
+    if not isinstance(data, dict):
+        raise ValueError("not an assignment file")
+    return data
+
+
 def save_assignments(data: dict, path: Path | None = None) -> bool:
-    """Atomic write (temp file then replace). False when it could not be saved."""
+    """Save under a lock, in one step. False when it could not be saved; a file that can't be read is left as it is.
+    Which output uses which file is what config.txt says (callers hold apo_push.apo_lock() from reading it to here);
+    only an output's name is kept from the file when the caller knows it by nothing better than its id."""
     path = path or assignments_path()
-    tmp = path.with_name(path.name + ".tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        with safe_file.editing(path, WHAT, _parse) as (old, _raw):
+            known = (old or {}).get("outputs")
+            outputs = {g: dict(e) for g, e in data.get("outputs", {}).items()}
+            for guid, entry in outputs.items():
+                was = known.get(guid) if isinstance(known, dict) else None
+                if entry.get("label") == guid and isinstance(was, dict) and was.get("label"):
+                    entry["label"] = was["label"]
+            out = {**data, "outputs": outputs}
+            safe_file.save(path, WHAT, json.dumps(out, indent=2, ensure_ascii=False).encode("utf-8"))
         return True
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
         return False
 
 
@@ -220,6 +232,27 @@ def remove_assignment(assignments: dict, guid: str | None) -> dict:
     else:
         out["outputs"].pop(guid, None)
     return out
+
+
+def shown_labels(outputs, assignments) -> dict[str, str]:
+    """{guid casefolded: the name to show}, for the listed outputs and the ones only remembered. Outputs the user can
+    see (pickable or remembered with a profile) that share a name get the start of their id after it, so the user can
+    tell which one is meant."""
+    names = {o.guid.casefold(): o.label for o in outputs}
+    for guid, entry in assignments.get("outputs", {}).items():
+        names.setdefault(guid.casefold(), entry["label"])
+    visible = {o.guid.casefold() for o in pickable(outputs, assignments)}
+    visible |= {g.casefold() for g in assignments.get("outputs", {})}
+    groups: dict[str, list[str]] = {}
+    for guid, label in names.items():
+        if guid in visible:
+            groups.setdefault(label.casefold(), []).append(guid)
+    for group in (g for g in groups.values() if len(g) > 1):
+        ids = {g: g.strip("{}").replace("-", "") for g in group}
+        length = next((n for n in (4, 8) if len({i[:n] for i in ids.values()}) == len(group)), None)
+        for guid in group:
+            names[guid] = f"{names[guid]} [id {ids[guid][:length]}]"
+    return names
 
 
 def pickable(outputs, assignments) -> list[Output]:

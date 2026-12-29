@@ -1,12 +1,14 @@
 """Shared EQ history store (squigmatch.eq_history): atomic JSON, max 30, newest first, deduped by (label, eq)."""
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
 from squigmatch import eq_history, squig
 from squigmatch.hwpeq.model import HwBand, HwEq
 from squigmatch.manual_eq import Band, ManualEq
+from tests.two_procs import run_two
 
 
 @pytest.fixture(autouse=True)
@@ -105,3 +107,67 @@ def test_concurrent_recorders_produce_valid_json(config_dir):
         t.join()
     data = json.loads((config_dir / "eq_history.json").read_text(encoding="utf-8"))
     assert len(data["entries"]) == 20
+
+
+def test_two_processes_both_keep_their_entries(config_dir):
+    run_two(config_dir, """
+from squigmatch import eq_history
+for i in range(12):
+    eq_history.record_eq(f"{tag}-{i}", {"preamp": 0, "bands": []}, source="editor")
+""")
+    assert {e.label for e in eq_history.load_history()} == {f"{t}-{i}" for t in "ab" for i in range(12)}
+
+
+def test_unreadable_history_is_not_saved_over(config_dir, monkeypatch):
+    path = config_dir / "eq_history.json"
+    eq_history.record_eq("Kept", _sample_eq(), source="editor")
+    before = path.read_bytes()
+    real = Path.read_bytes
+
+    def refuse(self):
+        if self.name == "eq_history.json":
+            raise PermissionError(13, "Access is denied")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+    with pytest.raises(OSError, match="not saving over it"):
+        eq_history.record_eq("New", _sample_eq(2000.0), source="editor")
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+
+
+def test_damaged_history_is_moved_aside_and_kept(config_dir):
+    path = config_dir / "eq_history.json"
+    path.write_bytes(b"{not json")
+    eq_history.record_eq("New", _sample_eq(), source="editor")
+    assert (config_dir / "eq_history.json.bak").read_bytes() == b"{not json"
+    assert [e.label for e in eq_history.load_history()] == ["New"]
+
+
+def test_entries_it_cannot_read_are_kept_in_a_copy(config_dir):
+    path = config_dir / "eq_history.json"
+    raw = b'{"version": 2, "entries": [{"source": "from-a-newer-version"}]}'
+    path.write_bytes(raw)
+    eq_history.record_eq("New", _sample_eq(), source="editor")
+    assert (config_dir / "eq_history.json.bak").read_bytes() == raw
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"version", "entries"}
+
+
+def test_a_busy_history_is_cleared_once_it_is_free_and_the_message_names_no_folder(config_dir, monkeypatch):
+    eq_history.record_eq("One", {"preamp": 0.0, "bands": []}, source="editor")
+    real, busy = Path.unlink, [2]
+
+    def unlink(self, *a, **kw):
+        if self.name.endswith(".json") and busy[0]:
+            busy[0] -= 1
+            raise PermissionError(13, "The file is in use", str(self))
+        return real(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    eq_history.clear_history()
+    assert not eq_history.load_history()
+    eq_history.record_eq("Two", {"preamp": 0.0, "bands": []}, source="editor")
+    busy[0] = 10 ** 9
+    with pytest.raises(OSError) as e:
+        eq_history.clear_history()
+    assert str(e.value) == f"Could not remove {eq_history.WHAT} (The file is in use)."

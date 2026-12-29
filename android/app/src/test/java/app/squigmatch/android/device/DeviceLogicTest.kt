@@ -13,6 +13,27 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class DeviceLogicTest {
+    private fun slots(vararg ids: Int) = ids.map { DeviceSlotDto(it, "slot $it", writable = true) }
+
+    @Test
+    fun hidingSlotsNeverGoesBackToTheScansOlderIds() {
+        assertEquals(slots(160, 161, 162), slotsWithout(slots(160, 161, 162), slots(7, 8, 9), emptyList()))
+        assertEquals(slots(160, 162), slotsWithout(slots(160, 161, 162), slots(7, 8, 9), listOf(161)))
+        assertEquals(slots(7, 8, 9), slotsWithout(slots(7, 9), slots(7, 8, 9), emptyList()))   // un-hidden again
+    }
+
+    @Test
+    fun theDialogsRestoreGoesOnlyToTheSameDevice() {
+        fun device(key: String, permitted: Boolean, pid: Int = 2) = AttachedDevice(
+            null, "usb/$key", permitted, "", app.squigmatch.shared.DeviceInfoDto(key = key, vid = 1, pid = pid),
+        )
+        val same = device("k", true)
+        val unasked = device("", false)
+        assertEquals(same, dialogTarget(listOf(unasked, same), "k", 1, 2))
+        assertEquals(unasked, dialogTarget(listOf(device("other", true), unasked), "k", 1, 2))
+        assertNull(dialogTarget(listOf(device("other", true), device("", false, pid = 9)), "k", 1, 2))
+    }
+
     private val now = "2026-12-03T15:00:00"
 
     @Test

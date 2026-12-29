@@ -15,14 +15,15 @@ from PyQt6.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from .. import __version__, apo_outputs, export, updates
+from .. import __version__, apo_outputs, apo_push, export, updates
 from ..hwpeq import catalogue
+from ..problems import EngineProblem
 from . import style, ui_settings
 from .appearance import AppearanceGallery
 from .rig_converter import ConverterCard
 from .tasks import TaskRunner
 from .widgets import Card, Segmented, Switch, label, refresh_links, separator
-from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, write_assignments
+from .workspace import MAX_BANDS, current_assignments, find_apo_config_dir, unreadable_block, write_protected
 
 CHANNEL_LABELS = ("Stable", "Beta")
 CHANNEL_KEYS = ("stable", "beta")
@@ -178,24 +179,30 @@ class SettingsWindow(QDialog):
         return card
 
     def _apo_state(self):
+        """(folder, assignments, others, outputs, why config.txt can't be used)."""
         cfg_dir = find_apo_config_dir()
         if cfg_dir is None:
-            return None, None, None
+            return None, None, [], [], ""
         main_cfg = cfg_dir / export.APO_MAIN_CONFIG
         try:
-            text = export.decode_config(main_cfg.read_bytes())[0] if main_cfg.exists() else ""
-        except OSError:
-            text = ""
-        return cfg_dir, current_assignments(text), apo_outputs.list_outputs()
+            a, others = current_assignments(main_cfg.read_bytes() if main_cfg.exists() else b"")
+        except OSError as e:
+            return cfg_dir, None, [], [], f"Could not read config.txt: {e}"
+        except ValueError as e:
+            return cfg_dir, None, [], [], unreadable_block(main_cfg, e)
+        return cfg_dir, a, others, apo_outputs.list_outputs(), ""
 
     def _refresh_apo(self) -> None:
         while self.apo_box.count():
             w = self.apo_box.takeAt(0).widget()
             if w is not None:
                 w.deleteLater()
-        cfg_dir, a, outputs = self._apo_state()
+        cfg_dir, a, _others, outputs, error = self._apo_state()
         if cfg_dir is None:
             self.apo_box.addWidget(label("Equalizer APO's config folder was not found.", "secondary"))
+            return
+        if error:
+            self.apo_box.addWidget(label(error, "secondary", wrap=True))
             return
         known = {o.guid: o for o in outputs}
         rows = [(None, "All outputs" if not a["outputs"] else "All other outputs", a["default"])]
@@ -222,25 +229,29 @@ class SettingsWindow(QDialog):
             h.addWidget(label(value, "caption"))
             btn = QPushButton("Remove")
             btn.setEnabled(removable)
-            btn.clicked.connect(lambda _c=False, g=guid: self._remove_apo(g))
+            btn.clicked.connect(lambda _c=False, g=guid, v=value: self._remove_apo(g, v))
             h.addWidget(btn)
             self.apo_box.addWidget(row)
 
-    def _remove_apo(self, guid) -> None:
-        cfg_dir, a, outputs = self._apo_state()
-        if cfg_dir is None:
-            return
-        new = apo_outputs.remove_assignment(a, guid)
+    def _remove_apo(self, guid, shown=None) -> None:
+        """Remove the profile of one output (None: the default), but only if it is still the file its row showed."""
+        result = None
         try:
-            ok = write_assignments(self, self.apo_status.setText, new, cfg_dir, outputs)
-        except UnicodeEncodeError:
-            ok = False
-            self.apo_status.setText("config.txt's encoding can't hold the remaining profile names; nothing changed.")
+            cfg_dir = find_apo_config_dir()
+            if cfg_dir is None:
+                return
+            result = apo_push.remove(
+                cfg_dir, guid, shown,
+                writer=lambda files, expected, keep: write_protected(
+                    self, self.apo_status.setText, files, cfg_dir, expected, keep))
+        except EngineProblem as e:
+            self.apo_status.setText(str(e))
         except OSError as e:
-            ok = False
             self.apo_status.setText(f"Could not update config.txt: {e}")
-        if ok:
-            self.apo_status.setText("Removed. Equalizer APO's config.txt was updated.")
+        if result and result["ok"]:
+            self.apo_status.setText(result["message"])
+            if not result["record_saved"]:      # the lock is free by now
+                QMessageBox.warning(self, "Equalizer APO", apo_push.RECORD_UNSAVED)
         self._refresh_apo()
 
     def _build_about(self):
@@ -248,7 +259,7 @@ class SettingsWindow(QDialog):
         head = QHBoxLayout()
         head.addWidget(label(f"SquigMatch {__version__}", "cardTitle"))
         head.addStretch(1)
-        link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption")
+        link = label('MIT licence · <a href="https://github.com/3nz0fred/squigmatch">GitHub</a>', "caption", rich=True)
         link.setOpenExternalLinks(True)
         self.about_link = link
         style.on_look(self, self._relink)
@@ -351,8 +362,8 @@ class SettingsWindow(QDialog):
         if name in profiles:
             if QMessageBox.question(self, "Replace profile", f"Replace the profile “{name}”?") != QMessageBox.StandardButton.Yes:
                 return
-        profiles[name] = self.workspace.settings_snapshot()
-        if ui_settings.save_profiles(profiles):
+        snapshot = self.workspace.settings_snapshot()
+        if ui_settings.edit_profiles(lambda p: p.__setitem__(name, snapshot)):
             self._refresh_profiles(select=name)
             self._say(f"Saved “{name}”.")
         else:
@@ -383,10 +394,15 @@ class SettingsWindow(QDialog):
         if new in profiles:
             QMessageBox.warning(self, "Rename profile", f"There is already a profile called “{new}”.")
             return
-        renamed = {(new if k == name else k): v for k, v in profiles.items()}
-        if ui_settings.save_profiles(renamed):
+        def rename(p):
+            renamed = {(new if k == name else k): v for k, v in p.items()}
+            p.clear()
+            p.update(renamed)
+        if ui_settings.edit_profiles(rename):
             self._refresh_profiles(select=new)
             self._say(f"Renamed to “{new}”.")
+        else:
+            self._say("Could not write ui.json; the profile was not renamed.")
 
     def _delete_profile(self) -> None:
         name = self._selected_name()
@@ -396,11 +412,11 @@ class SettingsWindow(QDialog):
         if QMessageBox.question(self, "Delete profile", f"Delete the profile “{name}”? This cannot be undone.") \
                 != QMessageBox.StandardButton.Yes:
             return
-        profiles = self._profiles()
-        profiles.pop(name, None)
-        if ui_settings.save_profiles(profiles):
+        if ui_settings.edit_profiles(lambda p: p.pop(name, None)):
             self._refresh_profiles()
             self._say(f"Deleted “{name}”.")
+        else:
+            self._say("Could not write ui.json; the profile was not deleted.")
 
     # ------------------------------------------------------------------ updates
     def _set_busy(self, busy: bool) -> None:

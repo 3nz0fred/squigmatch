@@ -36,9 +36,12 @@ fun Engine.hwSelect(transport: Any, infoJson: String, slot: Int): HwSlotDto =
     Engine.json.decodeFromString(call("hw_select", transport, infoJson, slot))
 fun Engine.hwEnable(transport: Any, infoJson: String, on: Boolean): HwEnableDto =
     Engine.json.decodeFromString(call("hw_enable", transport, infoJson, on))
-/** Writes the newest backup back; [thenSlot] (if not null) is made active afterwards (an undo of a write). */
-fun Engine.hwRestore(transport: Any, infoJson: String, thenSlot: Int? = null): HwRestoreDto =
-    Engine.json.decodeFromString(call("hw_restore", transport, infoJson, thenSlot))
+/**
+ * Writes [backupPath] back (null: the newest backup taken before a write); [thenSlot] (if not null) is made active
+ * afterwards (an undo of a write).
+ */
+fun Engine.hwRestore(transport: Any, infoJson: String, thenSlot: Int? = null, backupPath: String? = null): HwRestoreDto =
+    Engine.json.decodeFromString(call("hw_restore", transport, infoJson, thenSlot, backupPath))
 /** The DAC settings (name -> value) as a JSON object; empty when the device has none. */
 fun Engine.hwDac(transport: Any, infoJson: String): JsonObject = objectOf(call("hw_dac", transport, infoJson))
 fun Engine.hwSetDac(transport: Any, infoJson: String, name: String, valueJson: String): JsonObject =

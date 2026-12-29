@@ -13,7 +13,8 @@ op R 0x52 (read), W 0x57 (write), S 0x53 (commit). Replies echo reg at [0] and o
 
 Band i is at base + 2i (gain/freq) and base + 2i + 1 (Q/type) with base 0x26, unless a model gives an explicit
 register table. Writes are fire-and-forget (many parts send no ACK): they are verified by reading back, which
-service.write_with_backup does. After the writes a commit is sent and the driver waits about a second.
+service.write_with_backup does. After the writes a commit is sent. The JM12, Allegro Mini, AD1, AD1 Pro and CHU II
+drop off USB for 1 to 1.5 s after it, so the driver waits a second and then opens a new connection.
 """
 from __future__ import annotations
 
@@ -25,8 +26,8 @@ from ..devices import DeviceProfile
 from . import catalogue, devspec
 from .discovery import UsbCandidate
 from .driver import Driver
-from .model import (DeviceInfo, DeviceProtocolError, DeviceTimeout, DeviceUnsupported, HwBand, HwEq, Slot,
-                    device_key)
+from .model import (DeviceError, DeviceInfo, DeviceProtocolError, DeviceRestarting, DeviceTimeout, DeviceUnsupported,
+                    HwBand, HwEq, Slot, device_key)
 from .registry import unsupported
 
 FAMILY = "ktmicro"
@@ -42,6 +43,9 @@ CODE_TYPES = {v: k for k, v in TYPE_CODES.items()}
 
 WAIT_COMMIT = 1.0
 WAIT_SLOT = 0.1
+# Measured to answer with the new values before they are saved, so a bad write can be stopped in time.
+READS_BEFORE_SAVE = ("JCally JM12",)
+REOPEN_TIMEOUT_MS = 6000   # a KT Micro dongle is back on USB 1 to 1.5 s after a save
 WAIT_SETTLE = 0.5   # after the commit and slot select: the chip is still saving and ignores reads for a moment
 READ_RETRIES = 1    # a read nobody answered is sent once more before giving up
 READ_TIMEOUT_MS = 1000
@@ -135,9 +139,14 @@ MODELS = (
           note="Five bands. Peaks go up to 12 dB, shelves up to 6 dB. It has no pre-gain."),
     Model("Kiwi Ears Allegro Mini", (0x0111,), bands=5, types=PK, q=(0.1, 10.0), freq=(40.0, 20000.0),
           compensate2x=True, tokens=("ALLEGRO MINI",), note="Five peaking bands. It has no pre-gain."),
-    Model("KT Micro 0111 (Allegro / One DSP)", (0x0111,), verified=True),
+    # Some devices with this id store half of every frequency and some may not: a wrong guess puts each band an
+    # octave off, and reading back can't show it.
+    Model("KT Micro 0111 (Allegro Pro / One DSP)", (0x0111,),
+          blocked="It isn't known yet how this model stores frequencies, so SquigMatch can't change its EQ safely."),
     Model("Moondrop CHU II DSP", (0x0113,), bands=5, types=SHELVES, q=(0.1, 10.0), shelf_gain=(-6.0, 6.0),
           shelf_q=(0.7, 1.0), freq=(10.0, 20000.0), verified=True, note="Five bands, no pre-gain."),
+    Model("Moondrop Old Fashioned", (0x0122,), bands=5, types=PK, gain=(-12.0, 3.0), q=(0.2, 10.0),
+          vid=0x35D8, note="Five peaking bands, no pre-gain (from Moondrop Hub `sd` KT Micro class)."),
     Model("Tanchjim Bunny", (0x1112,), verified=True),
     Model("Tanchjim Fission", (0x1119,), verified=True),
     # Explicit tables: the research doc lists only four pairs of the table, so these two aren't written to yet.
@@ -324,7 +333,15 @@ class KtMicroDriver(Driver):
         info = self.info
         if slot != SLOT_ON:
             raise DeviceUnsupported(f"{info.model} has one slot ({SLOT_ON}, Custom); slot {slot} can't be written.")
-        devspec.check_limits(info, eq)
+        if self.restoring:
+            self.check_restorable(eq)
+        else:
+            devspec.check_limits(info, eq)
+
+    def check_restorable(self, eq: HwEq) -> None:
+        devspec.check_wire(self.info, eq, TYPE_CODES, gain=(-3276.8, 3276.7), q=(0.0, 65.535),
+                           fc=(0.0, 65535.0 * (2 if self._compensate2x else 1)),
+                           pregain=(-128.0, 127.0) if self._m.pregain_reg else None)
 
     def write_eq(self, eq: HwEq, slot: int) -> None:
         self._check(eq, slot)
@@ -347,10 +364,39 @@ class KtMicroDriver(Driver):
             self._send(pkt)
             if pace:
                 self._sleep(pace)
+        if self.info.model in READS_BEFORE_SAVE:
+            self._sleep(WAIT_SETTLE)
+            self._check_registers(packets)
         self._send(commit_packet())
         self._sleep(WAIT_COMMIT)
+        self._reconnect()
         self.select_slot(slot)
         self._sleep(WAIT_SETTLE)
+
+    def _check_registers(self, packets) -> None:
+        """Before the save: does the device hold what was sent? Nothing is stored for good when it doesn't."""
+        m = self._m
+        sent = {p[0]: p[6:10] for p in packets}
+        decode = {}
+        for i in range(m.bands):
+            gf_reg, qt_reg = m.band_regs(i)
+            decode[gf_reg] = (i, decode_gain_freq)
+            decode[qt_reg] = (i, decode_q_type)
+        for reg, (i, fn) in decode.items():
+            what = f"band {i + 1}"
+            if fn(self._read_reg(reg, what)) != fn(sent[reg]):
+                raise DeviceError(f"{self.info.model} didn't take {what}, so the EQ was not saved on it. Try again.")
+
+    def _reconnect(self) -> None:
+        """A save restarts these devices: the old connection is dead, so a new one is opened."""
+        reopen = getattr(self.transport, "reopen", None)
+        if reopen is None:
+            return
+        if not reopen(REOPEN_TIMEOUT_MS):
+            raise DeviceRestarting(f"The EQ was sent and saved. {self.info.model} restarts after a save and isn't back "
+                                   "yet. Read it again to check the EQ. If it doesn't show up, unplug it and plug it "
+                                   "back in.")
+        self._got.clear()
 
     def select_slot(self, slot: int) -> None:
         if slot != SLOT_ON:

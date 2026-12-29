@@ -39,9 +39,6 @@ object ThemeRules {
     const val HIGH_CONTRAST_LIGHT = "#0040C0"
     const val HIGH_CONTRAST_ID = "high-contrast"
 
-    /** Light mode: how far the fill tone moves from the (darker) text tone towards the dark mode's signal. */
-    const val LIGHT_FILL_MIX = 0.62
-
     private const val STEEL_DARK = "#8DB4D8"
     private const val STEEL_LIGHT = "#36658C"
     private const val YELLOW_DARK = "#FFD54A"
@@ -95,21 +92,13 @@ object ThemeRules {
 
     /**
      * The signal colour of [spec] in [mode]: strong cyan or blue for High contrast, the Windows accent for neutral
-     * themes (colourfulness 0), else the theme's primary. In light mode this is the darker, text-and-curve tone; see [signalFill].
+     * themes (colourfulness 0), else the theme's primary. In light mode this is a deep tone, for text, curves and fills alike.
      */
     fun signal(spec: ThemeSpec, mode: SmMode, roles: Map<String, String> = roles(spec, mode)): String = when {
         spec.id == HIGH_CONTRAST_ID -> if (mode.isLight) HIGH_CONTRAST_LIGHT else HIGH_CONTRAST_DARK
         spec.colourfulness == 0 -> if (mode.isLight) NEUTRAL_LIGHT else NEUTRAL_DARK
         else -> roles.getValue("primary")
     }
-
-    /**
-     * The tone for fills and LEDs (buttons, switch tracks, slider fills). The dark bases use the signal itself; light
-     * mode splits it: a brighter tone for fills, so a key reads as lit, while [signal] stays the darker tone that is
-     * legible as text and as a curve.
-     */
-    fun signalFill(spec: ThemeSpec, mode: SmMode, text: String = signal(spec, mode)): String =
-        if (!mode.isLight) text else Tonal.mix(text, signal(spec, SmMode.Dark), LIGHT_FILL_MIX)
 
     /**
      * Moves [fg] towards [ink] in small steps until it has at least [min] contrast on every one of [bgs] (and returns
@@ -125,6 +114,23 @@ object ThemeRules {
             k += 0.05
         }
         return ink
+    }
+
+    /** The most the EQ curve fades from the signal into the card. */
+    private const val EQ_FADE = 0.5
+
+    /**
+     * The EQ curve: a duller tone of the [signal], faded towards the card ([panels]' first) as far as it still has 3:1 on
+     * every one of [panels]. Where the signal has no contrast to give away, it moves towards [ink] instead.
+     */
+    fun eqCurve(signal: String, panels: List<String>, ink: String): String {
+        var t = EQ_FADE
+        while (t >= 0.25) {
+            val c = Tonal.mix(signal, panels.first(), t)
+            if (panels.all { contrast(c, it) >= MIN_SIGNAL_CONTRAST }) return c
+            t -= 0.05
+        }
+        return legible(Tonal.mix(signal, ink, EQ_FADE), panels, MIN_SIGNAL_CONTRAST, ink)
     }
 
     /** The two curve colours that must stay distinguishable from the signal. */
