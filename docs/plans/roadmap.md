@@ -4,6 +4,8 @@ Start with the [29 December handoff](handoff-2026-12-29.md). The release status 
 
 ## Windows and EQ work · 29 December 2026
 
+**C9 format check done** · [Findings and recommended folder](c9-data-folder.md). The folder waits for the user's choice, then C9 can be built, then C10.
+
 **C5 local trial** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. Keep this local pending further UI profiling. The packaged downloads still contain C4.
 
 **Engine beta update** · [C3 portable check and C4 measurements](engine-beta.md) complete. Continue with C9 isolation, installed-copy validation and a controlled C5 experiment.

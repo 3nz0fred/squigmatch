@@ -60,3 +60,22 @@ From a Windows checkout with the original cached fixture, Python 3.10, psutil an
 python packaging/profile_windows.py PAIR SEED --runs 10 --csv new.csv
 python packaging/profile_compose_memory.py PAIR SEED "$env:JAVA_HOME/bin/jcmd.exe" OUT
 ```
+
+## Follow-up, 29 December 2026: clean-up pause and first EQ editor opening
+
+**Softer clean-up (`-XX:+ExplicitGCInvokesConcurrent`): not kept.** The 30-second clean-up pause fell from 24 to 45 ms down to 2 to 13 ms. Without the option, 5 of 17 clean-ups (six of them at 512 MiB) coincided with a UI delay of about 30 to 70 ms. With the option none passed 14 ms. But the Java heap stayed at 114 to 148 MiB after longer use instead of 40 to 77 MiB, and the number of stalls over 50 ms did not improve (3 and 4, against 5 in the paired run). One three-cycle run with the option was slow throughout, with stalls up to 431 ms that the clean-up does not explain, so its timings are not used.
+
+**First opening of the EQ editor: Java loads about 365 classes on the UI thread.** That is roughly 140 of 360 ms of busy time in a sampled run. The rest is building and laying out the whole page in one go. Later openings load almost nothing.
+
+| Test copy | Longest UI block, first opening | Later openings | First frame after start |
+|---|---|---|---|
+| As it is (4 runs) | 186 to 199 ms | 40 to 82 ms | 2.27 to 2.65 s |
+| Editor classes loaded in the background first (2 runs) | 145 and 160 ms | 46 to 66 ms | no change |
+| Archive of Java's own classes (2 runs) | 182 and 188 ms | 40 to 92 ms | no change |
+| Archive of all classes (1 run) | 133 ms | up to 74 ms | 1.55 s |
+
+The archive of all classes (60 MB) works only in the folder where it was made. After the folder was moved, Java ignored it and the app ran as before. It would have to be made on the user's PC.
+
+**Proposed fix:** load the editor's classes in the background shortly after start-up, then draw the graph first and the side panels one frame later. The second half is not tested. The archive is a separate candidate, mainly for its one second at start-up.
+
+**Open:** one of eight timed interaction runs stopped because only four of six EQ balls moved, with today's settings. A repeat of 42 drags all worked. The cause is not known.
