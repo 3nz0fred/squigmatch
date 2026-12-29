@@ -360,7 +360,9 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C5. Faster start-up (M, SENSITIVE: devices)
 
-- **Today:** Python starts in the first composition (`shown.start()`). The first presence check and quick-load run at once.
+**C5 local trial** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. Keep this local pending further UI profiling. The packaged downloads still contain C4.
+
+- **Before C5:** Python starts in the first composition (`shown.start()`). The first presence check and quick-load run at once.
 - **Files:** `Main.kt`, `MatchApp.kt`.
 - **Steps:** start Python right after the window lock is held; delay presence and quick-load until the index is ready, has failed, or 5 seconds have passed.
 - **Tests:** a second launch never starts Python; restart hooks are registered before the first call; saved defaults still apply before the connected device; index failure does not block devices.

@@ -29,6 +29,8 @@ import app.squigmatch.shared.settings.SettingsRepository
 import app.squigmatch.shared.toChartData
 import app.squigmatch.shared.withPreviewEq
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
@@ -251,20 +253,42 @@ class MatchViewModel(
      * Reads the state and applies the saved start-up defaults (so the connected device's lock does not wait for a first-run
      * index download), then loads the index (first run downloads it: about a minute) and reads the state again.
      */
-    fun start(force: Boolean = false) {
+    fun start(force: Boolean = false) = startInternal(force, overlapIndex = false)
+
+    /** Desktop only. During initial window construction the UI dispatcher can be busy for seconds. */
+    fun startDuringWindowCreation() {
+        if (!started) startInternal(force = false, overlapIndex = true)
+    }
+
+    private fun startInternal(force: Boolean, overlapIndex: Boolean) {
         started = true
         uiScope.launch {
             indexFailed = false
             if (force) { indexReady = false; error = null }
             try {
+                var pendingIndex: Deferred<Result<Unit>>? = null
                 if (!startupDone.isCompleted) {
                     try {
-                        val first = serial { fetchState() }
+                        val first = serial {
+                            fetchState { state ->
+                                // Only overlap when there is no settings write to order before the index.
+                                // Keep the initial state visible even if the offline index load fails.
+                                if (overlapIndex && startupDefaultChanges(defaults, state.settings).isEmpty()) {
+                                    pendingIndex = async(io) {
+                                        runCatching { engine.loadIndex(kind, false); Unit }
+                                    }
+                                }
+                            }
+                        }
                         applyStartupDefaults(first)
                     } finally { startupDone.complete(Unit) }   // the connected device is pushed only after the defaults, so it wins
                 }
                 val poll = launch { pollStatus() }
-                try { withContext(io) { engine.loadIndex(kind, force) } } finally { poll.cancel() }
+                try {
+                    val pending = pendingIndex
+                    if (pending != null) pending.await().getOrThrow()
+                    else withContext(io) { engine.loadIndex(kind, force) }
+                } finally { poll.cancel() }
                 serial { fetchState() }
                 indexReady = true
                 status = "${"%,d".format(state?.indexCount ?: 0)} ${kindNoun} ready."
@@ -282,8 +306,12 @@ class MatchViewModel(
     fun ensureStarted() { if (!started) start() }
 
     /** Reads the engine's state and shows it (the chart arrays are made off the UI thread). Call inside [serial]. */
-    private suspend fun fetchState(): EngineState {
-        val (fresh, chart) = withContext(io) { engine.state(kind).let { it to it.curves.toChartData() } }
+    private suspend fun fetchState(onRead: (EngineState) -> Unit = {}): EngineState {
+        val (fresh, chart) = withContext(io) {
+            val state = engine.state(kind)
+            onRead(state)
+            state to state.curves.toChartData()
+        }
         applyState(fresh, chart)
         return fresh
     }

@@ -75,10 +75,15 @@ fun main() {
     val compare = SharedCompareViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO)
     // checks for a newer version and device list when the saved switch is on; nothing is installed
     val about = AboutViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO, settings, services.urls)
-    about.onStart()
     val engineRestarts = mutableStateOf(0)
     // each loses what the old engine held; one that never started does nothing
     bridge.onRestart = { engineRestarts.value++; model.onEngineRestart(); headphones.onEngineRestart(); compare.onEngineRestart() }
+    // Start only the selected model after locking the home and installing replay hooks.
+    // Its state/index requests already run on IO. The other kind stays lazy.
+    val initialKind = (System.getProperty("squigmatch.kind") ?: model.defaults.tab).let { if (it == "headphone") "headphone" else "iem" }
+    val shown = if (initialKind == "headphone") headphones else model
+    shown.startDuringWindowCreation()
+    about.onStart()
     val savedAppearance = Appearance(
         spec = themeFor(startThemeId(saved), themes.state.value).spec,
         mode = when (saved.theme.lowercase()) {
@@ -102,9 +107,6 @@ fun main() {
             else -> savedAppearance.material
         },
     )
-    // the tab the window opens on: the saved start-up default, or `-Dsquigmatch.kind=headphone` (dev)
-    val initialKind = (System.getProperty("squigmatch.kind") ?: model.defaults.tab).let { if (it == "headphone") "headphone" else "iem" }
-    val shown = if (initialKind == "headphone") headphones else model
     val micaTry = micaSupported()
     application {
         val state = rememberWindowState(size = Toolkit.getDefaultToolkit().screenSize.let { screen ->
@@ -132,7 +134,6 @@ fun main() {
             }
             remember {
                 mark("composition")
-                shown.start()   // the other kind starts when its tab is first shown
                 if (System.getProperty("squigmatch.debug.startboth") == "true") (if (shown === model) headphones else model).start()   // memory runs: both kinds loaded, as after a visit to each tab
                 if (System.getProperty("squigmatch.demo") == "true") {
                     val (a, b) = if (shown.kind == "headphone") "HD 650" to "HD 800" else "Blessing 2 Adri" to "Monarch MkIV Bass Audio"

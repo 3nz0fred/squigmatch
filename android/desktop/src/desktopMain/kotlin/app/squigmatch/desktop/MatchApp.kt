@@ -79,6 +79,8 @@ import app.squigmatch.shared.ui.theme.ThemeEditorDialog
 import app.squigmatch.shared.ui.theme.ThemeSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -232,8 +234,13 @@ fun MatchApp(
     val deviceWorking by androidx.compose.runtime.rememberUpdatedState(deviceUi.working)
     LaunchedEffect(deviceViewModel) {
         if (deviceViewModel != null) return@LaunchedEffect
-        deviceVm.loadQuickLoadAndCatalogue()
-        deviceVm.refresh(presenceOnly = true)
+        val initial = if (initialKind == "headphone") headphones else iem
+        awaitStartupIndex { initial.indexReady || initial.indexFailed }
+        // Opening Device EQ explicitly already requests both the catalogue and descriptors.
+        if (currentTab != 4) {
+            deviceVm.loadQuickLoadAndCatalogue()
+            if (!deviceWorking) deviceVm.refresh(presenceOnly = true)
+        }
         while (true) {
             delay(5_000)
             if (currentTab != 4 && !deviceWorking) deviceVm.refresh(presenceOnly = true)
@@ -644,3 +651,8 @@ private fun themeNotice(file: String?, missing: String?): String? = listOfNotNul
 
 /** An open theme editor: a new theme or not, and the chosen id and own themes as they were when it opened. */
 private class ThemeEditing(val new: Boolean, val themeId: String, val custom: List<ThemeSpec>)
+
+// An offline or slow first download must not indefinitely block background discovery.
+internal suspend fun awaitStartupIndex(timeoutMs: Long = 5_000, settled: () -> Boolean) {
+    withTimeoutOrNull(timeoutMs) { androidx.compose.runtime.snapshotFlow(settled).first { it } }
+}

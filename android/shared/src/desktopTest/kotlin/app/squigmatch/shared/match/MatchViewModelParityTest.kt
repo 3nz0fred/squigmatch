@@ -38,6 +38,34 @@ class MatchViewModelParityTest {
 
     private val hit = SearchHit(id = 5, label = "Moondrop Blessing 2")
 
+    @Test fun desktopOverlapStartsOnceEvenWhenTheWindowRequestsItsModelAgain() {
+        val r = Rig().also { rigs += it }
+        r.on { startDuringWindowCreation(); ensureStarted() }
+        assertTrue(r.vm.indexReady)
+        assertEquals(1, r.bridge.callsOf("load_index").size)
+    }
+
+    @Test fun desktopOverlapPreservesDefaultWritesBeforeTheIndex() {
+        val store = InMemorySettingsStore().apply { putInt("default_bands", 12) }
+        val r = Rig(store = store).also { rigs += it }
+        r.on { startDuringWindowCreation() }
+        val calls = r.bridge.names()
+        assertTrue(calls.indexOf("set_settings") in 0 until calls.indexOf("load_index"))
+        assertTrue(r.vm.indexReady)
+    }
+
+    @Test fun desktopOverlapKeepsTheInitialStateAndAllowsRetryAfterIndexFailure() {
+        val r = Rig().also { rigs += it }
+        r.bridge.failing += "load_index"
+        r.on { startDuringWindowCreation() }
+        assertNotNull(r.vm.state)
+        assertTrue(r.vm.indexFailed && r.vm.canReindex)
+        r.bridge.failing.clear()
+        r.on { reindex() }
+        assertTrue(r.vm.indexReady)
+        assertEquals(2, r.bridge.callsOf("load_index").size)
+    }
+
     // ---- profiles and start-up defaults, in the Android store
 
     @Test fun startUpDefaultsSavedByTheAndroidAppAreSentAfterTheIndexLoads() {

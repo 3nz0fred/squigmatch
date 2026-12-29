@@ -4,6 +4,8 @@ Start with the [29 December handoff](handoff-2026-12-29.md). The release status 
 
 ## Windows and EQ work · 29 December 2026
 
+**C5 local trial** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. Keep this local pending further UI profiling. The packaged downloads still contain C4.
+
 **Engine beta update** · [C3 portable check and C4 measurements](engine-beta.md) complete. Continue with C9 isolation, installed-copy validation and a controlled C5 experiment.
 
 **Next local milestone** — open a packaged Compose preview with an isolated copy of a Qt library, fit and edit a PEQ, save it, restart and return to Qt with the original data intact. Keep both apps available. Engine work is complete for this cycle. See the [handoff](handoff-2026-12-29.md) and [eight-commit review](eq-engine-review-2026-12-29.md).
