@@ -190,7 +190,7 @@ fun MatchApp(
             .takeIf { apoUi.pushing || apoList.removing }
     LaunchedEffect(closeRequested, holding) {
         if (forcedClose) return@LaunchedEffect
-        if (!closeRequested) { waitedToClose = false; return@LaunchedEffect }
+        if (!closeRequested) { waitedToClose = false; leaving = false; return@LaunchedEffect }
         // something left on screen to read or answer; a failed push has its own dialog below
         val failed = deviceUi.errorBanner != null || deviceUi.outcome?.verified == false || apoUi.failed || apoUi.askReplace || apoUi.askAdmin != null || apoUi.notice != null ||
             apoList.failed || apoList.askAdmin != null
@@ -410,6 +410,8 @@ fun MatchApp(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     val aboutUi = about?.let { val state by it.ui.collectAsState(); state }
+                    // the update, or a browser that would not open its page
+                    LaunchedEffect(aboutUi?.reveal, aboutUi?.linkError) { if (aboutUi?.reveal == true || aboutUi?.linkError != null) settingsOpen = true }
                     TitleBar(
                         vm.status, vm.error == null, chrome, selected = tab,
                         onSelect = {
@@ -422,8 +424,8 @@ fun MatchApp(
                         onSettings = { settingsOpen = true },
                         windowBacked = onMica && liveAppearance.material == SmMaterial.Glass,
                         update = aboutUi?.update?.version,
-                        // a browser that would not open is told in Settings, beside the address
-                        onUpdate = { if (about?.openUpdate() == false) settingsOpen = true },
+                        // what there is to say or do about it is in Settings: see the effect below
+                        onUpdate = { about?.showUpdate() },
                     )
                     Box(Modifier.weight(1f)) {
                         when (tab) {
@@ -640,7 +642,7 @@ fun MatchApp(
                     CloseWaitDialog(
                         line, onKeepOpen, overdue = deviceUi.change?.overdue == true, backup = deviceUi.change?.backup == true,
                         waiting = deviceUi.change?.waiting == true, permission = apoAsksWindows && deviceUi.change == null,
-                        onCloseAnyway = { forcedClose = true; close() },
+                        onCloseAnyway = { about?.forgetInstall(); forcedClose = true; close() },
                     )
                 }
                 if (searchOpen) {

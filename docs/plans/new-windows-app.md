@@ -379,7 +379,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - Setup and uninstall never close the app. They ask for it to be closed; a silent run waits 60 seconds (`/WAITSECONDS`) and then gives up without a change. The engine counts as open too, as it may outlive the window during a device write.
 - An upgrade first removes its own `app` and `runtime` folders. The data folder is never touched.
 - `--test` installs into a temporary folder, runs the C3 self-test on the installed files, and tries an upgrade and an uninstall with the app open and closed. It compares the current SquigMatch and both data folders before and after.
-- The installer is not signed, so Windows may warn about an unknown publisher. The in-app update (C7) and the CI build (C8) come later.
+- The installer is not signed, so Windows may warn about an unknown publisher. The CI build (C8) comes later.
 
 - **Files:** a new Inno Setup script beside `installer.iss`, `build.gradle.kts`.
 - **Steps:** its own AppId, name, folder and shortcuts; remove old program files before copying new ones, but only inside its own folder; wait for the app and engine to close, and never force them; show the full beta version; run C3 on the installed copy.
@@ -389,6 +389,15 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - **Depends on:** C1, C2, C3.
 
 ## C7. Verified update install (M, SENSITIVE: updates)
+
+**Built 30 December 2026, local, not published.** `squigmatch/app_update.py`, `update_*` in `bridge.py`, the About section and `Main.kt`.
+
+- Only an installed copy (`unins000.exe` beside `SquigMatch.exe`) offers "Download" and then "Restart and update". Any other copy opens the release page.
+- The installer goes into `updates` in the data folder. It must be in the signed list with the right hash, and must itself say it is the version that was offered, so that an old signed installer cannot pass as a new one. Whatever fails is deleted.
+- "Restart and update" closes the app through its normal closing step. At the end the engine waits for a write, takes the hash again with the file held against changes, and starts the installer. If anything is refused, the app stays open and Settings says why.
+- The installer waits for the app to close, replaces it in the same folder and opens it again. The downloaded file is deleted at the next check for updates, normally at the next start.
+- Its name is `SquigMatch-Desktop-Setup.exe`, the name the app looks for in a release. C8 must publish it under that name.
+- Tried with two installed test builds, a local server and a test key: found, downloaded, a changed file refused, then updated and opened again with the same settings. Not tried with a real GitHub release or during a real device write.
 
 - **Files:** `updates.py`, `bridge.py`, About section, `CloseGuard.kt`.
 - **Interfaces:**

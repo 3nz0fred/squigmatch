@@ -2383,6 +2383,7 @@ def update_check(channel: str, asset: str) -> str:
     from squigmatch import __version__, updates
     if channel not in updates.CHANNELS or not asset:
         raise ValueError("update_check needs a channel (stable or beta) and the app's file name")
+    _app_updater()      # the installer of an update that has just been done is no longer needed
     reply = {"current": __version__, "available": False, "failed": False, "version": "", "page_url": "",
              "message": f"SquigMatch {__version__} is the newest {channel} version."}
     try:
@@ -2396,6 +2397,46 @@ def update_check(channel: str, asset: str) -> str:
         return _dump({**reply, "message": "No newer version of this app has been published yet."})
     return _dump({**reply, "available": True, "version": version, "page_url": _project_page(rel.get("html_url")),
                   "message": f"SquigMatch {version} is available."})
+
+
+_updater = None
+_updater_lock = threading.Lock()
+
+
+def _app_updater():
+    """The new Windows app's updater (squigmatch/app_update.py). What an earlier run downloaded is deleted first."""
+    global _updater
+    with _updater_lock:
+        if _updater is None:
+            from squigmatch import app_update, squig
+            _updater = app_update.Updater(squig.CONFIG_DIR)
+            _updater.clean()
+        return _updater
+
+
+def update_download(channel: str, asset: str, version: str) -> str:
+    """JSON {"ready", "version"}: downloads the installer `asset` of the release `version` (what update_check offered)
+    and checks it against the release's signed file list. Blocks; see update_progress and update_cancel ("ready" is then
+    false). Raises (a message for people) when it can't be had or can't be trusted; it is deleted then."""
+    return _dump(_app_updater().download(channel, asset, version))
+
+
+def update_progress() -> str:
+    """JSON {"done", "total"} in bytes for a running update_download; "total" is null while it isn't known."""
+    return _dump(_app_updater().progress())
+
+
+def update_cancel() -> str:
+    """Stops update_download."""
+    _app_updater().cancel()
+    return "null"
+
+
+def update_install(app_folder: str) -> str:
+    """JSON {"started", "version"}: starts the downloaded installer, which waits until the app in `app_folder` has closed
+    and opens it again. The app must close right after. Raises (a message for people) while something is being written to
+    a device or Equalizer APO, or when the file is no longer the one that was checked."""
+    return _dump(_app_updater().install(app_folder))
 
 
 def update_expected_sha256(sums_b64: str, signature: str, asset_name: str) -> str:

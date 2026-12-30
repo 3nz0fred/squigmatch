@@ -20,6 +20,7 @@ import app.squigmatch.shared.ui.components.SmButtonKind
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmText
 import app.squigmatch.shared.ui.tokens.LocalSmTokens
+import java.io.File
 
 /** The last work before quitting, off the window thread: stop the engine, then get every setting onto disk. */
 internal fun lastWork(shutDownEngine: () -> Unit, files: SettingsFiles, settings: SettingsRepository) {
@@ -27,6 +28,13 @@ internal fun lastWork(shutDownEngine: () -> Unit, files: SettingsFiles, settings
     files.retryFailedSave()
     settings.flush()   // waits for the writer, the retry included
 }
+
+/**
+ * The installed app's folder, or null for a copy that wasn't installed and so can't update itself. [launcher]: the
+ * packaged app's own exe (`jpackage.app-path`).
+ */
+fun installedFolder(launcher: String?): File? =
+    launcher?.let { File(it).absoluteFile.parentFile }?.takeIf { File(it, "unins000.exe").isFile && File(it, "app/SquigMatch.cfg").isFile }
 
 /** What to do with a request to close the window. */
 enum class CloseStep { Wait, Close, Stay }

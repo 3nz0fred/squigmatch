@@ -85,6 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     stdin = sys.stdin.buffer
+    from squigmatch import app_update
+    app_update.remember_env()
     os.environ["SQUIGMATCH_HOME"] = args.home
 
     from squigmatch.hwpeq import service

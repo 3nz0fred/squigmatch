@@ -1,7 +1,7 @@
 """Build and test the installer of the new Windows app's preview (packaging/installer-preview.iss), after
 packaging/build_compose_desktop.py. Nothing is uploaded.
 
-    py -3.10 packaging/build_preview_installer.py                  -> dist/SquigMatch-Preview-Setup.exe
+    py -3.10 packaging/build_preview_installer.py                  -> dist/SquigMatch-Desktop-Setup.exe
     py -3.10 packaging/build_preview_installer.py --app <folder> --out <folder>
     py -3.10 packaging/build_preview_installer.py --test-only <setup.exe>
 
@@ -49,7 +49,7 @@ def build(app: Path, out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(find_iscc()), "/Q", f"/DAppVersion={__version__}", f"/DFileVersion={nums}", f"/DRoot={ROOT}",
                     f"/DApp={app}", f"/DOut={out}", str(SCRIPT)], check=True, cwd=ROOT)
-    setup = out / "SquigMatch-Preview-Setup.exe"
+    setup = out / "SquigMatch-Desktop-Setup.exe"
     print(f"{setup} ({setup.stat().st_size / 1e6:.0f} MB)", flush=True)
     return setup
 

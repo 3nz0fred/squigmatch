@@ -329,6 +329,10 @@ JSON `{"code", "data"}` for that message, else `null`. Messages are one line; th
 |---|---|---|
 | `about_info()` | JSON `{"version", "licence", "repo_url", "notices"}` | For About. `notices` is the address of the third-party notices. No network. |
 | `update_check(channel, asset)` | JSON `{"current", "available", "failed", "version", "page_url", "message"}` | Whether `channel` (`stable`/`beta`) has a newer release carrying the file `asset` (the app's own fixed name; used by the Compose desktop app). Reads GitHub's release list only. `page_url` is always a page of the project. A failed check is in `message`, not raised, with `failed` true. Blocks on the network (up to ~15 s). |
+| `update_download(channel, asset, version)` | `{"ready", "version"}` | Windows app: downloads that release's installer and checks its signed hash and its version. `ready` is false after a cancel. |
+| `update_progress()` | `{"done", "total"}` | Bytes of the running download; `total` may be null. |
+| `update_cancel()` | `null` | Stops the download. |
+| `update_install(app_folder)` | `{"started", "version"}` | Checks the file again and starts it; the app must close right after. Refused while something is being written. |
 | `update_expected_sha256(sums_b64, signature, asset_name)` | `str` | The sha256 hex the release's `SHA256SUMS` (base64) gives for `asset_name`, only if `signature` (the `.sig` text) is SquigMatch's release key. Raises with a message for people otherwise. Kotlin hashes the download and compares. |
 
 ## The desktop worker process (`squigmatch_mobile/sidecar.py`)

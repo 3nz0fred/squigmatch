@@ -76,8 +76,8 @@ fun main() {
     Runtime.getRuntime().addShutdownHook(Thread { settings.flush() })
     // made here, not by the window, so a restarted engine gets the comparison back before any waiting call runs
     val compare = SharedCompareViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO)
-    // checks for a newer version and device list when the saved switch is on; nothing is installed
-    val about = AboutViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO, settings, services.urls)
+    // checks for a newer version and device list when the saved switch is on; nothing is installed by itself
+    val about = AboutViewModel(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main), Dispatchers.IO, settings, services.urls, installedIn = installedFolder(System.getProperty("jpackage.app-path"))?.path)
     val engineRestarts = mutableStateOf(0)
     // each loses what the old engine held; one that never started does nothing
     bridge.onRestart = { engineRestarts.value++; model.onEngineRestart(); headphones.onEngineRestart(); compare.onEngineRestart() }
@@ -123,11 +123,18 @@ fun main() {
             if (!quitting) {
                 quitting = true
                 appScope.launch {
+                    val started = !about.ui.value.installing || withContext(Dispatchers.IO) { about.install() }
+                    if (!started) {     // nothing was installed: stay open and say why
+                        quitting = false
+                        closing = false
+                        return@launch
+                    }
                     withContext(Dispatchers.IO) { lastWork(bridge::shutDown, services.settings, settings) }
                     exitApplication()
                 }
             }
         }
+        LaunchedEffect(Unit) { about.ui.collect { if (it.installing) closing = true } }
         Window(onCloseRequest = { closing = true }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
             window.minimumSize = java.awt.Dimension(MIN_WINDOW_WIDTH_DP, 640)
             val chrome = remember { NativeChrome(window, ChromeRegions()) }
@@ -184,7 +191,7 @@ fun main() {
             }
             MatchApp(
                 model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
-                themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
+                themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false; about.forgetInstall() },
             )
         }
     }

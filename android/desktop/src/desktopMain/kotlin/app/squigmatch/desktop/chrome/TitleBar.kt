@@ -284,7 +284,7 @@ private fun UpdateNotice(version: String, iconOnly: Boolean, regions: ChromeRegi
         onClick,
         modifier.chromeClient(regions, "update"),
         icon = Icons.Rounded.NewReleases,
-        tooltip = "$said. Opens the release page.",
+        tooltip = "$said. Click for more.",
         contentDescription = said,
     )
 }

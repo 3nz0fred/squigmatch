@@ -34,6 +34,11 @@ class AboutViewModelTest {
     private val statusAsked = CountDownLatch(1)
     private var checkFails = false
     private var browser = true
+    private val downloading = CountDownLatch(1)
+    private var holdDownload: CountDownLatch? = null
+    @Volatile private var downloaded = true
+    private var downloadError: String? = null
+    private var installError: String? = null
 
     private val engine = Engine(object : EngineBridge {
         override fun call(fn: String, args: List<Any?>): String {
@@ -49,6 +54,14 @@ class AboutViewModelTest {
                 }
                 "hw_catalogue_status" -> { statusAsked.countDown(); holdStatus?.await(10, TimeUnit.SECONDS); """{"version":0,"source":"built-in","devices":0,"checked":null,"error":null,"skipped":[]}""" }
                 "hw_catalogue_refresh" -> """{"version":7,"source":"downloaded","devices":3,"checked":"2026-12-20T10:00:00Z","error":null,"skipped":[]}"""
+                "update_download" -> {
+                    downloading.countDown(); holdDownload?.await(10, TimeUnit.SECONDS)
+                    downloadError?.let { throw Engine.EngineError(it) }
+                    """{"ready":$downloaded,"version":"${args[2]}"}"""
+                }
+                "update_progress" -> """{"done":45000000,"total":124000000}"""
+                "update_cancel" -> { downloaded = false; holdDownload?.countDown(); "null" }
+                "update_install" -> { installError?.let { throw Engine.EngineError(it) }; """{"started":true,"version":"9.9.0"}""" }
                 else -> error("unexpected $fn")
             }
         }
@@ -60,6 +73,83 @@ class AboutViewModelTest {
 
     private fun settle() = runBlocking { scope.coroutineContext.job.children.toList().joinAll() }
     private fun named(fn: String) = calls.filter { it.first == fn }.map { it.second }
+
+    private val installed = AboutViewModel(engine, scope, Dispatchers.IO, settings, urls, installedIn = "C:/apps/SquigMatch Preview", pollMs = 10)
+    private fun until(test: (AboutUi) -> Boolean) = runBlocking { withTimeout(5_000) { installed.ui.first(test) } }
+
+    @Test fun anUpdateIsDownloadedAndInstalledOnlyWhenAsked() {
+        installed.onStart(); settle()
+        assertTrue(named("update_download").isEmpty())
+        installed.download(); settle()
+        assertEquals(listOf(listOf<Any?>("stable", DESKTOP_ASSET, "9.9.0")), named("update_download"))
+        assertEquals("9.9.0", installed.ui.value.ready)
+        assertFalse(installed.ui.value.installing)
+        installed.download(); settle()
+        assertEquals(1, named("update_download").size, "what is ready is not fetched again")
+        installed.restartAndUpdate()
+        assertTrue(installed.ui.value.installing)
+        assertTrue(named("update_install").isEmpty(), "only at the end of closing")
+        assertTrue(installed.install())
+        assertEquals(listOf(listOf<Any?>("C:/apps/SquigMatch Preview")), named("update_install"))
+    }
+
+    @Test fun keepingTheAppOpenInstallsNothing() {
+        installed.check(); settle(); installed.download(); settle()
+        installed.restartAndUpdate(); installed.forgetInstall()
+        assertFalse(installed.ui.value.installing)
+        assertEquals("9.9.0", installed.ui.value.ready)
+    }
+
+    @Test fun aRefusedInstallIsToldAndCanBeDownloadedAgain() {
+        installed.check(); settle(); installed.download(); settle()
+        installError = "SquigMatch is still writing."
+        installed.restartAndUpdate()
+        assertFalse(installed.install())
+        val ui = installed.ui.value
+        assertEquals(listOf<Any?>("SquigMatch is still writing.", false, null, true), listOf(ui.updateError, ui.installing, ui.ready, ui.reveal))
+        installed.download(); settle()
+        assertEquals("9.9.0", installed.ui.value.ready)
+        assertNull(installed.ui.value.updateError)
+    }
+
+    @Test fun aDownloadShowsItsProgressAndCanBeCancelled() {
+        holdDownload = CountDownLatch(1)
+        installed.check(); settle(); installed.download()
+        assertEquals(124_000_000L, until { it.downloading?.total != null }.downloading?.total)
+        installed.check()
+        assertEquals(1, named("update_check").size, "no check beside a download")
+        installed.cancelDownload(); settle()
+        assertEquals(listOf<Any?>(null, null, null), installed.ui.value.let { listOf(it.downloading, it.ready, it.updateError) })
+    }
+
+    @Test fun aFailedDownloadIsToldAndAnotherChannelForgetsIt() {
+        downloadError = "The release's file list is not signed by SquigMatch."
+        installed.check(); settle(); installed.download(); settle()
+        assertEquals(downloadError, installed.ui.value.updateError)
+        assertNull(installed.ui.value.ready)
+        installed.setChannel("beta"); settle()
+        assertNull(installed.ui.value.updateError)
+        assertNull(installed.ui.value.update)
+    }
+
+    @Test fun aChannelChangeDuringADownloadCancelsIt() {
+        holdDownload = CountDownLatch(1)
+        installed.check(); settle(); installed.download()
+        assertTrue(downloading.await(5, TimeUnit.SECONDS))
+        installed.setChannel("beta"); settle()
+        assertEquals(listOf<Any?>(null, null, null, null), installed.ui.value.let { listOf(it.downloading, it.ready, it.updateError, it.update) })
+    }
+
+    @Test fun aCopyThatWasNotInstalledOnlyOpensThePage() {
+        vm.check(); settle(); vm.download(); vm.restartAndUpdate(); settle()
+        assertTrue(named("update_download").isEmpty())
+        assertFalse(vm.ui.value.installing)
+        vm.showUpdate()
+        assertEquals(listOf(page), opened)
+        installed.check(); settle(); installed.showUpdate()
+        assertEquals(1, opened.size)
+        assertTrue(installed.ui.value.reveal)
+    }
 
     @Test fun startingWithTheSwitchOnChecksWithTheFixedFileNameAndRefreshesTheDeviceListGently() {
         vm.onStart(); settle()

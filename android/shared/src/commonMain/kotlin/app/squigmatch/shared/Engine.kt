@@ -22,6 +22,8 @@ import app.squigmatch.shared.compare.parseSimilarProgress
 import app.squigmatch.shared.compare.parseSimilarResult
 import app.squigmatch.shared.about.AboutDto
 import app.squigmatch.shared.about.UpdateCheckDto
+import app.squigmatch.shared.about.UpdateProgressDto
+import app.squigmatch.shared.about.UpdateReadyDto
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.device.DacSpecDto
 import app.squigmatch.shared.device.DeskDeviceDto
@@ -316,6 +318,13 @@ class Engine(private val bridge: EngineBridge) {
     fun aboutInfo(): AboutDto = json.decodeFromString(call("about_info"))
     /** Whether [channel] has a newer release carrying the file [asset]. Nothing is downloaded. */
     fun updateCheck(channel: String, asset: String): UpdateCheckDto = json.decodeFromString(call("update_check", channel, asset))
+    /** Downloads and checks the installer [asset] of release [version]; blocks. False when it was cancelled. */
+    fun updateDownload(channel: String, asset: String, version: String): Boolean =
+        json.decodeFromString<UpdateReadyDto>(call("update_download", channel, asset, version)).ready
+    fun updateProgress(): UpdateProgressDto = json.decodeFromString(call("update_progress"))
+    fun updateCancel() { call("update_cancel") }
+    /** Starts the checked installer for the app in [appFolder]; it waits until the app has closed. */
+    fun updateInstall(appFolder: String) { call("update_install", appFolder) }
 
     fun call(name: String, vararg args: Any?): String = bridge.call(name, args.asList())
 

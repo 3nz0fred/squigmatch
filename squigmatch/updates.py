@@ -216,6 +216,11 @@ def sha256_of(path) -> str:
 def download_verified(release: dict, asset_name: str, dest, progress=None, should_stop=None) -> Path:
     """Download `asset_name` from `release` into `dest`, but only keep it if the release's signed SHA256SUMS
     lists it with the same hash. Releases made before signing began (no SHA256SUMS) are refused too."""
+    return download_checked(release, asset_name, dest, progress, should_stop)[0]
+
+
+def download_checked(release: dict, asset_name: str, dest, progress=None, should_stop=None) -> tuple[Path, str]:
+    """download_verified, which also gives the signed hash, to check the file again before it is used."""
     sums_url, sig_url, url = (asset_url(release, n) for n in (SUMS_NAME, SIG_NAME, asset_name))
     if not url:
         raise UpdateVerificationError(f"The release has no {asset_name}.")
@@ -231,7 +236,7 @@ def download_verified(release: dict, asset_name: str, dest, progress=None, shoul
             pass
         raise UpdateVerificationError(f"The downloaded {asset_name} does not match the signed release; "
                                       "it was deleted.")
-    return path
+    return path, expected
 
 
 def _relaunch_for(frozen: bool, executable: str, argv: list, main_spec_name: str) -> tuple[str, list]:

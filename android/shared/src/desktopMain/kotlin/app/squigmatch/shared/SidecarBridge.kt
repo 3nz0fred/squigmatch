@@ -418,7 +418,7 @@ class SidecarBridge(
             for (f in listOf("load_index", "load", "load_saved", "load_local", "stack_all", "stack_add", "target_curves", "load_curve",
                 "load_curve_ref", "fit", "browse", "rig_converter_import", "eq_from_fit", "export", "hw_catalogue_refresh",
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
-                "find_similar", "ab_desk_load_file", "presets_*", "online_*",
+                "find_similar", "ab_desk_load_file", "update_download", "presets_*", "online_*",
                 // these may wait for another window's lock and then for Windows' permission question
                 "apo_desk_push", "apo_desk_remove")) put(f, LONG_MS)
             for (f in listOf("progress", "online_progress", "fit_progress", "find_similar_progress", "find_similar_stop",
@@ -426,7 +426,7 @@ class SidecarBridge(
                 "swap", "toggle_list", "target_curve_list", "shape_bands",
                 "hw_desk_presence", "hw_known", "hw_names", "hw_rename", "hw_dac_labels", "hw_catalogue_status", "hw_report", "hw_audio",
                 "eq_history_list", "eq_history_clear", "qt_import_message",
-                "band_colours_*", "apo_desk_status", "about_info", "ab_desk_state", "ab_desk_start", "ab_desk_set", "ab_desk_stop")) put(f, SHORT_MS)
+                "band_colours_*", "apo_desk_status", "about_info", "update_progress", "update_cancel", "ab_desk_state", "ab_desk_start", "ab_desk_set", "ab_desk_stop")) put(f, SHORT_MS)
             put("hw_desk_list", 30_000L)
             put("update_check", 60_000L)   // one request to GitHub, which gives up after 15 s
         }

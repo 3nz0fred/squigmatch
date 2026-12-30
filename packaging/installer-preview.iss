@@ -1,5 +1,6 @@
 ; Installer of the new (Compose) Windows app while it is a preview, beside the current SquigMatch and never over it:
 ; its own AppId, name, folder and shortcuts. Built by packaging/build_preview_installer.py.
+; The app starts it itself for an update (squigmatch/app_update.py): /SILENT /DIR /WAITSECONDS /RELAUNCH=1.
 ;
 ; For the current user only. The app's data (%APPDATA%\SquigMatch) is the user's: neither setup nor uninstall touches it.
 ; Setup never closes the app, which could be writing to a device: it asks for it to be closed and waits.
@@ -18,6 +19,8 @@ AppPublisherURL=https://github.com/3nz0fred/squigmatch
 AppSupportURL=https://github.com/3nz0fred/squigmatch/issues
 VersionInfoVersion={#FileVersion}
 VersionInfoProductName=SquigMatch Preview
+; the app compares this with the version it was offered (squigmatch/app_update.py)
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription=SquigMatch Preview installer
 DefaultDirName={localappdata}\Programs\SquigMatch Preview
 DisableDirPage=yes
@@ -26,7 +29,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#Out}
-OutputBaseFilename=SquigMatch-Preview-Setup
+; the name the app looks for in a release (DESKTOP_ASSET in AboutViewModel.kt)
+OutputBaseFilename=SquigMatch-Desktop-Setup
 SetupIconFile={#Root}\android\desktop\src\desktopMain\resources\squigmatch.ico
 UninstallDisplayIcon={app}\SquigMatch.exe
 UninstallDisplayName=SquigMatch Preview {#AppVersion}
@@ -60,6 +64,8 @@ Name: "{autodesktop}\SquigMatch Preview"; Filename: "{app}\SquigMatch.exe"; Task
 
 [Run]
 Filename: "{app}\SquigMatch.exe"; Description: "{cm:LaunchProgram,SquigMatch Preview}"; Flags: nowait postinstall skipifsilent
+; after an update the app started itself
+Filename: "{app}\SquigMatch.exe"; Flags: nowait; Check: IsUpdate
 
 [Code]
 const
@@ -69,6 +75,11 @@ const
 function IsPreview: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\app\SquigMatch.cfg'));
+end;
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
 { A program that is running can't be opened for writing. }

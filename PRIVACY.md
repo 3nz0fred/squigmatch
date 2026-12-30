@@ -12,7 +12,7 @@ needs them:
 |---|---|---|
 | squig.link and the reviewers' own sites listed there | The site list, the list of measured IEMs and headphones, measurement files and target curves | When you search or load something, and when a cached index is older than 3 days (measurements: 30 days) |
 | `raw.githubusercontent.com` (AutoEq) and `opra.roonlabs.net` (OPRA) | The lists of published EQ presets, and the preset you open, in *Discover* | When you open *Discover* (the indexes are kept for a week) |
-| `api.github.com` and `github.com` (this project's releases) | Checking for a new version, and downloading it with its signature file | When you press *Check for updates*, and at start unless you turn that off in Settings |
+| `api.github.com` and `github.com` (this project's releases) | Checking for a new version, and downloading it with its signature file | The check: when you press *Check for updates* or *Check now*, and at start unless you turn that off in Settings. The download: only when you ask for it |
 | `github.com` (this project's `devices` release) | The signed list of supported USB DACs (`catalogue-v2.json`, `catalogue.json` and their signatures) | When you press *Check for new devices*, and at most once a day while update checks at start are on (the default) |
 
 Every request carries the usual information any web request does: your IP address, and a User-Agent that says

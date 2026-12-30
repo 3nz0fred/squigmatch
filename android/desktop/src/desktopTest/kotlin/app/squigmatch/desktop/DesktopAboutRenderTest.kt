@@ -18,6 +18,7 @@ import app.squigmatch.shared.about.AboutDto
 import app.squigmatch.shared.about.AboutUi
 import app.squigmatch.shared.about.AboutViewModel
 import app.squigmatch.shared.about.UpdateCheckDto
+import app.squigmatch.shared.about.UpdateProgressDto
 import app.squigmatch.shared.about.ui.AboutSection
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.platform.inMemoryPlatformServices
@@ -45,18 +46,19 @@ class DesktopAboutRenderTest {
         override fun call(fn: String, args: List<Any?>): String = when (fn) {
             "about_info" -> """{"version":"9.2.0-beta.5","licence":"MIT","repo_url":"https://github.com/3nz0fred/squigmatch","notices":"https://github.com/3nz0fred/squigmatch/blob/main/THIRD_PARTY_NOTICES.md"}"""
             "hw_catalogue_status" -> """{"version":12,"source":"downloaded","devices":30,"checked":"2026-12-20T10:00:00Z","error":null,"skipped":[]}"""
+            "update_install" -> throw Engine.EngineError("The downloaded update was changed, so it was not started. Download it again.")
             else -> error("unexpected $fn")
         }
     })
     private val found = UpdateCheckDto("9.2.0-beta.5", true, "9.3.0", "https://github.com/3nz0fred/squigmatch/releases/tag/v9.3.0", "SquigMatch 9.3.0 is available.")
 
-    private fun about(update: UpdateCheckDto?, linkError: String? = null) = AboutViewModel(
+    private fun about(update: UpdateCheckDto?, linkError: String? = null, installedIn: String? = null, more: (AboutUi) -> AboutUi = { it }) = AboutViewModel(
         engine, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, inMemoryPlatformServices().settings.appSettings(),
         inMemoryPlatformServices().urls,
-        AboutUi(
+        more(AboutUi(
             info = AboutDto("9.2.0-beta.5", "MIT"), update = update, message = update?.message,
             catalogue = CatalogueStatusDto(12, "downloaded", 30, "2026-12-20T10:00:00Z"), linkError = linkError,
-        ),
+        )), installedIn,
     )
 
     private fun walk(n: SemanticsNode): Sequence<SemanticsNode> = sequence { yield(n); n.children.forEach { yieldAll(walk(it)) } }
@@ -105,6 +107,40 @@ class DesktopAboutRenderTest {
         }
         settings(SmMode.Dark, SmMaterial.Glass, about(null)) {
             assertTrue(all("Open release page").isEmpty(), "nothing found, nothing to open")
+        }
+    }
+
+    @Test fun anInstalledCopyDownloadsAndThenRestarts() {
+        val steps = listOf<Triple<String, (AboutUi) -> AboutUi, List<String>>>(
+            Triple("found", { it }, listOf("Download 9.3.0", "What's new")),
+            Triple("downloading", { it.copy(downloading = UpdateProgressDto(45_000_000, 124_000_000)) }, listOf("Downloading: 45 of 124 MB", "Cancel the download")),
+            Triple("ready", { it.copy(ready = "9.3.0") }, listOf("Restart and update", "SquigMatch closes, installs 9.3.0 and opens again.")),
+            Triple("failed", { it.copy(updateError = "The release's file list is not signed by SquigMatch.") }, listOf("Download 9.3.0", "The release's file list is not signed by SquigMatch.")),
+        )
+        for ((name, change, labels) in steps) for ((mode, material) in listOf(SmMode.Dark to SmMaterial.Glass, SmMode.Light to SmMaterial.Flat)) {
+            settings(mode, material, about(found, installedIn = "C:/apps", more = change)) {
+                for (label in labels) assertEquals(1, all(label).size, "$label, $name $mode")
+                assertTrue(all("Open release page").isEmpty())
+                save("update-$name-$mode-$material")
+            }
+        }
+    }
+
+    @Test fun theUpdateIsInSightWhenTheTitleBarAsksForIt() {
+        settings(SmMode.Dark, SmMaterial.Flat, about(found, installedIn = "C:/apps") { it.copy(reveal = true) }, toEnd = false) {
+            val node = all("Download 9.3.0").first()
+            assertTrue(node.boundsInRoot.height >= node.size.height && node.size.height > 0, "${node.boundsInRoot}")
+        }
+    }
+
+    @Test fun aRefusalIsInSightAlsoWhenSettingsIsAlreadyOpenAtTheUpdate() {
+        val vm = about(found, installedIn = "C:/apps") { it.copy(ready = "9.3.0", reveal = true) }
+        settings(SmMode.Dark, SmMaterial.Flat, vm, toEnd = false) {
+            vm.install()
+            for (i in 0 until 20) render(1_000_000_000L + i * 50_000_000L)
+            save("update-refused")
+            val node = all("The downloaded update was changed, so it was not started. Download it again.").single()
+            assertTrue(node.boundsInRoot.height >= node.size.height && node.size.height > 0, "${node.boundsInRoot}")
         }
     }
 

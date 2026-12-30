@@ -26,3 +26,9 @@ def test_only_its_own_program_folders_are_cleared():
     assert len(cleared) == 2 and all("Check: IsPreview" in line for line in cleared)
     assert {re.search(r'Name: "([^"]+)"', line).group(1) for line in cleared} == {r"{app}\app", r"{app}\runtime"}
     assert "[UninstallDelete]" not in text
+
+
+def test_it_has_the_name_the_app_looks_for_in_a_release():
+    view_model = (PACKAGING.parent / "android/shared/src/commonMain/kotlin/app/squigmatch/shared/about/AboutViewModel.kt").read_text(encoding="utf-8")
+    asset = re.search(r'const val DESKTOP_ASSET = "([^"]+)"', view_model).group(1)
+    assert setting("installer-preview.iss", "OutputBaseFilename") + ".exe" == asset

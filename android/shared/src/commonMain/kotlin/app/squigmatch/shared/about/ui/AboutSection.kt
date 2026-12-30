@@ -25,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.squigmatch.shared.about.AboutUi
 import app.squigmatch.shared.about.AboutViewModel
+import app.squigmatch.shared.about.UpdateProgressDto
 import app.squigmatch.shared.device.catalogueLine
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
@@ -65,13 +67,14 @@ fun AboutSection(vm: AboutViewModel) {
         }
         SmSwitchRow(
             "Check for updates on start", saved.checkUpdatesOnStart, vm::setCheckOnStart,
-            hint = "New versions and the supported-device list. Nothing is installed.",
+            hint = "New versions and the supported-device list. Nothing is installed by itself.",
         )
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            SmButton(if (ui.checking) "Checking…" else "Check now", { vm.check() }, enabled = !ui.checking)
-            if (ui.update != null) SmButton("Open release page", { vm.openUpdate() }, kind = SmButtonKind.Primary)
+            SmButton(if (ui.checking) "Checking…" else "Check now", { vm.check() }, enabled = !ui.checking && ui.downloading == null)
+            if (ui.update != null) SmButton(if (vm.canInstall) "What's new" else "Open release page", { vm.openUpdate() }, kind = if (vm.canInstall) SmButtonKind.Plain else SmButtonKind.Primary)
             ui.message?.let { SmText(it, color = t.tx2, size = 12.sp, maxLines = 4) }
         }
+        if (vm.canInstall) InstallRow(vm, ui)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val list = ui.catalogue
             SmText(
@@ -84,16 +87,49 @@ fun AboutSection(vm: AboutViewModel) {
             )
             SmButton("Check for new devices", { vm.checkDevices() }, icon = Icons.Rounded.Refresh, enabled = !ui.checkingDevices)
         }
-        ui.linkError?.let {
-            // About is the last section: when Settings was opened to say this, it is scrolled to
-            val inSight = remember { BringIntoViewRequester() }
-            var placed by remember { mutableStateOf(false) }   // before that there is nothing to scroll to
-            LaunchedEffect(it, placed) {
-                if (!placed) return@LaunchedEffect
-                withFrameNanos { }   // and the settings window around it has its size only then
-                inSight.bringIntoView()
+        ui.linkError?.let { SmText(it, Modifier.scrolledTo(it), color = t.bad, size = 12.sp, maxLines = 3) }
+    }
+}
+
+/** About is the last section: when Settings was opened to show this, it is scrolled to. Null: not now. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.scrolledTo(reason: Any?): Modifier {
+    val inSight = remember { BringIntoViewRequester() }
+    var placed by remember { mutableStateOf(false) }   // before that there is nothing to scroll to
+    LaunchedEffect(reason, placed) {
+        if (!placed || reason == null) return@LaunchedEffect
+        withFrameNanos { }   // and the settings window around it has its size only then
+        inSight.bringIntoView()
+    }
+    return bringIntoViewRequester(inSight).onPlaced { placed = true }
+}
+
+/** "45 of 124 MB". */
+internal fun megabytes(p: UpdateProgressDto): String {
+    fun mb(bytes: Long) = bytes / 1_000_000
+    return p.total?.let { "${mb(p.done)} of ${mb(it)} MB" } ?: "${mb(p.done)} MB"
+}
+
+/** Download, then restart and update: two separate choices. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InstallRow(vm: AboutViewModel, ui: AboutUi) {
+    val t = LocalSmTokens.current
+    val version = ui.update?.version
+    if (version == null && ui.downloading == null && ui.updateError == null) return
+    FlowRow(Modifier.scrolledTo(ui.updateError ?: true.takeIf { ui.reveal }).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        when {
+            ui.downloading != null -> {
+                SmButton("Cancel", vm::cancelDownload, contentDescription = "Cancel the download")
+                SmText("Downloading: ${megabytes(ui.downloading)}", color = t.tx2, size = 12.sp)
             }
-            SmText(it, Modifier.bringIntoViewRequester(inSight).onPlaced { placed = true }, color = t.bad, size = 12.sp, maxLines = 3)
+            ui.ready != null -> {
+                SmButton("Restart and update", vm::restartAndUpdate, kind = SmButtonKind.Primary, enabled = !ui.installing)
+                SmText("SquigMatch closes, installs ${ui.ready} and opens again.", color = t.tx2, size = 12.sp, maxLines = 3)
+            }
+            version != null -> SmButton("Download $version", vm::download, kind = SmButtonKind.Primary, enabled = !ui.checking)
         }
+        ui.updateError?.let { SmText(it, color = t.bad, size = 12.sp, maxLines = 4) }
     }
 }

@@ -7,6 +7,18 @@ import org.junit.jupiter.api.Test
 
 /** Closing the window while the app is talking to a device. */
 class CloseGuardTest {
+    @Test fun onlyAnInstalledCopyCanUpdateItself() {
+        val dir = java.nio.file.Files.createTempDirectory("squigmatch-test-installed").toFile()
+        try {
+            val exe = java.io.File(dir, "SquigMatch.exe").apply { writeText("") }.path
+            assertEquals(null, installedFolder(null))
+            java.io.File(dir, "app").mkdirs(); java.io.File(dir, "app/SquigMatch.cfg").writeText("")
+            assertEquals(null, installedFolder(exe), "unpacked from a zip")
+            java.io.File(dir, "unins000.exe").writeText("")
+            assertEquals(dir.absoluteFile, installedFolder(exe))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun aRunningDeviceOperationMakesTheWindowWait() =
         assertEquals(CloseStep.Wait, closeStep(waited = false, busy = "Writing to the FiiO KA15…", failed = false))
 
