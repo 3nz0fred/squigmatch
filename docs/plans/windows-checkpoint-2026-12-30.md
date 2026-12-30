@@ -1,7 +1,7 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
 **Resume in the c11-notices worktree on `local/c11-notices`.** Find it with `git worktree list`.
-The C11 packaging and documentation commit is `698205e`, following the B17 to B20 checkpoint at `a3b102a`.
+The C12 icon experiment is `65d0ef6`. The C11 packaging and documentation commit is `698205e`, following the B17 to B20 checkpoint at `a3b102a`.
 This checkpoint supersedes the resume instructions in the older handoff.
 Work is local only. No release, upload, tag, remote workflow or merge was requested.
 Leave other worktrees alone. Check status and recent history before changing anything.
@@ -111,6 +111,57 @@ notice coverage and lifecycle. It cannot establish a byte match with the program
 The exact audit can also be run separately with Python 3.10 and the build's PyInstaller installed,
 using `packaging/check_preview_notices.py` with the distributable or installed folder as its argument.
 
+## C12 icon comparison
+
+The optional Windows image at `dist/C12-verified/Compose` comes from the same C11 distributable.
+The sibling `SquigMatch-Desktop-Setup.exe` retains the local version 9.2.0-beta.5. Both builds are
+unpublished. The installer, `icons.json`, `components.json`, `local-verification.json` and six PNG
+comparison sheets are local outputs. The original image and installer still match their C11 hashes.
+
+| Measurement | C11 bytes | C12 bytes | Reduction |
+|---|---:|---:|---:|
+| Core icon JAR | 878,084 | 74,595 | 91.50% |
+| Extended icon JAR | 37,768,805 | 184,258 | 99.51% |
+| Both icon JARs | 38,646,889 | 258,853 | 99.33% |
+| Complete application | 308,027,728 | 269,639,692 | 12.46% |
+| Inno installer | 124,421,351 | 90,634,608 | 27.16% |
+
+The tool scans JVM references in every packaged application JAR and follows references from retained
+classes. It preserves all 13 support classes, resources and notices. It keeps the 66 Rounded and five
+auto-mirrored Rounded icons used here. All 71 matched the production Kotlin imports. Retained class
+bytes were unchanged. Only the two JARs and the launcher classpath changed among 393 files.
+Repeated image builds were byte-identical. Installer compression and metadata can vary between runs.
+
+The desktop suite ran with the smaller libraries replacing the originals on the runtime classpath.
+314 desktop tests passed. Android and shared Gradle results were reused. The icon test reran against
+the final deterministic image. It loads the original JARs separately, compares all 71 icons at 100%,
+150% and 200% in both layout directions, and checks for blank cells. All 426 comparisons matched.
+21 focused Python tests passed. Both installers tested during C12 passed the C11 lifecycle checks,
+including 396 matching files after install and upgrade. The temporary preview was unregistered.
+Device scans stayed disabled.
+
+### Reproduce C12
+
+Start with the standard Windows distributable. Use a fresh output path each time. Run from the
+worktree root with Python 3.10, JDK 17, Android SDK and Inno Setup 6. Use a test account with no
+installed preview for the last command.
+
+```powershell
+$env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
+$env:QT_QPA_PLATFORM = "offscreen"
+py -3.10 packaging/trim_preview_icons.py dist/C12-new/Compose
+py -3.10 -m pytest -q tests/test_trim_preview_icons.py tests/test_preview_notices.py tests/test_preview_installer.py
+Push-Location android
+.\gradlew.bat --offline :desktop:desktopTest -PiconPreview=dist/C12-new/Compose
+Pop-Location
+py -3.10 packaging/build_preview_installer.py --app dist/C12-new/Compose --out dist/C12-new --test
+```
+
+The standard build and Android still use the full dependencies. Recompute the subset from each new
+build. If icons ever use dynamically constructed class names, add explicit retention and coverage
+before adoption. Recheck the selector if a dependency changes the Material icon package structure.
+This experiment measures disk and installer sizes only.
+
 ## Pick up here
 
 1. The local Compose implementation covers the roadmap through B20. For hands-on review, try the native Windows
@@ -119,7 +170,7 @@ using `packaging/check_preview_notices.py` with the distributable or installed f
 2. **C11** is verified against the local installer. The remaining evidence needs a separately approved
    GitHub trial and the actual candidate from that run. Check the same revision, asset name, version,
    installed documentation and job results. Local hashes identify this build only.
-   **C12** is optional after 9.2.0. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
+   **C12** passed locally. Enabling it for normal builds remains an optional decision after 9.2.0. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
    and [earlier handoff](handoff-2026-12-30.md). Keep the Qt fallback until retirement is approved.
 
 ## Local checks

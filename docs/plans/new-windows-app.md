@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 is optional after 9.2.0.
+**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 has a verified local prototype. The normal package still uses the full libraries.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -484,7 +484,9 @@ compares the delivered files on install and upgrade. Verification of the GitHub 
 
 ## C12. Optional: trim the icon library (M)
 
-- After 9.2.0. Keep only the icons in use, with render tests proving that nothing disappeared.
+The [local C12 experiment](windows-checkpoint-2026-12-30.md#c12-icon-comparison) reduced the
+combined icon libraries by 99.33% and the installer by 27.16%. All 71 icons rendered identically.
+Keep adoption optional after 9.2.0. The standard build and Android dependencies stay unchanged.
 
 ---
 

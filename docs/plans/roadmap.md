@@ -66,7 +66,7 @@ These are local engineering priorities. The historical release queue below still
 | 7. Small bugs | See the to-do list below | next, needs nothing from the user |
 | 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
 | 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
-| 10. Finish the new Windows app | Local implementations through B20. C11 GitHub candidate verification and optional C12 remain. | in progress, [new-windows-app.md](new-windows-app.md) |
+| 10. Finish the new Windows app | Local implementations through B20. C12 passed locally as an optional build. C11 still needs the GitHub candidate check. | in progress, [new-windows-app.md](new-windows-app.md) |
 | 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
 | 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
 
