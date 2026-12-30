@@ -145,8 +145,10 @@ def verify_fit(home, expected):
     return digest
 
 
-def run(folder, app, home, test=None):
+def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None):
     env = environment(home)
+    for option in jvm_options:
+        env["JAVA_TOOL_OPTIONS"] += f' "{option}"'
     (home / "startup.txt").write_text("")
     if test:
         env["SQUIGMATCH_PACKAGE_TEST"] = "1"
@@ -157,7 +159,7 @@ def run(folder, app, home, test=None):
     hwnd = None
     started = time.time_ns() // 1_000_000
     clock = time.perf_counter()
-    proc = subprocess.Popen([folder / "SquigMatch.exe"], cwd=folder, env=env)
+    proc = subprocess.Popen([folder / "SquigMatch.exe"], cwd=launch_dir or folder, env=env)
     try:
         root = psutil.Process(proc.pid)
         processes.add(root)

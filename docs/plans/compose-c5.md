@@ -97,3 +97,33 @@ The work is split, not removed: the first opening is now two blocks about 125 ms
 - **Loading the classes in the background.** Safe, but it saved only about 20 ms more and needs a list of classes that goes out of date.
 
 **Stalls seen later in the interaction test come from the test itself.** It searches the whole page for the next control, and each search asks Windows for the window's position. They were as common with the change off (12) as on (10) in five runs each. This also explains the scattered stalls over 50 ms in earlier interaction runs, so that count says little about the app.
+
+## Optional local class archive, 30 December
+
+Measured on Windows with the desktop and shared JARs from the restore work (`3637de5`) in a copy of
+the C5 runtime and worker. Each launch used a fresh temporary home, the 800-entry synthetic catalogue,
+update checks off, device scanning disabled and the same 10-band fit after readiness. Ready is the
+latest of responsive window, first frame, engine, index and usable markers. Each test exited cleanly
+and matched the reference EQ to 0.00 dB at the reported precision.
+
+| Launch order | Ready, normal (ms) | Ready, archive (ms) |
+|---|---:|---:|
+| Normal first | 2990 | 2666 |
+| Archive first | 2985 | 2739 |
+| Normal first | 2973 | 2738 |
+| Archive first | 3047 | 2680 |
+| Normal first | 2966 | 2660 |
+| Archive first | 2997 | 2705 |
+| Median | 2987.5 | 2692.5 |
+
+The median improved by 295 ms (9.9%) in this warm-cache session. A static archive used 52 MiB.
+Generating it took 22–24 seconds plus training and verification. The earlier one-second estimate
+did not repeat here. Short trials of JVM compiler flags gave mixed results, so defaults stay unchanged.
+Cold boot, a real library and other PCs were not measured.
+
+After building the ordinary Windows distributable, run
+`py -3.10 packaging/prepare_startup_archive.py dist/Preview-CDS` with psutil installed.
+Use a fresh permanent destination. The tool copies the package, trains on synthetic data, creates the
+archive locally and checks strict loading, missing-file fallback and normal launch from another working
+directory. A fresh Gradle package using the local C5 worker passed all three launch checks.
+The archive depends on the JAR paths. Regenerate after moving or rebuilding. Keep it out of releases.

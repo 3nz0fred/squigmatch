@@ -19,13 +19,15 @@ against the actual release files before closing C11.
 **Restore implemented locally.** Settings can stage a version backup for the next launch.
 See [restoring a backup](../../windows-preview/README.md#restoring-a-backup).
 
+**Faster start measured locally.** The optional [Java class archive](compose-c5.md#optional-local-class-archive-30-december)
+saved 295 ms at the median. The ordinary installer stays unchanged.
+
 ### Offered and saved for later
 
 Choices that were offered on 29 and 30 December and not picked. All are still to do.
 
 | Item | What it is | Needs |
 |---|---|---|
-| Faster app start | Make Java's class archive on the user's PC. Expected gain about one second, to be measured first | Nothing |
 | 👤 Try the preview | Install it, look at the new settings, and say what is wrong | The user |
 
 Not picked and closed, because the other choice replaced them: sharing the Qt app's data folder (the new app has its own), and an installer script without a tested installer (it was built and tested).

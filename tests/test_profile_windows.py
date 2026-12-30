@@ -30,3 +30,57 @@ def test_a_wrong_fit_fails(tmp_path, wrong):
     fit(tmp_path, **wrong)
     with pytest.raises(ValueError, match="Unexpected fit"):
         p.verify_fit(tmp_path, p.FIT_EQ)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_archive_uses_a_separate_copy_and_recovers_from_a_failed_check(tmp_path, monkeypatch, fail):
+    import prepare_startup_archive as archive
+    import check_preview_notices
+
+    src, dest = tmp_path / "plain", tmp_path / "local preview"
+    cfg = Path("app/SquigMatch.cfg")
+    (src / cfg).parent.mkdir(parents=True)
+    original = "[JavaOptions]\njava-options=-Xmx256m\n"
+    (src / cfg).write_text(original)
+    monkeypatch.setattr(check_preview_notices, "check_notices", lambda folder: None)
+    cache = dest / "app/startup.jsa"
+    steps = []
+
+    def exercise(folder, *options):
+        assert folder == dest
+        text = (folder / cfg).read_text()
+        if options:
+            assert options[0].startswith("-XX:DumpLoadedClassList=")
+            steps.append("train")
+        elif "-Xshare:on" in text:
+            assert cache.exists()
+            steps.append("strict")
+        else:
+            assert "-Xshare:auto" in text and "$APPDIR/startup.jsa" in text
+            steps.append("cached" if cache.exists() else "fallback")
+            if fail:
+                raise RuntimeError("test failure")
+        return {"ready": 100}
+
+    def dump(command, *, cwd, env, **kwargs):
+        assert command == [dest / "SquigMatch.exe"]
+        assert env["SQUIGMATCH_NO_DEVICE_SCAN"] == "1"
+        assert env["SQUIGMATCH_HOME"] == str(cwd)
+        assert "-Xshare:dump" in env["JAVA_TOOL_OPTIONS"]
+        cache.write_bytes(b"test")
+
+    monkeypatch.setattr(archive, "exercise", exercise)
+    monkeypatch.setattr(archive.subprocess, "run", dump)
+    if fail:
+        with pytest.raises(RuntimeError, match="test failure"):
+            archive.prepare(src, dest)
+        assert (dest / cfg).read_text() == original
+    else:
+        archive.prepare(src, dest)
+        assert steps == ["train", "strict", "fallback", "cached"]
+    assert cache.exists()
+    assert (src / cfg).read_text() == original
+    with pytest.raises(ValueError):
+        archive.prepare(src, dest)
+    with pytest.raises(ValueError):
+        archive.prepare(src, src / "nested")
