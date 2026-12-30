@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Local status · 30 December 2026.** See the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The previous 26 tasks are complete through B14 and C10 with the gaps listed below. B4, B12, B13, B15 and B16 now have local implementations and focused checks. Full regression and packaged verification are pending. Next are B17–B20. C11 is prepared locally and C12 is optional after 9.2.0.
+**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 still needs release-file verification and an approved trial. C12 is optional after 9.2.0.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -282,6 +282,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## B17. Browse row actions (S, SENSITIVE: user data)
 
+**Implemented locally.** Browse offers labelled Favourite and Mine actions and explicit Source and Target buttons. Saved rows use negative IDs and check the displayed label before a toggle.
+
 - **Interface:** `list_toggle_entry(kind, entry_key, name) -> {"in_list": bool}`; `name` is one of the bridge's existing `LISTS`, `entry_key` as in `cmp_add`.
 - **Files:** `bridge.py`, `BrowseScreen.kt`.
 - **Steps:** make the star and Mine icons buttons with labels for screen readers; add "Source" and "Target" to each row, using the existing load call.
@@ -292,6 +294,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## B18. Device tab extras (S, SENSITIVE: devices)
 
+**Implemented locally.** Search filters saved presets before the six-row limit. A hidden choice cannot be written. Edit in editor clears the preview and its automatic write intent. Save reports errors inside the dump dialog.
+
 - **Files:** shared device screen and view model.
 - **Steps:** Save next to Copy in the dump dialog; a search field over saved presets; "Edit in editor" on the write preview, which closes the preview and writes nothing.
 - **Tests:** simulator only. "Edit in editor" makes no write call; a new preview is needed afterwards; a failed save is shown.
@@ -300,6 +304,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - **Depends on:** A3.
 
 ## B19. Sleep, resume and display changes (M, SENSITIVE: devices)
+
+**Implemented locally.** Windows power and display notifications share a 450 ms timer. Resume clears Listen state, expires idle Bluetooth links, asks for presence only and reapplies the graphics cache cap.
 
 - **Today:** `NativeChrome.kt` handles DPI changes and a recreated window, but not power or display messages. `capGpuCache` runs once.
 - **Files:** `NativeChrome.kt`, `Main.kt`, `MatchApp.kt`, `bridge.py`.
@@ -312,6 +318,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - **Depends on:** A1, A4.
 
 ## B20. Error log and start-up notices (S)
+
+**Implemented locally.** The data folder holds a 256 KiB error log with timestamps, stages, exception types and application code locations. Messages, request data and worker output are excluded. Settings opens the folder.
 
 - **Files:** `Main.kt`, `SidecarBridge.kt`, About section if B3 is in.
 - **Steps:** write unexpected errors to `error.log` in the data folder with a size limit; show start-up problems in the window; add "Open log folder". Leave out tokens, Bluetooth addresses and the user's folder name.
