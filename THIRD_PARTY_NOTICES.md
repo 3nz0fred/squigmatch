@@ -2,7 +2,7 @@
 
 SquigMatch's own code is released under the [MIT License](LICENSE). It uses the components below. Each one stays
 under its own licence, and each project keeps its own copyright. Versions are the ones the Windows builds are made
-with (`requirements-lock.txt`) and the Android app is made with (`android/app/build.gradle.kts`).
+with (`requirements-lock.txt` for Qt, `requirements-engine.txt` for the preview engine) and the Android app is made with (`android/app/build.gradle.kts`).
 
 ## The Windows builds (SquigMatch.exe, squigmatch-cli.exe, SquigMatch-Setup.exe)
 
@@ -32,7 +32,7 @@ packages to be installed separately.
 | [libsndfile](https://libsndfile.github.io/libsndfile/) | Bundled with soundfile | LGPL v2.1 or later (the codecs it contains, such as libFLAC, Ogg, Vorbis, Opus and LAME, have BSD and LGPL licences; see soundfile's `licensing/license_notes.md`) |
 | [hidapi](https://github.com/trezor/cython-hidapi) 0.15 (cython-hidapi, with the HIDAPI library) | Talking to USB DACs in Device EQ | cython-hidapi and HIDAPI are offered under GPL v3, a BSD-style licence or the original HIDAPI licence; SquigMatch uses the BSD-style one |
 | [PyInstaller](https://pyinstaller.org/) 6.22 | Builds the exes (build tool; its bootloader is inside each exe) | GPL v2 or later, with an exception that allows distributing the built programs under any licence |
-| [Inno Setup](https://jrsoftware.org/isinfo.php) | Builds `SquigMatch-Setup.exe` (build tool only) | Inno Setup licence (free, permissive) |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) | Builds `SquigMatch-Setup.exe` and the separate preview installer | Inno Setup licence (free, permissive) |
 
 Qt is dynamically linked as separate DLLs, so you can replace them. PyQt6, Qt and PyQt6's source are available from
 the projects' own websites and from PyPI, under the same versions.
@@ -56,8 +56,12 @@ for the licence, exceptions and third-party notices for each Java module. The ap
 | JetBrains annotations and runtime API | `annotations`, `jbr-api` | Apache 2.0 |
 | [JSpecify](https://jspecify.dev/) | `jspecify` | Apache 2.0 |
 | [Haze](https://github.com/chrisbanes/haze) | `haze-blur-jvm`, `haze-jvm`, `haze-utils-jvm` | Apache 2.0 |
-| [Skiko](https://github.com/JetBrains/skiko) and [Skia](https://skia.org/about/) | `skiko-awt`, `skiko-awt-runtime-windows-x64` | Apache 2.0 (Skiko), BSD (Skia) |
+| [Skiko](https://github.com/JetBrains/skiko) and [Skia](https://skia.org/about/) | `skiko-awt`, `skiko-awt-runtime-windows-x64`, `skiko-windows-x64.dll` | Apache 2.0 (Skiko), BSD (Skia) |
+| [International Components for Unicode](https://icu.unicode.org/) data used by Skia | `icudtl.dat` | [Unicode licence](https://www.unicode.org/license.txt) |
 | [Java Native Access](https://github.com/java-native-access/jna) | `jna` | Apache 2.0 or LGPL 2.1 or later |
+
+The Skiko DLL and ICU data sit beside the JARs in `app`. JNA bundles its native dispatch libraries
+inside its JAR. The Java module notices under `runtime/legal` apply to the bundled runtime.
 
 The engine uses the Python, numerical, audio, device, network and PyInstaller components in the Windows
 table above. It excludes Qt, PyQt6 and pyqtgraph. See `requirements-engine.txt` for versions.
@@ -85,7 +89,7 @@ Microsoft Visual C++ runtime files (Microsoft redistribution terms).
 | requests | Downloads (same as above) | Apache 2.0 |
 | [Haze](https://github.com/chrisbanes/haze) 2.2 | Blur behind the Glass style | Apache 2.0 |
 | [Jetpack Compose](https://developer.android.com/jetpack/compose) (UI, Material 3, extended icons), AndroidX Activity and Lifecycle | The interface | Apache 2.0 |
-| [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) and its Lifecycle library | Screens shared with the desktop app in development | Apache 2.0 |
+| [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) and its Lifecycle library | Screens shared with the Windows preview | Apache 2.0 |
 | [Kotlin](https://kotlinlang.org/), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | Language and libraries | Apache 2.0 |
 
 Material icons are by Google, under the Apache 2.0 licence. The Android SDK and build tools are not part of the app.

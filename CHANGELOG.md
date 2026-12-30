@@ -35,7 +35,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 The engine preview branch includes a standalone Compose package check and optional Windows startup and memory measurements for both desktop apps.
 
 The usual Windows installer and portable executable still run the Qt app. The separate Windows preview installer
-(`SquigMatch-Desktop-Setup.exe`) includes a guide to its dependencies in `THIRD_PARTY_NOTICES.md`.
+(`SquigMatch-Desktop-Setup.exe`) installs Compose alongside Qt. It includes the privacy guide,
+component notices and Java module licences.
 Most desktop interface changes below apply to the preview. All fixes in 9.1.2 and 9.1.3 are included.
 
 ### Added

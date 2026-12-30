@@ -233,6 +233,11 @@ def build_desktop(msi: bool = False, dry_run: bool = False) -> None:
         print(f"MSI output ready ({dir_size_mb(GRADLE_MSI_OUT):.1f} MB) -> {GRADLE_MSI_OUT}")
 
 
+def audit_preview(env_dir: Path, dry_run: bool = False) -> None:
+    run([str(_env_python(env_dir)), str(ROOT / "packaging/check_preview_notices.py"), str(GRADLE_DIST_OUT)],
+        dry_run=dry_run, env=clean_env(env_dir))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build Compose Desktop app with bundled Python sidecar")
     ap.add_argument("--dry-run", action="store_true", help="Print commands without building")
@@ -251,6 +256,9 @@ def main() -> int:
     build_sidecar(dry_run=args.dry_run, env_dir=args.env_dir, out=args.out.resolve() if args.out else None)
     if not args.sidecar_only:
         build_desktop(msi=args.msi, dry_run=args.dry_run)
+        if not args.msi:
+            # Inspect the archive that jpackage actually copied, using the locked PyInstaller.
+            audit_preview(args.env_dir.resolve(), args.dry_run)
     return 0
 
 

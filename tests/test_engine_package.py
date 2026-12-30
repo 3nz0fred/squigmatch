@@ -273,6 +273,17 @@ def test_an_environment_that_failed_to_build_can_be_built_again(tmp_path, monkey
     assert not (env_dir / "half.txt").exists()
 
 
+def test_preview_audit_uses_the_isolated_build_interpreter_and_final_image(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(build, "run", lambda cmd, **kwargs: calls.append((cmd, kwargs)))
+    build.audit_preview(tmp_path)
+    (cmd, options), = calls
+    assert Path(cmd[0]) == build._env_python(tmp_path)
+    assert Path(cmd[1]).name == "check_preview_notices.py"
+    assert Path(cmd[2]) == build.GRADLE_DIST_OUT
+    assert "PYTHONPATH" not in options["env"]
+
+
 def step(cmd):
     """Which step of the engine build a command is."""
     if "PyInstaller" in cmd:

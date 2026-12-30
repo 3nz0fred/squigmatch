@@ -37,6 +37,12 @@ up to three copies of selected user files under `backups` across version changes
 Choosing a backup in Settings stages a local copy until you cancel or restart to apply it. Uninstalling leaves
 this folder and your data in place. Setting `SQUIGMATCH_HOME` overrides the default for both Windows apps.
 
+The preview records unexpected errors locally in `error.log` in the data folder. Each entry contains a
+timestamp, the stage that failed, the exception type and locations in the app code. It leaves out error
+messages, file paths, request contents and engine output. The log starts over when the next entry would
+take it past 256 KiB. **Open log folder** in Settings opens the data folder. The app does not upload the log.
+A support dump is separate. If you choose **Save**, you choose where to store the text file.
+
 Release checks use GitHub as described above. The installed preview requests its own installer
 (`SquigMatch-Desktop-Setup.exe`) when you choose to download an update. You choose when to install it.
 

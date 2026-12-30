@@ -375,10 +375,14 @@ The protocols are ported from [devicePEQ](https://github.com/jeromeof/devicePEQ)
 SquigMatch's own code is released under the [MIT License](LICENSE). You can use, change and share it, including
 commercially, as long as the copyright and licence notice are kept.
 
-The built Windows files (`SquigMatch.exe`, `squigmatch-cli.exe` and `SquigMatch-Setup.exe`) bundle PyQt6 (GPL v3) and
+The current Qt Windows downloads (`SquigMatch.exe`, `squigmatch-cli.exe` and `SquigMatch-Setup.exe`) bundle PyQt6 (GPL v3) and
 Qt, so those binaries are distributed under GPL-3.0-compatible terms. The source for everything is in this
 repository. `SquigMatch.py` has no third-party code in it; you install the packages yourself. Every bundled
 component and its licence is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Measurements come from
 squig.link and its reviewers and stay their authors' property; SquigMatch downloads them on demand.
+
+The separate [Windows preview](windows-preview/README.md#installed-windows-preview) uses Compose,
+a bundled Java runtime and the Python engine. Its installer includes `LICENSE.txt`, `PRIVACY.md`
+and `THIRD_PARTY_NOTICES.md`. Java module licences are in `runtime/legal`.
 
 What the app sends and stores is in [PRIVACY.md](PRIVACY.md): no accounts, no telemetry, only downloads.

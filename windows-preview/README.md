@@ -1,4 +1,4 @@
-# Engine beta · Windows portable builds
+# SquigMatch for Windows
 
 ## Installed Windows preview
 
@@ -18,6 +18,20 @@ The portable archives below predate this installer.
 See the [privacy details](../PRIVACY.md#windows-preview) and [component notices](../THIRD_PARTY_NOTICES.md).
 To build from source on Windows, run `py -3.10 packaging/build_compose_desktop.py` and then
 `py -3.10 packaging/build_preview_installer.py` with Inno Setup installed.
+
+### Installed files and diagnostics
+
+The default installation folder is `%LOCALAPPDATA%\Programs\SquigMatch Preview`. It contains the preview
+launcher, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and `PRIVACY.md`. The Java runtime includes its own
+licences in `runtime\legal`. The engine in `app\resources\sidecar` runs locally.
+
+For startup problems, use **Settings & Appearance** and **Open log folder**. If the app cannot open,
+look for `error.log` in the data folder, normally `%APPDATA%\SquigMatch`. The log is created only when
+an error is recorded. Share only the file you intend to send. The folder also contains your saved data.
+
+To save a device support dump, use **Save** in its dialog. To edit a proposed device EQ, select
+**Edit in editor** in the write preview. This cancels the pending write. Preview the edited EQ and
+confirm again to write it.
 
 ### Restoring a backup
 

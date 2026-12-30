@@ -3,7 +3,11 @@ packaging/build_compose_desktop.py. Nothing is uploaded.
 
     py -3.10 packaging/build_preview_installer.py                  -> dist/SquigMatch-Desktop-Setup.exe
     py -3.10 packaging/build_preview_installer.py --app <folder> --out <folder>
-    py -3.10 packaging/build_preview_installer.py --test-only <setup.exe>
+    py -3.10 packaging/build_preview_installer.py --test-only <setup.exe> [--app <matching build folder>]
+
+With --test or an explicit matching --app, compare every delivered program file with the build. An installer
+from another machine can be checked without its build folder. In that case only the three documents are
+compared with source, alongside the installed notice checks, self-tests and lifecycle checks.
 
 The test installs into a temporary folder, runs the self-test on the installed files, upgrades and uninstalls while the
 app is open and after it was closed, and checks that the current SquigMatch and the user's data stayed as they were.
@@ -43,7 +47,8 @@ def build(app: Path, out: Path) -> Path:
     for need in ("SquigMatch.exe", "app/SquigMatch.cfg", "app/resources/sidecar/squigmatch-sidecar.exe", "runtime/bin/java.dll"):
         if not (app / need).is_file():
             raise SystemExit(f"{app / need} is missing: run packaging/build_compose_desktop.py first.")
-    if f"squigmatch.version={__version__}" not in (app / "app" / "SquigMatch.cfg").read_text(encoding="utf-8"):
+    options = (app / "app" / "SquigMatch.cfg").read_text(encoding="utf-8").splitlines()
+    if f"java-options=-Dsquigmatch.version={__version__}" not in options:
         raise SystemExit(f"{app} is not version {__version__}: build it again.")
     from check_preview_notices import check_notices
     check_notices(app)
@@ -103,7 +108,7 @@ def wait_for(what, seconds: float, message: str) -> None:
         time.sleep(0.2)
 
 
-def test(setup: Path) -> None:
+def test(setup: Path, built: Path | None = None) -> None:
     import psutil
 
     import profile_windows
@@ -124,6 +129,9 @@ def test(setup: Path) -> None:
             return subprocess.run([str(setup), *SILENT, f"/DIR={to}", f"/WAITSECONDS={wait}", f"/LOG={tmp / 'setup.log'}"], timeout=300).returncode
 
         def self_test():
+            from check_preview_notices import check_installed
+            count = check_installed(folder, built)
+            step(f"{count} files match their inputs and installed notices cover the preview")
             report = profile_windows.desk_self_test(tmp)
             assert report["ok"], report
 
@@ -131,7 +139,8 @@ def test(setup: Path) -> None:
             home.mkdir()
             profile_windows.synthetic(home)
             (home / "settings.json").write_text('{"squigmatch_settings":{"check_updates_on_start":false}}')
-            env = dict(os.environ, SQUIGMATCH_HOME=str(home), SQUIGMATCH_NO_DEVICE_SCAN="1", SQUIGMATCH_STARTUP_TRACE=str(home / "trace"))
+            env = profile_windows.environment(home)
+            env["SQUIGMATCH_STARTUP_TRACE"] = str(home / "trace")
             app = subprocess.Popen([str(exe)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             running.append(app)
             wait_for(lambda: (home / "trace").exists() and "usable" in (home / "trace").read_text(), 60, "the app didn't start")
@@ -200,14 +209,18 @@ def test(setup: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--app", type=Path, default=APP, help="the packaged app's folder")
+    ap.add_argument("--app", type=Path, help="packaged app folder, also enables byte comparison with --test-only")
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--test", action="store_true", help="build, then test")
     ap.add_argument("--test-only", type=Path, metavar="SETUP", help="test this installer")
     a = ap.parse_args()
-    setup = a.test_only or build(a.app.resolve(), a.out.resolve())
-    if a.test or a.test_only:
-        test(setup.resolve())
+    if a.test_only:
+        test(a.test_only.resolve(), a.app.resolve() if a.app else None)
+    else:
+        app = (a.app or APP).resolve()
+        setup = build(app, a.out.resolve())
+        if a.test:
+            test(setup.resolve(), app)
     return 0
 
 
