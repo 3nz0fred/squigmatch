@@ -304,7 +304,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._closing = True
         self.eq_editor.save_now()   # first: nothing below may delay or prevent saving the user's edits
-        self.update_runner.shutdown(timeout_ms=16000)
+        # Startup checks may still be waiting on the network. TaskRunner retains unfinished
+        # threads for exit cleanup, so don't block the window for the HTTP timeout.
+        self.update_runner.shutdown(timeout_ms=250)
         if self.presets_window is not None:
             self.presets_window.shutdown()
         for ws in self.workspaces.values():

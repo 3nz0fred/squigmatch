@@ -759,6 +759,17 @@ def test_closing_before_the_start_up_messages_still_ends_the_app(close_ms, slow_
         from squigmatch import squig
         squig.build_index = lambda *a, **k: []
         from squigmatch.ui import app as gui, main_window
+        # Keep the startup checks offline. Simulate a stalled request during the slow close.
+        import threading
+        release = threading.Event()
+        started = threading.Event()
+        def check(*args):
+            started.set()
+            if float(os.environ["SLOW_S"]):
+                release.wait(12)
+        main_window._quiet_update_check = check
+        main_window.catalogue.refresh = lambda **kwargs: None
+        main_window.ui_settings.check_updates_on_start = lambda: True
         slow, stop = float(os.environ["SLOW_S"]), main_window.MainWindow.closeEvent
         def close_event(self, event):
             stop(self, event)
@@ -769,6 +780,7 @@ def test_closing_before_the_start_up_messages_still_ends_the_app(close_ms, slow_
         w = gui._start_with_loading_window(app, index_wait_s=1)
         late = []
         def give_up():
+            print("Closing:", w._closing, "visible:", [type(x).__name__ for x in app.topLevelWidgets() if x.isVisible()], file=sys.stderr)
             late.append(1)
             for box in app.topLevelWidgets():
                 if isinstance(box, QMessageBox):
@@ -776,7 +788,10 @@ def test_closing_before_the_start_up_messages_still_ends_the_app(close_ms, slow_
             app.exit(3)
         QTimer.singleShot(int(os.environ["CLOSE_MS"]), w.close)
         QTimer.singleShot(6000, give_up)
-        assert app.exec() == 0 and not late, "the app was still running"
+        result = app.exec()
+        release.set()
+        assert started.is_set(), "startup check did not run"
+        assert result == 0 and not late, "the app was still running"
         print("DONE", flush=True)
     """, CLOSE_MS=str(close_ms), SLOW_S=str(slow_s))
     assert r.returncode == 0 and "DONE" in r.stdout, r.stderr[-4000:]

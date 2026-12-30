@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- The Qt window closes promptly when a startup update or device list check is waiting for the network.
+
 The engine preview branch includes a standalone Compose package check and optional Windows startup and memory measurements for both desktop apps.
 
 The usual Windows installer and portable executable still run the Qt app. The separate Windows preview installer
