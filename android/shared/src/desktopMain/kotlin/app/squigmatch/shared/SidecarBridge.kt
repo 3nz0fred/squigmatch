@@ -416,7 +416,7 @@ class SidecarBridge(
         /** Per-function timeouts (ms); a key ending in `*` is a prefix; exact names win. Anything else gets the default (120 s). */
         val DEFAULT_TIMEOUTS: Map<String, Long> = buildMap {
             for (f in listOf("load_index", "load", "load_saved", "load_local", "stack_all", "stack_add", "target_curves", "load_curve",
-                "load_curve_ref", "fit", "browse", "rig_converter_import", "eq_from_fit", "export", "hw_catalogue_refresh",
+                "load_curve_ref", "fit", "browse", "rig_converter_derive", "rig_converter_import", "eq_from_fit", "export", "hw_catalogue_refresh",
                 "cmp_add", "cmp_add_target", "cmp_add_local", "cmp_import_share", "cmp_sets_load", "cmp_ref_add_target", "cmp_to_match",
                 "find_similar", "ab_desk_load_file", "update_download", "presets_*", "online_*",
                 // these may wait for another window's lock and then for Windows' permission question

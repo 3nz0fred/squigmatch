@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Windows preview and Android Settings can build a 711 to 5128 converter from two public measurement databases. You review the result before installing it.
+
 - In the Windows preview, Settings now lets you restore a version backup on the next launch. You can cancel before restarting.
 
 - In Match and Compare on the Windows preview and Android, hover to read levels, use the mouse wheel to zoom frequency or Ctrl+wheel to zoom dB, drag to pan across frequencies and double-click to reset.

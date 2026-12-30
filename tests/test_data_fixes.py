@@ -414,6 +414,29 @@ def pairs(monkeypatch, hi):
     return urls
 
 
+def test_build_converter_is_guarded_and_requires_consent(home, monkeypatch):
+    from squigmatch_mobile import bridge
+    monkeypatch.setattr(bridge, "_ctx", {"rigs": rigs})
+    pairs(monkeypatch, 12000)
+    seen = []
+    for method in ("fetch_phonebook", "download_measurement"):
+        def guarded(*args, fn=getattr(squig, method)):
+            seen.append(squig.guarded())
+            return fn(*args)
+        monkeypatch.setattr(squig, method, guarded)
+    text = bridge.rig_converter_derive("https://a/711", "https://a/5128")
+    result = json.loads(text)
+    assert seen == [True] * 4 and not squig.guarded()
+    assert result["pairs"] == 1 and abs(result["db"][-1] - 8) < 0.2
+    assert not json.loads(bridge.rig_converter())["installed"]
+    with pytest.raises(ValueError, match="confirm"):
+        bridge.rig_converter_import(text, False)
+    assert json.loads(bridge.rig_converter_import(text, True))["source"] == result["source"]
+    with pytest.raises(ValueError):
+        bridge.rig_converter_derive("http://a", "https://b")
+    assert json.loads(bridge.rig_converter())["source"] == result["source"]
+
+
 def test_converter_holds_the_last_value_and_adds_the_slash(monkeypatch):
     urls = pairs(monkeypatch, 12000)
     _freqs, db, n = rigs.derive_rig_compensation("https://a/711/data", "https://a/5128/data/")

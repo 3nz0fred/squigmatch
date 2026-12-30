@@ -28,6 +28,27 @@ class ConverterFlowTest {
 
     private fun flow(bridge: ConverterBridge, picker: FakePicker, changed: () -> Unit = {}) = ConverterFlow(Engine(bridge), picker, Dispatchers.Unconfined, changed)
 
+    @Test fun buildingDoesNotInstallUntilAccepted() = runBlocking {
+        val calls = mutableListOf<String>()
+        val engine = Engine(object : app.squigmatch.shared.EngineBridge {
+            override fun call(fn: String, args: List<Any?>): String {
+                calls += fn
+                if (fn == "rig_converter_derive") return """{"source":"median","pairs":4}"""
+                check(fn == "rig_converter_import" && args.last() == true)
+                return """{"installed":true}"""
+            }
+        })
+        val flow = ConverterFlow(engine, FakePicker(), Dispatchers.Unconfined) {}
+        flow.build("a", "b")
+        assertEquals("median", flow.summary)
+        flow.cancel()
+        flow.accept()
+        assertEquals(1, calls.size)
+        flow.build("a", "b")
+        flow.accept()
+        assertEquals("rig_converter_import", calls.last())
+    }
+
     @Test fun aValidFileAsksForTheAcknowledgementThenInstallsItAndTellsThePage() = runBlocking {
         val bridge = ConverterBridge(); val picker = FakePicker().apply { nextText = PickedText("c.json", "{...}") }
         var changed = 0

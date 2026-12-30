@@ -81,8 +81,9 @@ def derive_rig_compensation(base_url_711: str, base_url_5128: str, max_pairs=60,
         raise RuntimeError("Both addresses are the same database: give one measured on a 711 and one on a 5128.")
     db711 = squig.DBTarget("rig 711", "711", base_url_711)
     db5128 = squig.DBTarget("rig 5128", "5128", base_url_5128)
-    pb711 = {e["model"].lower(): e for e in squig.fetch_phonebook(db711)}
-    pb5128 = {e["model"].lower(): e for e in squig.fetch_phonebook(db5128)}
+    with squig.untrusted():
+        pb711 = {e["model"].lower(): e for e in squig.fetch_phonebook(db711)}
+        pb5128 = {e["model"].lower(): e for e in squig.fetch_phonebook(db5128)}
     common = sorted(set(pb711) & set(pb5128))[:max_pairs]
     if not common:
         raise RuntimeError(f"No IEM is in both databases ({len(pb711)} in the 711 one, {len(pb5128)} in the 5128 one).")
@@ -90,15 +91,20 @@ def derive_rig_compensation(base_url_711: str, base_url_5128: str, max_pairs=60,
 
     def pair(key):
         try:
-            a = squig.download_measurement(pb711[key])
-            b = squig.download_measurement(pb5128[key])
+            with squig.untrusted():  # address checks are thread-local
+                a = squig.download_measurement(pb711[key])
+                b = squig.download_measurement(pb5128[key])
         except Exception:  # noqa: BLE001 - a missing file just drops this pair
             return None
         v = a.valid & b.valid
         return np.where(v, b.aligned() - a.aligned(), np.nan)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        diffs = [d for d in pool.map(pair, common) if d is not None]
+        diffs = []
+        for i, diff in enumerate(pool.map(pair, common), 1):
+            if diff is not None:
+                diffs.append(diff)
+            say(f"Checked {i} of {len(common)} pairs")
     if not diffs:
         raise RuntimeError(f"None of the {len(common)} paired IEMs could be downloaded from both databases.")
     stack = np.vstack(diffs)

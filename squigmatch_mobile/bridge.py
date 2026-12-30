@@ -771,6 +771,40 @@ def cmp_import_share(text: str, mode: str = "replace", cap=None) -> str:
 
 
 # ---- the rig converter (711 <-> 5128): shared by Match and Compare
+_derive_lock = threading.Lock()
+_derive_message = ""
+
+
+def rig_converter_derive_progress() -> str:
+    return _dump({"message": _derive_message})
+
+
+def rig_converter_derive(url_711: str, url_5128: str) -> str:
+    """Build a candidate only. Installation still requires rig_converter_import and consent."""
+    def report(message):
+        global _derive_message
+        _derive_message = message
+
+    if not _derive_lock.acquire(blocking=False):
+        raise ValueError("A converter is already being built.")
+    try:
+        report("Reading both databases…")
+        a, b = url_711.strip(), url_5128.strip()
+        for url in (a, b):
+            parts = urllib.parse.urlsplit(url)
+            if parts.scheme != "https" or not parts.hostname or parts.username or parts.query or parts.fragment:
+                raise ValueError("Enter two public HTTPS database folders.")
+        rigs = _ctx["rigs"]
+        freqs, db, pairs = rigs.derive_rig_compensation(a, b, progress=report)
+        result = dict(source=f"median of {pairs} pairs: {a} vs {b}"[:200], pairs=pairs,
+                      freqs=freqs.tolist(), db=db.tolist())
+        rigs.validate_compensation(result)
+        return _dump(result)
+    finally:
+        report("")
+        _derive_lock.release()
+
+
 def rig_converter() -> str:
     """JSON `{"installed", "source", "points", "acknowledged", "ack_text"}`."""
     return _dump(_ctx["rigs"].converter_info())

@@ -1,5 +1,8 @@
 package app.squigmatch.shared.match.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
+import app.squigmatch.shared.ui.components.SmField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,5 +82,56 @@ fun ConverterControl(engine: Engine, onChanged: () -> Unit, modifier: Modifier =
                 MatchDialog(title = "Rig converter", onDismiss = flow::dismissError, buttons = { SmButton("OK", flow::dismissError, kind = SmButtonKind.Primary) }) { SmText(message, maxLines = 6) }
             }
         }
+    }
+}
+
+@Composable
+fun ConverterCard(engine: Engine, onChanged: () -> Unit) {
+    val files = LocalPlatformServices.current.files
+    val scope = rememberCoroutineScope()
+    val changed = rememberUpdatedState(onChanged)
+    var version by remember { mutableStateOf(0) }
+    val flow = remember(engine, files) { ConverterFlow(engine, files, Dispatchers.IO) { version++; changed.value() } }
+    var info by remember { mutableStateOf<app.squigmatch.shared.compare.CmpConverter?>(null) }
+    var form by remember { mutableStateOf(false) }
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    LaunchedEffect(engine, version) {
+        info = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { engine.rigConverter() }.getOrNull() }
+    }
+    LaunchedEffect(flow.building) {
+        while (flow.building) { kotlinx.coroutines.delay(400); flow.poll() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SmText("711 ↔ 5128 rig converter")
+        info?.takeIf { it.installed }?.let { SmText(it.source, maxLines = 3) }
+        if (!form) {
+            ConverterControl(engine, { version++; changed.value() })
+            if (info?.installed == true) LoadConverterButton(engine, { version++; changed.value() })
+            SmButton("Build converter…", { form = true })
+        } else if (flow.building) {
+            SmText(flow.progress, maxLines = 3)
+            SmButton("Cancel", { flow.cancel(); form = false })
+        } else {
+            SmText("Enter the public HTTPS data folders from one reviewer. Building downloads up to 60 pairs of IEM measurements.", maxLines = 5)
+            SmText("711 data URL")
+            SmField(a, { a = it }, Modifier.fillMaxWidth(), mono = false)
+            SmText("5128 data URL")
+            SmField(b, { b = it }, Modifier.fillMaxWidth(), mono = false)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmButton("Build", { scope.launch { flow.build(a, b) } }, enabled = a.isNotBlank() && b.isNotBlank())
+                SmButton("Cancel", { flow.cancel(); form = false })
+            }
+        }
+    }
+    if (flow.waiting != null) MatchDialog("Use this rig converter?", flow::cancel, {
+        SmButton("Cancel", flow::cancel)
+        SmButton(CONVERTER_ACK_BUTTON, { scope.launch { flow.accept(); form = false } }, kind = SmButtonKind.Primary)
+    }) {
+        SmText(flow.summary, maxLines = 4)
+        SmText(CONVERTER_ACK_FALLBACK, maxLines = 8)
+    }
+    flow.error?.let {
+        MatchDialog("Rig converter", flow::dismissError, { SmButton("OK", flow::dismissError) }) { SmText(it, maxLines = 6) }
     }
 }

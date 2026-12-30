@@ -9,6 +9,8 @@ import app.squigmatch.shared.platform.OpenResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** What the converter screens say before a conversion is switched on. */
 const val CONVERTER_ACK_FALLBACK =
@@ -38,6 +40,37 @@ class ConverterFlow(
     suspend fun installed(): Boolean = withContext(io) { runCatching { engine.rigConverter().installed } }.let { r ->
         r.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         r.getOrDefault(false)
+    }
+
+    var building by mutableStateOf(false); private set
+    var progress by mutableStateOf(""); private set
+    var summary by mutableStateOf(""); private set
+    private var generation = 0
+
+    suspend fun build(a: String, b: String) {
+        if (building) return
+        val request = ++generation
+        waiting = null
+        error = null
+        summary = ""
+        building = true
+        progress = "Reading both databases…"
+        try {
+            val text = withContext(io) { engine.deriveConverter(a, b) }
+            if (generation != request) return
+            val result = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject
+            summary = result.getValue("source").jsonPrimitive.content
+            waiting = text
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (generation == request) error = e.message ?: "Build failed." }
+        finally { if (generation == request) building = false }
+    }
+
+    suspend fun poll() {
+        val request = generation
+        val text = try { withContext(io) { engine.deriveProgress() } }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        if (building && generation == request && text.isNotBlank()) progress = text
     }
 
     suspend fun pick() {
@@ -71,6 +104,6 @@ class ConverterFlow(
         r.onSuccess { onChanged() }.onFailure { error = it.message ?: "The converter could not be installed." }
     }
 
-    fun cancel() { waiting = null }
+    fun cancel() { generation++; waiting = null; building = false; summary = "" }
     fun dismissError() { error = null }
 }

@@ -1,5 +1,7 @@
 package app.squigmatch.shared
 
+import kotlinx.serialization.json.jsonPrimitive
+
 import app.squigmatch.shared.apo.ApoPreviewDto
 import app.squigmatch.shared.browse.BrowseFilters
 import app.squigmatch.shared.browse.BrowseResult
@@ -233,6 +235,8 @@ class Engine(private val bridge: EngineBridge) {
     fun cmpRefAddTarget(targetId: Any, kind: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_add_target", targetId, kind, cap))
     fun cmpRefRemove(id: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_remove", id, cap))
     fun cmpRefSet(patchJson: String, cap: Int): CmpState = parseCmpState(call("cmp_ref_set", patchJson, cap))
+    fun deriveConverter(a: String, b: String) = call("rig_converter_derive", a, b)
+    fun deriveProgress() = json.parseToJsonElement(call("rig_converter_derive_progress")).jsonObject["message"]?.jsonPrimitive?.content.orEmpty()
     fun rigConverter(): CmpConverter = parseConverter(call("rig_converter"))
     fun rigConverterImport(text: String, acknowledged: Boolean): CmpConverter = parseConverter(call("rig_converter_import", text, acknowledged))
     fun rigConverterRemove(): CmpConverter = parseConverter(call("rig_converter_remove"))

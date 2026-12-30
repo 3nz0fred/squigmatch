@@ -576,6 +576,7 @@ fun MatchApp(
                         },
                         backupHome = backupHome,
                         startup = listOf(
+                            { app.squigmatch.shared.match.ui.ConverterCard(engine) { iem.refreshState(); headphones.refreshState(); compareVm.converterChanged() } },
                             { StartupDefaultsSection(savedSettings.defaults, shownMatch.state, shownMatch) },
                             { ProfilesSection(savedSettings.profiles, shownMatch, onAsk = { profileAsk = it }, said = message) },
                         ),

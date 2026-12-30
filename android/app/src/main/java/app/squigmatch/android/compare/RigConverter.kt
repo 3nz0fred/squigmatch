@@ -117,53 +117,7 @@ fun ConvertedBadge(text: String, modifier: Modifier = Modifier) {
     SmChip(text = text, modifier = modifier)
 }
 
-/** Settings: what is installed, Load converter…, Remove converter. */
 @Composable
 fun ConverterSettingsCard(onChanged: () -> Unit = {}) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val t = LocalSmTokens.current
-    val d = LocalSmDensity.current
-    var info by remember { mutableStateOf<CmpConverter?>(null) }
-    var confirmRemove by remember { mutableStateOf(false) }
-    suspend fun reload() {
-        info = withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverter() }.getOrNull() }
-    }
-    LaunchedEffect(Unit) { reload() }
-
-    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp, spacing = 10.dp) {
-        SmText("Rig converter (711 ↔ 5128)", size = 16.sp, weight = FontWeight.SemiBold)
-        SmText(
-            if (info?.installed == true) {
-                "Installed: ${info?.source}. Curves converted with it carry a “converted 711→5128” badge."
-            } else {
-                "None installed. IEM measurements from different rigs are not matched, and target curves from another rig are used as they are."
-            },
-            color = t.tx2, size = d.small, maxLines = 5,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ConverterLoader(onChanged = { scope.launch { reload(); onChanged() } }) { launch ->
-                SmButton(text = "Load converter…", onClick = launch, kind = SmButtonKind.Primary)
-            }
-            if (info?.installed == true) SmButton(text = "Remove converter", onClick = { confirmRemove = true })
-        }
-    }
-    if (confirmRemove) {
-        AlertDialog(
-            containerColor = glassTint(AlertDialogDefaults.containerColor),
-            onDismissRequest = { confirmRemove = false },
-            title = { Text("Remove the converter?") },
-            text = { Text("IEM measurements from different rigs will not be matched again until you load one.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { runCatching { AndroidEngine.get(context).rigConverterRemove() } }
-                        reload(); onChanged()
-                    }
-                }) { Text("Remove") }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
-        )
-    }
+    app.squigmatch.shared.match.ui.ConverterCard(AndroidEngine.get(LocalContext.current), onChanged)
 }
