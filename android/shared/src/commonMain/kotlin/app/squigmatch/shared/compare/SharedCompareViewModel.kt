@@ -41,6 +41,7 @@ data class SetsConfirm(
 
 /** Shared Compare UI state (both Android and Desktop). */
 data class SharedCompareUi(
+    val engineGeneration: Int = 0,
     val state: CmpState? = null,
     val render: CmpRender? = null,
     val pending: List<SharedPendingRow> = emptyList(),
@@ -153,6 +154,7 @@ class SharedCompareViewModel(
     fun onEngineRestart() {
         reloadLists()
         if (!started) return
+        _ui.update { it.copy(engineGeneration = it.engineGeneration + 1) }
         val u = _ui.value
         val memory = if (u.unrestored) pendingReplay else u.state
         val late = !u.unrestored && membershipUnsaved

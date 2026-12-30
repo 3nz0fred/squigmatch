@@ -221,6 +221,13 @@ fun DesktopSettingsDialog(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 
                 apoSection()
+                backupHome?.let { home ->
+                    var failed by remember { mutableStateOf(false) }
+                    SmButton("Open log folder", {
+                        failed = runCatching { java.awt.Desktop.getDesktop().open(home) }.isFailure
+                    })
+                    if (failed) SmText("Could not open the data folder.", color = t.bad)
+                }
                 about?.let { Box(Modifier.fillMaxWidth().height(1.dp).background(t.line)); it() }
             }
 

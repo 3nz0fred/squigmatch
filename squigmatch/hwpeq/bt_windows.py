@@ -858,6 +858,16 @@ class _Pool:
             except Exception:  # noqa: BLE001
                 pass
 
+    def drop_idle(self) -> int:
+        """Expire only leases still idle when we take their key lock."""
+        with self._lock:
+            idle = [(key, t, timer) for key, (t, timer) in self._items.items() if timer is not None]
+            busy = len(self._items) - len(idle)
+        for key, transport, timer in idle:
+            timer.cancel()
+            self._expire(key, transport, timer)
+        return busy
+
     def close_all(self) -> None:
         with self._lock:
             self._closed = True

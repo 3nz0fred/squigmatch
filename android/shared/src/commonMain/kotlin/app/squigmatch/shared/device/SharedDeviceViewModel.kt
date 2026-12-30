@@ -636,6 +636,12 @@ class SharedDeviceViewModel(
         }
     }
 
+    fun editPlan(preview: SharedPlanUi, edit: (EqDocument, String) -> Unit) {
+        if (_ui.value.plan !== preview) return
+        dismissPlan()
+        edit(preview.plan.eq, preview.label)
+    }
+
     fun dismissPlan() {
         _ui.update { it.copy(plan = null, autoWriteKey = null) }
     }

@@ -31,6 +31,7 @@ class SidecarBridgeBundledTest {
             val e = assertThrows(Engine.EngineError::class.java) { it.call("progress", listOf("iem")) }
             assertEquals("SquigMatch is incomplete. Please install it again.", e.message)
             assertEquals(null, it.lastProcess)
+            assertEquals(true, tmp.resolve("error.log").toFile().readText().contains("WorkerStart"))
         }
     }
 

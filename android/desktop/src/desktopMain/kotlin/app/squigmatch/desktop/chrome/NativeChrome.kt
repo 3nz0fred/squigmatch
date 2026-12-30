@@ -70,6 +70,10 @@ private const val WM_NCLBUTTONDBLCLK = 0xA3
 private const val WM_NCMOUSELEAVE = 0x2A2
 private const val WM_NCDESTROY = 0x82
 private const val WM_SYSCOMMAND = 0x112
+// WM_DISPLAYCHANGE and WM_POWERBROADCAST (PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC).
+internal fun isResumeMessage(msg: Int, param: Long) =
+    msg == 0x007e || (msg == 0x0218 && (param == 7L || param == 18L))
+
 private const val WM_DPICHANGED = 0x2E0
 private const val SC_CLOSE = 0xF060
 private const val SM_CXSIZEFRAME = 32
@@ -122,7 +126,7 @@ internal class HandleWatcher(private val currentHandle: () -> Long?, private val
  * The renderer's own child window (Skiko) is subclassed too: it answers "transparent" wherever the parent should decide.
  * Windows only; [install] returns false elsewhere or on failure and the window keeps working without the native parts.
  */
-class NativeChrome(private val window: Window, val regions: ChromeRegions) {
+class NativeChrome(private val window: Window, val regions: ChromeRegions, private val onResume: () -> Unit = {}) {
     var maximized by mutableStateOf(false); private set
     var maxHover by mutableStateOf(false); private set
     var maxPressed by mutableStateOf(false); private set
@@ -230,6 +234,7 @@ class NativeChrome(private val window: Window, val regions: ChromeRegions) {
         val old = previous[Pointer.nativeValue(h)] ?: return u.DefWindowProcW(h, msg, wParam, lParam)
         try {
             val isTop = h == top
+            if (isTop && isResumeMessage(msg, wParam)) onResume()
             when (msg) {
                 WM_NCHITTEST -> {
                     val hit = hitAt(lParam)

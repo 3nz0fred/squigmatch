@@ -1,6 +1,8 @@
 package app.squigmatch.shared.compare
 
 import app.squigmatch.shared.Engine
+import app.squigmatch.shared.platform.OpenResult
+import app.squigmatch.shared.platform.PickedText
 import app.squigmatch.shared.EngineBridge
 import app.squigmatch.shared.EngineJson
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,11 @@ class SharedCompareViewModelTest {
                     SimilarProgressDto(running = false, fraction = 1.0, stage = "Done.", log = listOf("Done."), checked = 12, total = 12),
                 )
                 "find_similar_stop" -> """{"stopped":true}"""
+                "cmp_add_local" -> {
+                    require(args[1] != "invalid") { "Bad data" }
+                    state = state.copy(curves = state.curves + CmpCurve(args.first().toString()), count = state.count + 1)
+                    EngineJson.json.encodeToString(CmpState.serializer(), state)
+                }
                 "cmp_add" -> {
                     val added = CmpState(
                         curves = state.curves + CmpCurve("c2", model = "Model 0", label = "Model 0 — Rev", reviewer = "Rev", rig = "711"),
@@ -52,6 +59,18 @@ class SharedCompareViewModelTest {
                 else -> "[]"
             }
         }
+    }
+
+    @Test fun importKeepsGoodFilesOnBothSidesOfAnError() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeBridge()
+        val vm = SharedCompareViewModel(Engine(bridge), scope, Dispatchers.Unconfined)
+        try {
+            vm.ensureStarted()
+            vm.importFiles(listOf("first", "invalid", "last").map { OpenResult.Picked(PickedText("$it.txt", it)) })
+            assertEquals(listOf("c1", "first", "last"), bridge.state.curves.map { it.id })
+            assertTrue(vm.ui.value.message.orEmpty().contains("invalid.txt"))
+        } finally { scope.cancel() }
     }
 
     @Test fun findSimilarInitializesTop5EnforcesMax10AndClears() {

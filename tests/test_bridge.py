@@ -278,6 +278,40 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertIn("discarded", res["message"])
 
+    def test_after_resume_leaves_active_leases_alone(self):
+        from squigmatch.hwpeq import bt_windows
+        pool = bt_windows._Pool(idle_s=3600)
+        self.addCleanup(pool.close_all)
+        idle, busy = mock.Mock(closed=False), mock.Mock(closed=False)
+        pool.acquire("idle", lambda: idle).close()
+        lease = pool.acquire("busy", lambda: busy)
+        player = mock.Mock(is_playing=True)
+        with mock.patch.object(bt_windows, "POOL", pool), mock.patch.object(self.bridge, "_ab_player", player):
+            result = json.loads(self.bridge.after_resume())
+        self.assertEqual(result, {"audio_stopped": True, "devices_skipped": 1})
+        player.stop.assert_called_once()
+        idle.close.assert_called_once()
+        busy.close.assert_not_called()
+        lease.close()
+
+    def test_toggle_row_keeps_loaded_measurements(self):
+        self.load_pair(1)
+        b = self.bridge
+        key = {"id": self.hit("monarch")["id"], "variant": 1}
+        before = json.loads(b.state("iem"))["sides"]
+        self.assertTrue(json.loads(b.list_toggle_entry("iem", json.dumps(key), "favourites"))["in_list"])
+        with self.assertRaisesRegex(ValueError, "saved list changed"):
+            b.list_toggle_entry("iem", {"id": -1, "label": "stale"}, "owned")
+        b.list_toggle_entry("iem", {"id": -1}, "owned")
+        sides = json.loads(b.state("iem"))["sides"]
+        self.assertTrue(sides["target"]["mine"] and sides["target"]["favourite"])
+        self.assertEqual([v["describe"] for v in before.values()], [v["describe"] for v in sides.values()])
+        self.assertFalse(json.loads(b.list_toggle_entry("iem", dict(key, variant=0, whole=True), "owned"))["in_list"])
+        self.assertFalse(json.loads(b.list_toggle_entry("iem", {"id": -1}, "favourites"))["in_list"])
+        self.assertEqual(json.loads(b.state("iem"))["saved"], [])
+        with self.assertRaises(ValueError):
+            b.list_toggle_entry("iem", key, "bad")
+
     def test_lists_saved_and_load_saved(self):
         self.load_pair(1)
         st = json.loads(self.bridge.toggle_list("iem", "target", "favourites"))
@@ -547,6 +581,24 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "target"):
                 b.cmp_stack_to_match(json.dumps(ids), "iem", "target")
         self.assertFalse(session.sides["target"].measurements)
+
+    def test_reference_variant_and_local_stack(self):
+        from squigmatch.dsp import FREQ_GRID
+        from tests.util import fr_text, iem_like_curve
+        b = self.bridge
+        refs = json.loads(b.cmp_ref_add("iem", {"id": self.hit("monarch")["id"]}))["references"]
+        ref = refs[-1]
+        changed = json.loads(b.cmp_set_variant(ref["id"], 1))["references"][-1]
+        self.assertEqual((changed["id"], changed["variant"]), (ref["id"], "mode: rumble"))
+        for n in (1, 2):
+            rows = json.loads(b.cmp_add_local(f"local{n}.txt", fr_text(FREQ_GRID, iem_like_curve(n))))["curves"]
+        ids = [row["id"] for row in rows]
+        b.cmp_stack_to_match(json.dumps(ids), "iem", "source")
+        self.assertEqual(len(b._kind("iem").session.sides["source"].measurements), 2)
+        indexed = self.cmp_add("performer")["curves"][-1]
+        with self.assertRaisesRegex(ValueError, "different measurement kind"):
+            b.cmp_stack_to_match(json.dumps([ids[0], indexed["id"]]), "headphone", "source")
+        self.assertFalse(b._kind("headphone").session.sides["source"].measurements)
 
     def test_compare_add_render_set_remove(self):
         b = self.bridge

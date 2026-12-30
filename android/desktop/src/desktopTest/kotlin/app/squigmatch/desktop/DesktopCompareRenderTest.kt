@@ -1,5 +1,6 @@
 package app.squigmatch.desktop
 
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.SemanticsActions
@@ -42,6 +43,7 @@ import kotlinx.coroutines.cancel
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -222,6 +224,7 @@ class DesktopCompareRenderTest {
     ) : AutoCloseable {
         val calls = mutableListOf<Pair<String, List<Any?>>>()
         val used = mutableListOf<Pair<String, String>>()
+        val stacked = mutableListOf<Pair<List<String>, String>>()
         val saver = Saver()
         private val base = inMemoryPlatformServices()
         val services = PlatformServices(base.settings, saver, base.clipboard, base.sharer, base.urls)
@@ -233,7 +236,7 @@ class DesktopCompareRenderTest {
         private val scene = ImageComposeScene(width, height, Density(1f)) {
             CompositionLocalProvider(LocalPlatformServices provides services) {
                 SmTheme(ocean, mode, material, density = if (wide) SmDensity.Desktop else SmDensity.Phone, fonts = DesktopFonts) {
-                    SharedCompareScreen(vm, onUseInMatch = { id, side -> used += id to side }, onSettings = {}, layout = if (wide) MatchLayout.Wide else MatchLayout.Narrow)
+                    SharedCompareScreen(vm, onStack = { ids, side -> stacked += ids to side }, onUseInMatch = { id, side -> used += id to side }, onSettings = {}, layout = if (wide) MatchLayout.Wide else MatchLayout.Narrow)
                 }
             }
         }
@@ -247,6 +250,18 @@ class DesktopCompareRenderTest {
         }
         fun has(label: String) = nodes(label).isNotEmpty()
         fun enabled(label: String) = SemanticsProperties.Disabled !in nodes(label).first().config
+        fun press(label: String, ctrl: Boolean = false, shift: Boolean = false, right: Boolean = false) {
+            // The first curve also appears in the Find similar selector. Click the row in the left pane.
+            val pos = nodes(label).map { it.boundsInRoot }.filter { it.width > 0f && it.height > 0f }
+                .minBy { it.left }.center
+            scene.sendPointerEvent(PointerEventType.Move, pos, type = PointerType.Mouse, buttons = PointerButtons())
+            val button = if (right) PointerButton.Secondary else PointerButton.Primary
+            scene.sendPointerEvent(PointerEventType.Press, pos, type = PointerType.Mouse, button = button,
+                buttons = PointerButtons(isPrimaryPressed = !right, isSecondaryPressed = right),
+                keyboardModifiers = PointerKeyboardModifiers(isCtrlPressed = ctrl, isShiftPressed = shift))
+            scene.sendPointerEvent(PointerEventType.Release, pos, type = PointerType.Mouse, button = button, buttons = PointerButtons())
+            settle()
+        }
         fun click(label: String) {
             val node = nodes(label).firstOrNull { it.config.getOrNull(SemanticsActions.OnClick) != null }
                 ?: error("\"$label\" cannot be clicked")
@@ -260,6 +275,22 @@ class DesktopCompareRenderTest {
             File(out, "$name.png").writeBytes(scene.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
         override fun close() { scene.close(); scope.cancel() }
+    }
+
+    @Test fun modifiedClicksStackInOrderAndRightClickOpensActions() {
+        Screen(1440, 900, true, search = false).use { screen ->
+            screen.press("Moondrop Blessing 2", ctrl = true)
+            assertTrue(screen.has("Clear selection"), "Curve locations: " + screen.nodes("Moondrop Blessing 2").map { it.boundsInRoot })
+            screen.press("Tanchjim Oxygen", shift = true)
+            screen.click("Stack to source")
+            assertEquals(listOf(listOf("c1", "c2") to "source"), screen.stacked)
+            screen.press("Tanchjim Oxygen", right = true)
+            assertTrue(screen.has("Use as source"))
+            screen.vm.onEngineRestart()
+            screen.settle()
+            assertFalse(screen.has("Clear selection"))
+            assertFalse(screen.has("Use as source"))
+        }
     }
 
     @Test fun thePagesAsPicturesAtEveryWidth() {

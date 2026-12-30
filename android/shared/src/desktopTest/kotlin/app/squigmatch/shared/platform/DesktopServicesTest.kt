@@ -120,6 +120,28 @@ class DesktopServicesTest {
     }
 
     @Test
+    fun supportDumpReturnsSaveErrorsAndIgnoresCancel() = runBlocking {
+        val blocked = DesktopFilePicker { _, _, _, _ -> dir }
+        val cancel = DesktopFilePicker { _, _, _, _ -> null }
+        assertTrue(!app.squigmatch.shared.device.ui.saveDump(blocked, "test").isNullOrBlank())
+        assertNull(app.squigmatch.shared.device.ui.saveDump(cancel, "test"))
+    }
+
+    @Test
+    fun multiplePickerContinuesAfterAMissingFile() = runBlocking {
+        val picker = DesktopFilePicker(object : FileChooser {
+            override fun choose(save: Boolean, title: String, suggestedName: String, extensions: List<String>): File? = null
+            override fun chooseMany(title: String, extensions: List<String>) = listOf(
+                File(dir, "first.txt").apply { writeText("first") }, File(dir, "missing.txt"),
+                File(dir, "last.txt").apply { writeText("last") })
+        })
+        val results = picker.openTexts("Import", listOf("txt"))
+        assertEquals("first", (results[0] as OpenResult.Picked).value.text)
+        assertTrue((results[1] as OpenResult.Failed).message.contains("missing.txt"))
+        assertEquals("last", (results[2] as OpenResult.Picked).value.text)
+    }
+
+    @Test
     fun cancelledPickerIsCancelledNotFailed() = runBlocking {
         val picker = DesktopFilePicker { _, _, _, _ -> null }
         assertEquals(OpenResult.Cancelled, picker.openText("x")); assertEquals(OpenResult.Cancelled, picker.openBytes("x"))

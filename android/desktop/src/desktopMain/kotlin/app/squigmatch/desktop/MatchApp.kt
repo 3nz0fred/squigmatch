@@ -129,6 +129,7 @@ fun MatchApp(
     /** Asks for Equalizer APO's config folder, starting at the given one; null when cancelled. */
     chooseFolder: suspend (String?) -> String? = ::chooseApoFolder,
     /** Goes up when the engine was restarted: what it was playing is gone. */
+    resumes: Int = 0,
     engineRestarts: Int = 0,
     /** Start with Settings dialog open (used by tests/renders). */
     initialSettingsOpen: Boolean = false,
@@ -334,6 +335,12 @@ fun MatchApp(
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { listenSay(e.message ?: "Could not load audio.") }
             finally { loadingAudio = false }
+        }
+    }
+    LaunchedEffect(resumes) {
+        if (resumes > 0) {
+            listen.afterResume()
+            deviceVm.refresh(reread = false, presenceOnly = true)
         }
     }
     LaunchedEffect(engineRestarts) {

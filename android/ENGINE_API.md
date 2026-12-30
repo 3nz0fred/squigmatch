@@ -29,6 +29,7 @@ Python exception whose message is shown to the user as is (Kotlin sees a `PyExce
 | `stack_clear(kind, side)` | JSON state | Empties the side (`Clear stack`). |
 | `browse(kind, filters)` | JSON `{"total", "matched", "rows"}` | The library browser (the PC library window). Uses the index already loaded; downloads nothing. `filters` is JSON: `{"scope": "all"｜"owned"｜"favourites", "text", "brand", "tips", "nozzle", "rig", "variants_only", "sort": "model"｜"brand"｜"reviewer"｜"rig"｜"variant"｜"fav"｜"mine", "desc", "limit"}` (all optional; `limit` defaults to 300, at most 2000). `text` needs every word in brand, model, reviewer or a variant name; `tips` / `nozzle` need the word in a variant name (when either is set, matching variants are listed one by one, else one row per model); `rig` is exact; `variants_only` keeps models with 2+ variants. `total` = entries in the scope, `matched` = rows passing, `rows` = the first `limit`. A row: `{"label", "model", "brand", "reviewer", "rig", "variant_label", "whole", "curve", "local", "fav", "mine"}` plus `"id"`, `"variant"`, `"variants"` for an index row (`load(kind, side, id, variant)` / `stack_add`) or `"saved_id"` for a saved row (`load_saved`). |
 | `browse_brands(kind, scope="all")` | JSON list | Distinct brands of the scope, case variants merged, for the brand filter. |
+| `list_toggle_entry(kind, entry_key, name)` | JSON `{"in_list": bool}` | Toggle a Browse row without loading it. Use a Compare key, including negative saved IDs. Optional fields are `variant`, `whole` and the saved row's `label` for stale-row detection. |
 | `toggle_list(kind, side, name)` | JSON state | `name` = `"favourites"` or `"owned"`. |
 
 ## Settings and fitting
@@ -345,6 +346,7 @@ same `bridge.py` functions through a Python worker process. Besides the function
 - `hw_desk_read`, `hw_desk_read_all`, `hw_desk_read_slot`, `hw_desk_write`, `hw_desk_select`, `hw_desk_enable`,
   `hw_desk_restore`, `hw_desk_dac`, `hw_desk_set_dac`, `hw_desk_probe`: the matching `hw_*` call, with the device's
   `path` in place of `transport`.
+- `after_resume()` returns `{"audio_stopped": bool, "devices_skipped": int}`. It stops playback and closes idle Bluetooth links. Leased links stay open.
 - `ab_desk_state()`, `ab_desk_start(eq_json, mode="eq", source="pink_noise", loudness_match=True)`,
   `ab_desk_set(eq_json=None, mode=None, source=None, loudness_match=None)`, `ab_desk_load_file(path)`,
   `ab_desk_stop()`: Listen. Each returns `{"available", "error", "sources", "playing", "mode", "source",

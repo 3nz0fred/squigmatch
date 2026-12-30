@@ -231,30 +231,30 @@ private fun OutputBar(vm: MatchViewModel, slots: MatchResultSlots, message: Stri
     SmPane(Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         BoxWithConstraints {
             val full = maxWidth >= 1800.dp
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (full) 8.dp else 3.dp), Alignment.CenterVertically) {
+                FlowRow(Modifier.weight(1f), Arrangement.spacedBy(if (full) 8.dp else 3.dp), Arrangement.spacedBy(if (full) 8.dp else 3.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     SmText("Output", color = t.tx2, weight = FontWeight.SemiBold)
                     SmButton(
                         if (full) PUSH_APO else "Push to APO",
                         { slots.onPushApo?.invoke(vm) },
                         enabled = vm.canUseFit && slots.onPushApo != null,
                         kind = SmButtonKind.Primary,
-                        icon = Icons.Rounded.DesktopWindows,
-                        horizontalPadding = 8.dp,
+                        icon = if (full) Icons.Rounded.DesktopWindows else null,
+                        horizontalPadding = if (full) 8.dp else 5.dp,
                         tooltip = PUSH_APO,
                         contentDescription = PUSH_APO,
                     )
                     SendButton(vm, vm.state)
                     SmButton(
-                        if (full) EDIT_EQ else "Edit EQ", { vm.editFit() }, enabled = vm.canUseFit, icon = Icons.Rounded.Tune,
-                        horizontalPadding = 8.dp, tooltip = EDIT_EQ, contentDescription = EDIT_EQ,
+                        if (full) EDIT_EQ else "Edit EQ", { vm.editFit() }, enabled = vm.canUseFit, icon = if (full) Icons.Rounded.Tune else null,
+                        horizontalPadding = if (full) 8.dp else 5.dp, tooltip = EDIT_EQ, contentDescription = EDIT_EQ,
                     )
                     SmButton(
                         if (full) SAVE_PRESET else "Save preset",
                         { slots.onSavePreset?.invoke(vm) },
                         enabled = vm.canUseFit && slots.onSavePreset != null,
-                        icon = Icons.Rounded.BookmarkAdd,
-                        horizontalPadding = 8.dp,
+                        icon = if (full) Icons.Rounded.BookmarkAdd else null,
+                        horizontalPadding = if (full) 8.dp else 5.dp,
                         tooltip = SAVE_PRESET,
                         contentDescription = SAVE_PRESET,
                     )
@@ -262,11 +262,11 @@ private fun OutputBar(vm: MatchViewModel, slots: MatchResultSlots, message: Stri
                     SmText("Export", color = t.tx2, weight = FontWeight.SemiBold)
                     if (formats.isEmpty()) SmText("after a fit", color = t.tx2)
                     else SmSegmented(formats.map { shortFormatLabel(it.key, it.label) }, formats.indexOfFirst { it.key == vm.exportFormat }.coerceAtLeast(0), { vm.chooseExportFormat(formats[it].key) }, enabled = ready)
-                    SmButton("Save\u2026", { vm.save() }, enabled = ready, icon = Icons.Rounded.Save, tooltip = "Save the EQ to a file: " + (formats.firstOrNull { it.key == vm.exportFormat }?.label ?: "pick a format"), horizontalPadding = 8.dp)
+                    SmButton("Save\u2026", { vm.save() }, enabled = ready, icon = if (full) Icons.Rounded.Save else null, tooltip = "Save the EQ to a file: " + (formats.firstOrNull { it.key == vm.exportFormat }?.label ?: "pick a format"), horizontalPadding = if (full) 8.dp else 5.dp)
                     SmButton(null, { vm.copy() }, enabled = ready, icon = Icons.Rounded.ContentCopy, tooltip = "Copy the EQ to the clipboard", contentDescription = "Copy to the clipboard")
                     if (shown != null) SmText(shown, color = if (vm.error != null) t.bad else t.tx2, maxLines = 2)
                 }
-                Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Row(Modifier, Arrangement.spacedBy(if (full) 8.dp else 3.dp), Alignment.CenterVertically) {
                     SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)
                     SmButton(
                         null,

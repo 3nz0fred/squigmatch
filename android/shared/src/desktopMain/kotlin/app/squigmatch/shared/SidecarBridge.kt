@@ -107,7 +107,20 @@ class SidecarBridge(
      */
     @Volatile var onRestart: ((Int) -> Unit)? = null
 
-    override fun call(fn: String, args: List<Any?>): String = request(ensureWorker(), fn, args, timeoutFor(fn))
+    override fun call(fn: String, args: List<Any?>): String {
+        val current = try {
+            ensureWorker()
+        } catch (e: Exception) {
+            if (!shut) DesktopErrorLog.record(File(home), DesktopErrorLog.Stage.WorkerStart, e)
+            throw e
+        }
+        return try {
+            request(current, fn, args, timeoutFor(fn))
+        } catch (e: Engine.EngineLost) {
+            if (!shut) DesktopErrorLog.record(File(home), DesktopErrorLog.Stage.WorkerLost, e)
+            throw e
+        }
+    }
 
     /** The timeout of [fn]: the exact name in [timeoutsMs], else the longest matching prefix entry (ending in `*`), else the default. */
     fun timeoutFor(fn: String): Long = timeoutsMs[fn]
@@ -192,7 +205,11 @@ class SidecarBridge(
             }
             if (restart) {
                 recovering.set(true)
-                try { runCatching { onRestart?.invoke(gen) } } finally { recovering.remove() }
+                try {
+                    runCatching { onRestart?.invoke(gen) }.onFailure {
+                        DesktopErrorLog.record(File(home), DesktopErrorLog.Stage.Recovery, it)
+                    }
+                } finally { recovering.remove() }
             }
             System.getenv("SQUIGMATCH_STARTUP_TRACE")?.let { path ->
                 runCatching { java.io.File(path).appendText("${System.currentTimeMillis()} engine\n") }

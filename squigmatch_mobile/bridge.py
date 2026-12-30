@@ -303,6 +303,45 @@ def browse_brands(kind: str, scope: str = "all") -> str:
         return _dump(k.session.browse_brands(scope or "all"))
 
 
+def list_toggle_entry(kind: str, entry_key, name: str) -> str:
+    """Toggle a Browse row without downloading it or replacing a loaded side."""
+    from squigmatch import compare, library
+    if name not in LISTS:
+        raise ValueError(f"unknown list {name!r}")
+    k = _kind(kind)
+    key = json.loads(entry_key) if isinstance(entry_key, str) else dict(entry_key)
+    with k.lock:
+        s = k.session
+        pos = int(key["id"]) if "id" in key else None
+        if pos is not None and pos < 0:
+            item = _saved_item(k, -pos - 1)
+            if key.get("label", item.display()) != item.display():
+                raise ValueError("The saved list changed. Reopen the library and try again.")
+        else:
+            if pos is None:
+                found = compare.find_entry(s.index, compare.CurveRef(
+                    id="x", base_url=key.get("base_url", ""), model=key.get("model", ""), rig=key.get("rig", "")))
+                if not found:
+                    raise ValueError("That item is not in the loaded index.")
+                entry = found[0]
+            elif pos >= len(s.index):
+                raise ValueError("Search again after rebuilding the index.")
+            else:
+                entry = s.index[pos]
+            variants = entry.get("variants") or [{"name": _ctx["squig"].DEFAULT_VARIANT, "file": ""}]
+            variant = int(key.get("variant", 0))
+            if not 0 <= variant < len(variants):
+                raise ValueError("That variant is unavailable.")
+            item = library.item_from_entry(entry, variants[variant])
+            if key.get("whole"):
+                item = next((i for i in s.library.get(kind, name) if s._entry_key(i) == s._entry_key(item)), item)
+        if item.is_local or (item.is_curve and name == library.OWNED):
+            raise ValueError("This item cannot be added to that list.")
+        present = s.library.toggle(kind, name, item)
+        k.saved = [it for _, it in s.saved_items()]
+        return _dump({"in_list": present})
+
+
 def toggle_list(kind: str, side: str, name: str) -> str:
     k = _kind(kind)
     _check_side(side)
@@ -2775,6 +2814,17 @@ def ab_desk_load_file(path: str) -> str:
         player = _get_ab_player_locked()
         player.load_file(path)
         return _ab_state_locked()
+
+
+def after_resume() -> str:
+    """Stop preview audio without opening an audio stream or any device."""
+    import sys
+    with _ab_lock:
+        playing = bool(_ab_player is not None and _ab_player.is_playing)
+        if _ab_player is not None:
+            _ab_player.stop()
+    pool = getattr(sys.modules.get("squigmatch.hwpeq.bt_windows"), "POOL", None)
+    return _dump({"audio_stopped": playing, "devices_skipped": pool.drop_idle() if pool else 0})
 
 
 def ab_desk_stop() -> str:

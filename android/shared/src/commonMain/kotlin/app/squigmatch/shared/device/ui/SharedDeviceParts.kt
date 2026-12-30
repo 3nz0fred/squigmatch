@@ -1,5 +1,10 @@
 package app.squigmatch.shared.device.ui
 
+import app.squigmatch.shared.platform.LocalPlatformServices
+import app.squigmatch.shared.platform.FilePicker
+import app.squigmatch.shared.platform.SaveResult
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import app.squigmatch.shared.device.chosenSource
 import app.squigmatch.shared.device.stampText
 import androidx.compose.ui.semantics.Role
@@ -507,6 +512,8 @@ fun DeviceQuickLoadPanel(
     onSelect: (String) -> Unit,
     onWriteSelected: (QuickLoadSource) -> Unit,
     canWrite: Boolean,
+    query: String = "",
+    onQuery: (String) -> Unit = {},
 ) {
     val t = LocalSmTokens.current
     val segIdx = tab.ordinal
@@ -517,7 +524,12 @@ fun DeviceQuickLoadPanel(
             onSelect = { onTab(QuickLoadTab.entries[it]) },
             modifier = Modifier.fillMaxWidth(),
         )
-        val chosen = chosenSource(items, selectedId)
+        if (tab == QuickLoadTab.Presets) {
+            SmText("Search presets", color = t.tx2, size = 12.sp)
+            SmField(query, onQuery, Modifier.fillMaxWidth(), mono = false,
+                align = androidx.compose.ui.text.style.TextAlign.Start, label = "Search presets")
+        }
+        val chosen = chosenSource(items.take(6), selectedId)
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (items.isEmpty()) {
                 SmText("Nothing here yet.", color = t.tx2, size = 12.sp)
@@ -659,6 +671,7 @@ fun DevicePlanDialog(
     model: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
     val t = LocalSmTokens.current
     val p = planUi.plan
@@ -688,6 +701,7 @@ fun DevicePlanDialog(
                         SmText(line, color = t.tx2, size = 12.sp, maxLines = 3)
                     }
                 }
+                if (onEdit != null) SmButton("Edit in editor", onEdit)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     SmButton("Cancel", onDismiss)
                     Spacer(Modifier.width(8.dp))
@@ -835,8 +849,20 @@ fun DeviceRenameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () 
     }
 }
 
+internal suspend fun saveDump(files: FilePicker, text: String): String? = try {
+    val result = files.saveText("SquigMatch-dump.txt", text, listOf("txt"))
+    (result as? SaveResult.Failed)?.message
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    e.message ?: "File picker unavailable."
+}
+
 @Composable
 fun DeviceDumpDialog(text: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
+    val files = LocalPlatformServices.current.files
+    val scope = rememberCoroutineScope()
+    var failure by remember(text) { mutableStateOf<String?>(null) }
     val t = LocalSmTokens.current
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalSmInDialog provides true) {
@@ -850,7 +876,13 @@ fun DeviceDumpDialog(text: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
                 ) {
                     SmText(text, mono = true, size = 11.sp, maxLines = Int.MAX_VALUE)
                 }
+                failure?.let { SmText("Could not save dump. $it", color = t.bad) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SmButton("Save", {
+                        scope.launch {
+                            failure = saveDump(files, text)
+                        }
+                    })
                     SmButton("Copy", onCopy, icon = Icons.Rounded.ContentCopy)
                     Spacer(Modifier.width(8.dp))
                     SmButton("Close", onDismiss, kind = SmButtonKind.Primary)

@@ -31,7 +31,10 @@ def pc(tmp_path, monkeypatch):
     cfg = tmp_path / "config"
     cfg.mkdir()
     (cfg / "config.txt").write_bytes(USER.encode())
-    return cfg, outputs, record
+    yield cfg, outputs, record
+    # Direct bridge calls bypass the sidecar request loop and its write gate cleanup.
+    from squigmatch.hwpeq import service
+    service.call_finished()
 
 
 def eq(preamp=-4.0, gain=3.0):

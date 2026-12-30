@@ -33,7 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Icon
+import app.squigmatch.shared.ui.components.SmButtonKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -188,7 +188,10 @@ private fun BrowseBody(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line2))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     itemsIndexed(result.rows, key = { i, r -> "${r.id}/${r.variant}/${r.savedId}/$i" }) { _, row ->
-                        BrowseRowItem(row) {
+                        BrowseRowItem(row, vm, onLoad = { destination ->
+                            vm.pickRow(row, false, destination)
+                            if (stacking) close()
+                        }) {
                             vm.pickRow(row, stacking)
                             if (stacking) close()
                         }
@@ -206,18 +209,27 @@ private fun scopeLabel(scope: String, nounPlural: String) = when (scope) {
 }
 
 @Composable
-private fun BrowseRowItem(row: BrowseRow, onClick: () -> Unit) {
+private fun BrowseRowItem(row: BrowseRow, vm: MatchViewModel, onLoad: (Side) -> Unit, onClick: () -> Unit) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
-    Row(
+    Column(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = d.target + 8.dp).clickable(onClick = onClick, role = Role.Button).padding(horizontal = 16.dp, vertical = 6.dp),
-        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column {
             SmText(row.model.ifBlank { row.label }, maxLines = 2)
             SmText(listOf(row.brand, row.reviewer, row.rig, row.variantLabel).filter { it.isNotBlank() }.joinToString(" \u00b7 "), color = t.tx2, size = d.small, maxLines = 2)
         }
-        if (row.fav) Icon(Icons.Rounded.Star, "Favourite", tint = t.warn)
-        if (row.mine) Icon(Icons.Rounded.Check, "Mine", tint = t.ok)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!row.local) {
+                SmButton(null, { vm.toggleRow(row, "favourites") }, icon = Icons.Rounded.Star,
+                    kind = if (row.fav) SmButtonKind.Primary else SmButtonKind.Plain,
+                    tooltip = if (row.fav) "Remove ${row.label} from favourites" else "Add ${row.label} to favourites")
+                if (!row.curve) SmButton(null, { vm.toggleRow(row, "owned") }, icon = Icons.Rounded.Check,
+                    kind = if (row.mine) SmButtonKind.Primary else SmButtonKind.Plain,
+                    tooltip = if (row.mine) "Remove ${row.label} from Mine" else "Add ${row.label} to Mine")
+            }
+            if (!row.curve) SmButton("Source", { onLoad(Side.Source) }, contentDescription = "Use ${row.label} as source")
+            SmButton("Target", { onLoad(Side.Target) }, contentDescription = "Use ${row.label} as target")
+        }
     }
 }

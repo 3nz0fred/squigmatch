@@ -128,6 +128,41 @@ class SharedDeviceViewModelTest {
     }
 
     @Test
+    fun editingPreviewClearsWriteIntentAndNeedsAnotherPlan() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val client = fakeClient(listOf(ka15Entry()))
+            var writes = 0
+            val recording = object : DeviceTransportClient by client {
+                override fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String): HwWriteDto {
+                    writes++
+                    return client.write(device, eqJson, slot, label)
+                }
+            }
+            val vm = SharedDeviceViewModel(fakeEngine(), recording, scope, Dispatchers.Unconfined)
+            vm.refresh()
+            val eq = EqDocument(-1.0, listOf(EqBandDto("PK", 2000.0, 1.5, 1.0, true)))
+            vm.receiveFromMatch(eq, "IEM fit", toConnected = true)
+            val preview = vm.ui.value.plan!!
+            var edits = 0
+            vm.editPlan(preview) { doc, _ -> assertEquals(preview.plan.eq, doc); edits++ }
+            vm.editPlan(preview) { _, _ -> edits++ }
+            assertEquals(1, edits)
+            vm.confirmWrite()
+            assertNull(vm.ui.value.autoWriteKey)
+            assertNull(vm.ui.value.plan)
+            assertNull(vm.ui.value.outcome)
+            assertNull(vm.ui.value.undoTop)
+            assertEquals(0, writes)
+            vm.receiveFromMatch(eq, "New preview", toConnected = true)
+            assertNotNull(vm.ui.value.plan)
+            assertEquals(0, writes)
+            vm.confirmWrite()
+            assertEquals(1, writes)
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun receiveFromMatchSetsAutoWriteKeyAndOpensPlan() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

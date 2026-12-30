@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -114,18 +116,19 @@ fun SharedDeviceScreen(
     val writeTargetName = writeTargetId?.let { ui.slotName(it) }
     val nowIso = remember { SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()) }
 
+    var query by remember(ui.quickLoadTab) { mutableStateOf("") }
     val quickItems = when (ui.quickLoadTab) {
         QuickLoadTab.Current -> listOfNotNull(ui.handed) + currentSources
-        QuickLoadTab.Presets -> ui.savedPresets.map { p ->
+        QuickLoadTab.Presets -> ui.savedPresets.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { p ->
             QuickLoadSource("preset:${p.id}", p.name, "${p.eq.bands.size} bands \u00b7 ${p.kind}", p.eq)
         }
         QuickLoadTab.Recent -> ui.recentHistory.map { h ->
             QuickLoadSource("hist:${h.id}", h.label, "${h.bandCount} bands \u00b7 ${h.source}", h.eq)
         }
     }
-    val chosenQuick = chosenSource(quickItems, ui.selectedQuickId)
+    val chosenQuick = chosenSource(quickItems.take(6), ui.selectedQuickId)
     // before the user has picked anything, one row is taken, once: a selection is never moved afterwards
-    val firstUsable = firstChoice(quickItems)
+    val firstUsable = if (query.isBlank()) firstChoice(quickItems.take(6)) else null
     LaunchedEffect(ui.selectedQuickId, firstUsable) {
         if (ui.selectedQuickId == null && firstUsable != null) vm.selectQuickLoad(firstUsable, byUser = false)
     }
@@ -356,7 +359,7 @@ fun SharedDeviceScreen(
                             DeviceQuickLoadPanel(
                                 tab = ui.quickLoadTab,
                                 onTab = vm::setQuickLoadTab,
-                                items = quickItems,
+                                query = query, onQuery = { query = it }, items = quickItems,
                                 selectedId = chosenQuick?.id,
                                 onSelect = { vm.selectQuickLoad(it) },
                                 onWriteSelected = { src -> src.eq?.let { vm.planWrite(it, src.title, writeTargetId) } },
@@ -431,7 +434,7 @@ fun SharedDeviceScreen(
                     SmStepHeader("Load EQ to slot")
                     DeviceQuickLoadPanel(
                         tab = ui.quickLoadTab, onTab = vm::setQuickLoadTab,
-                        items = quickItems, selectedId = chosenQuick?.id,
+                        query = query, onQuery = { query = it }, items = quickItems, selectedId = chosenQuick?.id,
                         onSelect = { vm.selectQuickLoad(it) },
                         onWriteSelected = { src -> src.eq?.let { vm.planWrite(it, src.title, writeTargetId) } },
                         canWrite = canWrite && !ui.working,
@@ -454,7 +457,10 @@ fun SharedDeviceScreen(
     }
 
     // Dialogs
-    ui.plan?.let { p -> DevicePlanDialog(p, dev?.info?.model ?: "device", vm::confirmWrite, vm::dismissPlan) }
+    ui.plan?.let { p ->
+        DevicePlanDialog(p, dev?.info?.model ?: "device", vm::confirmWrite, vm::dismissPlan,
+            onEdit = onEditInEditor?.let { edit -> { vm.editPlan(p, edit) } })
+    }
     ui.ask?.let { a ->
         when (a) {
             is SharedDeviceAsk.Reset -> DeviceAskDialog(a, ui.slotName(a.slot), dev?.title ?: "the device", vm::confirmAsk, vm::dismissAsk)

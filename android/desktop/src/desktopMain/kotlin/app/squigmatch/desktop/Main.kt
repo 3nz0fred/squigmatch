@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import app.squigmatch.shared.DesktopErrorLog
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.SidecarBridge
 import app.squigmatch.shared.about.AboutViewModel
@@ -45,10 +46,37 @@ private fun mark(stage: String) {
     trace?.let { runCatching { it.appendText("${System.currentTimeMillis()} $stage\n") } }
 }
 
+internal fun resumeTimer(delay: Int = 450, refresh: () -> Unit) =
+    javax.swing.Timer(delay) { refresh() }.apply { isRepeats = false }
+
 fun main() {
+    var logHome: File? = null
+    try {
+        launchDesktop { home ->
+            logHome = home
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                DesktopErrorLog.record(home, DesktopErrorLog.Stage.Application, error)
+                if (previous != null) previous.uncaughtException(thread, error) else error.printStackTrace()
+            }
+        }
+    } catch (error: Throwable) {
+        logHome?.let { DesktopErrorLog.record(it, DesktopErrorLog.Stage.Startup, error) }
+        runCatching {
+            javax.swing.JOptionPane.showMessageDialog(null,
+                "SquigMatch could not start. Check the data folder permissions and the installation. " +
+                    "If the problem continues, check error.log in the data folder.",
+                "SquigMatch", javax.swing.JOptionPane.ERROR_MESSAGE)
+        }
+        throw error
+    }
+}
+
+private fun launchDesktop(onHome: (File) -> Unit) {
     mark("main")
     val t0 = System.nanoTime()
     val folder = dataFolder()
+    onHome(folder.dir)
     val home = folder.dir.path
     // one window per home folder; the lock is held until the process ends
     val instance = openHome(File(home)) {
@@ -137,7 +165,10 @@ fun main() {
         LaunchedEffect(Unit) { about.ui.collect { if (it.installing) closing = true } }
         Window(onCloseRequest = { closing = true }, state = state, title = "SquigMatch", undecorated = true, transparent = micaTry) {
             window.minimumSize = java.awt.Dimension(MIN_WINDOW_WIDTH_DP, 640)
-            val chrome = remember { NativeChrome(window, ChromeRegions()) }
+            var resumes by remember { mutableStateOf(0) }
+            val resumeTimer = remember { resumeTimer { resumes++ } }
+            androidx.compose.runtime.DisposableEffect(resumeTimer) { onDispose { resumeTimer.stop() } }
+            val chrome = remember { NativeChrome(window, ChromeRegions()) { resumeTimer.restart() } }
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 if (chrome.install(micaTry)) { chrome.setDarkTitle(!appearance.mode.isLight); if (micaTry) chrome.setBackdrop(MICA_BACKDROP).let { if (it != 0) System.err.println("[desktop] mica backdrop refused: 0x${it.toString(16)}") }; delay(1000); chrome.rescan() }
@@ -182,7 +213,7 @@ fun main() {
                     quit()
                 }
             }
-            LaunchedEffect(Unit) { capGpuCache(window) }
+            LaunchedEffect(resumes) { capGpuCache(window) }
             LaunchedEffect(Unit) { window.setAppIcon() }   // the window and taskbar icon
             LaunchedEffect(Unit) {
                 withFrameNanos { }
@@ -191,7 +222,7 @@ fun main() {
             }
             MatchApp(
                 model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
-                backupHome = folder.dir, themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false; about.forgetInstall() },
+                resumes = resumes, backupHome = folder.dir, themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false; about.forgetInstall() },
             )
         }
     }

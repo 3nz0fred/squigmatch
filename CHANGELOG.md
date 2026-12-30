@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Use Browse to change favourites and Mine or load a row directly as source or target.
+- In the Windows preview, search device presets, save a support dump or open a write preview in the editor. Editing cancels the pending write.
+- The Windows preview stops Listen after wake or a display change and releases idle Bluetooth connections.
+- Windows Settings can open the folder containing the size-limited error log. Startup failures show a message.
+
 - In Compare, switch variants in place. On Windows, Ctrl or Shift selects measurements to stack in Match. Right-click opens curve actions.
 
 - Choose a test signal or your own audio file directly in the Windows preview Listen controls.

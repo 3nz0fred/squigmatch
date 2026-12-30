@@ -140,7 +140,7 @@ fun SharedCompareScreen(
     var refTargetOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var setsOpen by remember { mutableStateOf(false) }
-    var editingCurveId by remember { mutableStateOf<String?>(null) }
+    var editingCurveId by remember(ui.engineGeneration) { mutableStateOf<String?>(null) }
 
     val openFile: () -> Unit = {
         scope.launch {
@@ -376,8 +376,8 @@ private fun graphCaption(ui: SharedCompareUi): String? {
 @Composable
 private fun CompareCurveList(vm: SharedCompareViewModel, ui: SharedCompareUi, state: CmpState, surfaceArgb: Int, onEditCurve: (String) -> Unit, onStack: ((List<String>, String) -> Unit)? = null) {
     val ids = state.curves.map { it.id }
-    var selected by remember(ids) { mutableStateOf(emptySet<String>()) }
-    var anchor by remember(ids) { mutableStateOf(0) }
+    var selected by remember(ids, ui.engineGeneration) { mutableStateOf(emptySet<String>()) }
+    var anchor by remember(ids, ui.engineGeneration) { mutableStateOf(0) }
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val sim = ui.similarResult?.takeIf { ui.similarOverlay }
@@ -392,7 +392,7 @@ private fun CompareCurveList(vm: SharedCompareViewModel, ui: SharedCompareUi, st
             SmButton("Clear selection", { selected = emptySet() })
         }
         state.curves.forEachIndexed { index, c ->
-            Box(if (onStack == null) Modifier else Modifier.pointerInput(ids, c.id) {
+            Box(if (onStack == null) Modifier else Modifier.pointerInput(ids, c.id, ui.engineGeneration) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)

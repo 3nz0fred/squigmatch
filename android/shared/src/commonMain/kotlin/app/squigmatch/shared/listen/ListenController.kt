@@ -44,6 +44,22 @@ class ListenController(
         _ui.value = ListenUi(true, source)
     }
 
+    suspend fun afterResume() {
+        pending?.cancel()
+        order.withLock {
+            try {
+                withContext(io) { engine.call("after_resume") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say("Could not refresh the engine after resume.")
+            } finally {
+                sent = null
+                _ui.value = ListenUi()
+            }
+        }
+    }
+
     fun stop() {
         pending?.cancel()
         _ui.update { it.copy(playing = false) }

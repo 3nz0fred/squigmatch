@@ -619,9 +619,14 @@ class MatchViewModel(
     suspend fun browseBrands(scope: String): List<String> =
         try { withContext(io) { engine.browseBrands(kind, scope) } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
-    /** Uses a browser row for the side it was opened for: loads it, or adds it to the stack. The browser stays open when stacking. */
-    fun pickRow(row: BrowseRow, stack: Boolean) {
-        val side = browsing ?: return
+    /** Toggle list membership without loading a measurement or changing the fit. */
+    fun toggleRow(row: BrowseRow, name: String) {
+        val id = if (row.isSaved) -row.savedId - 1 else row.id
+        run(null, commit = { runBrowse(0) }) { engine.toggleEntry(kind, id, row.variant, row.whole, row.label, name) }
+    }
+
+    fun pickRow(row: BrowseRow, stack: Boolean, destination: Side? = null) {
+        val side = destination ?: browsing ?: return
         if (row.isSaved) {
             val item = state?.saved?.firstOrNull { it.id == row.savedId } ?: return
             if (stack) say("Stack from the index: saved items can only replace the ${side.key}.")

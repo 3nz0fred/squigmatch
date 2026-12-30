@@ -86,6 +86,10 @@ class Engine(private val bridge: EngineBridge) {
     /** Offers the connected EQ device ([infoJson]: hw_identify's JSON; null clears it) in both Fit device lists. */
     fun setConnectedDevice(infoJson: String?) { call("set_connected_device", infoJson) }
     fun swap(kind: String): EngineState = parse(call("swap", kind))
+    fun toggleEntry(kind: String, id: Int, variant: Int, whole: Boolean, label: String, name: String): EngineState {
+        call("list_toggle_entry", kind, """{"id":$id,"variant":$variant,"whole":$whole,"label":${json.encodeToString(label)}}""", name)
+        return state(kind)
+    }
     fun toggleList(kind: String, side: String, name: String): EngineState = parse(call("toggle_list", kind, side, name))
     fun setSettings(kind: String, settings: JsonObject): EngineState =
         parse(call("set_settings", kind, settings.toString()))

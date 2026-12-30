@@ -121,6 +121,15 @@ class ListenControllerTest {
         assertTrue(said.single().contains("restarted"))
     }
 
+    @Test fun resumeAfterRestartNeverReplaysAudio() {
+        play()
+        listen.engineRestarted()
+        kotlinx.coroutines.runBlocking { listen.afterResume() }
+        assertFalse(listen.ui.value.playing)
+        assertEquals("after_resume", calls.last().first)
+        assertEquals(1, calls.count { it.first == "ab_desk_start" })
+    }
+
     @Test fun nothingIsSentWhenNotPlaying() {
         listen.follow("iem", eq(2.0))
         Thread.sleep(150)
