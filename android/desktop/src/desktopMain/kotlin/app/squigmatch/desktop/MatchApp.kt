@@ -146,6 +146,7 @@ fun MatchApp(
     importing: Boolean = false,
     /** About and the update check (Main.kt's, which starts it); without it there is no About section. */
     about: AboutViewModel? = null,
+    backupHome: java.io.File? = null,
 ) {
     val scope = rememberCoroutineScope()
     val settingsRepo = settings ?: remember(services) { services.settings.appSettings() }
@@ -573,6 +574,7 @@ fun MatchApp(
                                 delete = { name -> if (controller.delete(name)) showChosenTheme() },
                             )
                         },
+                        backupHome = backupHome,
                         startup = listOf(
                             { StartupDefaultsSection(savedSettings.defaults, shownMatch.state, shownMatch) },
                             { ProfilesSection(savedSettings.profiles, shownMatch, onAsk = { profileAsk = it }, said = message) },

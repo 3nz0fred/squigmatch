@@ -98,6 +98,7 @@ fun DesktopSettingsDialog(
     themeActions: ThemeActions? = null,
     /** About and updates, the last section. */
     about: (@Composable () -> Unit)? = null,
+    backupHome: java.io.File? = null,
 ) {
     val t = LocalSmTokens.current
     val bundled: List<ThemeSpec> = remember {
@@ -194,6 +195,10 @@ fun DesktopSettingsDialog(
 
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 
+                backupHome?.let {
+                    BackupSection(it)
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+                }
                 startup.forEach { it(); Box(Modifier.fillMaxWidth().height(1.dp).background(t.line)) }
 
                 // A/B Listen
@@ -237,5 +242,51 @@ fun DesktopSettingsDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun BackupSection(home: java.io.File) {
+    var expanded by remember(home) { mutableStateOf(false) }
+    var selected by remember(home) { mutableStateOf<java.io.File?>(null) }
+    var pending by remember(home) { mutableStateOf(pendingRestore(home)) }
+    var error by remember(home) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SmText("Data backups", weight = FontWeight.SemiBold)
+        if (pending) {
+            SmText("Close and reopen SquigMatch to restore your backup.", maxLines = 2)
+            SmButton("Cancel restore", {
+                runCatching { cancelRestore(home) }
+                    .onSuccess { pending = false; error = null }
+                    .onFailure { error = "Could not cancel. Check access to the data folder." }
+            })
+        } else {
+            SmButton(if (expanded) "Hide backups" else "Restore backup…", {
+                expanded = !expanded
+                selected = null
+                error = null
+            })
+            if (expanded) {
+                val choices = remember(home) { runCatching { restoreChoices(home) }.getOrNull() }
+                if (choices == null) SmText("Could not read backups.")
+                else if (choices.isEmpty()) SmText("No backups yet. A copy is saved when the app version changes.", maxLines = 2)
+                else choices.forEach { file ->
+                    val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))
+                    SmButton("${file.name}  ·  $date", { selected = file; error = null })
+                }
+                selected?.let { source ->
+                    SmText("Restore ${source.name} on next launch? Matching files will be replaced. A copy of your current data will be saved first. Device EQ is untouched.", maxLines = 5)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmButton("Restore on next launch", {
+                            runCatching { queueRestore(home, source) }
+                                .onSuccess { pending = true; expanded = false; selected = null; error = null }
+                                .onFailure { error = "Could not prepare this backup. Check its files and available disk space." }
+                        })
+                        SmButton("Cancel", { selected = null; error = null })
+                    }
+                }
+            }
+        }
+        error?.let { SmText(it, color = LocalSmTokens.current.tx2, maxLines = 3) }
     }
 }

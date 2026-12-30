@@ -127,4 +127,65 @@ class DataFolderTest {
         open("9.2.0", trial)
         assertEquals(0, asked)
     }
+
+    @Test fun restoreRunsOnlyOnReopenAndSavesTheLatestEdits() {
+        open("1")
+        put(home, "settings.json", """{"old":true}""")
+        put(home, "device-slots/a.json", "[]")
+        open("2")
+        val settings = put(home, "settings.json", "{}")
+        val other = put(home, "presets.json", "[]")
+        val slots = put(home, "device-slots/a.json", "[1]")
+        val device = put(home, "device-backups/a.json", "[2]")
+        queueRestore(home, restoreChoices(home).single())
+        assertEquals("{}", settings.readText())
+        settings.writeText("""{"last":true}""")
+        assertTrue(open("2"))
+        assertEquals("""{"old":true}""", settings.readText())
+        assertEquals("[]", other.readText())
+        assertEquals("[]", slots.readText())
+        assertEquals("[2]", device.readText())
+        assertFalse(pendingRestore(home))
+        queueRestore(home, restoreChoices(home).single { it.name.startsWith("before-restore") })
+        assertTrue(open("2"))
+        assertEquals("""{"last":true}""", settings.readText())
+        assertEquals("[1]", slots.readText())
+    }
+
+    @Test fun cancelAndInvalidBackupsLeaveTheLiveFilesAlone() {
+        open("1")
+        val live = put(home, "settings.json", "{}")
+        val backup = put(home, "backups/old/settings.json", "{}")
+        put(home, "backups/.part/settings.json", "{}")
+        queueRestore(home, restoreChoices(home).single())
+        cancelRestore(home)
+        live.writeText("[1]")
+        assertTrue(open("1"))
+        assertEquals("[1]", live.readText())
+        backup.writeText("{")
+        assertTrue(runCatching { queueRestore(home, backup.parentFile) }.isFailure)
+        assertTrue(runCatching { queueRestore(home, home) }.isFailure)
+        assertFalse(pendingRestore(home))
+    }
+
+    @Test fun restoreSurvivesRotationAndAFileBlockedDuringReplacement() {
+        open("1")
+        val live = put(home, "settings.json", "{}")
+        for (i in 1..3) {
+            val file = put(home, "backups/$i/settings.json", "[$i]")
+            file.parentFile.setLastModified(i * 1000L)
+        }
+        val oldest = restoreChoices(home).last()
+        put(oldest, "device-slots/a.json", "[]")
+        oldest.setLastModified(1000L)
+        queueRestore(home, oldest)
+        val block = put(home, "device-slots", "blocked")
+        assertFalse(open("1"))
+        assertFalse(oldest.exists())
+        block.delete()
+        assertTrue(open("1"))
+        assertEquals("[1]", live.readText())
+        assertEquals(3, restoreChoices(home).size)
+        assertEquals("{}", File(home, "backups/before-restore-1/settings.json").readText())
+    }
 }

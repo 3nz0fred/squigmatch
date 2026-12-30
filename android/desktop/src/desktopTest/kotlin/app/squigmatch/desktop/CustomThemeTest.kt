@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -109,6 +110,7 @@ class CustomThemeTest {
     private fun window(
         settings: SettingsRepository, themes: ThemeController, settingsOpen: Boolean = true, tab: Int = 5,
         appearance: Appearance = Appearance(Appearance.spec("ocean"), SmMode.Dark, SmMaterial.Flat),
+        backupHome: File? = null,
         block: ImageComposeScene.() -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -122,7 +124,7 @@ class CustomThemeTest {
         val scene = ImageComposeScene(1440, 900, Density(1f)) {
             MatchApp(
                 iem, hp, engine, services, appearance, initialTab = tab, deviceViewModel = devices, presetsViewModel = presets,
-                initialSettingsOpen = settingsOpen, settings = settings, themes = themes,
+                initialSettingsOpen = settingsOpen, settings = settings, themes = themes, backupHome = backupHome,
             )
         }
         try {
@@ -136,6 +138,24 @@ class CustomThemeTest {
         val settings = inMemoryPlatformServices().settings.appSettings()
         if (chosen != null) settings.update { it.copy(themeId = chosen, themeChosen = true) }
         return settings to ThemeController(ThemeStore(File(dir, "themes.json")), settings, "ocean")
+    }
+
+    @Test fun settingsConfirmsAndCanCancelARestore() {
+        val (settings, themes) = fresh()
+        val copy = File(dir, "backups/9.2.0").apply { mkdirs() }
+        File(copy, "settings.json").writeText("{}")
+        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(copy.lastModified()))
+        window(settings, themes, backupHome = dir) {
+            click("Restore backup…")
+            click("9.2.0  ·  $date")
+            assertFalse(pendingRestore(dir))
+            click("Restore on next launch")
+            assertTrue(pendingRestore(dir))
+            click("Close settings")
+            click("Settings")
+            click("Cancel restore")
+            assertFalse(pendingRestore(dir))
+        }
     }
 
     @Test fun theGalleryShowsOwnThemesAndPickingOneSavesItsId() {

@@ -19,6 +19,15 @@ See the [privacy details](../PRIVACY.md#windows-preview) and [component notices]
 To build from source on Windows, run `py -3.10 packaging/build_compose_desktop.py` and then
 `py -3.10 packaging/build_preview_installer.py` with Inno Setup installed.
 
+### Restoring a backup
+
+Open **Settings & Appearance → Data backups → Restore backup…**. Select a version and date, then
+choose **Restore on next launch**. You can cancel in the same section before restarting.
+Close and reopen the preview. It saves the current files first, then replaces only matching files
+from the selected copy. This includes local settings, lists, presets and slot names. Device EQ,
+device write backups and downloaded measurements stay untouched. To undo the replacements,
+select the **before-restore** copy before it rotates out of the three most recent backups.
+
 ### Exploring Match and Compare charts
 
 In builds with mouse controls, point at a curve to read the frequency and levels. Roll the wheel

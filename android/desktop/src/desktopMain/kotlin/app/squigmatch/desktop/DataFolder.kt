@@ -54,14 +54,14 @@ private fun readMark(file: File): Mark? {
 }
 
 /** The small files that hold the user's own data; downloads and device backups (never rewritten) are left out. */
-private fun userFiles(home: File): List<File> =
+internal fun userFiles(home: File): List<File> =
     home.listFiles().orEmpty().filter { f ->
         f.isFile && f.extension == "json" && f.name != MARK &&
             listOf("index_", "target_curves_", "device-catalogue").none { f.name.startsWith(it) }
     } + File(home, "device-slots").listFiles().orEmpty().filter { it.isFile && it.extension == "json" }
 
 /** Copies through a temporary name, so that a copy that stops halfway never looks finished. */
-private fun copyFile(from: File, to: File) {
+internal fun copyFile(from: File, to: File) {
     Files.createDirectories(to.parentFile.toPath())
     val part = File(to.parentFile, ".${to.name}.part").toPath()
     try {
@@ -72,7 +72,7 @@ private fun copyFile(from: File, to: File) {
     }
 }
 
-private fun backUp(home: File, version: String) {
+internal fun backUp(home: File, version: String) {
     val files = userFiles(home)
     if (files.isEmpty()) return
     val all = File(home, BACKUPS)
@@ -80,12 +80,17 @@ private fun backUp(home: File, version: String) {
     val name = version.replace(Regex("[^A-Za-z0-9.-]"), "-").trim('.', '-').take(40).ifEmpty { "unknown" }
     // a second copy of one version gets a new name: the earlier one may be the good one
     val target = generateSequence(1) { it + 1 }.map { File(all, if (it == 1) name else "$name-$it") }.first { !it.exists() }
-    val part = File(all, ".part")
-    part.deleteRecursively()
-    files.forEach { copyFile(it, File(part, it.relativeTo(home).path)) }
-    Files.move(part.toPath(), target.toPath())
+    Files.createDirectories(all.toPath())
+    if (!plainFolder(all)) throw IOException("Invalid backup folder")
+    val part = Files.createTempDirectory(all.toPath(), ".part-").toFile()
+    try {
+        files.forEach { copyFile(it, File(part, it.relativeTo(home).path)) }
+        Files.move(part.toPath(), target.toPath())
+    } finally {
+        part.deleteRecursively()
+    }
     target.setLastModified(System.currentTimeMillis())
-    all.listFiles().orEmpty().filter { it.isDirectory }.sortedByDescending { it.lastModified() }.drop(KEPT_BACKUPS)
+    all.listFiles().orEmpty().filter { !it.name.startsWith(".") && plainFolder(it) }.sortedByDescending { it.lastModified() }.drop(KEPT_BACKUPS)
         .forEach { it.deleteRecursively() }
 }
 
@@ -121,6 +126,7 @@ fun prepareDataFolder(home: File, app: String, trial: File?, say: (String) -> Un
         say("Your SquigMatch data was saved by $by, and this version ($app) can't use it safely. Nothing was changed. Install the newer version again to continue.")
         return false
     }
+    if (!applyRestore(home, mark?.app ?: app, say)) return false
     if (mark != null && mark.app == app && mark.format == DATA_FORMAT) return true
     try {
         backUp(home, mark?.app ?: "unknown")

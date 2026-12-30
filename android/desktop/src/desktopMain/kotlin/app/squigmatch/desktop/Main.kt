@@ -191,7 +191,7 @@ fun main() {
             }
             MatchApp(
                 model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
-                themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false; about.forgetInstall() },
+                backupHome = folder.dir, themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false; about.forgetInstall() },
             )
         }
     }

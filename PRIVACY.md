@@ -33,7 +33,8 @@ If you are offline, the app keeps working with what is cached.
 The installed preview keeps its own files in `%APPDATA%\SquigMatch` by default. On first use it can copy
 settings, lists, presets, recent EQs, saved comparisons, band colours, slot names and the open EQ from
 the Qt app. This happens locally. Later changes stay in the app where you made them. The preview keeps
-up to three copies of selected user files under `backups` across version changes. Uninstalling leaves
+up to three copies of selected user files under `backups` across version changes and restores.
+Choosing a backup in Settings stages a local copy until you cancel or restart to apply it. Uninstalling leaves
 this folder and your data in place. Setting `SQUIGMATCH_HOME` overrides the default for both Windows apps.
 
 Release checks use GitHub as described above. The installed preview requests its own installer

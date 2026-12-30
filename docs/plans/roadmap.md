@@ -16,13 +16,15 @@ against the actual release files before closing C11.
 **B14 implemented locally.** Match and Compare share mouse controls. See the
 [preview guide](../../windows-preview/README.md#exploring-match-and-compare-charts).
 
+**Restore implemented locally.** Settings can stage a version backup for the next launch.
+See [restoring a backup](../../windows-preview/README.md#restoring-a-backup).
+
 ### Offered and saved for later
 
 Choices that were offered on 29 and 30 December and not picked. All are still to do.
 
 | Item | What it is | Needs |
 |---|---|---|
-| Restore button | Bring back one of the copies in `backups/` from inside the app. Today you copy the files by hand | Nothing |
 | Faster app start | Make Java's class archive on the user's PC. Expected gain about one second, to be measured first | Nothing |
 | 👤 Try the preview | Install it, look at the new settings, and say what is wrong | The user |
 
