@@ -61,6 +61,8 @@ sealed interface SaveResult {
  * the dot ("txt", "csv"); empty means any.
  */
 interface FilePicker {
+    suspend fun openTexts(title: String, extensions: List<String>): List<OpenResult<PickedText>> =
+        listOf(openText(title, extensions))
     suspend fun openText(title: String, extensions: List<String> = emptyList()): OpenResult<PickedText>
     suspend fun openBytes(title: String, extensions: List<String> = emptyList()): OpenResult<PickedBytes>
     suspend fun saveText(suggestedName: String, text: String, extensions: List<String> = emptyList()): SaveResult

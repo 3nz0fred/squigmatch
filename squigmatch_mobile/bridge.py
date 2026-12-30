@@ -1065,6 +1065,40 @@ def shape_bands(shapes_json, amount: float = 4.0, reverse: bool = False, device_
     return _dump(es.shape_bands(shapes, amount=float(amount), reverse=bool(reverse), device=dev))
 
 
+def cmp_stack_to_match(curve_ids_json: str, kind: str, side: str) -> str:
+    k = _kind(kind)
+    _check_side(side)
+    cs, lock = _cmp()
+    with lock, k.lock:
+        result = cs.stack_to_match(json.loads(curve_ids_json), kind, side)
+        return _done(k, f"Stacked {result['added']} measurements.")
+
+
+def cmp_set_variant(curve_id: str, variant: int, cap=None) -> str:
+    from squigmatch import compare
+    cs, lock = _cmp()
+    with lock:
+        ref = cs.set.get_any(curve_id)
+        found = cs.indexed(ref) if ref else None
+        if not found or not 0 <= variant < len(found[1]["variants"]):
+            raise ValueError("That variant is unavailable.")
+        kind, entry, old = found
+        if old == variant:
+            return _cmp_state(cap)
+        identity = ref.identity()
+    measurement = _kind(kind).session.download(entry, variant)[0][0]
+    new = compare.ref_from_measurement(measurement, entry)
+    with lock:
+        if cs.set.get_any(curve_id) is not ref or ref.identity() != identity:
+            raise ValueError("That curve changed during the download.")
+        rows = cs.set.curves if cs.set.get(curve_id) else cs.set.references
+        if any(c is not ref and c.identity() == new.identity() for c in rows):
+            raise ValueError(f"{new.label} is already in the list.")
+        ref.variant, ref.file, ref.label = new.variant, new.file, new.label
+        cs.loaded[curve_id] = measurement
+        return _cmp_state(cap)
+
+
 def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
     """Put curve `curve_id` on `side` of the `kind` Match session (a target curve only as the target). Returns
     `state(kind)`; ValueError if it cannot go there."""

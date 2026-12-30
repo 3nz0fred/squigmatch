@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,6 +126,7 @@ fun SharedCompareScreen(
     onSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     layout: MatchLayout = matchLayoutFor(),
+    onStack: ((List<String>, String) -> Unit)? = null,
 ) {
     LaunchedEffect(vm) { vm.ensureStarted() }
     val ui by vm.ui.collectAsState()
@@ -142,11 +144,8 @@ fun SharedCompareScreen(
 
     val openFile: () -> Unit = {
         scope.launch {
-            when (val r = services.files.openText("Import measurement", listOf("txt", "csv"))) {
-                is OpenResult.Picked -> vm.addLocal(fileStem(r.value.name), r.value.text)
-                is OpenResult.Failed -> vm.say(r.message)
-                OpenResult.Cancelled -> Unit
-            }
+            val results = services.files.openTexts("Import measurement", listOf("txt", "csv"))
+            vm.importFiles(results)
         }
     }
     val exportCsv: () -> Unit = {
@@ -209,6 +208,7 @@ fun SharedCompareScreen(
     val content: @Composable () -> Unit = {
         if (layout == MatchLayout.Wide) {
             CompareWidePage(
+                onStack = onStack,
                 vm = vm, ui = ui, chartData = chartData, colors = colors,
                 onBrowse = { browsing = true },
                 onPickTarget = { vm.loadTargets(); targetOpen = true },
@@ -374,13 +374,43 @@ private fun graphCaption(ui: SharedCompareUi): String? {
 
 /** The curve list: the comparison, and while results are on the graph the ticked matches too, in the graph's colours. */
 @Composable
-private fun CompareCurveList(vm: SharedCompareViewModel, ui: SharedCompareUi, state: CmpState, surfaceArgb: Int, onEditCurve: (String) -> Unit) {
+private fun CompareCurveList(vm: SharedCompareViewModel, ui: SharedCompareUi, state: CmpState, surfaceArgb: Int, onEditCurve: (String) -> Unit, onStack: ((List<String>, String) -> Unit)? = null) {
+    val ids = state.curves.map { it.id }
+    var selected by remember(ids) { mutableStateOf(emptySet<String>()) }
+    var anchor by remember(ids) { mutableStateOf(0) }
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val sim = ui.similarResult?.takeIf { ui.similarOverlay }
     val apart = sim?.similar.orEmpty().mapNotNull { r -> cmpCurveFor(state, r)?.let { it.id to r.rms } }.toMap()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        state.curves.forEach { c ->
+        if (onStack != null && selected.isNotEmpty()) {
+            SmText("${selected.size} selected · Ctrl or Shift to select")
+            if (selected.size >= 2) {
+                SmButton("Stack to source", { onStack(ids.filter { it in selected }, "source") })
+                SmButton("Stack to target", { onStack(ids.filter { it in selected }, "target") })
+            }
+            SmButton("Clear selection", { selected = emptySet() })
+        }
+        state.curves.forEachIndexed { index, c ->
+            Box(if (onStack == null) Modifier else Modifier.pointerInput(ids, c.id) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Press) continue
+                        val keys = event.keyboardModifiers
+                        when {
+                            event.buttons.isSecondaryPressed -> onEditCurve(c.id)
+                            keys.isShiftPressed -> selected = ids.slice(minOf(anchor, index)..maxOf(anchor, index)).toSet()
+                            keys.isCtrlPressed -> {
+                                anchor = index
+                                selected = if (c.id in selected) selected - c.id else selected + c.id
+                            }
+                            else -> { anchor = index; continue }
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }) {
             CmpCurveRow(
                 curve = c,
                 series = ui.render?.series?.firstOrNull { it.id == c.id },
@@ -391,6 +421,12 @@ private fun CompareCurveList(vm: SharedCompareViewModel, ui: SharedCompareUi, st
                 onRemove = { vm.remove(c.id) },
                 onOpen = { onEditCurve(c.id) },
                 apart = apart[c.id],
+                selected = c.id in selected,
+            )
+            }
+            if (c.variants.size > 1) app.squigmatch.shared.ui.components.SmDropdown(
+                c.variants.getOrNull(c.variantIndex).orEmpty(), c.variants.indices.toList(),
+                { c.variants[it] }, { vm.setVariant(c.id, it) }, label = "Variant",
             )
         }
         if (sim != null) {
@@ -432,6 +468,7 @@ private fun matchAB(state: CmpState?, onUseInMatch: (curveId: String, side: Stri
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompareWidePage(
+    onStack: ((List<String>, String) -> Unit)?,
     vm: SharedCompareViewModel,
     ui: SharedCompareUi,
     chartData: app.squigmatch.shared.chart.CompareChartData?,
@@ -551,7 +588,7 @@ private fun CompareWidePage(
                     if (state == null || state.curves.isEmpty()) {
                         SmText("Search above or click Browse… to add curves.", color = t.tx2, size = d.small, maxLines = 3)
                     } else {
-                        CompareCurveList(vm, ui, state, surfaceArgb, onEditCurve)
+                        CompareCurveList(vm, ui, state, surfaceArgb, onEditCurve, onStack)
                     }
                     ui.pending.forEach { p ->
                         SmText(if (p.error == null) "Downloading ${p.title}…" else "${p.title}: ${p.error}", color = if (p.error != null) t.bad else t.tx2, size = d.small, maxLines = 3)
@@ -588,6 +625,8 @@ private fun CompareWidePage(
                     dbZoom = dbZoom,
                     onDbScale = { dbZoom = scaleDb(dbZoom, it) },
                 )
+                if (ui.render?.rigWarning?.isNotBlank() == true)
+                    app.squigmatch.shared.match.ui.ConverterControl(vm.converterEngine, vm::converterChanged)
                 SmText(
                     graphCaption(ui) ?: "Click any curve in the list to change colour, offset, baseline, or send to Match.",
                     color = if (ui.render?.rigWarning?.isNotBlank() == true && !(sim != null && ui.similarOverlay)) t.warn else t.tx2,

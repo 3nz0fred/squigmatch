@@ -364,6 +364,8 @@ class SharedCompareViewModel(
     }
 
     // ---- settings & curves
+    fun setVariant(id: String, variant: Int) = mutate { it.cmpSetVariant(id, variant, cap) }
+    internal val converterEngine get() = engine
     fun patch(json: String) = mutate { it.cmpSet(json, cap) }
     fun setHidden(id: String, hidden: Boolean) = patch(cmpHiddenPatch(id, hidden))
     fun setPinned(id: String, pinned: Boolean) = patch(cmpPinnedPatch(id, pinned))
@@ -459,6 +461,27 @@ class SharedCompareViewModel(
 
     fun addTargetRef(kind: String, ref: CurveRef) =
         addPending(ref.name) { it.cmpAddTarget(Engine.json.encodeToString(CurveRef.serializer(), ref), kind, cap) }
+
+    fun importFiles(results: List<app.squigmatch.shared.platform.OpenResult<app.squigmatch.shared.platform.PickedText>>) {
+        if (results.isEmpty()) return
+        scope.launch {
+            readyToAdd()
+            val errors = mutableListOf<String>()
+            for (result in results) when (result) {
+                is app.squigmatch.shared.platform.OpenResult.Picked -> {
+                    val file = result.value
+                    try {
+                        val state = withContext(ioDispatcher) { engine.cmpAddLocal(file.name.substringBeforeLast('.'), file.text, cap) }
+                        applyState(state)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { errors += "${file.name}: ${e.message}" }
+                }
+                is app.squigmatch.shared.platform.OpenResult.Failed -> errors += result.message
+                else -> Unit
+            }
+            if (errors.isNotEmpty()) say(errors.joinToString("\n"))
+        }
+    }
 
     fun addLocal(name: String, text: String) = addPending(name) { it.cmpAddLocal(name, text, cap) }
 

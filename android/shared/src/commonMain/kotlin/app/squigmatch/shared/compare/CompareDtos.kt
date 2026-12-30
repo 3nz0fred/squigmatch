@@ -29,6 +29,8 @@ data class CmpCurve(
     val rig: String = "",
     @SerialName("base_url") val baseUrl: String = "",
     val model: String = "",
+    val variants: List<String> = emptyList(),
+    @SerialName("variant_index") val variantIndex: Int = 0,
     val variant: String = "",
     val file: String = "",
     val name: String = "",

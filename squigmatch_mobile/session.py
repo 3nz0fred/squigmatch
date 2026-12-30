@@ -278,7 +278,7 @@ class Session:
         self.filters, self.result = [], None
         return had_fit
 
-    def add_measurements(self, side: str, ms, replace: bool) -> dict:
+    def add_measurements(self, side: str, ms, replace: bool, *, strict=False) -> dict:
         """Put `ms` on a side: replace the stack, or add to it. Returns {"added", "notes", "cleared",
         "replaced_curve"}; added == 0 means nothing changed (the notes say why)."""
         sd = self.sides[side]
@@ -298,6 +298,8 @@ class Session:
                 notes.append(f"{m.label} is already in the {side} average")
                 continue
             stack.append(m)
+        if strict and notes:
+            raise ValueError(" ".join(notes))
         added = len(stack) - start
         if added == 0:
             return {"added": 0, "notes": notes, "cleared": False, "replaced_curve": False}
@@ -762,7 +764,9 @@ class CompareSession:
             m = self.loaded.get(c.id)
             names = getattr(m, "channel_names", None) or []
             sides = {compare._side(n) for n in names}
-            return {**c.to_dict(), "loaded": m is not None, "channels": len(getattr(m, "channels_db", None) or []),
+            found = self.indexed(c)
+            variants = [v.get("name") or v["file"] for v in found[1]["variants"]] if found else []
+            return {**c.to_dict(), "variants": variants, "variant_index": found[2] if found else 0, "loaded": m is not None, "channels": len(getattr(m, "channels_db", None) or []),
                     "channels_available": "L" in sides and "R" in sides}
         rows = [row(c) for c in self.set.curves]
         refs = [row(c) for c in self.set.references]
@@ -979,6 +983,32 @@ class CompareSession:
         self.store.delete(set_id)
 
     # -- hand-off to Match
+    def indexed(self, ref):
+        if ref.kind == "measurement":
+            for kind, session in self.sessions.items():
+                found = compare.find_entry(session.index, ref)
+                if found:
+                    return kind, *found
+        return None
+
+    def stack_to_match(self, ids, kind, side):
+        if not isinstance(ids, list) or len(set(ids)) < 2 or len(set(ids)) != len(ids):
+            raise ValueError("Select two or more different measurements.")
+        items = []
+        for cid in ids:
+            ref = self.set.get(cid)
+            if ref is None or cid not in self.loaded:
+                raise ValueError(f"{ref.label if ref else cid} is not loaded.")
+            if ref.kind == "target":
+                raise ValueError(f"{ref.label} is a target and cannot be stacked.")
+            found = self.indexed(ref)
+            actual = found[0] if found else ("headphone" if ref.rig == squig.HEADPHONE_RIG else
+                                            "iem" if ref.kind == "measurement" else kind)
+            if actual != kind:
+                raise ValueError(f"{ref.label} belongs to a different measurement kind.")
+            items.append(self.loaded[cid])
+        return self.sessions[kind].add_measurements(side, items, replace=True, strict=True)
+
     def to_match(self, cid: str, kind: str, side: str) -> dict:
         """Put curve `cid` on `side` of the `kind` Session as a normal load. Returns {"label", "cleared"} (cleared: an
         EQ fitted for the previous pair was dropped). ValueError when it can't go there (a target curve as the

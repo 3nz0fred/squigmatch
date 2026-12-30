@@ -458,6 +458,15 @@ fun MatchApp(
                         when (tab) {
                             2 -> SharedCompareScreen(
                                 vm = compareVm,
+                                onStack = { ids, side ->
+                                    val known = ids.mapNotNull { compareVm.ui.value.curveKinds[it] }.distinct()
+                                    val target = known.firstOrNull() ?: kind
+                                    val model = if (target == "headphone") headphones else iem
+                                    model.ensureStarted()
+                                    model.stackCompare(ids, if (side == "source") app.squigmatch.shared.match.Side.Source else app.squigmatch.shared.match.Side.Target)
+                                    kind = target
+                                    tab = MATCH_KINDS.indexOfFirst { it.first == target }.coerceAtLeast(0)
+                                },
                                 onUseInMatch = { curveId, side ->
                                     val (targetKind, matchSide) = matchRouteFor(compareVm.ui.value.curveKinds, curveId, side, kind)
                                     kind = targetKind

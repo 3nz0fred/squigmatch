@@ -519,6 +519,35 @@ class BridgeTests(unittest.TestCase):
             return m
         return mock.patch.object(self.bridge._ctx["squig"], "download_measurement", download)
 
+    def test_stack_and_variant(self):
+        b = self.bridge
+        self.cmp_add("performer")
+        rows = self.cmp_add("monarch")["curves"]
+        ids = [r["id"] for r in rows]
+        self.assertGreater(len(rows[1]["variants"]), 1)
+        b.cmp_set(json.dumps({"curves": {ids[1]: {"offset_db": 2, "pinned": True}}}))
+        changed = json.loads(b.cmp_set_variant(ids[1], 1))["curves"][1]
+        self.assertEqual((changed["id"], changed["colour"], changed["pinned"], changed["offset_db"]),
+                         (ids[1], rows[1]["colour"], True, 2))
+        self.assertEqual(changed["variant"], "mode: rumble")
+        with mock.patch.object(b._kind("iem").session, "download", side_effect=ValueError("offline")):
+            with self.assertRaisesRegex(ValueError, "offline"):
+                b.cmp_set_variant(ids[1], 0)
+        self.assertEqual(json.loads(b.cmp_get())["curves"][1], changed)
+        self.cmp_add("monarch", 0)
+        with self.assertRaisesRegex(ValueError, "already"):
+            b.cmp_set_variant(ids[1], 0)
+        with self.assertRaises(ValueError):
+            b.cmp_stack_to_match(json.dumps(ids), "headphone", "source")
+        b.cmp_stack_to_match(json.dumps(ids), "iem", "source")
+        session = b._kind("iem").session
+        self.assertEqual(len(session.sides["source"].measurements), 2)
+        cs = b._ctx["cmp"]
+        with mock.patch.object(cs.set.get(ids[0]), "kind", "target"):
+            with self.assertRaisesRegex(ValueError, "target"):
+                b.cmp_stack_to_match(json.dumps(ids), "iem", "target")
+        self.assertFalse(session.sides["target"].measurements)
+
     def test_compare_add_render_set_remove(self):
         b = self.bridge
         self.assertEqual(json.loads(b.cmp_get())["count"], 0)

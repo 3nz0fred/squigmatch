@@ -20,11 +20,27 @@ import javax.swing.SwingUtilities
 
 /** Shows one native file chooser and returns the chosen file, or null if cancelled. Called off the UI thread. */
 fun interface FileChooser {
+    fun chooseMany(title: String, extensions: List<String>): List<File> =
+        listOfNotNull(choose(false, title, "", extensions))
     fun choose(save: Boolean, title: String, suggestedName: String, extensions: List<String>): File?
 }
 
 /** The Windows-native AWT [FileDialog], run on the event thread (the caller waits on a background thread). */
 class AwtFileChooser(private val owner: () -> Frame? = { null }) : FileChooser {
+    override fun chooseMany(title: String, extensions: List<String>): List<File> {
+        var files = emptyList<File>()
+        SwingUtilities.invokeAndWait {
+            val dialog = FileDialog(owner(), title, FileDialog.LOAD)
+            try {
+                dialog.isMultipleMode = true
+                dialog.setFilenameFilter { _, n -> extensions.any { n.lowercase().endsWith(".$it") } }
+                dialog.isVisible = true
+                files = dialog.files.toList()
+            } finally { dialog.dispose() }
+        }
+        return files
+    }
+
     override fun choose(save: Boolean, title: String, suggestedName: String, extensions: List<String>): File? {
         var picked: File? = null
         SwingUtilities.invokeAndWait {
@@ -45,6 +61,18 @@ class AwtFileChooser(private val owner: () -> Frame? = { null }) : FileChooser {
 
 /** Never blocks the caller: the chooser and the file reads and writes all run on the IO dispatcher. */
 class DesktopFilePicker(private val chooser: FileChooser = AwtFileChooser()) : FilePicker {
+    override suspend fun openTexts(title: String, extensions: List<String>) = withContext(Dispatchers.IO) {
+        var remaining = MAX_TEXT_BYTES * 4L
+        chooser.chooseMany(title, normalizedExtensions(extensions)).map { file ->
+            try {
+                require(file.length() <= minOf(MAX_TEXT_BYTES.toLong(), remaining)) { "Import size limit reached" }
+                val bytes = file.readBytes()
+                remaining -= bytes.size
+                OpenResult.Picked(PickedText(file.name, bytes.decodeToString()))
+            } catch (e: Exception) { OpenResult.Failed("${file.name}: ${e.message}") }
+        }
+    }
+
     override suspend fun openText(title: String, extensions: List<String>): OpenResult<PickedText> =
         when (val r = open(title, extensions, MAX_TEXT_BYTES)) {
             is OpenResult.Picked -> OpenResult.Picked(PickedText(r.value.name, r.value.bytes.decodeToString()))

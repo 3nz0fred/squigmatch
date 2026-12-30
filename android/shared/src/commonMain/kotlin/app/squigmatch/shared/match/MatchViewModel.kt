@@ -655,6 +655,12 @@ class MatchViewModel(
     }
 
     /** "Use as source / target" on a Compare curve: puts it on [side] of this kind's Match. */
+    fun stackCompare(ids: List<String>, side: Side) {
+        run("Stacking…", side, replaces = true, commit = { loaded.remove(side); steps.remove(side) }) {
+            engine.cmpStack(ids, kind, side.key)
+        }
+    }
+
     fun useCompareCurve(curveId: String, side: Side) {
         // the Compare set is not replayed with a restarted engine, so what this side held before has nothing to go back to
         run("Loading\u2026", side, replaces = true, commit = { loaded.remove(side); steps.remove(side) }) { engine.cmpToMatch(curveId, kind, side.key) }

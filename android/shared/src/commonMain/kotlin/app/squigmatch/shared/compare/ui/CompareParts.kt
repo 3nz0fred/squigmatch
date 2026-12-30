@@ -269,11 +269,12 @@ internal fun CmpCurveRow(
     onOpen: () -> Unit,
     /** Its distance from the Find similar base, while results are shown. */
     apart: Double? = null,
+    selected: Boolean = false,
 ) {
     val t = LocalSmTokens.current
     val shape = RoundedCornerShape(8.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(t.s2, shape)
+        Modifier.fillMaxWidth().clip(shape).background(if (selected) t.acs else t.s2, shape)
             .then(if (isBaseline || isSimilarBase) Modifier.border(1.5.dp, t.acOutline, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),

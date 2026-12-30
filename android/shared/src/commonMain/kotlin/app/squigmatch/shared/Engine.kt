@@ -39,6 +39,7 @@ import app.squigmatch.shared.presets.parsePreset
 import app.squigmatch.shared.presets.parsePresetList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonObject
 
 /** `problem_details`: the machine-readable side of an engine error (see android/ENGINE_API.md). */
@@ -192,6 +193,9 @@ class Engine(private val bridge: EngineBridge) {
 
     fun cmpCsv(): ExportedFile = json.decodeFromString(call("cmp_csv"))
     /** Puts a curve on [side] of the [kind] Match session (a target curve only as the target). */
+    fun cmpSetVariant(id: String, variant: Int, cap: Int) = parseCmpState(call("cmp_set_variant", id, variant, cap))
+    fun cmpStack(ids: List<String>, kind: String, side: String): EngineState =
+        parse(call("cmp_stack_to_match", json.encodeToString(ids), kind, side))
     fun cmpToMatch(curveId: String, kind: String, side: String): EngineState = parse(call("cmp_to_match", curveId, kind, side))
 
 
