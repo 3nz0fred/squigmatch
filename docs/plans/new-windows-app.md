@@ -422,7 +422,10 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - **Installed app only.** A run with its own home folder (tests, `Start both.exe`) or from the source never looks at `~/.squigmatch`.
 - **Never set here** means the key was never saved, or the default has no value. A profile with a damaged part is left out whole; other bad values are left out one by one and the rest comes over.
 - **Done** is recorded only after the settings were read back from the disk. A failed save is tried again and adds nothing twice. A Qt file that can't be parsed is said once and not tried again.
-- `compare_last` is not imported: it belongs with the lists, presets and history, which need their own step.
+- **Lists, presets, recent EQs, saved comparisons and `compare_last`** are copied by the engine (`squigmatch/qt_import.py`, started with `--import-from`) before it opens those files, with each store's own reading and duplicate rules. The Qt files are read without their locks and never moved aside.
+  - Each kind is marked in `qt-import.json` once it is saved, so something deleted later doesn't come back. A busy file or a failed save is tried again at the next start.
+  - What the new app has stays. A comparison whose name is taken by a different one gets "(earlier app)" behind its name. `compare_last` becomes the new app's "Last comparison" set, which it opens at the start.
+  - Not copied: band colours, names given to device slots, Equalizer APO outputs, device backups and the EQ left open in the editor.
 - `tests/data/qt_ui.json` is the sample; a Python test checks that the real Qt window still saves that shape.
 
 - **Files:** new Qt-free `squigmatch/settings_import.py`, `bridge.py`, `Main.kt`.

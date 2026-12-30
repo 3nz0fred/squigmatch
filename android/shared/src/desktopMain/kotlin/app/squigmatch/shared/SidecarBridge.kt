@@ -67,6 +67,8 @@ class SidecarBridge(
      * A development run (tests, `gradlew run`) starts the repo's sources with [python] instead.
      */
     private val packaged: Boolean = System.getProperty("jpackage.app-path") != null,
+    /** The Qt app's folder: the engine copies its lists, presets, recent EQs and comparisons once (`qt_import_message` says what). */
+    private val importFrom: String? = null,
 ) : EngineBridge, AutoCloseable {
 
     private class Worker(val process: Process) {
@@ -236,11 +238,12 @@ class SidecarBridge(
     private fun spawn(): Worker {
         val bundled = findBundledSidecar()
         if (bundled == null && packaged) throw Engine.EngineError(INCOMPLETE)
+        val options = listOf("--home", home) + (importFrom?.let { listOf("--import-from", it) } ?: emptyList())
         val pb = if (bundled != null) {
-            ProcessBuilder(bundled.absolutePath, "--home", home).directory(bundled.parentFile)
+            ProcessBuilder(listOf(bundled.absolutePath) + options).directory(bundled.parentFile)
         } else {
             val dir = repoRoot()
-            ProcessBuilder(interpreter(dir) + listOf("-m", module, "--home", home)).directory(dir)
+            ProcessBuilder(interpreter(dir) + listOf("-m", module) + options).directory(dir)
         }
         pb.environment()["PYTHONIOENCODING"] = "utf-8"
         pb.environment()["PYTHONUTF8"] = "1"
@@ -422,7 +425,7 @@ class SidecarBridge(
                 "problem_details", "hw_backups", "apo_desk_preview", "state", "cmp_get", "set_settings", "stop", "set_connected_device",
                 "swap", "toggle_list", "target_curve_list", "shape_bands",
                 "hw_desk_presence", "hw_known", "hw_names", "hw_rename", "hw_dac_labels", "hw_catalogue_status", "hw_report", "hw_audio",
-                "eq_history_list", "eq_history_clear",
+                "eq_history_list", "eq_history_clear", "qt_import_message",
                 "band_colours_*", "apo_desk_status", "about_info", "ab_desk_state", "ab_desk_start", "ab_desk_set", "ab_desk_stop")) put(f, SHORT_MS)
             put("hw_desk_list", 30_000L)
             put("update_check", 60_000L)   // one request to GitHub, which gives up after 15 s

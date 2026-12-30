@@ -52,12 +52,15 @@ class StartupSettingsTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val sent = CopyOnWriteArrayList<List<Any?>>()
     private var failing = false
+    private var copied: String? = "null"
+    @Volatile private var asked = 0
     private val engine = Engine(object : EngineBridge {
         override fun call(fn: String, args: List<Any?>): String = when (fn) {
             "state", "set_settings" -> {
                 if (fn == "set_settings") { sent += args; if (failing) error("engine said no") }
                 """{"index_count":3,"noun_plural":"IEMs","devices":["KA15","Generic","AutoEq"],"connected":"KA15","settings":{"n_bands":8,"device":"KA15","wish":{"n_bands":14}}}"""
             }
+            "qt_import_message" -> { asked++; copied ?: error("the engine did not start") }
             "apo_desk_status" -> """{"found":true,"config_dir":"C:\\apo","default_file":"","outputs":[]}"""
             else -> "{}"
         }
@@ -106,6 +109,35 @@ class StartupSettingsTest {
             MatchApp(iem, headphones, engine, services, Appearance(Appearance.spec("ocean"), mode, material), initialKind = kind, initialSettingsOpen = true)
         }
         settle()
+    }
+
+    private fun startSaying(message: String?, importing: Boolean = true) {
+        iem.start()
+        scene = ImageComposeScene(1280, 1000, Density(1f)) {
+            MatchApp(iem, headphones, engine, services, Appearance(Appearance.spec("ocean"), SmMode.Dark, SmMaterial.Flat), startMessage = message, importing = importing)
+        }
+        repeat(20) { settle(2); Thread.sleep(15) }      // the engine is asked on another thread
+    }
+
+    @Test fun whatTheEngineCopiedIsAddedToTheStartMessage() {
+        copied = "\"Also copied: 2 presets.\""
+        startSaying("Copied: your look.")
+        assertEquals(1, asked)
+        assertTrue(all("Copied: your look. Also copied: 2 presets.").isNotEmpty())
+    }
+
+    @Test fun theStartMessageStaysWhenTheEngineCopiedNothingOrFailed() {
+        for (answer in listOf("null", null)) {
+            copied = answer
+            startSaying("Copied: your look.")
+            assertTrue(all("Copied: your look.").isNotEmpty(), "$answer")
+            scene!!.close(); scene = null; time = 0L
+        }
+    }
+
+    @Test fun withoutAnImportTheEngineIsNotAsked() {
+        startSaying(null, importing = false)
+        assertEquals(0, asked)
     }
 
     @Test fun bothSectionsShowInEveryLook() {

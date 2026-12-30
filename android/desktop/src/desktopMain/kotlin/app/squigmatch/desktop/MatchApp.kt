@@ -141,6 +141,8 @@ fun MatchApp(
     themes: ThemeController? = null,
     /** Something to tell once the window is up. */
     startMessage: String? = null,
+    /** The engine may have copied something from the Qt app: ask it once it is up, and add that to [startMessage]. */
+    importing: Boolean = false,
     /** About and the update check (Main.kt's, which starts it); without it there is no About section. */
     about: AboutViewModel? = null,
 ) {
@@ -213,8 +215,12 @@ fun MatchApp(
     // a chosen theme that is gone, or an unreadable themes file, is told once at start-up (and stays in Settings)
     LaunchedEffect(Unit) {
         val theme = themes?.state?.value?.let { themeNotice(it.message, themeFor(startThemeId(settingsRepo.settings.value), it).missing) }
-        val text = listOfNotNull(startMessage, theme).joinToString(" ").ifEmpty { return@LaunchedEffect }
-        if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), text) else iemSaid = Said(seq.incrementAndGet(), text)
+        fun tell(vararg parts: String?) {
+            val text = parts.filterNotNull().joinToString(" ").ifEmpty { return }
+            if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), text) else iemSaid = Said(seq.incrementAndGet(), text)
+        }
+        tell(startMessage, theme)
+        if (importing) withContext(Dispatchers.IO) { runCatching { engine.qtImportMessage() }.getOrNull() }?.let { tell(startMessage, it, theme) }
     }
     var iemFit by remember { mutableStateOf<LoadedFit?>(null) }
     var hpFit by remember { mutableStateOf<LoadedFit?>(null) }

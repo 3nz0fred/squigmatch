@@ -71,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     parser = argparse.ArgumentParser(prog="squigmatch_mobile.sidecar")
     parser.add_argument("--home", required=True, help="the engine's data folder (SQUIGMATCH_HOME)")
+    parser.add_argument("--import-from", metavar="FOLDER", help="the Qt app's folder, to copy its lists and presets once")
     parser.add_argument("--import-check", nargs="+", metavar="MODULE", help="import these modules, report and exit")
     args = parser.parse_args(argv)
     if args.import_check:
@@ -88,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from squigmatch.hwpeq import service
     from squigmatch_mobile import bridge   # absolute import so frozen __main__ builds work too
+    if args.import_from:        # before anything opens the files it adds to
+        bridge.import_from_qt(args.import_from, args.home)
     bridge.start(args.home)
 
     write_lock = threading.Lock()

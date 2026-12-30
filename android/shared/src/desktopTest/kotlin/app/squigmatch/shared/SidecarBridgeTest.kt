@@ -22,12 +22,12 @@ class SidecarBridgeTest {
 
     @AfterEach fun cleanUp() { homes.forEach { it.deleteRecursively() }; homes.clear() }
 
-    private fun newBridge(): SidecarBridge {
+    private fun newBridge(importFrom: String? = null): SidecarBridge {
         val root = repoRoot()
         assumeTrue(root != null, "SKIPPED: the repo root with squigmatch_mobile/sidecar.py was not found")
         assumeTrue(pythonAvailable(), "SKIPPED: Python 3.10 (py -3.10) is not available")
         val home = Files.createTempDirectory("squigmatch-sidecar-test").toFile().also { homes += it }
-        return SidecarBridge(home.path, workingDir = root!!)
+        return SidecarBridge(home.path, workingDir = root!!, importFrom = importFrom)
     }
 
     @Test fun startAndSearchThroughTheTypedEngine() {
@@ -36,6 +36,24 @@ class SidecarBridgeTest {
             assertEquals(emptyList<SearchHit>(), engine.search("iem", "Blessing 2"))   // a fresh home has no index
             assertEquals("", engine.progress("iem"))
         }
+    }
+
+    @Test fun theQtAppsPresetsAreThereAtTheFirstCall() {
+        val qt = Files.createTempDirectory("squigmatch-sidecar-test \u00e9").toFile().also { homes += it }
+        val file = File(qt, "presets.json")
+        file.writeText("""{"version":1,"presets":[{"id":"a","name":"Warm","eq":{"preamp":0,"bands":[]}}]}""")
+        val before = file.readText()
+        newBridge(qt.path).use { bridge ->
+            val engine = Engine(bridge)
+            assertEquals(listOf("Warm"), engine.presetsList("all", "").map { it.name })
+            assertEquals("Also copied from your earlier SquigMatch app: 1 preset.", engine.qtImportMessage())
+            assertEquals(null, engine.qtImportMessage())
+            bridge.killWorkerForTest()      // the next worker gets the same options and copies nothing again
+            assertEquals(1, engine.presetsList("all", "").size)
+            assertEquals(null, engine.qtImportMessage())
+        }
+        assertEquals(listOf("presets.json"), qt.list()!!.toList())
+        assertEquals(before, file.readText())
     }
 
     @Test fun nonAsciiAndErrorsRoundTrip() {

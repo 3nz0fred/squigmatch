@@ -866,6 +866,8 @@ def parse_squig_link(text: str):
 
 STORE_VERSION = 1
 NAME_MAX = 120
+LAST_SET_NAME = "Last comparison"     # the new app keeps its open comparison under this name (CompareDtos.kt)
+EARLIER = " (earlier app)"
 
 
 def store_path():
@@ -957,6 +959,44 @@ class SetStore:
             write([e for e in sets if e is not old] + [entry])
         return {"id": entry["id"], "name": name, "created": entry["created"], "updated": now,
                 "curves": len(cset.curves)}
+
+    def merge(self, raw: bytes) -> tuple[int, int]:
+        """Add another file's sets with their dates; one whose name is taken by a different set gets a new name.
+        (how many were new, how many could not be read); ValueError when it isn't a sets file."""
+        entries = _parse_sets(raw)
+        good = _good_sets(entries)
+        return self._merge(good), len(entries) - len(good)
+
+    def merge_last(self, cset: CompareSet) -> int:
+        """Bring in the comparison that was open in the Qt app: the new app opens it, unless it has its own."""
+        now = time.time()
+        return self._merge([{"id": uuid.uuid4().hex[:10], "name": LAST_SET_NAME, "created": now, "updated": now,
+                             "set": cset.to_dict()}], last=True)
+
+    def _merge(self, new: list[dict], last: bool = False) -> int:
+        if not new:
+            return 0
+        with self._change() as (sets, write):
+            here = {e["name"].casefold(): CompareSet.from_dict(e["set"]).to_dict() for e in sets}
+            ids = {e["id"] for e in sets}
+            out = list(sets)
+            for e in new:
+                content = CompareSet.from_dict(e["set"]).to_dict()
+                base, name, n = e["name"], e["name"], 1
+                if not last and base.casefold() == LAST_SET_NAME.casefold():     # not shown under that name
+                    name = base + EARLIER
+                while name.casefold() in here and here[name.casefold()] != content:
+                    tail = EARLIER if n == 1 else f"{EARLIER[:-1]} {n})"
+                    name, n = base[:NAME_MAX - len(tail)] + tail, n + 1
+                if name.casefold() in here:
+                    continue
+                here[name.casefold()] = content
+                sid = e["id"] if e["id"] not in ids else uuid.uuid4().hex[:10]
+                ids.add(sid)
+                out.append({**e, "id": sid, "name": name})
+            if len(out) > len(sets):
+                write(out)
+            return len(out) - len(sets)
 
     def load(self, set_id: str) -> CompareSet:
         e = next((e for e in self._read() if e["id"] == set_id), None)

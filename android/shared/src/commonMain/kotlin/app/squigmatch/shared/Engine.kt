@@ -153,6 +153,8 @@ class Engine(private val bridge: EngineBridge) {
     fun hwIdentifyBt(name: String, address: String): String? = call("hw_identify_bt", name, address).takeIf { it != "null" }
     fun hwFit(eqJson: String, infoJson: String): HwFitDto = json.decodeFromString(call("hw_fit", eqJson, infoJson))
     fun eqHistoryList(): List<EqHistoryEntryDto> = json.decodeFromString(call("eq_history_list"))
+    /** Desktop: what the engine copied from the Qt app at this start, for the user; null when nothing. Given once. */
+    fun qtImportMessage(): String? = json.decodeFromString(call("qt_import_message"))
     fun eqHistoryClear() {
         call("eq_history_clear")
     }

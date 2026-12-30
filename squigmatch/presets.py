@@ -321,6 +321,24 @@ class Library:
             self._save()
             return replace(new)
 
+    def merge(self, raw: bytes) -> tuple[int, int]:
+        """Add another library file's presets, with their dates, notes and favourites, except the ones that are
+        already here (same source, name, author and EQ). (how many were new, how many could not be read);
+        ValueError when it isn't a preset library."""
+        data = safe_file.parse_json(raw)
+        items = data.get("presets") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ValueError("not a preset library")
+        found = self._read_many(items)
+        with self._shared():
+            here = [(p.source, p.name, p.author, p.eq) for p in self.presets]
+            new = [p for p in found if (p.source, p.name, p.author, p.eq) not in here]
+            for p in new:
+                self.presets.append(replace(p, id=self._new_id()) if p.id in self._ids() else p)
+            if new:
+                self._save()
+        return len(new), len(items) - len(found)
+
     def update_eq(self, pid, eq) -> Preset:
         with self._shared():
             i = self._index(pid)

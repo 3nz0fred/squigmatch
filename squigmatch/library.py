@@ -104,6 +104,33 @@ def item_from_measurement(m, kind: str, entry: dict | None = None) -> LibraryIte
     return item
 
 
+def _read_items(data: dict) -> tuple[dict[str, dict[str, list[LibraryItem]]], int]:
+    """(items by kind and list, how many could not be read). A hand-edited file must never stop the app: keep every
+    item that is still usable."""
+    items: dict[str, dict[str, list[LibraryItem]]] = {}
+    bad = 0
+    allowed = set(LibraryItem.__dataclass_fields__) - {"kind"}
+    for kind, lists in data["items"].items():
+        for name in LISTS:
+            raws = lists.get(name, []) if isinstance(lists, dict) else None
+            if not isinstance(raws, list):
+                bad += 1
+                continue
+            for raw in raws:
+                if not (isinstance(raw, dict) and raw.get("model") and isinstance(raw["model"], str)):
+                    bad += 1
+                    continue
+                fields = {k: v for k, v in raw.items() if k in allowed}
+                if not isinstance(fields.get("variants", []), list):
+                    fields.pop("variants")
+                fields["variants"] = [v for v in fields.get("variants", []) if isinstance(v, dict)]
+                if all(isinstance(v, str) for k, v in fields.items() if k != "variants"):
+                    items.setdefault(kind, {}).setdefault(name, []).append(LibraryItem(kind=kind, **fields))
+                else:
+                    bad += 1
+    return items, bad
+
+
 def _parse(raw: bytes) -> dict:
     data = safe_file.parse_json(raw)
     if not isinstance(data, dict) or not isinstance(data.get("items"), dict):
@@ -147,27 +174,8 @@ class Library:
                 self.problem = str(e)
 
     def _adopt(self, data: dict, raw_bytes: bytes):
-        # A hand-edited file must never stop the app: keep every item that is still usable.
-        self.items, self._seen, self._dropped = {}, raw_bytes, False
-        allowed = set(LibraryItem.__dataclass_fields__) - {"kind"}
-        for kind, lists in data["items"].items():
-            for name in LISTS:
-                raws = lists.get(name, []) if isinstance(lists, dict) else None
-                if not isinstance(raws, list):
-                    self._dropped = True
-                    continue
-                for raw in raws:
-                    if not (isinstance(raw, dict) and raw.get("model") and isinstance(raw["model"], str)):
-                        self._dropped = True
-                        continue
-                    fields = {k: v for k, v in raw.items() if k in allowed}
-                    if not isinstance(fields.get("variants", []), list):
-                        fields.pop("variants")
-                    fields["variants"] = [v for v in fields.get("variants", []) if isinstance(v, dict)]
-                    if all(isinstance(v, str) for k, v in fields.items() if k != "variants"):
-                        self._list(kind, name).append(LibraryItem(kind=kind, **fields))
-                    else:
-                        self._dropped = True
+        self.items, bad = _read_items(data)
+        self._seen, self._dropped = raw_bytes, bad > 0
 
     def _catch_up(self):
         """Before reading: show the other window's changes, or what we have if the file can't be had now."""
@@ -229,6 +237,22 @@ class Library:
             if not self._has(kind, name, item):
                 self._list(kind, name).append(item)
         return True
+
+    def merge(self, raw: bytes) -> tuple[int, int]:
+        """Add another list file's items after the ones here. (how many were new, how many could not be read);
+        ValueError when it isn't a list file."""
+        found, bad = _read_items(_parse(raw))
+        if not found:
+            return 0, bad
+        added = 0
+        with self._change():
+            for kind, lists in found.items():
+                for name, items in lists.items():
+                    for item in items:
+                        if not self._has(kind, name, item):
+                            self._list(kind, name).append(item)
+                            added += 1
+        return added, bad
 
     def remove(self, kind: str, name: str, item: LibraryItem) -> bool:
         if not self.contains(kind, name, item):

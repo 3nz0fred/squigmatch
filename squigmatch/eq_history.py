@@ -167,16 +167,39 @@ def record_eq(label: str, eq_dict, source: str, kind: str = "", path=None) -> Hi
     target = _history_path(path)
     with _lock, safe_file.editing(target, WHAT, _parse) as (found, raw):
         existing, bad = found or ([], 0)
-        if bad:     # they are about to be left out of the file
-            try:
-                safe_file.keep_copy(target, raw)
-            except OSError as e:
-                raise OSError(f"Could not save {WHAT} ({e.strerror or e}).") from None
-        updated = [entry] + [e for e in existing if (e.label, e.eq) != (clean, norm_eq)]
-        del updated[MAX_ENTRIES:]
-        data = {"version": FILE_VERSION, "entries": [e.to_dict() for e in updated]}
-        safe_file.save(target, WHAT, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
+        _store(target, [entry] + [e for e in existing if (e.label, e.eq) != (clean, norm_eq)], raw if bad else None)
     return entry
+
+
+def _store(target: Path, entries: list[HistoryEntry], damaged: bytes | None) -> None:
+    """Save the newest entries. `damaged`: the file's bytes when it holds entries that are about to be left out."""
+    if damaged is not None:
+        try:
+            safe_file.keep_copy(target, damaged)
+        except OSError as e:
+            raise OSError(f"Could not save {WHAT} ({e.strerror or e}).") from None
+    data = {"version": FILE_VERSION, "entries": [e.to_dict() for e in entries[:MAX_ENTRIES]]}
+    safe_file.save(target, WHAT, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+def merge(raw: bytes, path=None) -> tuple[int, int]:
+    """Add another history file's entries by date, except the ones that are already here (same label and EQ).
+    (how many were added, how many could not be read); ValueError when it isn't a history."""
+    others, unread = _parse(raw)
+    target = _history_path(path)
+    with _lock, safe_file.editing(target, WHAT, _parse) as (found, here):
+        existing, bad = found or ([], 0)
+        seen = [(e.label, e.eq) for e in existing]
+        new = []
+        for e in others:
+            if (e.label, e.eq) not in seen:
+                seen.append((e.label, e.eq))
+                new.append(e)
+        both = sorted(existing + new, key=lambda e: e.created, reverse=True)[:MAX_ENTRIES]
+        added = sum(any(e is n for n in new) for e in both)
+        if added:
+            _store(target, both, here if bad else None)
+    return added, unread
 
 
 def clear_history(path=None) -> None:

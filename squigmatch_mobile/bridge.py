@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import urllib.parse
 
@@ -62,6 +63,28 @@ def start(home: str) -> None:
     _ctx = {"cmp": cmp_session, "cmp_lock": threading.RLock(), "kinds": kinds, "np": np, "sm": sm, "squig": squig, "dsp": dsp, "optimizer": optimizer, "rigs": rigs,
             "version": __version__, "devices": device_list, "connected": None, "freqs": freqs, "log_grid": np.log2(dsp.FREQ_GRID),
             "log_freqs": np.log2(freqs), "urlquote": urllib.parse.quote}
+
+
+_qt_message: str | None = None
+
+
+def import_from_qt(qt_home: str, home: str) -> None:
+    """Desktop only, before start(): copy the Qt app's lists, presets, recent EQs and comparisons, once. It never
+    stops the engine from starting."""
+    global _qt_message
+    os.environ["SQUIGMATCH_HOME"] = str(home)
+    from squigmatch import qt_import
+    try:
+        _qt_message = qt_import.run(qt_home, home)
+    except Exception as e:  # noqa: BLE001 - the app works without the copy, and the next start tries again
+        print(f"import from the Qt app failed: {type(e).__name__}", file=sys.stderr)
+
+
+def qt_import_message() -> str:
+    """JSON text about what import_from_qt() did, or null. Given once."""
+    global _qt_message
+    message, _qt_message = _qt_message, None
+    return _dump(message)
 
 
 def problem_details(message: str) -> str:

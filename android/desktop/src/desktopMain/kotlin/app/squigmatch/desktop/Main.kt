@@ -61,7 +61,7 @@ fun main() {
     )
     if (!ready) return instance.close()
     mark("lock")
-    val bridge = SidecarBridge(home)
+    val bridge = SidecarBridge(home, importFrom = folder.qt?.takeIf { it.isDirectory }?.path)
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val services = desktopPlatformServices(File(home, "settings.json"))
@@ -184,7 +184,7 @@ fun main() {
             }
             MatchApp(
                 model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
-                themes = themes, startMessage = importMessage, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
+                themes = themes, startMessage = importMessage, importing = folder.qt != null, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
             )
         }
     }
