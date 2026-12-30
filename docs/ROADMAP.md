@@ -23,7 +23,9 @@ Stable releases come from `main`; betas come from `beta`. Each phase ships as it
 
 ## Next
 
-**Local update · 29 December 2026.** Windows EQ engine work is complete on the performance branch. See the [handoff](plans/handoff-2026-12-29.md), [review](plans/eq-engine-review-2026-12-29.md) and [engineering sequence](plans/roadmap.md). The next Windows milestone is a reversible Compose preview with its own data folder. Release decisions remain separate.
+**Local update · 30 December 2026.** Windows EQ engine work is complete on the performance branch. See the [handoff](plans/handoff-2026-12-29.md), [review](plans/eq-engine-review-2026-12-29.md) and [engineering sequence](plans/roadmap.md). The [Compose preview installer](../windows-preview/README.md#installed-windows-preview) now passes local
+install, upgrade, self-test and uninstall checks with its own data folder. The [Windows checkpoint](plans/windows-checkpoint-2026-12-30.md)
+records the remaining candidate checks. Release decisions remain separate.
 
 1. **9.2.0-beta.6**: safer device writes, undo and restore; safer Equalizer APO profiles; the redesigned Match and
    Compare screens on the phone. It comes out after write tests on real devices.

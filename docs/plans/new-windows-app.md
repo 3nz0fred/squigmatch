@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 still needs release-file verification and an approved trial. C12 is optional after 9.2.0.
+**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 is optional after 9.2.0.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -471,8 +471,12 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C11. Notices and documents (S)
 
+**Locally verified on 30 December 2026.** See [the C11 checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026).
+The build checks the actual frozen imports, JARs, native files and Java modules. The installer test
+compares the delivered files on install and upgrade. Verification of the GitHub candidate remains open.
+
 - **Files:** `THIRD_PARTY_NOTICES.md`, README, privacy page, guides, `CHANGELOG`, roadmap.
-- **Also:** `CHANGELOG.md` says the Windows download is still the Qt app. That stops being true with the first release that has the preview installer.
+- **Downloads:** the standard installer and portable executable still use Qt. The Compose installer has its own name and can be offered alongside them.
 - **Steps:** add the bundled Java runtime, Skiko and JNA, and anything C2's package list shows; describe the data folder, update checks and preview status; no personal paths or names.
 - **Tests:** a check that every package in the bundle has a notice.
 - **Acceptance:** every statement matches the released build.

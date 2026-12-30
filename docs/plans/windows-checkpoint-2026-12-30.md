@@ -1,7 +1,8 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
 **Resume in the c11-notices worktree on `local/c11-notices`.** Find it with `git worktree list`.
-The latest code commit is `ee084ac`, following the earlier checkpoint at `7828873`. This checkpoint supersedes the resume instructions in the older handoff.
+The C11 packaging and documentation commit is `698205e`, following the B17 to B20 checkpoint at `a3b102a`.
+This checkpoint supersedes the resume instructions in the older handoff.
 Work is local only. No release, upload, tag, remote workflow or merge was requested.
 Leave other worktrees alone. Check status and recent history before changing anything.
 
@@ -64,12 +65,60 @@ Rebuilding a jar during a render run produced archive read errors. The separate 
 - The package and both regression suites used simulated data or temporary homes. No physical device
   testing, remote trial, release or integration into another branch took place.
 
+## C11 local verification, 30 December 2026
+
+The local installer is `dist/C11-verified/SquigMatch-Desktop-Setup.exe` (124,421,351 bytes).
+It retains the source version **9.2.0-beta.5**. It is a local test build with newer code than the
+published beta. The installed preview and the existing Qt downloads have separate identities.
+The folder also contains `components.json` and `local-verification.json` with the inventory and
+local SHA-256 values. Generated files stay outside Git.
+
+- The clean Python build imported 85 modules. The Java 17.0.21 image has 10 Java modules and
+  61 JARs, including the two SquigMatch modules. The exact audit also found 21 third-party
+  engine imports and two adjacent files, the Skiko DLL and ICU data. No notice entries were missing
+  or unused. It checked the Skiko checksum, Java licence files and the engine copy of the notices.
+- Installation and upgrade both matched all 396 input files, including the three documents.
+  Both installed self-tests passed. The installer refused a folder containing the current app.
+  Upgrade and uninstall left a running app alone. Upgrade removed a stale JAR. Uninstall preserved
+  the test data and a user file. The existing app and its data passed the before and after checks.
+  The temporary preview registration was removed. The standalone candidate check repeated the cycle.
+- 101 focused tests passed across notices, the installer, the engine package, Windows profiling,
+  release workflow definitions and the updater. Earlier full regression totals above belong to B20.
+  The new exact audit was run directly with the locked build interpreter on the completed image.
+  The build command also includes it automatically after packaging.
+
+### Repeating the checks
+
+Use a Windows test account without an existing preview installation. The installer test uses temporary
+folders, a synthetic catalogue and disabled device scans. It temporarily registers the preview for the
+current user. Run these steps sequentially using the toolchain below.
+
+```powershell
+$env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
+$env:QT_QPA_PLATFORM = "offscreen"
+py -3.10 packaging/build_compose_desktop.py
+py -3.10 packaging/build_preview_installer.py --out dist/C11-verified --test
+```
+
+For an existing trusted local candidate and the exact image it was built from, use this command instead.
+
+```powershell
+py -3.10 packaging/build_preview_installer.py --test-only dist/C11-verified/SquigMatch-Desktop-Setup.exe --app android/desktop/build/compose/binaries/main/app/SquigMatch
+```
+
+Omit `--app` when the matching build folder is unavailable. That still checks the installed documentation,
+notice coverage and lifecycle. It cannot establish a byte match with the program files from the build job.
+The exact audit can also be run separately with Python 3.10 and the build's PyInstaller installed,
+using `packaging/check_preview_notices.py` with the distributable or installed folder as its argument.
+
 ## Pick up here
 
 1. The local Compose implementation covers the roadmap through B20. For hands-on review, try the native Windows
    multi-file picker, check keyboard and screen-reader access to Browse, and test a real display change.
    Keep all device access simulated unless separately authorised.
-2. **C11** still needs release-file comparison and a separately approved GitHub trial.
+2. **C11** is verified against the local installer. The remaining evidence needs a separately approved
+   GitHub trial and the actual candidate from that run. Check the same revision, asset name, version,
+   installed documentation and job results. Local hashes identify this build only.
    **C12** is optional after 9.2.0. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
    and [earlier handoff](handoff-2026-12-30.md). Keep the Qt fallback until retirement is approved.
 
