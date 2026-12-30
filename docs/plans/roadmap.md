@@ -1,6 +1,6 @@
 # SquigMatch roadmap: tiers and target list
 
-Start with the [30 December handoff](handoff-2026-12-30.md). The release status below is from the [26 December snapshot](handoff-2026-12-26.md).
+Start with the [Windows checkpoint](windows-checkpoint-2026-12-30.md). B4, B12, B13, B15 and B16 have local implementations with focused checks. B17 is next. The release status below is from the [26 December snapshot](handoff-2026-12-26.md).
 
 ## Windows and EQ work · 30 December 2026
 
@@ -66,7 +66,7 @@ These are local engineering priorities. The historical release queue below still
 | 7. Small bugs | See the to-do list below | next, needs nothing from the user |
 | 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
 | 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
-| 10. Finish the new Windows app | 26 of 37 tasks done: A1–A5, B1–B3, B5–B11, B14, C1–C10. Left: B4, B12–B13, B15–B20, C11, C12 | in progress, [new-windows-app.md](new-windows-app.md) |
+| 10. Finish the new Windows app | 26 previously complete, 5 implemented locally pending full checks. Next B17–B20, C11 verification and optional C12 | in progress, [new-windows-app.md](new-windows-app.md) |
 | 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
 | 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
 
