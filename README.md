@@ -12,12 +12,12 @@ Project page: <https://3nz0fred.github.io/squigmatch/>.
 
 ## New in 9.2.0 (beta)
 
-You are reading the `beta` branch. The stable version is on the [`main` branch](https://github.com/3nz0fred/squigmatch/tree/main), and the download links here give the stable release. Beta builds are the pre-releases on the [releases page](https://github.com/3nz0fred/squigmatch/releases), or choose the Beta channel in Settings.
+The stable version is on the [`main` branch](https://github.com/3nz0fred/squigmatch/tree/main), and the download links here give the stable release. Beta builds are the pre-releases on the [releases page](https://github.com/3nz0fred/squigmatch/releases), or choose the Beta channel in Settings.
 
 * **Find similar** (Compare, on Windows and Android): lists the IEMs or headphones closest to a curve you have loaded, over the whole range, one frequency band or your own range.
 * **New EQ tab** (Android, and the new Windows app): start from your fit, a saved EQ, a file or a blank one, pick one of 14 shapes, set six tone sliders, then fine-tune bands. Shapes and tone never overwrite your own bands. The current Windows app does not have it.
 * **Connected device in Fit EQ** (Windows and Android): a connected USB or Bluetooth EQ device appears at the top of the Device list, so the fit stays within its limits, and **Send to device** writes it.
-* **A new Windows app** is in development (Compose for Desktop, in `android/desktop/`, with shared screens in `android/shared/`). It is not in any download: the Windows files on the releases page, betas included, are still the PyQt6 app. To build the new one, run `python packaging/build_compose_desktop.py`.
+* **SquigMatch Preview** is the new Windows app built with Compose. Where a release includes `SquigMatch-Desktop-Setup.exe`, it installs alongside the usual Qt app. See the [preview guide](windows-preview/README.md#installed-windows-preview) for data import, updates and how to switch back.
 
 ![SquigMatch on Windows: fitting one IEM to another, the response chart with the EQ and error underneath](docs/screenshots/desktop.png)
 
@@ -229,7 +229,8 @@ The project is on GitHub at <https://github.com/3nz0fred/squigmatch> (public).
 * **To release:** run the command below with the new number. It runs the tests, moves the Unreleased notes under
   the new version, sets the version in `squigmatch/__init__.py` (the Android build reads it from there too),
   commits, tags and pushes. GitHub then builds `SquigMatch.exe`, `squigmatch-cli.exe`, `SquigMatch.py`,
-  `SquigMatch-Setup.exe` (with Inno Setup) and `SquigMatch.apk`, smoke-tests the Windows files and publishes them
+  `SquigMatch-Setup.exe`, `SquigMatch-Desktop-Setup.exe` (preview) and `SquigMatch.apk` on branches with the preview job.
+  It smoke-tests the Windows files and publishes them
   as a release, with `SHA256SUMS` and its signature (the *Release* workflow).
 
 ```bash

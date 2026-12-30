@@ -16,8 +16,9 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 The engine preview branch includes a standalone Compose package check and optional Windows startup and memory measurements for both desktop apps.
 
-The Windows download is still the Qt app. Most entries about the PC, the desktop, the title bar or the window describe
-the new Windows app, which is in the source but not in the downloads yet. All fixes in 9.1.2 and 9.1.3 are included.
+The usual Windows installer and portable executable still run the Qt app. The separate Windows preview installer
+(`SquigMatch-Desktop-Setup.exe`) includes a guide to its dependencies in `THIRD_PARTY_NOTICES.md`.
+Most desktop interface changes below apply to the preview. All fixes in 9.1.2 and 9.1.3 are included.
 
 ### Added
 - **Own data folder for the new Windows app**: it keeps its settings in `%APPDATA%\SquigMatch`, apart from the current app's, and offers once to copy what you saved in the trial version. After an update it first keeps a copy of your files from the version before (the last three copies stay). A version that is too old for your saved data says so and changes nothing.

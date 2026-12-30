@@ -1,5 +1,26 @@
 # Engine beta · Windows portable builds
 
+## Installed Windows preview
+
+If a release lists **SquigMatch-Desktop-Setup.exe**, run it to install **SquigMatch Preview** alongside
+the current app. Java and the Python engine are included. The usual **SquigMatch-Setup.exe** installs Qt.
+The portable archives below predate this installer.
+
+1. Close the Qt app so its latest changes are saved. If you set `SQUIGMATCH_HOME`, remove that override
+   for the preview before launching it so the apps use separate folders.
+2. Open **SquigMatch Preview** from Start. It can copy your Qt settings, lists, presets and EQ history
+   once into `%APPDATA%\SquigMatch`. Check your saved presets. Changes in either app stay separate.
+3. Use **Check now** in About to check the selected release channel. You can turn off checks at startup.
+   If a preview update is available, choose to download it, then install it after verification.
+4. To switch back, close the preview and open **SquigMatch**. Export any EQ you want to take back first.
+   Removing **SquigMatch Preview** in Windows Settings leaves the Qt app and both data folders in place.
+
+See the [privacy details](../PRIVACY.md#windows-preview) and [component notices](../THIRD_PARTY_NOTICES.md).
+To build from source on Windows, run `py -3.10 packaging/build_compose_desktop.py` and then
+`py -3.10 packaging/build_preview_installer.py` with Inno Setup installed.
+
+## Portable builds from 29 December
+
 Use the files on the **engine/beta** branch. These are unsigned previews with matching EQ engines. The title bar still shows beta.5. No installer, update or change to the stable channel is involved. These packages are from 29 December: the source on this branch is newer ([what changed](../docs/plans/handoff-2026-12-30.md)).
 
 - [Compose.zip](Compose.zip) includes the Compose app, local Python worker, bundled JVM and Check-SquigMatch.exe.

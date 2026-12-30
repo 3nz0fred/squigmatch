@@ -6,7 +6,12 @@ Start with the [30 December handoff](handoff-2026-12-30.md). The release status 
 
 **Done, source only, no release:** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C8 (GitHub build job, not run there yet), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.
 
-**Next:** a trial run of the C8 job on GitHub, which publishes nothing, then C11 (notices and documents) before the first public build.
+**C11 prepared locally.** The installer checks the preview notices against the packaged JARs,
+Java modules and allowed engine imports. See the [installed preview guide](../../windows-preview/README.md#installed-windows-preview).
+The portable packages above are unchanged.
+
+**Next:** the C8 trial on GitHub needs approval. Check the resulting installer and documentation
+against the actual release files before closing C11.
 
 ### Offered and saved for later
 

@@ -45,6 +45,8 @@ def build(app: Path, out: Path) -> Path:
             raise SystemExit(f"{app / need} is missing: run packaging/build_compose_desktop.py first.")
     if f"squigmatch.version={__version__}" not in (app / "app" / "SquigMatch.cfg").read_text(encoding="utf-8"):
         raise SystemExit(f"{app} is not version {__version__}: build it again.")
+    from check_preview_notices import check_notices
+    check_notices(app)
     nums = ".".join(str(n) for n in appbuild.file_version(__version__))
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(find_iscc()), "/Q", f"/DAppVersion={__version__}", f"/DFileVersion={nums}", f"/DRoot={ROOT}",

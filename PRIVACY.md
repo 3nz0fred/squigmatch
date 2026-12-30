@@ -28,7 +28,20 @@ If you are offline, the app keeps working with what is cached.
 
 ## What it stores on your device
 
-On Windows everything is in `%USERPROFILE%\.squigmatch` (or the folder in the `SQUIGMATCH_HOME` environment
+### Windows preview
+
+The installed preview keeps its own files in `%APPDATA%\SquigMatch` by default. On first use it can copy
+settings, lists, presets, recent EQs, saved comparisons, band colours, slot names and the open EQ from
+the Qt app. This happens locally. Later changes stay in the app where you made them. The preview keeps
+up to three copies of selected user files under `backups` across version changes. Uninstalling leaves
+this folder and your data in place. Setting `SQUIGMATCH_HOME` overrides the default for both Windows apps.
+
+Release checks use GitHub as described above. The installed preview requests its own installer
+(`SquigMatch-Desktop-Setup.exe`) when you choose to download an update. You choose when to install it.
+
+### Current Windows app
+
+The Qt app stores its files in `%USERPROFILE%\.squigmatch` (or the folder in the `SQUIGMATCH_HOME` environment
 variable):
 
 * settings (`ui.json`), your graph colours and band colour schemes;
