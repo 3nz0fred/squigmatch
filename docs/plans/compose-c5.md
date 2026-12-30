@@ -1,5 +1,7 @@
 # C5 · Compose startup and frontend memory
 
+[Windows JVM follow-up](windows-jvm.md) covers later initial heap and compiler changes.
+
 **Later on 29 December:** the desktop default is now G1 with a 256 MiB heap and four JVM-visible processors. In a three-cycle interaction run it peaked at 638 MiB for the whole app, against 1,203 MiB with 512 MiB, with no heap errors and similar UI delays. One session per setting. Measurements below predate this.
 
 Local experiment on Windows against the [C4 preview](engine-beta.md) at `8b7e8f3`. Use the local Engine-C5 folder. The tracked ZIPs still contain C4. The Qt executable, Compose runtime, Python worker and fitting code are unchanged. Only the Compose desktop and shared JARs changed. No hardware operations, online data, installer or release.

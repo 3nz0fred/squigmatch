@@ -109,3 +109,51 @@ def test_icon_profile_balances_order_uses_fresh_homes_and_excludes_warmup(tmp_pa
     with out.open() as stream:
         assert len(list(csv.DictReader(stream))) == 10
     assert "ready medians 10" in capsys.readouterr().out
+
+
+def test_jvm_comparison_preserves_the_source_and_cycles_order(tmp_path, monkeypatch):
+    import profile_jvm as jvm
+
+    source = tmp_path / "appimage"
+    cfg = Path("app/SquigMatch.cfg")
+    (source / cfg).parent.mkdir(parents=True)
+    plain = "[JavaOptions]\njava-options=-Xmx256m\njava-options=-XX:+UseG1GC\n"
+    (source / cfg).write_text(jvm.configure(plain, "both"))
+    seen = []
+
+    def measure(folder, cycles):
+        assert folder != source and not cycles
+        seen.append((folder / cfg).read_text())
+        return [dict(ready=1)]
+
+    monkeypatch.setattr(jvm, "measure", measure)
+    output = tmp_path / "results.csv"
+    jvm.compare(source, output, ["original", "both"], rounds=2, cycles=0)
+    both = (source / cfg).read_text()
+    assert both == plain + "java-options=-Xms32m\njava-options=-XX:TieredStopAtLevel=1\n"
+    assert seen == [both, plain, plain, both, both, plain]
+    assert len(output.read_text().splitlines()) == 7
+    with pytest.raises(FileExistsError):
+        jvm.compare(source, output, ["original"], 1, 0)
+    with pytest.raises(ValueError):
+        jvm.configure(plain + "java-options=-Xms64m\n", "heap")
+
+
+def test_offline_jvm_fit_and_idle_windows(tmp_path, monkeypatch):
+    import profile_jvm as jvm
+
+    def exercise(folder, app, home, expected, *, samples, jvm_options, **kwargs):
+        assert home.name.startswith("squigmatch-test-")
+        assert p.environment(home)["SQUIGMATCH_NO_DEVICE_SCAN"] == "1"
+        assert expected is p.FIT_EQ and "-Dsquigmatch.profileFits=1" in jvm_options
+        (home / "gc.log").write_text("[2.00s] GC(0) Pause Young (Normal) 18M->7M(32M) 2.1ms\n")
+        samples.extend([(500, 40, 90, 20, 0.1), (700, 60, 95, 25, 0.5),
+                        (900, 55, 81, 20, 0.6), (1200, 44, 70, 20, 0.7)])
+        return dict(main=10, composition=50, frame=100, engine=80, index=120, ready=150,
+                    start0=400, fitted0=600, edited0=800, idle=1000, settled=46000, fit_digest="ok")
+
+    monkeypatch.setattr(p, "run", exercise)
+    active, idle = jvm.measure(tmp_path, 1)
+    assert active["max_heap"] == 32 and active["max_pause"] == 2.1
+    assert active["peak_ws"] == 60 and active["fit_ms"] == 200 and active["frontend_cpu_s"] == 0.5
+    assert idle["cycle"] == "idle" and idle["ws"] == 44 and idle["worker_ws"] == 20

@@ -49,6 +49,11 @@ compose.desktop {
         // a bounded heap that gives memory back: the chart and the engine's JSON are the big allocators
         // four visible processors keep the JVM's own pools small; this does not pin the app to four cores or limit the engine
         jvmArgs += listOf("-Xmx256m", "-XX:+UseG1GC", "-XX:ActiveProcessorCount=4", "-XX:G1PeriodicGCInterval=15000")
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            // Avoid G1 shrinking and regrowing during launch. C1 reduces startup and chart memory.
+            // See docs/plans/windows-jvm.md for the measurements and throughput trade-off.
+            jvmArgs += listOf("-Xms32m", "-XX:TieredStopAtLevel=1")
+        }
         jvmArgs += "-Dsquigmatch.version=$fullVersion"   // betas too: the data folder records which version used it last
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)

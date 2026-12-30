@@ -202,6 +202,9 @@ private fun launchDesktop(onHome: (File) -> Unit) {
                 if (System.getenv("SQUIGMATCH_PACKAGE_TEST") == "1") {
                     require(System.getenv("SQUIGMATCH_NO_DEVICE_SCAN") == "1")
                     require(File(home).name.startsWith("squigmatch-test-") && home == System.getenv("SQUIGMATCH_HOME"))
+                    System.getProperty("squigmatch.profileFits")?.let {
+                        exerciseChart(engine, shown, it.toInt(), ::mark)
+                    }
                     withContext(Dispatchers.IO) {
                         fun call(fn: String, vararg args: Any) = bridge.call(fn, listOf("iem", *args))
                         call("load", "source", 743, 0, false)

@@ -38,3 +38,44 @@ private fun residentMb(): String = try {
     val cmd = "\$p = Get-Process -Id $pid; '{0} / {1}' -f [int](\$p.WorkingSet64 / 1MB), [int](\$p.PrivateMemorySize64 / 1MB)"
     ProcessBuilder("powershell", "-NoProfile", "-Command", cmd).redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim() + " (working set / private)"
 } catch (e: Exception) { "?" }
+
+// Called only by the guarded package test. Exercise the live chart without the demo's forced GC.
+internal suspend fun exerciseChart(engine: Engine, model: MatchViewModel, cycles: Int, mark: (String) -> Unit) {
+    require(cycles in 1..100 && model.kind == "iem")
+    suspend fun awaitState(done: () -> Boolean) {
+        kotlinx.coroutines.withTimeout(30_000) {
+            while (!done()) {
+                check(model.error == null) { model.error.orEmpty() }
+                delay(25)
+            }
+            check(model.error == null) { model.error.orEmpty() }
+        }
+    }
+    for ((side, id) in listOf(Side.Source to 743, Side.Target to 786)) {
+        val hit = withContext(Dispatchers.IO) { engine.search(model.kind, "Test $id") }.first { it.id == id }
+        model.pick(side, hit)
+        awaitState { model.state?.side(side.key)?.loaded == true }
+    }
+    model.setBands(10)
+    model.setShelves(false)
+    awaitState { model.canFit && model.state?.settings?.let { it.nBands == 10 && !it.useShelves } == true }
+    repeat(cycles) { cycle ->
+        mark("start$cycle")
+        model.fitEq()
+        awaitState { !model.fitting }
+        check(model.state?.curves?.filters?.size == 10)
+        mark("fitted$cycle")
+        for (gain in listOf("1.5", "-1.5", "0.5")) {
+            val revision = checkNotNull(model.state).curves.fitRevision
+            model.editFit(0, "gain", gain, revision)
+            awaitState { model.state?.curves?.fitRevision != revision }
+            check(model.state?.curves?.filters?.first()?.gain == gain.toDouble())
+            delay(200)
+        }
+        mark("edited$cycle")
+        delay(1500)
+    }
+    mark("idle")
+    delay(45_000)
+    mark("settled")
+}

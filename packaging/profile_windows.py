@@ -145,7 +145,7 @@ def verify_fit(home, expected):
     return digest
 
 
-def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None, idle_seconds=8):
+def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None, idle_seconds=8, timeout=45, samples=None):
     env = environment(home)
     for option in jvm_options:
         env["JAVA_TOOL_OPTIONS"] += f' "{option}"'
@@ -165,11 +165,12 @@ def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None, idle_s
         processes.add(root)
         while proc.poll() is None:
             elapsed = time.perf_counter() - clock
-            if elapsed > 45:
+            if elapsed > timeout:
                 raise TimeoutError(row)
             processes.update(root.children(recursive=True))
             values = []
             worker = 0
+            frontend_cpu = 0.0
             for p in processes:
                 try:
                     mem = p.memory_info()
@@ -177,11 +178,17 @@ def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None, idle_s
                     if p.name().lower() == "squigmatch-sidecar.exe":
                         row.setdefault("worker_launch", round(p.create_time()*1000) - started)
                         worker += mem.rss
+                    elif samples is not None:
+                        cpu = p.cpu_times()
+                        frontend_cpu += cpu.user + cpu.system
                 except psutil.NoSuchProcess:
                     pass
             if not values:
                 break
             totals = list(map(sum, zip(*values)))
+            if samples is not None:
+                samples.append((round(elapsed * 1000), *(round(n / 1048576, 2) for n in totals + [worker]),
+                                round(frontend_cpu, 3)))
             peaks = list(map(max, peaks, totals))
             if "responsive" not in row:
                 hwnd = window({p.pid for p in processes}, qt)
