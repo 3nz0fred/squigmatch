@@ -73,6 +73,22 @@ compose.desktop {
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
+// Optional Windows packaging experiment. Keep the normal compile and Android classpaths intact.
+providers.gradleProperty("iconPreview").orNull?.let { image ->
+    val subset = repoRoot.resolve(image).resolve("app").canonicalFile
+    val replacements = fileTree(subset) { include("material-icons-*.jar") }
+    tasks.named<Test>("desktopTest") {
+        val original = classpath.filter { it.name.startsWith("material-icons-") }
+        classpath = classpath.filter { !it.name.startsWith("material-icons-") } + replacements
+        inputs.files(original)
+        systemProperty("squigmatch.iconPreview", subset.path)
+        doFirst {
+            check(original.files.size == 2 && replacements.files.size == 2) { "Expected two Material icon libraries in each set" }
+            systemProperty("squigmatch.iconOriginals", original.asPath)
+        }
+    }
+}
+
 // Dev helpers: ./gradlew :desktop:renderGallery [-PoutDir=<dir>] (the design-system gallery PNGs) and :desktop:galleryWindow (it live); ./gradlew :desktop:renderScreenshot -PinState=<state.json> -PoutPng=<png> (paths relative to the repo root), and :desktop:bench (timings through the real sidecar).
 fun javaExecOn(name: String, main: String, argsList: () -> List<String>) = tasks.register<JavaExec>(name) {
     val comp = kotlin.targets.getByName("desktop").compilations.getByName("main")
