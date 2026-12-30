@@ -1,11 +1,11 @@
 # Finish the new Windows app
 
-**29 December update.** The standalone comparison, worker checks and engine benchmarks are available locally. The 16 completed items below are unchanged. Prioritise C3, C4 and C9 together, then B2 and C10. Verify the packaged UI and data paths before changing defaults or offering an installer. See the [handoff](handoff-2026-12-29.md) and [roadmap](roadmap.md).
+**State on 2026-12-30:** done: A1–A5, B1–B3, B5–B11, C1–C7, C9, C10 (24 of 37). Left: B4, B12–B20, C8, C11, C12. Next: C8. See the [handoff](handoff-2026-12-30.md) and [roadmap](roadmap.md).
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
 **State on 2026-12-24:** done and merged into local `beta`: A1–A5, B1, B3, B5, B6, B7, B8, B9, B10, B11, C1, C2 (16 of 37).
-Left: B2, B4, B12–B20, C3–C12.
+Left then: B2, B4, B12–B20, C3–C12.
 
 ## Rules for every task
 
@@ -362,7 +362,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C5. Faster start-up (M, SENSITIVE: devices)
 
-**C5 local trial** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. Keep this local pending further UI profiling. The packaged downloads still contain C4.
+**Built 29 December 2026** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. The packaged downloads still contain C4.
 
 - **Before C5:** Python starts in the first composition (`shown.start()`). The first presence check and quick-load run at once.
 - **Files:** `Main.kt`, `MatchApp.kt`.
@@ -373,7 +373,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C6. Preview installer (M, SENSITIVE: updates)
 
-**Built 30 December 2026, local, not published.** `packaging/installer-preview.iss`, built and tested by `packaging/build_preview_installer.py` (needs Inno Setup 6).
+**Built 30 December 2026, not in a release yet.** `packaging/installer-preview.iss`, built and tested by `packaging/build_preview_installer.py` (needs Inno Setup 6).
 
 - "SquigMatch Preview" has its own AppId, folder (`%LOCALAPPDATA%\Programs\SquigMatch Preview`) and shortcut. A folder that holds the current app is refused.
 - Setup and uninstall never close the app. They ask for it to be closed; a silent run waits 60 seconds (`/WAITSECONDS`) and then gives up without a change. The engine counts as open too, as it may outlive the window during a device write.
@@ -390,7 +390,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C7. Verified update install (M, SENSITIVE: updates)
 
-**Built 30 December 2026, local, not published.** `squigmatch/app_update.py`, `update_*` in `bridge.py`, the About section and `Main.kt`.
+**Built 30 December 2026, not in a release yet.** `squigmatch/app_update.py`, `update_*` in `bridge.py`, the About section and `Main.kt`.
 
 - Only an installed copy (`unins000.exe` beside `SquigMatch.exe`) offers "Download" and then "Restart and update". Any other copy opens the release page.
 - The installer goes into `updates` in the data folder. It must be in the signed list with the right hash, and must itself say it is the version that was offered, so that an old signed installer cannot pass as a new one. Whatever fails is deleted.
@@ -421,7 +421,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C9. Final data folder (M, SENSITIVE: user data)
 
-**Built locally, 29 December 2026.** The app has its own folder. See [the findings and version rules](c9-data-folder.md).
+**Built 29 December 2026, not in a release yet.** The app has its own folder. See [the findings and version rules](c9-data-folder.md).
 
 - **Today:** `trialHome()` uses `-Dsquigmatch.home` or a trial folder, and ignores `SQUIGMATCH_HOME`.
 - **Files:** `Main.kt`, `SingleInstance.kt`, `safe_file` users.

@@ -1,6 +1,6 @@
 # Engine beta · Windows portable builds
 
-Use the files on the **engine/beta** branch. These are unsigned previews with matching EQ engines. The title bar still shows beta.5. No installer, update or change to the stable channel is involved.
+Use the files on the **engine/beta** branch. These are unsigned previews with matching EQ engines. The title bar still shows beta.5. No installer, update or change to the stable channel is involved. These packages are from 29 December: the source on this branch is newer ([what changed](../docs/plans/handoff-2026-12-30.md)).
 
 - [Compose.zip](Compose.zip) includes the Compose app, local Python worker, bundled JVM and Check-SquigMatch.exe.
 - [Qt6.zip](Qt6.zip) includes the desktop Qt app.
