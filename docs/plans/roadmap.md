@@ -4,9 +4,9 @@ Start with the [30 December handoff](handoff-2026-12-30.md). The release status 
 
 ## Windows and EQ work · 30 December 2026
 
-**Done and on `engine/beta` (source only, no release):** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.
+**Done, source only, no release:** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C8 (GitHub build job, not run there yet), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.
 
-**Next:** C8 (GitHub build of the installer).
+**Next:** a trial run of the C8 job on GitHub, which publishes nothing, then C11 (notices and documents) before the first public build.
 
 ### Offered and saved for later
 
@@ -14,7 +14,6 @@ Choices that were offered on 29 and 30 December and not picked. All are still to
 
 | Item | What it is | Needs |
 |---|---|---|
-| C8. GitHub build job | GitHub builds, checks and signs the preview installer with each release | A yes before anything is published |
 | B14. Chart zoom, pan and hover | On all charts of the new Windows app | Nothing |
 | Restore button | Bring back one of the copies in `backups/` from inside the app. Today you copy the files by hand | Nothing |
 | Faster app start | Make Java's class archive on the user's PC. Expected gain about one second, to be measured first | Nothing |
@@ -54,7 +53,7 @@ These are local engineering priorities. The historical release queue below still
 | 7. Small bugs | See the to-do list below | next, needs nothing from the user |
 | 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
 | 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
-| 10. Finish the new Windows app | 24 of 37 tasks done: A1–A5, B1–B3, B5–B11, C1–C7, C9, C10. Left: B4, B12–B20, C8, C11, C12 | in progress, [new-windows-app.md](new-windows-app.md) |
+| 10. Finish the new Windows app | 25 of 37 tasks done: A1–A5, B1–B3, B5–B11, C1–C10. Left: B4, B12–B20, C11, C12 | in progress, [new-windows-app.md](new-windows-app.md) |
 | 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
 | 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
 

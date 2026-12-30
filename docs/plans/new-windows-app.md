@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**State on 2026-12-30:** done: A1–A5, B1–B3, B5–B11, C1–C7, C9, C10 (24 of 37). Left: B4, B12–B20, C8, C11, C12. Next: C8. See the [handoff](handoff-2026-12-30.md) and [roadmap](roadmap.md).
+**State on 2026-12-30:** done: A1–A5, B1–B3, B5–B11, C1–C10 (25 of 37). Left: B4, B12–B20, C11, C12. Next: a trial run of the C8 job on GitHub, then C11, which must be done before the first public build. See the [handoff](handoff-2026-12-30.md) and [roadmap](roadmap.md).
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -412,7 +412,15 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C8. CI build and publish (M, SENSITIVE: updates)
 
-- **Today:** `release.yml` publishes a fixed list of five files.
+**Built 30 December 2026, not run on GitHub yet.** The `desktop` job in `release.yml`, checked by `tests/test_release_workflow.py`.
+
+- It builds the engine and the app, then runs the installer's whole test (self-test, upgrade, uninstall) before handing the installer over. It has no secret and may only read the repository.
+- A release now has a sixth file, `SquigMatch-Desktop-Setup.exe`, in the signed list. The other five keep their names and jobs. Publishing waits for all three build jobs, so a failed preview build also holds back the current app's release.
+- Every branch that has this workflow publishes the preview with its releases. It is only on this branch now: merging it into `beta` or `main` is the decision to publish.
+- The packaged self-test now compares the EQ curve (within 0.3 dB) instead of the exact filters. On other kinds of processor the engine picks other filters with the same result, up to 0.12 dB away, and the old check called that a failure. The packages in `windows-preview` still have the old check.
+- Rehearsed on this PC from a fresh clone with the job's own commands: all pass in under five minutes. Not checked: a GitHub machine, where the app has to open its window without a graphics card.
+
+- **Before C8:** `release.yml` published a fixed list of five files.
 - **Files:** `release.yml`, release tests.
 - **Steps:** add a desktop job with C2 and C3; add its installer to the signed list under one fixed name; keep `SquigMatch.exe` coming only from the Qt build, because old Qt versions update from that name; make publish wait for all jobs.
 - **Tests:** extend `test_release.py`: exact file list, no name clash, every file in the signed list. Try it without publishing first.

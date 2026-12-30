@@ -119,9 +119,25 @@ def window(pids, qt):
     return found[0] if found else None
 
 
+# The EQ of synthetic()'s fit in dB, at every tenth point of the engine's grid from 34 Hz to 13 kHz.
+FIT_EQ = [
+    -4.38, -5.39, -5.61, -4.91, -3.42, -1.47, 0.6, 2.46, 3.82, 4.39, 4.03, 2.84, 1.05, -1.0, -3.0,
+    -4.61, -5.52, -5.54, -4.67, -3.1, -1.13, 0.94, 2.75,
+]
+FIT_CLOSE_DB = 0.3      # other processors round differently and pick other filters, up to 0.12 dB away; a broken engine is dB off
+
+
 def verify_fit(home, expected):
+    """`expected` is a digest of the exact filters, or FIT_EQ. The filters are the same only on the same kind of processor."""
     result = json.loads((home / "fit.json").read_text(encoding="utf8"))
     curves = result["state"]["curves"]
+    if expected is FIT_EQ:
+        got = curves["eq"][20:241:10]
+        off = [abs(a - b) for a, b in zip(got, FIT_EQ)]
+        good = len(got) == len(FIT_EQ) and all(d <= FIT_CLOSE_DB for d in off)     # "not a number" is not close
+        if not result["ok"] or len(curves["filters"]) != 10 or not good:
+            raise ValueError(f"Unexpected fit: {len(curves['filters'])} filters, dB off: {[round(d, 2) for d in off]}")
+        return f"fit within {max(off):.2f} dB"
     preset = json.dumps([curves["filters"], curves["preamp"]], sort_keys=True).encode()
     digest = hashlib.sha256(preset).hexdigest()[:16]
     if not result["ok"] or len(curves["filters"]) != 10 or digest != expected:
@@ -214,7 +230,7 @@ def desk_self_test(pair, seed=None):
             else:
                 synthetic(home)
                 (home / "settings.json").write_text('{"squigmatch_settings":{"check_updates_on_start":false}}')
-                expected = "e8f427a39697ba9c"
+                expected = FIT_EQ
             checks.append(dict(name=stage, ok=True, message="Temporary home, scans disabled"))
             stage = "data and imports"
             count = imports(pair / "Compose", home)
