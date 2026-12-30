@@ -48,6 +48,15 @@ data class Defaults(
     val layer: Boolean? = null,
 )
 
+/** What the engine starts with when no default was saved (squigmatch_mobile/session.py; tests/test_engine_start.py compares them). */
+object EngineStart {
+    const val BANDS = 10
+    const val MAX_OUT = false
+    const val SHELVES = true
+    const val SMOOTH = true
+    const val LAYER = true
+}
+
 data class AppSettings(
     val theme: String = "system",            // "system" | "light" | "dark" | "black"
     val dynamicColour: Boolean = true,

@@ -21,7 +21,6 @@ import app.squigmatch.shared.about.UpdateCheckDto
 import app.squigmatch.shared.about.ui.AboutSection
 import app.squigmatch.shared.device.CatalogueStatusDto
 import app.squigmatch.shared.platform.inMemoryPlatformServices
-import app.squigmatch.shared.settings.Defaults
 import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.ui.components.SmBackdrop
 import app.squigmatch.shared.ui.tokens.SmDensity
@@ -73,7 +72,7 @@ class DesktopAboutRenderTest {
                 SmBackdrop(Modifier.fillMaxSize(), blur = false) {
                     DesktopSettingsDialog(
                         appearance = Appearance(Appearance.spec("ocean"), mode, material), onAppearanceChange = {},
-                        defaults = Defaults(), onDefaultsChange = {}, abSource = "pink_noise", abLoudnessMatch = true,
+                        abSource = "pink_noise", abLoudnessMatch = true,
                         onAbSourceChange = {}, onAbLoudnessChange = {}, apoSection = {},
                         onDismiss = {}, onThemeChosen = {}, about = { AboutSection(vm) },
                     )

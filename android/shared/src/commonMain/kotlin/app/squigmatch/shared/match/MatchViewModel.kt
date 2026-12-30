@@ -748,14 +748,15 @@ class MatchViewModel(
         if (fitting) return
         uiScope.launch {
             val changes = profileSettings(p)
-            val fresh = call("Loading ${p.name}\u2026", null, false, commit = { if (recording) lastSettings = merge(lastSettings, changes) }) { engine.setSettings(kind, changes) } ?: return@launch
+            val fresh = call("Loading ${p.name}\u2026", null, false, commit = { if (recording) lastSettings = merge(lastSettings, changes) }) { engine.setSettings(kind, changes) }
+                ?: run { say("${p.name} wasn't loaded. ${error.orEmpty()}"); return@launch }
             say("Loaded ${p.name}.")
             // The target curve comes after the settings (it downloads); a profile from before curves has none.
             val ref = p.targetCurve
             if (ref != null && !sameCurve(fresh.settings.targetCurve, ref)) {
                 call("Loading ${ref.name}\u2026", Side.Target, true, commit = { loaded.remove(Side.Target); record(Side.Target, listOf(SideStep.Ref(ref))) }) {
                     engine.loadCurveRef(kind, ref)
-                }
+                } ?: say("Loaded ${p.name}, but not its target curve ${ref.name}. ${error.orEmpty()}")
             }
         }
     }
@@ -763,7 +764,8 @@ class MatchViewModel(
     fun setDefaultTab(tab: String) = updateSettings { s -> s.copy(defaults = s.defaults.copy(tab = tab)) }
     fun setDefaultSmooth(on: Boolean) = updateSettings { s -> s.copy(defaults = s.defaults.copy(smooth = on)) }
     fun setDefaultBands(n: Int) = updateSettings { s -> s.copy(defaults = s.defaults.copy(bands = n)) }
-    fun setDefaultDevice(name: String) = updateSettings { s -> s.copy(defaults = s.defaults.copy(device = name)) }
+    /** null: no default device, the engine takes the first in its list. */
+    fun setDefaultDevice(name: String?) = updateSettings { s -> s.copy(defaults = s.defaults.copy(device = name)) }
     fun setDefaultMaxOut(on: Boolean) = updateSettings { s -> s.copy(defaults = s.defaults.copy(maxOut = on)) }
     fun setDefaultShelves(on: Boolean) = updateSettings { s -> s.copy(defaults = s.defaults.copy(shelves = on)) }
     fun setDefaultLayer(on: Boolean) = updateSettings { s -> s.copy(defaults = s.defaults.copy(layer = on)) }

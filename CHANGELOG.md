@@ -32,11 +32,13 @@ the new Windows app, which is in the source but not in the downloads yet. All fi
 - **Your own colour themes on the PC**: make, edit, duplicate and delete themes from Settings, with the window showing the theme as you change it; Cancel puts the old look back. A theme of your own is kept after a restart, and if it cannot be found you are told that Ocean is shown instead.
 - **Push to APO on the PC**: choose which output the profile is for and give it a name; what will change is shown again after each change, and if it changes before you confirm (another window, say), nothing is written and you are asked again. A folder you chose without a config.txt is refused.
 - **Equalizer APO profiles in Settings on the PC**: see which output uses which profile, remove one (it asks first, and works for outputs that are unplugged), and choose Equalizer APO's config folder if it is not where it is expected. Outputs with the same name are told apart.
+- **All start-up defaults on the PC**: Settings now also has the device, Max out and "Add preferences as filters", any band count from 1 to 100, and your profiles. Android has the same page, and both can go back to no default device ("First in the list").
 - **About and updates on the PC**: Settings shows the version, licence, GitHub page, Stable or Beta, "Check for updates on start", Check now and the supported-device list. A newer version is told quietly in the title bar and opens its release page; nothing is downloaded or installed.
 - **Preset library on the PC**: import a whole library file as well as a single preset, export the library or the favourites, export one preset for Equalizer APO, AutoEQ or Wavelet, show only IEM or headphone presets, see what an online search is doing, and be told when a file cannot be opened.
 - **Colour theme editor**: a Randomise button picks a new colour and style. A theme whose text would be hard to read says so, and cannot be saved or used.
 
 ### Changed
+- **Defaults you have not set** now show what the app really starts with, not the current settings (Android). Deleting a profile on the PC asks first, and a profile that could not be loaded says why.
 - **EQ tab opens faster on the PC**: the graph comes first and the side panels right after, instead of the window standing still until all of it is ready.
 - EQ fitting runs faster, including when a device accepts only peaking filters. Both Windows apps now default to one OpenBLAS thread and respect an existing `OPENBLAS_NUM_THREADS` setting.
 - **Push to APO on the PC**: where Windows does not let SquigMatch write to Equalizer APO's folder, it says nothing was changed and offers to continue as administrator; closing waits while Windows is asking.

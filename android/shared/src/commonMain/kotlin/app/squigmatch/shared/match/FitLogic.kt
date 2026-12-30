@@ -53,7 +53,7 @@ fun profileFrom(s: Settings, name: String, id: Long): Profile = Profile(
 /** The saved start-up defaults that differ from the engine's [current] settings (compared with the user's wish). */
 fun startupDefaultChanges(d: Defaults, current: Settings): JsonObject = buildJsonObject {
     d.bands?.takeIf { it != current.wish.nBands }?.let { put("n_bands", it) }
-    d.device?.takeIf { it != current.device }?.let { put("device", it) }
+    d.device?.takeIf { it.isNotBlank() && it != current.device }?.let { put("device", it) }
     d.maxOut?.takeIf { it != current.maxOut }?.let { put("max_out", it) }
     d.shelves?.takeIf { it != current.shelvesWish }?.let { put("use_shelves", it) }
     d.smooth?.takeIf { it != current.smoothing }?.let { put("smoothing", it) }

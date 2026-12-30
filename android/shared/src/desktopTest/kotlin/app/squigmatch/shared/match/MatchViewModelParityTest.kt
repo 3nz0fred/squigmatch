@@ -145,6 +145,20 @@ class MatchViewModelParityTest {
         assertTrue(r.bridge.callsOf("set_settings").isNotEmpty())
     }
 
+    @Test fun noDefaultDeviceLeavesTheEnginesOwn() {
+        val r = rig(store = InMemorySettingsStore().apply { putString("default_device", "") })
+        assertTrue(r.bridge.settingsSent().isEmpty(), "an empty name is not a device")
+        r.vm.setDefaultDevice("Generic"); r.vm.setDefaultDevice(null)
+        assertNull(r.store.getString("default_device"))
+    }
+
+    @Test fun aProfileWhoseTargetCurveFailsSaysSo() {
+        val r = rig()
+        r.bridge.failing += "load_curve_ref"
+        r.vm.loadProfile(Profile(id = 1, name = "P", targetCurve = CurveRef("Harman IE 2019", rig = "711")))
+        assertTrue(r.messages.last().startsWith("Loaded P, but not its target curve Harman IE 2019."), r.messages.last())
+    }
+
     @Test fun startUpDefaultSettersWriteTheAndroidKeys() {
         val r = rig()
         r.vm.setDefaultBands(20); r.vm.setDefaultSmooth(false); r.vm.setDefaultDevice("Generic"); r.vm.setDefaultTab("headphone")

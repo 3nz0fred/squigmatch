@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.squigmatch.shared.readBundledText
-import app.squigmatch.shared.settings.Defaults
 import app.squigmatch.shared.ui.components.LocalSmInDialog
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
@@ -73,19 +72,19 @@ class ThemeActions(
 
 /**
  * Desktop Settings & Appearance dialog: live Theme Gallery, Mode (Dark/Black/Light), Material (Flat/Glass),
- * start-up defaults, Equalizer APO output info, and A/B Listen source settings.
+ * start-up defaults, profiles, Equalizer APO output info, and A/B Listen source settings.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopSettingsDialog(
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit,
-    defaults: Defaults,
-    onDefaultsChange: (Defaults) -> Unit,
     abSource: String,
     abLoudnessMatch: Boolean,
     onAbSourceChange: (String) -> Unit,
     onAbLoudnessChange: (Boolean) -> Unit,
+    /** Start-up defaults and profiles (StartupDefaultsSection, ProfilesSection). */
+    startup: List<@Composable () -> Unit> = emptyList(),
     /** The Equalizer APO part (ApoOutputsSection). */
     apoSection: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
@@ -195,38 +194,7 @@ fun DesktopSettingsDialog(
 
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 
-                // Start-up defaults
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmText("Start-up defaults", size = 13.5.sp, weight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SmText("Default tab", color = t.tx2, size = 12.5.sp)
-                        SmSegmented(
-                            options = listOf("IEMs", "Headphones"),
-                            selected = if (defaults.tab == "headphone") 1 else 0,
-                            onSelect = { onDefaultsChange(defaults.copy(tab = if (it == 1) "headphone" else "iem")) },
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SmText("Default band count", color = t.tx2, size = 12.5.sp)
-                        val bandChoices = listOf(5, 8, 10, 15, 20)
-                        val selIdx = bandChoices.indexOf(defaults.bands ?: 10).takeIf { it >= 0 } ?: 2
-                        SmSegmented(
-                            options = bandChoices.map { it.toString() },
-                            selected = selIdx,
-                            onSelect = { onDefaultsChange(defaults.copy(bands = bandChoices[it])) },
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SmText("Smoothing on by default", color = t.tx2, size = 12.5.sp)
-                        SmSwitch(checked = defaults.smooth ?: true, onCheckedChange = { onDefaultsChange(defaults.copy(smooth = it)) }, contentDescription = "Smoothing on by default")
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SmText("Use shelves when available", color = t.tx2, size = 12.5.sp)
-                        SmSwitch(checked = defaults.shelves ?: true, onCheckedChange = { onDefaultsChange(defaults.copy(shelves = it)) }, contentDescription = "Use shelves when available")
-                    }
-                }
-
-                Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+                startup.forEach { it(); Box(Modifier.fillMaxWidth().height(1.dp).background(t.line)) }
 
                 // A/B Listen
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

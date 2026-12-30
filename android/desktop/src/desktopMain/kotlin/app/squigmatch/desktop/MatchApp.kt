@@ -68,6 +68,10 @@ import app.squigmatch.shared.presets.ui.SharedPresetsScreen
 import app.squigmatch.shared.settings.Defaults
 import app.squigmatch.shared.settings.SettingsRepository
 import app.squigmatch.shared.settings.appSettings
+import app.squigmatch.shared.settings.ui.ProfileAsk
+import app.squigmatch.shared.settings.ui.ProfileDialog
+import app.squigmatch.shared.settings.ui.ProfilesSection
+import app.squigmatch.shared.settings.ui.StartupDefaultsSection
 import app.squigmatch.shared.ui.components.SmBackdrop
 import app.squigmatch.shared.ui.tokens.SmDensity
 import app.squigmatch.shared.ui.tokens.SmMaterial
@@ -143,6 +147,7 @@ fun MatchApp(
     val savedSettings by settingsRepo.settings.collectAsState()
     var liveAppearance by remember(appearance) { mutableStateOf(appearance) }
     var settingsOpen by remember { mutableStateOf(initialSettingsOpen) }
+    var profileAsk by remember { mutableStateOf<ProfileAsk?>(null) }
     val themeState = themes?.let { val state by it.state.collectAsState(); state }
     // the theme editor: null when closed, else whether it began a new theme, and what was chosen when it opened
     var editingTheme by remember { mutableStateOf<ThemeEditing?>(null) }
@@ -528,6 +533,7 @@ fun MatchApp(
                 // a themes file that was locked before is read again when Settings opens, and the chosen theme drawn
                 LaunchedEffect(settingsOpen) { if (settingsOpen && themes?.reload() == true) showChosenTheme() }
                 if (settingsOpen) {
+                    val shownMatch = if (kind == "headphone") headphones else iem
                     fun edit(new: Boolean) {
                         editingTheme = ThemeEditing(new, startThemeId(settingsRepo.settings.value), themes!!.state.value.custom)
                         settingsOpen = false   // the window behind the editor shows the theme being made
@@ -556,8 +562,10 @@ fun MatchApp(
                                 delete = { name -> if (controller.delete(name)) showChosenTheme() },
                             )
                         },
-                        defaults = savedSettings.defaults,
-                        onDefaultsChange = { d -> settingsRepo.update { it.copy(defaults = d) } },
+                        startup = listOf(
+                            { StartupDefaultsSection(savedSettings.defaults, shownMatch.state, shownMatch) },
+                            { ProfilesSection(savedSettings.profiles, shownMatch, onAsk = { profileAsk = it }, said = message) },
+                        ),
                         abSource = abSource,
                         abLoudnessMatch = abLoudnessMatch,
                         onAbSourceChange = { src ->
@@ -582,10 +590,12 @@ fun MatchApp(
                         },
                         onDismiss = {
                             settingsOpen = false
+                            profileAsk = null
                             about?.dismissLinkError()
                         },
                         about = about?.let { vm -> { AboutSection(vm) } },
                     )
+                    profileAsk?.let { ProfileDialog(it, shownMatch, onDone = { profileAsk = null }) }
                 }
                 editingTheme?.let { editing ->
                     val controller = themes ?: return@let

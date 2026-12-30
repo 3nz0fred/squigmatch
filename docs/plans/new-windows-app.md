@@ -111,6 +111,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## B2. Start-up defaults and profiles (M)
 
+**Built 30 December 2026, local.** One shared copy (`settings/ui/SettingsSections.kt`) on Windows and Android, and in the Match page's Profiles window. Found on the way: the PC already had that window, but it deleted without asking. "First in the list" is stored as no value, so the Qt import (C10) must turn Qt's empty device name into no value too. Defaults nobody set show what the engine starts with (`EngineStart`, checked by `tests/test_engine_start.py`).
+
 - **Today:** `MatchViewModel` has `setDefaultDevice`, `setDefaultMaxOut` and `setDefaultLayer`, and Android shows them. The desktop dialog does not, and shows any band count outside 5/8/10/15/20 as 10. It also has no profiles.
 - **Files:** new shared `StartupDefaultsSection` and `ProfilesSection`, `desktop/SettingsDialog.kt`, Android `ui/SettingsScreen.kt`.
 - **Steps:** move Android's `DefaultsCard` and `ProfilesCard` to shared unchanged; use them on both platforms; use SmRangeField 1 to 100 plus SmBandPicker for bands; keep "First in the list" as the no-default choice for the device.

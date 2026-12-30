@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,21 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,10 +58,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -77,27 +70,20 @@ import app.squigmatch.android.ui.theme.LocalStyle
 import app.squigmatch.shared.ui.theme.ThemeEditorDialog
 import app.squigmatch.android.ui.theme.isGlass
 import app.squigmatch.android.update.Updater
-import app.squigmatch.shared.EngineState
 import app.squigmatch.shared.device.catalogueLine
-import app.squigmatch.shared.match.FitRanges
 import app.squigmatch.shared.match.MatchViewModel
-import app.squigmatch.shared.match.deviceLabel
-import app.squigmatch.shared.match.deviceName
-import app.squigmatch.shared.match.deviceOptions
-import app.squigmatch.shared.match.profileSummary
 import app.squigmatch.shared.settings.AppSettings
-import app.squigmatch.shared.settings.Profile
 import app.squigmatch.shared.settings.styleChoiceEnabled
-import app.squigmatch.shared.ui.components.LocalSmInDialog
-import app.squigmatch.shared.ui.components.SmBandPicker
+import app.squigmatch.shared.settings.ui.ProfileAsk
+import app.squigmatch.shared.settings.ui.ProfileDialog
+import app.squigmatch.shared.settings.ui.ProfilesSection
+import app.squigmatch.shared.settings.ui.SettingsConfirmDialog
+import app.squigmatch.shared.settings.ui.StartupDefaultsSection
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmButtonKind
-import app.squigmatch.shared.ui.components.SmDropdown
-import app.squigmatch.shared.ui.components.SmField
 import app.squigmatch.shared.ui.components.SmLabelled
 import app.squigmatch.shared.ui.components.SmPane
 import app.squigmatch.shared.ui.components.SmPhoneBar
-import app.squigmatch.shared.ui.components.SmRangeField
 import app.squigmatch.shared.ui.components.SmSegmented
 import app.squigmatch.shared.ui.components.SmSwitchRow
 import app.squigmatch.shared.ui.components.SmText
@@ -116,7 +102,6 @@ import kotlinx.coroutines.launch
 
 private val StyleOptions = listOf(StyleSpecs.CURRENT, StyleSpecs.GLASS).map { it to StyleSpecs.styleLabel(it) }
 private val ThemeOptions = listOf("system" to "System", "light" to "Light", "dark" to "Dark", "black" to "Black")
-private val FallbackPresets = listOf(5, 8, 10, 15, 20, 30, 50, 100)
 private const val ABOUT_ITEM = 4
 
 /** The Settings screen: appearance, defaults for the app's start, saved profiles, converter, and about & updates. */
@@ -134,12 +119,9 @@ fun SettingsScreen(
 ) {
     val t = LocalSmTokens.current
     val context = LocalContext.current
-    val engine = match.state
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var saving by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<Profile?>(null) }
-    var deleting by remember { mutableStateOf<Profile?>(null) }
+    var asking by remember { mutableStateOf<ProfileAsk?>(null) }
 
     LaunchedEffect(jumpToAbout) {
         if (jumpToAbout) {
@@ -180,45 +162,16 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "appearance") { AppearanceCard(settings, vm) }
-            item(key = "defaults") { DefaultsCard(settings, engine, match) }
+            item(key = "defaults") { SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp) { StartupDefaultsSection(settings.defaults, match.state, match) } }
             item(key = "profiles") {
-                ProfilesCard(
-                    profiles = settings.profiles,
-                    canSave = engine != null,
-                    onLoad = match::loadProfile,
-                    onSave = { saving = true },
-                    onRename = { renaming = it },
-                    onDelete = { deleting = it },
-                )
+                SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp) { ProfilesSection(settings.profiles, match, onAsk = { asking = it }) }
             }
             item(key = "converter") { ConverterSettingsCard(onChanged = onConverterChanged) }
             item(key = "about") { AboutCard(settings, state, vm, say = { text -> scope.launch { snackbar.showSnackbar(text) } }) }
         }
     }
 
-    if (saving) {
-        NameDialog(
-            title = "Save profile", initial = "", confirm = "Save",
-            onConfirm = { match.saveProfile(it); saving = false },
-            onDismiss = { saving = false },
-        )
-    }
-    renaming?.let { profile ->
-        NameDialog(
-            title = "Rename profile", initial = profile.name, confirm = "Rename",
-            onConfirm = { match.renameProfile(profile.id, it); renaming = null },
-            onDismiss = { renaming = null },
-        )
-    }
-    deleting?.let { profile ->
-        SettingsConfirmDialog(
-            title = "Delete \"${profile.name}\"?",
-            body = "This can't be undone.",
-            confirmLabel = "Delete",
-            onConfirm = { match.deleteProfile(profile.id); deleting = null },
-            onDismiss = { deleting = null },
-        )
-    }
+    asking?.let { ProfileDialog(it, match, onDone = { asking = null }) }
     if (state.needsInstallPermission) {
         SettingsConfirmDialog(
             title = "Allow installs",
@@ -232,31 +185,6 @@ fun SettingsScreen(
             },
             onDismiss = vm::cancelInstallPermission,
         )
-    }
-}
-
-@Composable
-private fun SettingsConfirmDialog(
-    title: String,
-    body: String,
-    confirmLabel: String,
-    dismissLabel: String = "Cancel",
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val t = LocalSmTokens.current
-    val d = LocalSmDensity.current
-    Dialog(onDismissRequest = onDismiss) {
-        CompositionLocalProvider(LocalSmInDialog provides true) {
-            SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
-                SmText(title, size = 16.sp, weight = FontWeight.SemiBold)
-                SmText(body, color = t.tx2, size = d.small, maxLines = 6)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    SmButton(dismissLabel, onDismiss)
-                    SmButton(confirmLabel, onConfirm, kind = SmButtonKind.Primary)
-                }
-            }
-        }
     }
 }
 
@@ -460,92 +388,6 @@ private fun SchemeSwatches() {
 }
 
 @Composable
-private fun DefaultsCard(settings: AppSettings, engine: EngineState?, vm: MatchViewModel) {
-    val t = LocalSmTokens.current
-    val dn = LocalSmDensity.current
-    val d = settings.defaults
-    val current = engine?.settings
-    val bands = d.bands ?: current?.wish?.nBands ?: 10
-    val device = d.device ?: current?.device.orEmpty()
-    val tab = d.tab ?: "iem"
-    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp, spacing = 10.dp) {
-        SmText("Defaults", size = 17.sp, weight = FontWeight.SemiBold)
-        SmLabelled("Open tab") {
-            val opts = listOf("iem" to "IEMs", "headphone" to "Headphones")
-            SmSegmented(
-                options = opts.map { it.second },
-                selected = opts.indexOfFirst { it.first == tab }.coerceAtLeast(0),
-                onSelect = { vm.setDefaultTab(opts[it].first) },
-                modifier = Modifier.fillMaxWidth(),
-                equalWidth = true,
-            )
-        }
-        SmRangeField(
-            value = bands.toDouble(),
-            range = FitRanges.MIN_BANDS.toDouble()..FitRanges.MAX_BANDS.toDouble(),
-            onCommit = { vm.setDefaultBands(it.toInt()) },
-            label = "Bands",
-            decimals = 0,
-            modifier = Modifier.width(120.dp),
-        )
-        SmBandPicker(
-            options = engine?.presets ?: FallbackPresets,
-            selected = bands,
-            onSelect = vm::setDefaultBands,
-        )
-        SmDropdown(
-            label = "Device",
-            value = deviceLabel(device, engine?.connected),
-            options = deviceOptions(engine?.devices.orEmpty(), engine?.connected),
-            optionLabel = { it },
-            onSelect = { vm.setDefaultDevice(deviceName(it)) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = engine != null,
-        )
-        SmSwitchRow("Max out", d.maxOut ?: current?.maxOut ?: false, vm::setDefaultMaxOut, hint = "Follow the target as closely as the device allows.")
-        SmSwitchRow("Shelf filters", d.shelves ?: current?.shelvesWish ?: true, vm::setDefaultShelves, hint = "Use low and high shelves where they help.")
-        SmSwitchRow("Smooth first", d.smooth ?: current?.smoothing ?: true, vm::setDefaultSmooth, hint = "Fit a smoothed difference: 1/24 octave, widening to 1/3 octave above 5 kHz.")
-        SmSwitchRow("Add preferences as filters", d.layer ?: current?.layerPrefs ?: true, vm::setDefaultLayer, hint = "Keep preferences as their own filters instead of blending them into the fit.")
-        SmText("Used when the app starts.", color = t.tx2, size = dn.small)
-    }
-}
-
-@Composable
-private fun ProfilesCard(
-    profiles: List<Profile>,
-    canSave: Boolean,
-    onLoad: (Profile) -> Unit,
-    onSave: () -> Unit,
-    onRename: (Profile) -> Unit,
-    onDelete: (Profile) -> Unit,
-) {
-    val t = LocalSmTokens.current
-    val d = LocalSmDensity.current
-    SmPane(Modifier.fillMaxWidth(), contentPadding = 14.dp, spacing = 10.dp) {
-        Column {
-            SmText("Profiles", size = 17.sp, weight = FontWeight.SemiBold)
-            SmText("Saved fit settings, limits and target preferences.", color = t.tx2, size = d.small)
-        }
-        if (profiles.isEmpty()) SmText("No profiles yet.", color = t.tx2, size = d.small)
-        profiles.forEach { p ->
-            Column(
-                Modifier.fillMaxWidth().background(t.s2, RoundedCornerShape(d.radius)).border(1.dp, t.line, RoundedCornerShape(d.radius)).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SmText(p.name, weight = FontWeight.SemiBold)
-                SmText(profileSummary(p), color = t.tx2, size = d.small, maxLines = 2)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmButton("Load", { onLoad(p) }, kind = SmButtonKind.Tonal, enabled = canSave, horizontalPadding = 10.dp)
-                    SmButton("Rename", { onRename(p) }, horizontalPadding = 10.dp)
-                    SmButton("Delete", { onDelete(p) }, horizontalPadding = 10.dp)
-                }
-            }
-        }
-        SmButton("Save current…", onSave, Modifier.fillMaxWidth(), kind = SmButtonKind.Primary, icon = Icons.Rounded.Add, enabled = canSave)
-    }
-}
-
-@Composable
 private fun AboutCard(settings: AppSettings, state: UiState, vm: MainViewModel, say: (String) -> Unit) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
@@ -634,33 +476,5 @@ private fun InfoRow(label: String, value: String, onClick: (() -> Unit)? = null)
     ) {
         SmText(label, weight = FontWeight.Medium)
         SmText(value, color = if (onClick != null) t.acText else t.tx2, size = d.small)
-    }
-}
-
-@Composable
-private fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    val save = { if (name.isNotBlank()) onConfirm(name.trim()) }
-    Dialog(onDismissRequest = onDismiss) {
-        CompositionLocalProvider(LocalSmInDialog provides true) {
-            SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 12.dp, opaque = true) {
-                SmText(title, size = 16.sp, weight = FontWeight.SemiBold)
-                SmLabelled("Name") {
-                    SmField(
-                        value = name,
-                        onValueChange = { name = it.take(40) },
-                        modifier = Modifier.fillMaxWidth(),
-                        mono = false,
-                        align = TextAlign.Start,
-                        label = "Name",
-                        onEnter = save,
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    SmButton("Cancel", onDismiss)
-                    SmButton(confirm, save, kind = SmButtonKind.Primary, enabled = name.isNotBlank())
-                }
-            }
-        }
     }
 }

@@ -231,7 +231,7 @@ class DesktopMatchWiringTest {
         try {
             w.settle()
             w.click("Profiles\u2026")
-            assertNotNull(w.labelled("Save the current settings as"))
+            assertNotNull(w.labelled("Save current\u2026"))
             w.iem.saveProfile("Night")
             w.settle()
             assertEquals(listOf("Night"), w.settings.settings.value.profiles.map { it.name })
