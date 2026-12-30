@@ -464,6 +464,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 ## C11. Notices and documents (S)
 
 - **Files:** `THIRD_PARTY_NOTICES.md`, README, privacy page, guides, `CHANGELOG`, roadmap.
+- **Also:** `CHANGELOG.md` says the Windows download is still the Qt app. That stops being true with the first release that has the preview installer.
 - **Steps:** add the bundled Java runtime, Skiko and JNA, and anything C2's package list shows; describe the data folder, update checks and preview status; no personal paths or names.
 - **Tests:** a check that every package in the bundle has a notice.
 - **Acceptance:** every statement matches the released build.

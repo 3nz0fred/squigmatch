@@ -73,6 +73,7 @@ the new Windows app, which is in the source but not in the downloads yet. All fi
 - On the PC the start-up status no longer says "Search below", and "Add as separate filters" has its explanation as a tooltip again.
 
 ### Fixed
+- **Package check of the new Windows app**: it no longer reports a wrong fit on processors that reach the same EQ with slightly different filters.
 - **Renamed Bluetooth devices**: a BTR13, BTR15, BTR17, Q15 or Retro Nano is now recognised by its Bluetooth address, so it still works after you give it another name. Other models still go by name.
 - **FiiO over USB: each slot shows its own EQ**: the BTR17 needs about half a second after a slot change, and SquigMatch read it sooner. Every slot then showed the EQ that was playing, and the backup made before a write to another slot could hold the wrong EQ. SquigMatch now waits a second on every FiiO model that hasn't been seen to be faster, and forgets the slot copies it read too early. Reading all slots takes longer.
 - **FiiO over USB**: the BTR17, BTR19 and BTR25 are saved with the same command as the other models. The one used before is FiiO's factory reset; SquigMatch now refuses to send it.

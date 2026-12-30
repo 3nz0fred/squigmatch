@@ -24,7 +24,7 @@ Set-Location Pair
 .\Check-SquigMatch.exe --self-test
 ```
 
-The check uses a disposable home and generated data. For an interactive preview use a **new PowerShell window** and the commands below. Direct launches use normal data locations. The interactive apps may fetch the catalogue. Keep hardware writes, updates and Equalizer APO changes outside the comparison.
+On some processors this older check reports "Unexpected fit" although nothing is wrong; the source is fixed. The check uses a disposable home and generated data. For an interactive preview use a **new PowerShell window** and the commands below. Direct launches use normal data locations. The interactive apps may fetch the catalogue. Keep hardware writes, updates and Equalizer APO changes outside the comparison.
 
 ```powershell
 $preview = Join-Path $env:TEMP ("SquigMatch-" + [guid]::NewGuid())

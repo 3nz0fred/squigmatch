@@ -18,7 +18,7 @@ The runner creates a disposable profile, disables startup updates and device dis
 | Missing bundle | Missing CA file reported, exit 1 |
 | Shutdown | Observed child processes exited and disposable profiles cleaned up |
 
-The synthetic digest is a regression baseline from this build. The real-data digest was recorded before this round. Private caches, device identifiers and local shortcuts are excluded from the packages.
+The synthetic digest is a regression baseline from this build. (Since 30 December the self-test compares the EQ curve instead: other processors choose other filters. The packages here still compare the digest, so they can report "Unexpected fit" on a healthy PC.) The real-data digest was recorded before this round. Private caches, device identifiers and local shortcuts are excluded from the packages.
 
 ## C4 · startup and memory
 
