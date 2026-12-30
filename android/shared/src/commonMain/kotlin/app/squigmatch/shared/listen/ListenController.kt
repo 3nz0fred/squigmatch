@@ -84,6 +84,12 @@ class ListenController(
         }
     }
 
+    suspend fun loadSignal(pick: suspend () -> String?): String? {
+        val path = pick() ?: return null
+        order.withLock { withContext(io) { engine.abDeskLoadFile(path) } }
+        return path.substringAfterLast('/').substringAfterLast(92.toChar())
+    }
+
     /** A new mode, test sound or level matching, in order with the other calls. */
     fun set(mode: String? = null, sound: String? = null, loudnessMatch: Boolean? = null) {
         if (!_ui.value.playing) return

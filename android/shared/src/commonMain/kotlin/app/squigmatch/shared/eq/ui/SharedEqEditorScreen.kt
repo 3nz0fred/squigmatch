@@ -443,6 +443,7 @@ private fun EqEditorWidePage(
                     if (onSendToDevice != null) refit?.let { SmText(it, size = d.small, maxLines = 2) }
                     ui.message?.let { SmText(it, color = t.tx2, size = d.small, maxLines = 2) }
                 }
+                app.squigmatch.shared.listen.SignalPicker()
                 if (roomy) SmText("Listen", color = t.tx2, weight = FontWeight.SemiBold)
                 EqPlayButton(ui, onToggleListen, listenPlaying, listenLevelMatched)
                 SmSegmented(listOf("Original", "EQ", "Diff"), modeIdx, { onListenMode?.invoke(modeKeys[it]) }, enabled = onListenMode != null)

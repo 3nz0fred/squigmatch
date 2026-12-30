@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Choose a test signal or your own audio file directly in the Windows preview Listen controls.
+
 - Select a fitted value in the Match filter table to change its type, frequency, gain or Q. Preference rows stay read-only.
 
 - Windows preview and Android Settings can build a 711 to 5128 converter from two public measurement databases. You review the result before installing it.

@@ -205,7 +205,8 @@ fun DesktopSettingsDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmText("A/B Listen preview", size = 13.5.sp, weight = FontWeight.SemiBold)
                     SmText("Test signal", color = t.tx2, size = 11.5.sp)
-                    SmSegmented(
+                    if (app.squigmatch.shared.listen.LocalSignalChoice.current != null) app.squigmatch.shared.listen.SignalPicker()
+                    else SmSegmented(
                         options = sources.map { it.second },
                         selected = sources.indexOfFirst { it.first == abSource }.coerceAtLeast(0),
                         onSelect = { onAbSourceChange(sources[it].first) },

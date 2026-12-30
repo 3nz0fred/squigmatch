@@ -316,7 +316,33 @@ fun MatchApp(
     val listenSay by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { text -> if (tab == 3) eqVm.say(text) else sayMsg(text) }
     val listen = remember(engine) { ListenController(engine, scope, Dispatchers.IO) { listenSay(it) } }
     val listenUi by listen.ui.collectAsState()
-    LaunchedEffect(engineRestarts) { if (engineRestarts > 0) listen.engineRestarted() }
+    var audioName by remember { mutableStateOf<String?>(null) }
+    var loadingAudio by remember { mutableStateOf(false) }
+    val signal = app.squigmatch.shared.listen.SignalChoice(abSource, audioName, loadingAudio) { choice ->
+        if (choice != "pick") {
+            abSource = choice
+            listen.set(sound = choice)
+        } else scope.launch {
+            loadingAudio = true
+            try {
+                val file = listen.loadSignal {
+                    val chooser = javax.swing.JFileChooser()
+                    chooser.dialogTitle = "Your audio file"
+                    if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
+                }
+                if (file != null) { audioName = file; abSource = "custom_file" }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { listenSay(e.message ?: "Could not load audio.") }
+            finally { loadingAudio = false }
+        }
+    }
+    LaunchedEffect(engineRestarts) {
+        if (engineRestarts > 0) {
+            audioName = null
+            if (abSource == "custom_file") abSource = "pink_noise"
+            listen.engineRestarted()
+        }
+    }
     LaunchedEffect(iem) { iem.messages.collect { iemSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(headphones) { headphones.messages.collect { headphoneSaid = Said(seq.incrementAndGet(), it) } }
     LaunchedEffect(iem) { iem.events.collect { handleMatchEvent(it) { s -> iemSaid = Said(seq.incrementAndGet(), s) } } }
@@ -375,7 +401,7 @@ fun MatchApp(
         )
     }
 
-    CompositionLocalProvider(LocalPlatformServices provides services) {
+    CompositionLocalProvider(LocalPlatformServices provides services, app.squigmatch.shared.listen.LocalSignalChoice provides signal) {
         SmTheme(themePreview ?: liveAppearance.spec, liveAppearance.mode, liveAppearance.material, SmDensity.Desktop, DesktopFonts) {
             val onMica = mica && liveAppearance.mode != SmMode.Black
             // keys reach only what is under the focus: the window holds it whenever nothing else does

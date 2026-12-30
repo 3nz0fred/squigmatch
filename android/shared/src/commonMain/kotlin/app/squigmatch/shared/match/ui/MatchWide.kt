@@ -282,6 +282,7 @@ private fun OutputBar(vm: MatchViewModel, slots: MatchResultSlots, message: Stri
                         { slots.onListenMode?.invoke(modeKeys[it]) },
                         enabled = slots.onListenMode != null,
                     )
+                    app.squigmatch.shared.listen.SignalPicker()
                     if (slots.listenLevelMatched) SmText("level-matched", color = t.tx2, size = LocalSmDensity.current.small)
                 }
             }

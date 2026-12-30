@@ -33,6 +33,19 @@ class ListenControllerTest {
     private val said = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val listen = ListenController(engine, scope, Dispatchers.IO, delayMs = 60) { said += it }
 
+    @Test fun aCancelledPickerLeavesTheSignalAlone() = kotlinx.coroutines.runBlocking {
+        assertEquals(null, listen.loadSignal { null })
+        assertTrue(calls.isEmpty())
+        val name = "long".repeat(40) + ".wav"
+        assertEquals(name, listen.loadSignal { "folder/$name" })
+        assertEquals("ab_desk_load_file", calls.single().first)
+        listen.start("iem", eq(1.0), "eq", "custom_file", true)
+        waitFor { listen.ui.value.playing }
+        listen.set(sound = "pink_noise")
+        listen.set(sound = "custom_file")
+        waitFor { sent().size == 2 }
+    }
+
     @AfterEach fun cleanUp() = scope.cancel()
 
     private fun waitFor(what: () -> Boolean) {
