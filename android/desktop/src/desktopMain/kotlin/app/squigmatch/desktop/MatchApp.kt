@@ -139,6 +139,8 @@ fun MatchApp(
     onKeepOpen: () -> Unit = {},
     /** The colour themes (Main.kt's, over themes.json); without it the settings window offers the presets only. */
     themes: ThemeController? = null,
+    /** Something to tell once the window is up. */
+    startMessage: String? = null,
     /** About and the update check (Main.kt's, which starts it); without it there is no About section. */
     about: AboutViewModel? = null,
 ) {
@@ -210,8 +212,8 @@ fun MatchApp(
     LaunchedEffect(kind, tab) { if (tab < 2) vm.ensureStarted() }
     // a chosen theme that is gone, or an unreadable themes file, is told once at start-up (and stays in Settings)
     LaunchedEffect(Unit) {
-        val state = themes?.state?.value ?: return@LaunchedEffect
-        val text = themeNotice(state.message, themeFor(startThemeId(settingsRepo.settings.value), state).missing) ?: return@LaunchedEffect
+        val theme = themes?.state?.value?.let { themeNotice(it.message, themeFor(startThemeId(settingsRepo.settings.value), it).missing) }
+        val text = listOfNotNull(startMessage, theme).joinToString(" ").ifEmpty { return@LaunchedEffect }
         if (kind == "headphone") headphoneSaid = Said(seq.incrementAndGet(), text) else iemSaid = Said(seq.incrementAndGet(), text)
     }
     var iemFit by remember { mutableStateOf<LoadedFit?>(null) }

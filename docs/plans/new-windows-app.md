@@ -416,6 +416,15 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C10. Import Qt settings once (M, SENSITIVE: user data)
 
+**Built 30 December 2026, local.** `QtImport.kt`, called in `Main.kt` before the settings and themes are used. Different from the plan below:
+
+- **In Kotlin, not over the bridge.** The engine needs over a second to start, so the first window would open without the user's theme and defaults. It only reads one JSON file; no fitting rules are involved.
+- **Installed app only.** A run with its own home folder (tests, `Start both.exe`) or from the source never looks at `~/.squigmatch`.
+- **Never set here** means the key was never saved, or the default has no value. A profile with a damaged part is left out whole; other bad values are left out one by one and the rest comes over.
+- **Done** is recorded only after the settings were read back from the disk. A failed save is tried again and adds nothing twice. A Qt file that can't be parsed is said once and not tried again.
+- `compare_last` is not imported: it belongs with the lists, presets and history, which need their own step.
+- `tests/data/qt_ui.json` is the sample; a Python test checks that the real Qt window still saves that shape.
+
 - **Files:** new Qt-free `squigmatch/settings_import.py`, `bridge.py`, `Main.kt`.
 - **Interface:** `desk_import_settings() -> {"found": bool, "defaults", "profiles", "theme", "update_channel", "compare_last", "skipped": []}`. It only reads.
 - **Steps:** read Qt's files directly, because `ui_settings.py` imports PyQt6; keep values the user already set in the new app; record that the import ran only after it was saved; say in one line what was brought over.

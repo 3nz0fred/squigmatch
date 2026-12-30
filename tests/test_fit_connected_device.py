@@ -1,6 +1,8 @@
 """Fit EQ for the connected USB/Bluetooth EQ device: the combo entry, shelves, Send to device, the DeviceTab signal."""
+import json
 import textwrap
 import unittest
+from pathlib import Path
 
 from tests.test_audio_and_ui import _run_qt_script
 from tests.test_device_tab import HEADER
@@ -72,6 +74,29 @@ class FitConnectedDeviceTests(unittest.TestCase):
             ws.set_connected_device(None)
             assert ws.shelves_chk.isEnabled() and ws.shelves_chk.isChecked()
         """)
+
+    def test_saved_settings_have_the_shape_the_new_app_imports(self):
+        """tests/data/qt_ui.json is what the new Windows app's import tests read (QtImportTest.kt)."""
+        sample = json.loads((Path(__file__).parent / "data" / "qt_ui.json").read_text(encoding="utf-8"))
+        self._check("""
+            sample = SAMPLE
+            from squigmatch.ui import ui_settings
+            w = MainWindow(); ws = ws_of(w)
+            curve = dict(sample["profiles"]["Night"]["target_curve"])
+            ws.target_curve = lambda: curve
+            snap = ws.settings_snapshot()
+            assert ui_settings.save_defaults(sample["defaults"]) and ui_settings.edit_profiles(lambda p: p.update(Night=snap))
+            assert ui_settings.save_look(sample["style"], sample["theme"], sample["theme_id"])
+            assert ui_settings.store_custom_theme("Dusk", sample["custom_themes"]["Dusk"]) == ""
+            assert ui_settings.set_setting("update_channel", "beta") and ui_settings.set_setting("check_updates", False)
+            saved = ui_settings.load_ui()
+            def shape(v):
+                return {k: shape(x) for k, x in v.items()} if isinstance(v, dict) else type(v).__name__
+            for key in sample:
+                assert shape(saved[key]) == shape(sample[key]), (key, shape(saved[key]), shape(sample[key]))
+            assert ui_settings.load_defaults() == sample["defaults"]
+            assert ui_settings.load_theme_id() == "custom:Dusk" and ui_settings.load_style() == "glass"
+        """.replace("SAMPLE", repr(sample)))
 
     def test_send_button(self):
         self._check("""

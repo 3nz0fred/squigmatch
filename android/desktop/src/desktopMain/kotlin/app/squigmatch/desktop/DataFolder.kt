@@ -22,8 +22,8 @@ private const val MARK = "data-folder.json"
 private const val BACKUPS = "backups"
 private const val KEPT_BACKUPS = 3
 
-/** The data folder, and the trial version's folder when its data may be offered for copying. */
-data class DataFolder(val dir: File, val trial: File? = null)
+/** The data folder, the trial version's folder when its data may be offered for copying, and the Qt app's when its settings may be imported. */
+data class DataFolder(val dir: File, val trial: File? = null, val qt: File? = null)
 
 /**
  * `-Dsquigmatch.home`, then `SQUIGMATCH_HOME`, then the installed app's own folder. The Qt app's folder is not shared:
@@ -34,7 +34,7 @@ fun chooseDataFolder(property: String?, env: String?, packaged: Boolean, appData
     env?.takeIf { it.isNotBlank() }?.let { return DataFolder(File(it)) }
     if (!packaged) return DataFolder(File(temp, "SquigMatch-dev"))
     val parent = File(appData?.takeIf { it.isNotBlank() } ?: userHome)
-    return DataFolder(File(parent, "SquigMatch"), File(parent, "SquigMatch-desktop-trial"))
+    return DataFolder(File(parent, "SquigMatch"), File(parent, "SquigMatch-desktop-trial"), File(userHome, ".squigmatch"))
 }
 
 fun dataFolder(): DataFolder = chooseDataFolder(

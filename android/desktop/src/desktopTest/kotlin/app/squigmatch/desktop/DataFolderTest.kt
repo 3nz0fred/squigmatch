@@ -29,7 +29,7 @@ class DataFolderTest {
     @Test fun theOrderOfTheFolders() {
         assertEquals(DataFolder(File("P")), choose("P", "E"))
         assertEquals(DataFolder(File("E")), choose(" ", "E"))
-        assertEquals(DataFolder(File("A", "SquigMatch"), File("A", "SquigMatch-desktop-trial")), choose())
+        assertEquals(DataFolder(File("A", "SquigMatch"), File("A", "SquigMatch-desktop-trial"), File("U", ".squigmatch")), choose())
         assertEquals(DataFolder(File("P")), choose("P", packaged = false))
         assertEquals(DataFolder(File("T", "SquigMatch-dev")), choose(packaged = false))
         assertEquals(File("U", "SquigMatch"), chooseDataFolder(null, null, true, null, "U", "T").dir)

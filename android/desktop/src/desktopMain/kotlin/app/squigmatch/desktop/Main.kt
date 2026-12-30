@@ -65,6 +65,8 @@ fun main() {
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val services = desktopPlatformServices(File(home, "settings.json"))
+    // before anything reads the settings or the themes, so the first window already has the user's own
+    val importMessage = folder.qt?.let { importQtSettings(it, File(home), services.settings) }
     // one view model per kind over the one settings repository; the headphone one is idle until its tab is used
     val settings = services.settings.appSettings()
     val saved = settings.settings.value
@@ -182,7 +184,7 @@ fun main() {
             }
             MatchApp(
                 model, headphones, engine, services, appearance, mica = micaTry, chrome = chrome, initialKind = initialKind, settings = settings,
-                themes = themes, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
+                themes = themes, startMessage = importMessage, about = about, engineRestarts = engineRestarts.value, compareViewModel = compare, closeRequested = closing, onClose = quit, onKeepOpen = { closing = false },
             )
         }
     }

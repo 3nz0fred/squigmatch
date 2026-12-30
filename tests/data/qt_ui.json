@@ -1,0 +1,23 @@
+{
+  "style": "glass",
+  "theme": "black",
+  "theme_id": "custom:Dusk",
+  "defaults": {"tab": "headphone", "device": "Generic", "bands": 13, "max_out": true, "shelves": false, "smooth": false},
+  "profiles": {
+    "Night": {
+      "device": "Generic",
+      "bands": 14,
+      "max_out": true,
+      "limits": {"min": 30, "max": 12000, "boost": 9.0, "cut": -15.0, "q": 7.5, "rolloff": 7000, "cap": 4.0},
+      "switches": {"shelves": false, "smooth": false, "agree": true},
+      "prefs": {"tilt": -0.5, "bass": 3.0, "treble": 1.0, "eargain": 0.5},
+      "layered": false,
+      "target_curve": {"name": "Harman IE 2019", "reviewer": "", "rig": "711", "base_url": "https://example.com/", "url": ""}
+    }
+  },
+  "custom_themes": {
+    "Dusk": {"seed": "#AA5522", "contrast": "high", "mode": "system", "trueBlack": false, "variant": "colourful", "colourfulness": 2}
+  },
+  "update_channel": "beta",
+  "check_updates": false
+}
