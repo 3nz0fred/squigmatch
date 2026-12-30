@@ -4,7 +4,7 @@ Start with the [29 December handoff](handoff-2026-12-29.md). The release status 
 
 ## Windows and EQ work · 29 December 2026
 
-**C9 built locally** · [Own data folder and how versions share it](c9-data-folder.md). Full suites and a live check of the package pass. Next: the EQ editor's first opening, then C10 (import Qt settings).
+**C9 built locally** · [Own data folder and how versions share it](c9-data-folder.md). Full suites and a live check of the package pass. The [EQ editor opens faster](compose-c5.md). Next: B2 (start-up defaults and profiles), then C10 (import Qt settings).
 
 **C5 local trial** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. Keep this local pending further UI profiling. The packaged downloads still contain C4.
 

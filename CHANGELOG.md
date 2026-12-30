@@ -37,6 +37,7 @@ the new Windows app, which is in the source but not in the downloads yet. All fi
 - **Colour theme editor**: a Randomise button picks a new colour and style. A theme whose text would be hard to read says so, and cannot be saved or used.
 
 ### Changed
+- **EQ tab opens faster on the PC**: the graph comes first and the side panels right after, instead of the window standing still until all of it is ready.
 - EQ fitting runs faster, including when a device accepts only peaking filters. Both Windows apps now default to one OpenBLAS thread and respect an existing `OPENBLAS_NUM_THREADS` setting.
 - **Push to APO on the PC**: where Windows does not let SquigMatch write to Equalizer APO's folder, it says nothing was changed and offers to continue as administrator; closing waits while Windows is asking.
 - **Push to APO on the PC**: a profile named "config" (Equalizer APO's own settings file) is now refused with the reason, instead of being saved under another name.

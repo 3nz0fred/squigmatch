@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -240,6 +241,9 @@ private fun EqEditorWidePage(
     var bandMenu by remember { mutableStateOf<BandMenuAt?>(null) }
     var menuOrigin by remember { mutableStateOf(Offset.Zero) }
     val openMenu: (Int, Offset) -> Unit = { i, at -> vm.select(i); bandMenu = BandMenuAt(i, at - menuOrigin) }
+    // the graph first, what is in the side panes one frame later: all at once holds the window up when the tab opens
+    var sides by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withFrameNanos { }; sides = true }
     val hasOutput = ui.eq.outputBands.isNotEmpty()
     val modeKeys = listOf("orig", "eq", "diff")
     val modeIdx = modeKeys.indexOf(listenMode).let { if (it < 0) 1 else it }
@@ -249,7 +253,7 @@ private fun EqEditorWidePage(
     Row(Modifier.fillMaxSize().padding(start = Gap, end = Gap, bottom = Gap), Arrangement.spacedBy(Gap)) {
         // ---- Left: start from, shape, tone; the whole height, so that nothing needs scrolling
         SmPane(Modifier.width(if (roomy) 296.dp else 264.dp).fillMaxHeight(), contentPadding = 10.dp) {
-            CompositionLocalProvider(LocalSmDensity provides SideDensity) {
+            if (sides) CompositionLocalProvider(LocalSmDensity provides SideDensity) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
                     EqStartBlock(vm, ui, fits, onOpenPresets, onImportFile, onPaste)
                     EqRule()
@@ -368,7 +372,7 @@ private fun EqEditorWidePage(
 
             // Right: band controls, then save and share, then band colours
             SmPane(Modifier.width(284.dp).fillMaxHeight(), contentPadding = 10.dp) {
-                CompositionLocalProvider(LocalSmDensity provides SideDensity) {
+                if (sides) CompositionLocalProvider(LocalSmDensity provides SideDensity) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
                     val sel = ui.eq.selected
                     val band = ui.eq.band(sel)

@@ -79,3 +79,21 @@ The archive of all classes (60 MB) works only in the folder where it was made. A
 **Proposed fix:** load the editor's classes in the background shortly after start-up, then draw the graph first and the side panels one frame later. The second half is not tested. The archive is a separate candidate, mainly for its one second at start-up.
 
 **Open:** one of eight timed interaction runs stopped because only four of six EQ balls moved, with today's settings. A repeat of 42 drags all worked. The cause is not known.
+
+## EQ editor opening, built 29 December 2026
+
+The graph is drawn first and the side panes are filled one frame later (`EqEditorWidePage`). The phone layout is unchanged.
+
+| Longest UI block, three alternated runs | Before | Now |
+|---|---|---|
+| First opening | 224 to 234 ms | 120 to 139 ms |
+| Later openings | 61 to 125 ms | 19 to 47 ms |
+
+The work is split, not removed: the first opening is now two blocks about 125 ms apart, the second nearly as long as the first.
+
+**Tried and dropped**
+
+- **Drawing the page off screen on another thread beforehand.** Compose is not safe on two threads at once: a page drawn at the same time lost the label of its Restore button. Don't do this.
+- **Loading the classes in the background.** Safe, but it saved only about 20 ms more and needs a list of classes that goes out of date.
+
+**Stalls seen later in the interaction test come from the test itself.** It searches the whole page for the next control, and each search asks Windows for the window's position. They were as common with the change off (12) as on (10) in five runs each. This also explains the scattered stalls over 50 ms in earlier interaction runs, so that count says little about the app.

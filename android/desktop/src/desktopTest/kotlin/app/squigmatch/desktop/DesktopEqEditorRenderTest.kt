@@ -1,6 +1,7 @@
 package app.squigmatch.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import app.squigmatch.shared.Engine
@@ -34,6 +35,35 @@ class DesktopEqEditorRenderTest {
     private val ocean = Appearance.spec("ocean")
     private val noopBridge = object : EngineBridge {
         override fun call(fn: String, args: List<Any?>): String = "{}"
+    }
+
+    /** All at once holds the window up when the tab opens: the graph comes first and the side panes fill a frame later. */
+    @Test fun theSidePanesFillOneFrameAfterTheGraph() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val vm = SharedEqEditorViewModel(Engine(noopBridge), scope, Dispatchers.Unconfined)
+        vm.applyPreset(EqShapes.library().presets.first())
+        val services = inMemoryPlatformServices()
+        val open = mutableStateOf(false)
+        val scene = ImageComposeScene(1440, 900, Density(1f)) {
+            SmTheme(ocean, SmMode.Dark, SmMaterial.Flat, SmDensity.Desktop, DesktopFonts) {
+                if (open.value) CompositionLocalProvider(LocalPlatformServices provides services) { SharedEqEditorScreen(vm, layout = MatchLayout.Wide) }
+            }
+        }
+        try {
+            fun colours(image: Image, xs: IntRange): Int {
+                val bmp = Bitmap.makeFromImage(image)
+                return buildSet { for (x in xs step 2) for (y in 90 until 600 step 2) add(bmp.getColor(x, y)) }.size
+            }
+            scene.render(0L)
+            open.value = true
+            val first = scene.render(16_000_000L)
+            val second = scene.render(32_000_000L)
+            for (pane in listOf(30..280, 1170..1400)) {
+                assertTrue(colours(first, pane) < 10, "pane $pane was filled at once")
+                assertTrue(colours(second, pane) > 20, "pane $pane stayed empty")
+            }
+            assertTrue(colours(first, 400..1000) > 20, "the graph was not in the first frame")
+        } finally { scene.close(); scope.cancel() }
     }
 
     @Test fun theEqEditorRendersInDarkGlassLightFlatAndPhone() {
