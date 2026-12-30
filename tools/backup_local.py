@@ -96,7 +96,7 @@ def main() -> None:
     ap.add_argument("--builds", action="store_true", help="also copy dist/new (the latest local build, ~170 MB)")
     a = ap.parse_args()
 
-    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip().replace("/", "-")   # it names a folder and a file
     sha = git("rev-parse", "--short", "HEAD").strip()
     stamp = dt.datetime.now()
     out = a.dest / f"{stamp:%Y-%m-%d_%H%M}_{branch}-{sha}"
