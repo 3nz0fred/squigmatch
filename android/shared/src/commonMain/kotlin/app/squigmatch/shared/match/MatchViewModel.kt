@@ -691,6 +691,10 @@ class MatchViewModel(
 
     // ---- settings
 
+    fun editFit(row: Int, field: String, value: String, revision: Int) {
+        run(null) { engine.editFit(kind, row, field, value, revision) }
+    }
+
     fun setSettings(settings: JsonObject) {
         run(null, commit = { if (recording) lastSettings = merge(lastSettings, settings) }) { engine.setSettings(kind, settings) }
     }

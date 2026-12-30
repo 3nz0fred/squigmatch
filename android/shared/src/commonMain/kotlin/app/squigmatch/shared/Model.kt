@@ -187,6 +187,7 @@ data class Filter(val type: String, val fc: Double, val gain: Double, val q: Dou
 
 @Serializable
 data class Curves(
+    @SerialName("fit_revision") val fitRevision: Int = 0,
     val freqs: List<Float> = emptyList(),
     val src: List<Float?>? = null,
     val tgt: List<Float?>? = null,

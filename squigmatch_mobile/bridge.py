@@ -1077,6 +1077,26 @@ def cmp_to_match(curve_id: str, kind: str, side: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- fitting
+def fit_edit(kind: str, row: int, field: str, value: str, revision: int) -> str:
+    k = _kind(kind)
+    with k.lock:
+        s = k.session
+        try:
+            if k.fit_info["running"]:
+                raise ValueError("wait until fitting finishes")
+            if revision != s.fit_revision:
+                raise ValueError("the fit changed, reopen the row")
+            if not 0 <= row < len(s.filters):
+                raise ValueError("only fitted rows can be edited")
+            s.filters[row] = _ctx["dsp"].edit_filter(s.filters[row], field, value)
+        except ValueError as exc:
+            raise ValueError(f"Edit ignored: {exc}") from None
+        s.fit_revision += 1
+        s.result = None
+        k.message = ""
+        return _dump(_state(k))
+
+
 def fit(kind: str) -> str:
     k = _kind(kind)
     s, sm = k.session, _ctx["sm"]
@@ -1097,9 +1117,12 @@ def fit(kind: str) -> str:
                       "history": [[int(n), round(float(r), 3)] for n, r in info["history"]]}
     try:
         result = s.run_fit(job, on_progress, k.stop.is_set)
-    finally:
-        k.fit_info = {**k.fit_info, "running": False}
+    except BaseException:
+        with k.lock:
+            k.fit_info = {**k.fit_info, "running": False}
+        raise
     with k.lock:
+        k.fit_info = {**k.fit_info, "running": False}
         kept = s.apply_fit(job, result)
         fit_filters = s.all_filters() if kept else []
         fit_label = s.profile_name() if kept else ""
@@ -1225,6 +1248,7 @@ def _curves(s) -> dict:
         "src": _resample(c.get("src")), "tgt": _resample(c.get("tgt")), "tgt_raw": _resample(c.get("tgt_raw")),
         "post": _resample(c.get("post")), "eq": _resample(c["eq"]) if filters else None,
         "err": _resample(c.get("err")),
+        "fit_revision": s.fit_revision,
         "filters": [{"type": f.type, "fc": round(float(f.fc), 1), "gain": round(float(f.gain), 2),
                      "q": round(float(f.q), 2), "role": "fitted" if i < n_fit else "preference"}
                     for i, f in enumerate(filters)],

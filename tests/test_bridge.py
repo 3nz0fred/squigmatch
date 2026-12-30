@@ -191,6 +191,31 @@ class BridgeTests(unittest.TestCase):
         s = json.loads(self.bridge.set_settings("iem", '{"device": "nope", "n_bands": 12}'))["settings"]
         self.assertEqual((s["device"], s["n_bands"]), (before, 12))      # an unknown device keeps the current one, no error
 
+    def test_edit_fit_rows(self):
+        self.load_pair(1)
+        b = self.bridge
+        b.set_settings("iem", json.dumps({"n_bands": 4, "prefs": {"bass": 3.0}}))
+        before = json.loads(b.fit("iem"))["state"]["curves"]
+        rev = before["fit_revision"]
+        for field, val in [("type", "LP"), ("fc", "9"), ("q", "0"), ("gain", "nan"), ("gain", "31")]:
+            with self.assertRaisesRegex(ValueError, "Edit ignored"):
+                b.fit_edit("iem", 0, field, val, rev)
+        with self.assertRaisesRegex(ValueError, "only fitted"):
+            b.fit_edit("iem", len(before["filters"]) - 1, "q", "1", rev)
+        k = b._kind("iem")
+        k.fit_info["running"] = True
+        try:
+            with self.assertRaisesRegex(ValueError, "wait"):
+                b.fit_edit("iem", 0, "gain", "20", rev)
+        finally:
+            k.fit_info["running"] = False
+        after = json.loads(b.fit_edit("iem", 0, "gain", "20", rev))["curves"]
+        self.assertNotEqual(before["eq"], after["eq"])
+        self.assertNotEqual(before["preamp"], after["preamp"])
+        self.assertIn("20.00", b.export("iem", "apo"))
+        with self.assertRaisesRegex(ValueError, "changed"):
+            b.fit_edit("iem", 0, "gain", "0", rev)
+
     def test_fit_exports_and_filter_roles(self):
         self.load_pair(1)
         self.bridge.set_settings("iem", json.dumps({"n_bands": 6, "prefs": {"bass": 3.0}}))

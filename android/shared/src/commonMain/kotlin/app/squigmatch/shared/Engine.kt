@@ -79,6 +79,8 @@ class Engine(private val bridge: EngineBridge) {
     fun load(kind: String, side: String, id: Int, variant: Int, every: Boolean): EngineState =
         parse(call("load", kind, side, id, variant, every))
     fun loadSaved(kind: String, side: String, savedId: Int): EngineState = parse(call("load_saved", kind, side, savedId))
+    fun editFit(kind: String, row: Int, field: String, value: String, revision: Int): EngineState =
+        parse(call("fit_edit", kind, row, field, value, revision))
     fun state(kind: String): EngineState = parse(call("state", kind))
     /** Offers the connected EQ device ([infoJson]: hw_identify's JSON; null clears it) in both Fit device lists. */
     fun setConnectedDevice(infoJson: String?) { call("set_connected_device", infoJson) }

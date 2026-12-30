@@ -1878,20 +1878,7 @@ class Workspace(QWidget):
         f = self.base_filters[row]
         text = self.peq_table.item(row, col).text().strip()
         try:
-            if col == 0:
-                v = text.upper()
-                if v not in dsp.TYPE_CODE:
-                    raise ValueError("type must be PK, LSC or HSC")
-                f = replace(f, type=v)
-            else:
-                x = float(text)
-                if col == 1 and not 10 <= x <= 22000:
-                    raise ValueError("frequency must be 10–22000 Hz")
-                if col == 2 and not -30 <= x <= 30:
-                    raise ValueError("gain must be within ±30 dB")
-                if col == 3 and not 0.05 <= x <= 50:
-                    raise ValueError("Q must be 0.05–50")
-                f = replace(f, **{("fc", "gain", "q")[col - 1]: x})
+            f = dsp.edit_filter(f, ("type", "fc", "gain", "q")[col], text)
         except ValueError as e:
             self.status_lbl.setText(f"Edit ignored: {e}")
             self._update_filter_table()

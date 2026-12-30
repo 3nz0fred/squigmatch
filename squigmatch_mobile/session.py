@@ -148,6 +148,7 @@ class Session:
         self.rig_comp = True      # 711 <-> 5128 compensation (IEMs)
         self.target_curve: dict | None = None  # set when the target is a target curve (an index entry), not an IEM
         self.result: optimizer.OptimizeResult | None = None
+        self.fit_revision = 0
         self.filters: list = []      # fitted filters (preference filters are added on top when layering)
         self.fit_prefs = prefs.Preferences()   # the preferences the fit was made with (or already includes)
         self.fit_layered = True
@@ -653,6 +654,7 @@ class Session:
         """Keep a finished fit, unless the source or target changed while it ran. Returns whether it was kept."""
         if job["generation"] != self.generation:
             return False
+        self.fit_revision += 1
         self.result, self.filters = result, list(result.filters)
         self.fit_layered = job.get("layered", self.layer_prefs)
         self.fit_prefs = prefs.Preferences() if self.fit_layered else job.get("prefs", self.prefs)

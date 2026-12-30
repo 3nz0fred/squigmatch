@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.clickable
+import app.squigmatch.shared.ui.components.SmField
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,6 +112,21 @@ fun ResultCard(
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
     val curves = engine.curves
+    var edit by remember(vm, curves.fitRevision, vm.fitting) { mutableStateOf<Pair<Int, Int>?>(null) }
+    edit?.let { (row, field) ->
+        val f = curves.filters.getOrNull(row)
+        if (f != null && f.role == "fitted" && !vm.fitting) {
+            val labels = listOf("Type (PK, LSC, HSC)", "Frequency (Hz)", "Gain (dB)", "Q")
+            var value by remember(row, field) { mutableStateOf(listOf(f.type, f.fc.toString(), f.gain.toString(), f.q.toString())[field]) }
+            MatchDialog("Filter ${row + 1} · ${labels[field]}", { edit = null }, {
+                SmButton("Cancel", { edit = null })
+                SmButton("Apply", {
+                    vm.editFit(row, listOf("type", "fc", "gain", "q")[field], value, curves.fitRevision)
+                    edit = null
+                }, enabled = value.isNotBlank())
+            }) { SmField(value, { value = it }, Modifier.fillMaxWidth()) }
+        }
+    }
     val files = LocalPlatformServices.current.settings
     val colourStore = remember(files) { ChartColorStore(files.open(ChartColorStore.FILE), files.writeExecutor) }
     val chart = vm.chartData
@@ -218,7 +235,7 @@ fun ResultCard(
                             Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
                                 curves.filters.forEachIndexed { i, f ->
-                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role)
+                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role, onEdit = if (vm.fitting || f.role != "fitted") null else { col -> edit = i to col })
                                 }
                             }
                         }
@@ -244,7 +261,7 @@ fun ResultCard(
                             Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 FilterRow("#", "Type", "Hz", "Gain", "Q", "Role", header = true)
                                 curves.filters.forEachIndexed { i, f ->
-                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role)
+                                    FilterRow("${i + 1}", f.type, "%.0f".format(f.fc), "%+.2f".format(f.gain), "%.2f".format(f.q), f.role, onEdit = if (vm.fitting || f.role != "fitted") null else { col -> edit = i to col })
                                 }
                             }
                         }
@@ -439,12 +456,13 @@ private fun RangeLine(cells: List<String>, color: Color, lastColor: Color = colo
 }
 
 @Composable
-private fun FilterRow(n: String, type: String, hz: String, gain: String, q: String, role: String, header: Boolean = false) {
+private fun FilterRow(n: String, type: String, hz: String, gain: String, q: String, role: String, header: Boolean = false, onEdit: ((Int) -> Unit)? = null) {
     val t = LocalSmTokens.current
     val color = if (header) t.tx2 else t.tx
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(n to 3, type to 4, hz to 7, gain to 7, q to 6, role to 11).forEach { (text, w) ->
-            SmText(text.padEnd(w), color = color, mono = true, maxLines = 1)
+        listOf(n to 3, type to 4, hz to 7, gain to 7, q to 6, role to 11).forEachIndexed { col, (text, w) ->
+            val editable = col in 1..4 && onEdit != null
+            SmText(text.padEnd(w), modifier = if (editable) Modifier.clickable { onEdit?.invoke(col - 1) } else Modifier, color = if (editable) t.acText else color, mono = true, maxLines = 1)
         }
     }
 }

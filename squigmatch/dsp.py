@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -36,6 +36,25 @@ class PEQFilter:
     @staticmethod
     def from_dict(d: dict) -> "PEQFilter":
         return PEQFilter(str(d["type"]).upper(), float(d["fc"]), float(d["gain"]), float(d["q"]))
+
+
+def edit_filter(f: PEQFilter, field: str, text: str) -> PEQFilter:
+    """One fitted row, shared by Qt and the bridge."""
+    if field == "type":
+        value = text.strip().upper()
+        if value not in TYPE_CODE:
+            raise ValueError("type must be PK, LSC or HSC")
+        return replace(f, type=value)
+    limits = {"fc": (10, 22000, "frequency must be 10–22000 Hz"),
+              "gain": (-30, 30, "gain must be within ±30 dB"),
+              "q": (0.05, 50, "Q must be 0.05–50")}
+    if field not in limits:
+        raise ValueError("unknown filter field")
+    lo, hi, message = limits[field]
+    x = float(text)
+    if not lo <= x <= hi:
+        raise ValueError(message)
+    return replace(f, **{field: x})
 
 
 def _z_terms(freqs, fs):
