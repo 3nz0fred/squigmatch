@@ -1,10 +1,10 @@
-"""Make a smaller copy of a Windows Compose image. Never change the input or Gradle's cache.
+"""Trim Material icons in a newly built Windows image or make a separate smaller copy.
 
-    py -3.10 packaging/trim_preview_icons.py dist/C12/Compose
+    py -3.10 packaging/trim_preview_icons.py --app dist/Full/Compose dist/C12/Compose
 
 The desktop app uses compiled Material icon getters. Read JVM names from the actual
 packaged classes, including dependencies. Keep support classes and all non-class
-resources. Dynamically assembling icon names is not supported by this optional build.
+resources. Dynamically assembling icon names is not supported by this build.
 """
 from __future__ import annotations
 
@@ -104,37 +104,87 @@ def subset(jar: Path, directory: Path, keep: set[str]) -> Path:
     return path
 
 
+def prepare(app: Path, destination: Path):
+    """Stage both replacement JARs and the matching launcher configuration before touching the image."""
+    libraries, keep = selection(sorted(app.rglob("*.jar")))
+    if any(jar.parent != app for jar in libraries):
+        raise ValueError("Expected icon libraries beside the launcher configuration")
+    config = (app / "SquigMatch.cfg").read_bytes()
+    stats = {}
+    for jar, names in libraries.items():
+        if config.count(jar.name.encode()) != 1:
+            raise ValueError(f"Expected exactly one launcher entry for {jar.name}")
+        new = subset(jar, destination, keep)
+        config = config.replace(jar.name.encode(), new.name.encode())
+        stats[jar_name(jar)] = dict(before=jar.stat().st_size, after=new.stat().st_size,
+                                    classes=len(names), retained=len(names & keep))
+    (destination / "SquigMatch.cfg").write_bytes(config)
+    report = {"libraries": stats, "icons": sorted(n.replace("/", ".") for n in keep if VECTOR.fullmatch(n))}
+    return set(libraries), report
+
+
+def verify_mode(image: Path, full: bool) -> None:
+    """Reject missing libraries and stale outputs from the opposite build mode."""
+    found = []
+    for jar in (image / "app").glob("material-icons-*.jar"):
+        with ZipFile(jar) as src:
+            if (CHANGE in src.namelist()) == full:
+                raise ValueError(f"Wrong Material icon build mode: {jar.name}")
+        found.append(jar_name(jar))
+    if sorted(found) != sorted(LIBS):
+        raise ValueError("Expected exactly one core and one extended Material icon library")
+
+
+def trim_build() -> dict:
+    """Gradle post-processing. Only operate on the generated image, never the input dependencies."""
+    app = GRADLE_DIST_OUT / "app"
+    with tempfile.TemporaryDirectory(dir=GRADLE_DIST_OUT.parent) as td:
+        stage = Path(td)
+        originals, report = prepare(app, stage)
+        # Keep the complete original set recoverable until all three files have been installed.
+        replacements = list(stage.iterdir())
+        with ExitStack() as rollback:
+            for file in sorted(originals | {app / "SquigMatch.cfg"}):
+                saved = file.rename(stage / ("original-" + file.name))
+                rollback.callback(saved.rename, file)
+            for file in replacements:
+                installed = file.rename(app / file.name)
+                rollback.callback(installed.rename, file)
+            verify_mode(GRADLE_DIST_OUT, full=False)
+            rollback.pop_all()
+        return report
+
+
 def trim(source: Path, output: Path) -> dict:
     source, output = source.resolve(), output.resolve()
     if output.exists() or source in output.parents:
         raise ValueError("Choose a new output folder outside the input image")
     check_notices(source)
     app = source / "app"
-    libraries, keep = selection(sorted(app.rglob("*.jar")))
-    if any(jar.parent != app for jar in libraries):
-        raise ValueError("Expected icon libraries beside the launcher configuration")
-    config = (app / "SquigMatch.cfg").read_bytes()
-    stats = {}
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as td:
         image = Path(td) / "image"
-        shutil.copytree(source, image, ignore=lambda path, names: [p.name for p in libraries] if Path(path) == app else [])
-        for jar, names in libraries.items():
-            if config.count(jar.name.encode()) != 1:
-                raise ValueError(f"Expected exactly one launcher entry for {jar.name}")
-            new = subset(jar, image / "app", keep)
-            config = config.replace(jar.name.encode(), new.name.encode())
-            stats[jar_name(jar)] = dict(before=jar.stat().st_size, after=new.stat().st_size,
-                                        classes=len(names), retained=len(names & keep))
-        (image / "app/SquigMatch.cfg").write_bytes(config)
+        (image / "app").mkdir(parents=True)
+        libs, report = prepare(app, image / "app")
+        omit = [jar.name for jar in libs] + ["SquigMatch.cfg"]
+        shutil.copytree(source, image, dirs_exist_ok=True, ignore=lambda path, names: omit if Path(path) == app else [])
         check_notices(image)
         image.rename(output)
-    return {"libraries": stats, "icons": sorted(n.replace("/", ".") for n in keep if VECTOR.fullmatch(n))}
+    return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--app", type=Path, default=GRADLE_DIST_OUT)
+    parser.add_argument("--gradle-image", action="store_true", help="finish the standard Gradle image in place")
     args = parser.parse_args()
-    print(json.dumps(trim(args.app, args.output), indent=2))
+    if args.gradle_image:
+        if args.output or args.app != GRADLE_DIST_OUT:
+            parser.error("--gradle-image only operates on the standard build output")
+        result = trim_build()
+        print(f"Windows image: kept {len(result['icons'])} Material icons")
+    elif args.output:
+        print(json.dumps(trim(args.app, args.output), indent=2))
+    else:
+        parser.error("specify a new output folder")

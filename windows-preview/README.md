@@ -18,6 +18,8 @@ The portable archives below predate this installer.
 See the [privacy details](../PRIVACY.md#windows-preview) and [component notices](../THIRD_PARTY_NOTICES.md).
 To build from source on Windows, run `py -3.10 packaging/build_compose_desktop.py` and then
 `py -3.10 packaging/build_preview_installer.py` with Inno Setup installed.
+Windows builds select icons from the compiled app and its dependencies automatically. To diagnose a
+missing icon, pass `--full-icons` to the first command or `-PfullIcons=true` to Gradle.
 
 ### Installed files and diagnostics
 

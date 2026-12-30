@@ -70,3 +70,29 @@ def test_rejects_unsafe_or_incomplete_input(image, tmp_path, issue):
     with pytest.raises(ValueError, match="unsigned|Unresolved|launcher"):
         trim.trim(image, output)
     assert not output.exists()
+
+
+def test_default_gradle_image_matches_the_separate_copy(image, tmp_path, monkeypatch):
+    monkeypatch.setattr(trim, "GRADLE_DIST_OUT", image)
+    trim.verify_mode(image, full=True)
+    with pytest.raises(ValueError, match="Wrong Material"):
+        trim.verify_mode(image, full=False)
+    reference = tmp_path / "reference"
+    expected = trim.trim(image, reference)
+    assert trim.trim_build() == expected
+    trim.verify_mode(image, full=False)
+    assert {p.name: p.read_bytes() for p in (image / "app").iterdir()} == {
+        p.name: p.read_bytes() for p in (reference / "app").iterdir()}
+
+
+def test_gradle_rolls_back_all_files_when_validation_fails(image, monkeypatch):
+    monkeypatch.setattr(trim, "GRADLE_DIST_OUT", image)
+    original = {p.name: p.read_bytes() for p in (image / "app").iterdir()}
+
+    def fail(*args, **kwargs):
+        raise ValueError("validation failed")
+
+    monkeypatch.setattr(trim, "verify_mode", fail)
+    with pytest.raises(ValueError, match="validation failed"):
+        trim.trim_build()
+    assert {p.name: p.read_bytes() for p in (image / "app").iterdir()} == original

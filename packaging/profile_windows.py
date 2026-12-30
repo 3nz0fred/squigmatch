@@ -145,7 +145,7 @@ def verify_fit(home, expected):
     return digest
 
 
-def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None):
+def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None, idle_seconds=8):
     env = environment(home)
     for option in jvm_options:
         env["JAVA_TOOL_OPTIONS"] += f' "{option}"'
@@ -190,8 +190,15 @@ def run(folder, app, home, test=None, *, jvm_options=(), launch_dir=None):
                     if user.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 40, None):
                         row["responsive"] = round((time.perf_counter()-clock)*1000)
             if not test and elapsed >= 8 and hwnd and "responsive" in row:
-                for key, n in zip(("ws8", "private8", "peak_ws", "peak_private", "worker_ws8"), totals+peaks+[worker]):
-                    row[key] = round(n / 1048576, 2)
+                if "ws8" not in row:
+                    for key, n in zip(("ws8", "private8", "peak_ws", "peak_private", "worker_ws8"), totals+peaks+[worker]):
+                        row[key] = round(n / 1048576, 2)
+                if elapsed < idle_seconds:
+                    time.sleep(.1)
+                    continue
+                if idle_seconds > 8:
+                    for key, n in zip(("ws", "private", "worker_ws"), totals + [worker]):
+                        row[f"{key}{idle_seconds}"] = round(n / 1048576, 2)
                 if not user.PostMessageW(hwnd, 0x10, 0, 0):
                     raise RuntimeError("Close request failed")
                 break

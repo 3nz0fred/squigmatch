@@ -5,6 +5,7 @@ Usage:
     py -3.10 packaging/build_compose_desktop.py --sidecar-only
     py -3.10 packaging/build_compose_desktop.py --sidecar-only --out <dir>   # build there and stage nothing
     py -3.10 packaging/build_compose_desktop.py              # builds sidecar + :desktop:createDistributable
+    py -3.10 packaging/build_compose_desktop.py --full-icons        # diagnostic comparison only
     py -3.10 packaging/build_compose_desktop.py --msi        # builds sidecar + :desktop:packageMsi
 
 The engine is never frozen with the Python that runs this script: a fresh environment is made outside the repository
@@ -217,19 +218,24 @@ def build_sidecar(dry_run: bool = False, env_dir: Path = DEFAULT_ENV, out: Path 
     return built
 
 
-def build_desktop(msi: bool = False, dry_run: bool = False) -> None:
+def build_desktop(msi: bool = False, dry_run: bool = False, full_icons: bool = False) -> None:
     task = ":desktop:packageMsi" if msi else ":desktop:createDistributable"
     gradlew = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    env = dict(os.environ)
+    env = dict(os.environ, SQUIGMATCH_BUILD_PYTHON=sys.executable)
     if not dry_run:
         # Force jpackage to re-copy newly staged app-resources/windows/sidecar (Gradle can otherwise mark it UP-TO-DATE).
-        out_dir = GRADLE_MSI_OUT if msi else GRADLE_DIST_OUT
-        if out_dir.exists():
-            _rm_tree(out_dir)
-    run([str(gradlew), "--no-daemon", task], cwd=ANDROID, dry_run=dry_run, env=env)
-    if not dry_run and not msi and GRADLE_DIST_OUT.exists():
+        if GRADLE_DIST_OUT.exists():
+            _rm_tree(GRADLE_DIST_OUT)
+        if msi and GRADLE_MSI_OUT.exists():
+            _rm_tree(GRADLE_MSI_OUT)
+    run([str(gradlew), "--no-daemon", f"-PfullIcons={str(full_icons).lower()}", task], cwd=ANDROID, dry_run=dry_run, env=env)
+    if dry_run:
+        return
+    from trim_preview_icons import verify_mode
+    verify_mode(GRADLE_DIST_OUT, full_icons)
+    if not msi:
         print(f"Distributable ready ({dir_size_mb(GRADLE_DIST_OUT):.1f} MB) -> {GRADLE_DIST_OUT}")
-    elif not dry_run and msi and GRADLE_MSI_OUT.exists():
+    elif GRADLE_MSI_OUT.exists():
         print(f"MSI output ready ({dir_size_mb(GRADLE_MSI_OUT):.1f} MB) -> {GRADLE_MSI_OUT}")
 
 
@@ -242,6 +248,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Build Compose Desktop app with bundled Python sidecar")
     ap.add_argument("--dry-run", action="store_true", help="Print commands without building")
     ap.add_argument("--sidecar-only", action="store_true", help="Only freeze and stage the Python sidecar")
+    ap.add_argument("--full-icons", action="store_true", help="diagnostic build with the complete Material libraries")
     ap.add_argument("--msi", action="store_true", help="Build an MSI installer instead of a distributable folder")
     ap.add_argument("--env-dir", type=Path, default=DEFAULT_ENV, help="the throwaway build environment (emptied first; a new or empty folder, or one made by this script)")
     ap.add_argument("--out", type=Path, help="with --sidecar-only: build into this folder and stage nothing")
@@ -255,7 +262,7 @@ def main() -> int:
             raise SystemExit(problem)
     build_sidecar(dry_run=args.dry_run, env_dir=args.env_dir, out=args.out.resolve() if args.out else None)
     if not args.sidecar_only:
-        build_desktop(msi=args.msi, dry_run=args.dry_run)
+        build_desktop(msi=args.msi, dry_run=args.dry_run, full_icons=args.full_icons)
         if not args.msi:
             # Inspect the archive that jpackage actually copied, using the locked PyInstaller.
             audit_preview(args.env_dir.resolve(), args.dry_run)

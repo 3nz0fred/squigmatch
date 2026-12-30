@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 has a verified local prototype. The normal package still uses the full libraries.
+**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 now trims the Windows package by default.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -482,11 +482,12 @@ compares the delivered files on install and upgrade. Verification of the GitHub 
 - **Acceptance:** every statement matches the released build.
 - **Depends on:** C2, C7, C8, C9.
 
-## C12. Optional: trim the icon library (M)
+## C12. Trim the Windows icon library (M)
 
 The [local C12 experiment](windows-checkpoint-2026-12-30.md#c12-icon-comparison) reduced the
 combined icon libraries by 99.33% and the installer by 27.16%. All 71 icons rendered identically.
-Keep adoption optional after 9.2.0. The standard build and Android dependencies stay unchanged.
+Windows packaging now selects icons automatically. Android and development dependencies stay unchanged.
+See the [paired startup and memory measurements](windows-checkpoint-2026-12-30.md#c12-performance).
 
 ---
 
@@ -501,7 +502,7 @@ Keep adoption optional after 9.2.0. The standard build and Android dependencies 
 
 # What could not be determined
 
-- Size and start-up time of a clean package.
+- Reboot-cold startup time on a clean machine.
 - Whether the Equalizer APO folder is normally writable without permission.
 - Real behaviour of graphics, sound and Bluetooth over sleep or a display change.
 - Whether 9.1.2 and beta data files are fully interchangeable (C9 settles it).

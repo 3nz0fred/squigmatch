@@ -84,3 +84,28 @@ def test_archive_uses_a_separate_copy_and_recovers_from_a_failed_check(tmp_path,
         archive.prepare(src, dest)
     with pytest.raises(ValueError):
         archive.prepare(src, src / "nested")
+
+
+def test_icon_profile_balances_order_uses_fresh_homes_and_excludes_warmup(tmp_path, monkeypatch, capsys):
+    import profile_icons as icons
+    import csv
+    full, reduced = tmp_path / "full", tmp_path / "reduced"
+    visits = []
+    monkeypatch.setattr(icons, "fingerprint", lambda folder, reduced: {})
+
+    def exercise(folder, app, home, idle_seconds):
+        assert not (home / "visited").exists()
+        (home / "visited").touch()
+        assert json.loads((home / "ui.json").read_text())["check_updates"] is False
+        assert p.environment(home)["SQUIGMATCH_NO_DEVICE_SCAN"] == "1"
+        visits.append((folder.name, idle_seconds))
+        return {"ready": 100 if len(visits) <= 2 else 10, "private8": 42}
+
+    monkeypatch.setattr(p, "run", exercise)
+    out = tmp_path / "pairs.csv"
+    icons.compare(full, reduced, out, pairs=4, idle_pairs=2)
+    assert visits[2:6] == [("full", 8), ("reduced", 8), ("reduced", 8), ("full", 8)]
+    assert visits[6:] == [("full", 25), ("reduced", 25), ("reduced", 25), ("full", 25)]
+    with out.open() as stream:
+        assert len(list(csv.DictReader(stream))) == 10
+    assert "ready medians 10" in capsys.readouterr().out

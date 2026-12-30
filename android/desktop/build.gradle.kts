@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
 // SquigMatch for desktop: Compose for Desktop on the shared module.
 plugins {
@@ -73,7 +74,33 @@ compose.desktop {
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
-// Optional Windows packaging experiment. Keep the normal compile and Android classpaths intact.
+// Shrink only the finished Windows image. Compilation, local development and Android use full libraries.
+if (System.getProperty("os.name").startsWith("Windows")) {
+    val fullIcons = providers.gradleProperty("fullIcons").map { it.toBooleanStrict() }.orElse(false)
+    val python = providers.environmentVariable("SQUIGMATCH_BUILD_PYTHON")
+    val trimScript = repoRoot.resolve("packaging/trim_preview_icons.py")
+    // Native installers otherwise run jpackage independently with the untrimmed classpath.
+    tasks.withType<AbstractJPackageTask>().configureEach {
+        if (name == "packageMsi" || name == "packageExe") {
+            dependsOn("createDistributable")
+            appImage.set(layout.buildDirectory.dir("compose/binaries/main/app/SquigMatch"))
+        }
+    }
+    tasks.matching { it.name == "createDistributable" }.configureEach {
+        inputs.property("fullIcons", fullIcons)
+        inputs.files(trimScript, repoRoot.resolve("packaging/check_preview_notices.py"))
+        doLast {
+            if (!fullIcons.get()) {
+                val command = python.orNull?.let { listOf(it) } ?: listOf("py", "-3.10")
+                val process = ProcessBuilder(command + listOf(trimScript.path, "--gradle-image"))
+                    .inheritIO().start()
+                check(process.waitFor() == 0) { "Could not prepare the Windows icon subset" }
+            }
+        }
+    }
+}
+
+// Run the desktop suite against a specific packaged image when requested.
 providers.gradleProperty("iconPreview").orNull?.let { image ->
     val subset = repoRoot.resolve(image).resolve("app").canonicalFile
     val replacements = fileTree(subset) { include("material-icons-*.jar") }

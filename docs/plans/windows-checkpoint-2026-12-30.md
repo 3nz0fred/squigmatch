@@ -113,7 +113,7 @@ using `packaging/check_preview_notices.py` with the distributable or installed f
 
 ## C12 icon comparison
 
-The optional Windows image at `dist/C12-verified/Compose` comes from the same C11 distributable.
+The original comparison image at `dist/C12-verified/Compose` comes from the same C11 distributable.
 The sibling `SquigMatch-Desktop-Setup.exe` retains the local version 9.2.0-beta.5. Both builds are
 unpublished. The installer, `icons.json`, `components.json`, `local-verification.json` and six PNG
 comparison sheets are local outputs. The original image and installer still match their C11 hashes.
@@ -140,27 +140,90 @@ the final deterministic image. It loads the original JARs separately, compares a
 including 396 matching files after install and upgrade. The temporary preview was unregistered.
 Device scans stayed disabled.
 
+### Windows default verification
+
+The default image was rebuilt with the existing staged engine after switching to full icons and
+back. It measured 269,639,691 bytes. The only difference from the timed reduced image was the
+repacked Skiko runtime JAR and its launcher reference. Its entries had identical contents.
+The local Inno installer at `dist/Windows-default/SquigMatch-Desktop-Setup.exe` measured
+90,636,690 bytes. Install, upgrade, refusal while running, self-tests and uninstall passed.
+Both file comparisons matched all 396 files. The native Gradle MSI and EXE built from the same
+image. The MSI file table confirmed both reduced sizes. Neither native installer was run.
+
+87 focused Python tests and 314 desktop tests passed, including the icon comparison against the
+new default image. Gradle reused Android and shared results (396 and 546 passes respectively,
+one shared benchmark skipped). The full Python suite was not repeated for this packaging change.
+
+### C12 performance
+
+The reduced icon libraries are now the default for Windows Compose packages. The benefit is
+smaller downloads and installations. There was no consistent startup improvement, and the reduced
+build used more memory during these measurements. JVM settings were unchanged.
+
+| Metric | Full median | Reduced median | Median paired change |
+|---|---:|---:|---:|
+| First frame (ms) | 2,443 | 2,453 | +10 |
+| Ready (ms) | 2,994 | 3,025.5 | +27.5 |
+| Working set at 8 s (MiB) | 376.5 | 399.3 | +22.7 |
+| Private bytes at 8 s (MiB) | 486.4 | 601.9 | +112.0 |
+| Sampled peak working set through 8 s (MiB) | 405.7 | 423.2 | +18.3 |
+| Sampled peak private bytes through 8 s (MiB) | 508.9 | 618.5 | +111.5 |
+| Working set at 25 s (MiB) | 377.5 | 400.3 | +22.5 |
+| Private bytes at 25 s (MiB) | 489.5 | 602.3 | +112.2 |
+
+[Raw measurements](c12-startup-memory.csv) include a warm-up pair (0) excluded from the summary.
+The 12 measured pairs alternated launch order. Only the last four stayed open for 25 seconds.
+Each run used a new offline profile with 800 synthetic entries, two cached measurements, updates
+off and device scanning disabled. Both images came from the same build. The harness checks that
+other files and launcher settings match. Ready requires a responsive window, frame, engine,
+catalogue and usable UI. The reduced build reached ready sooner in four of 12 pairs.
+Paired changes are medians of reduced minus full within each pair.
+
+Memory sums the process tree including the worker. Working sets can count shared pages more
+than once. Private bytes measure committed memory and should not be added to the working set.
+Both were higher in all 12 pairs at eight seconds. These are repeated launches on one machine
+with warm filesystem caches. They do not establish reboot-cold performance or long-term usage.
+
+Separate diagnostics launched both versions from the same path in full, reduced, reduced,
+full order with JVM GC logging. The last reported heap capacity at a GC pause was 30 MiB in
+both full runs and 138 MiB in both reduced runs by shutdown at about 25 seconds. Heap growth
+could account for much of the difference in private bytes. A separate longer pair logged
+collection near 30 seconds with capacities of 30 and 34 MiB respectively. At 38 seconds that
+pair still showed 380 vs 420 MiB working set and 486 vs 521 MiB private bytes. The sample is
+too small to establish a steady-state difference. These diagnostic runs are excluded above.
+
 ### Reproduce C12
 
-Start with the standard Windows distributable. Use a fresh output path each time. Run from the
-worktree root with Python 3.10, JDK 17, Android SDK and Inno Setup 6. Use a test account with no
-installed preview for the last command.
+Run from the worktree root with Python 3.10, JDK 17, Android SDK and Inno Setup 6.
+Use a test account with no installed preview for the installer check and fresh output paths.
 
 ```powershell
 $env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
 $env:QT_QPA_PLATFORM = "offscreen"
-py -3.10 packaging/trim_preview_icons.py dist/C12-new/Compose
-py -3.10 -m pytest -q tests/test_trim_preview_icons.py tests/test_preview_notices.py tests/test_preview_installer.py
+py -3.10 packaging/build_compose_desktop.py
+py -3.10 -m pytest -q tests/test_trim_preview_icons.py tests/test_profile_windows.py tests/test_preview_notices.py tests/test_preview_installer.py
 Push-Location android
-.\gradlew.bat --offline :desktop:desktopTest -PiconPreview=dist/C12-new/Compose
+.\gradlew.bat --offline :desktop:desktopTest -PiconPreview=android/desktop/build/compose/binaries/main/app/SquigMatch
 Pop-Location
-py -3.10 packaging/build_preview_installer.py --app dist/C12-new/Compose --out dist/C12-new --test
+py -3.10 packaging/build_preview_installer.py --out dist/C12-new --test
 ```
 
-The standard build and Android still use the full dependencies. Recompute the subset from each new
-build. If icons ever use dynamically constructed class names, add explicit retention and coverage
-before adoption. Recheck the selector if a dependency changes the Material icon package structure.
-This experiment measures disk and installer sizes only.
+For timing comparisons use Python with psutil and build the full image once. Make a separate
+reduced copy from that image to keep all other inputs identical. Run the final command to
+restore the normal image after profiling.
+
+```powershell
+py -3.10 packaging/build_compose_desktop.py --full-icons
+$full = "android/desktop/build/compose/binaries/main/app/SquigMatch"
+py -3.10 packaging/trim_preview_icons.py --app $full dist/C12-pair/Compose
+py -3.10 packaging/profile_icons.py $full dist/C12-pair/Compose dist/C12-pair/results.csv
+py -3.10 packaging/build_compose_desktop.py
+```
+
+Gradle trims the Windows image during `:desktop:createDistributable`. Use `-PfullIcons=true`
+for the diagnostic build. Android and development classpaths keep the full dependencies.
+If the app starts constructing icon names dynamically, add explicit retention and coverage.
+Recheck the selector if a dependency changes the Material icon package structure.
 
 ## Pick up here
 
@@ -170,7 +233,7 @@ This experiment measures disk and installer sizes only.
 2. **C11** is verified against the local installer. The remaining evidence needs a separately approved
    GitHub trial and the actual candidate from that run. Check the same revision, asset name, version,
    installed documentation and job results. Local hashes identify this build only.
-   **C12** passed locally. Enabling it for normal builds remains an optional decision after 9.2.0. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
+   **C12** is enabled locally. Follow up on the measured memory increase before drawing performance conclusions. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
    and [earlier handoff](handoff-2026-12-30.md). Keep the Qt fallback until retirement is approved.
 
 ## Local checks

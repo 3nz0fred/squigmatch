@@ -348,3 +348,14 @@ def test_the_build_sees_no_packages_or_libraries_of_this_pc(monkeypatch):
     monkeypatch.setenv("PATH", os.pathsep.join(["C:/cuda/bin", os.environ.get("PATH", "")]))
     env = build.clean_env(Path("C:/x/env"))
     assert "PYTHONPATH" not in env and "cuda" not in env["PATH"] and env["PYTHONNOUSERSITE"] == "1"
+
+
+@pytest.mark.parametrize("msi", [True, False])
+def test_windows_packaging_defaults_to_the_icon_subset(monkeypatch, msi):
+    commands = []
+    monkeypatch.setattr(build, "run", lambda command, **options: commands.append((command, options)))
+    build.build_desktop(msi=msi, dry_run=True)
+    build.build_desktop(msi=msi, dry_run=True, full_icons=True)
+    assert "-PfullIcons=false" in commands[0][0]
+    assert "-PfullIcons=true" in commands[1][0]
+    assert commands[0][1]["env"]["SQUIGMATCH_BUILD_PYTHON"] == sys.executable
