@@ -1,8 +1,13 @@
 package app.squigmatch.desktop
 
 import app.squigmatch.shared.CurveRef
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.Limits
 import app.squigmatch.shared.Prefs
+import app.squigmatch.shared.eq.EDITOR_STORE
+import app.squigmatch.shared.eq.EQ_BAND_TYPES
+import app.squigmatch.shared.eq.putEditorEq
 import app.squigmatch.shared.match.FitRanges
 import app.squigmatch.shared.platform.DesktopSettingsFiles
 import app.squigmatch.shared.platform.SettingsFiles
@@ -18,6 +23,7 @@ import app.squigmatch.shared.ui.theme.ThemeSpec
 import app.squigmatch.shared.ui.theme.ThemeSpecs
 import app.squigmatch.shared.ui.theme.ThemeStore
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,11 +82,24 @@ private fun profile(id: Long, name: String, o: JsonObject): Profile {
     )
 }
 
+/** The EQ left in the Qt editor (manual_eq.ManualEq.to_dict); null when it does nothing. [Bad] when any part is damaged. */
+private fun openEq(o: JsonObject): EqDocument? {
+    val bands = (o["bands"] as? JsonArray ?: throw Bad()).map { b ->
+        val band = b as? JsonObject ?: throw Bad()
+        EqBandDto(
+            band.str("type")?.takeIf { it in EQ_BAND_TYPES } ?: throw Bad(), band.num("fc") ?: throw Bad(),
+            band.num("gain") ?: throw Bad(), band.num("q") ?: throw Bad(), band.bool("enabled") ?: true,
+        )
+    }
+    val eq = EqDocument(o.num("preamp") ?: 0.0, bands)
+    return eq.takeIf { it.preamp != 0.0 || bands.any { b -> b.gain != 0.0 } }
+}
+
 /** The settings and themes after the import, and what to say. */
-private class Imported(val settings: AppSettings, val themes: List<ThemeSpec>, val message: String?)
+private class Imported(val settings: AppSettings, val themes: List<ThemeSpec>, val eq: EqDocument?, val message: String?)
 
 /** [qt] (the Qt app's ui.json) brought into [now]: only what was never set here. [set]: whether a settings key was ever saved. */
-private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, set: (String) -> Boolean, firstId: Long): Imported {
+private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, hasEq: Boolean, set: (String) -> Boolean, firstId: Long): Imported {
     val got = mutableListOf<String>()
     var skipped = 0
     fun section(key: String): JsonObject? = try { qt.obj(key) } catch (e: Bad) { skipped++; null }
@@ -156,15 +175,18 @@ private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, set
     if (!set(SettingsRepository.KEY_CHECK_START)) orNull { qt.bool("check_updates") }?.let { next = next.copy(checkUpdatesOnStart = it) }
     if (next != updates) got += "update settings"
 
+    val eq = if (hasEq) null else try { qt.obj("manual_eq")?.let(::openEq) } catch (e: Bad) { skipped++; null }
+    if (eq != null) got += "the EQ in the editor"
+
     val message = buildList {
         if (got.isNotEmpty()) add("Copied from your earlier SquigMatch app: ${got.joinToString()}.")
         if (skipped > 0) add("$skipped saved ${if (skipped == 1) "item" else "items"} there could not be read and ${if (skipped == 1) "was" else "were"} left out.")
     }.joinToString(" ").ifEmpty { null }
-    return Imported(next, all, message)
+    return Imported(next, all, eq, message)
 }
 
 /**
- * Once: brings the Qt app's defaults, profiles, look, colour themes and update settings into the new app in [home], from
+ * Once: brings the Qt app's defaults, profiles, look, colour themes, update settings and the editor's EQ into the new app in [home], from
  * ui.json in [qtHome], which is only read. Runs before anything else uses the settings or the themes. What was already set
  * here stays. It counts as done only when everything is on the disk; until then the next start tries again.
  * Returns the line to show, or null when there is nothing to say.
@@ -193,11 +215,13 @@ fun importQtSettings(qtHome: File, home: File, files: SettingsFiles, now: Long =
     if (themeStore.unread) return null
     val repo = files.appSettings()
     val store = files.open(SettingsRepository.PREFS)
+    val editor = files.open(EDITOR_STORE)
     fun saved() = SettingsRepository(DesktopSettingsFiles(settingsFile).open(SettingsRepository.PREFS)).settings.value
     if (saved() != repo.settings.value) return null      // the app started without the user's settings: not now
-    val result = merge(root, repo.settings.value, themes, store::contains, now)
+    val result = merge(root, repo.settings.value, themes, editor.getString("state") != null, store::contains, now)
     val notSaved = "The settings of your earlier SquigMatch app could not be saved here. SquigMatch will try again at the next start."
     if (result.themes != themes && !themeStore.save(result.themes)) return notSaved
+    if (result.eq != null && runCatching { putEditorEq(editor, result.eq, "EQ from the earlier app") }.isFailure) return notSaved
     repo.update { result.settings }
     repo.flush()
     if (saved() != result.settings || runCatching { mark.putBoolean(DONE, true) }.isFailure) return notSaved

@@ -1,5 +1,6 @@
 """The new Windows app's one-time copy of what the earlier (Qt) app saved: lists, presets, recent EQs, saved
-comparisons and the comparison that was open. (Defaults, profiles and themes: QtImport.kt.)
+comparisons, the comparison that was open, band colours and device slot names. (Defaults, profiles, themes and the EQ
+in the editor: QtImport.kt.)
 
 The earlier app's folder is only read: no lock, no moving aside, no writing. Each kind is marked as done in
 "qt-import.json" of the new folder once it is saved there, so that something deleted later doesn't come back. A kind
@@ -11,7 +12,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import compare, eq_history, library, presets, safe_file
+from . import band_colours, compare, eq_history, library, presets, safe_file
+from .hwpeq import service
 
 MARK = "qt-import.json"
 FROM = "your earlier SquigMatch app"
@@ -45,6 +47,11 @@ _KINDS = {
                 lambda n: _count(n, "recent EQ", "recent EQs"), eq_history.WHAT),
     "comparisons": ("compare-sets.json", lambda home, raw: compare.SetStore(home / "compare-sets.json").merge(raw),
                     lambda n: _count(n, "saved comparison", "saved comparisons"), compare.SetStore.WHAT),
+    "band_colours": ("band-colours.json", lambda home, raw: band_colours.merge(raw, home / "band-colours.json"),
+                     lambda n: "your band colours", band_colours.WHAT),
+    "slot_names": ("device-slot-names.json",
+                   lambda home, raw: service.merge_slot_names(raw, home / "device-slot-names.json"),
+                   lambda n: _count(n, "device slot name", "device slot names"), service.NAMES_WHAT),
     "last_comparison": ("ui.json", _last, lambda n: "the comparison you had open", ""),   # QtImport.kt reports a damaged ui.json
 }
 

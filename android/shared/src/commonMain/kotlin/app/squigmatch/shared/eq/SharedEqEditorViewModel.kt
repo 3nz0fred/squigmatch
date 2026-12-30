@@ -420,7 +420,17 @@ fun shapeLimitsFor(s: Settings): EqShapeDeviceLimits {
     )
 }
 
+/** The settings store the PC's editor keeps its EQ in. */
+const val EDITOR_STORE = "eq_editor"
 private const val SAVED_KEY = "state"
+
+/** Puts [eq] where the editor finds it at its next start, unless [store] holds an EQ already. True when it is there now. */
+fun putEditorEq(store: SettingsStore, eq: EqDocument, title: String): Boolean {
+    if (store.contains(SAVED_KEY)) return false
+    store.putString(SAVED_KEY, Engine.json.encodeToString(SavedEditor.serializer(), SavedEditor(title, eq)))
+    return true
+}
+
 /** [done] and the engine's notes. How close a fitted Wavelet curve came goes first: a narrow bar cuts the end. */
 fun loadedMessage(done: String, notes: List<String>): String =
     (if (notes.firstOrNull()?.startsWith("Wavelet") == true) notes + done else listOf(done) + notes).joinToString(" ")

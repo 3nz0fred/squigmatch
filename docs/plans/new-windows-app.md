@@ -373,6 +373,14 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C6. Preview installer (M, SENSITIVE: updates)
 
+**Built 30 December 2026, local, not published.** `packaging/installer-preview.iss`, built and tested by `packaging/build_preview_installer.py` (needs Inno Setup 6).
+
+- "SquigMatch Preview" has its own AppId, folder (`%LOCALAPPDATA%\Programs\SquigMatch Preview`) and shortcut. A folder that holds the current app is refused.
+- Setup and uninstall never close the app. They ask for it to be closed; a silent run waits 60 seconds (`/WAITSECONDS`) and then gives up without a change. The engine counts as open too, as it may outlive the window during a device write.
+- An upgrade first removes its own `app` and `runtime` folders. The data folder is never touched.
+- `--test` installs into a temporary folder, runs the C3 self-test on the installed files, and tries an upgrade and an uninstall with the app open and closed. It compares the current SquigMatch and both data folders before and after.
+- The installer is not signed, so Windows may warn about an unknown publisher. The in-app update (C7) and the CI build (C8) come later.
+
 - **Files:** a new Inno Setup script beside `installer.iss`, `build.gradle.kts`.
 - **Steps:** its own AppId, name, folder and shortcuts; remove old program files before copying new ones, but only inside its own folder; wait for the app and engine to close, and never force them; show the full beta version; run C3 on the installed copy.
 - **Watch out:** the Qt installer uses `CloseApplications=yes`. Do not copy that here, because it could interrupt a device write.
@@ -425,7 +433,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 - **Lists, presets, recent EQs, saved comparisons and `compare_last`** are copied by the engine (`squigmatch/qt_import.py`, started with `--import-from`) before it opens those files, with each store's own reading and duplicate rules. The Qt files are read without their locks and never moved aside.
   - Each kind is marked in `qt-import.json` once it is saved, so something deleted later doesn't come back. A busy file or a failed save is tried again at the next start.
   - What the new app has stays. A comparison whose name is taken by a different one gets "(earlier app)" behind its name. `compare_last` becomes the new app's "Last comparison" set, which it opens at the start.
-  - Not copied: band colours, names given to device slots, Equalizer APO outputs, device backups and the EQ left open in the editor.
+  - Band colours and device slot names go the same way; what was chosen or named in the new app stays. The EQ left in the Qt editor is copied by `QtImport.kt`, unless the new editor holds one.
+  - Not copied: Equalizer APO outputs, device backups and what the slots of a device last held (the next read brings that back).
 - `tests/data/qt_ui.json` is the sample; a Python test checks that the real Qt window still saves that shape.
 
 - **Files:** new Qt-free `squigmatch/settings_import.py`, `bridge.py`, `Main.kt`.

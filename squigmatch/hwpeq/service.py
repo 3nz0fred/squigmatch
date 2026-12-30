@@ -1337,6 +1337,41 @@ def save_slot_name(key: str, slot_id: int, name: str) -> str:
     return name
 
 
+def merge_slot_names(raw: bytes, path=None) -> tuple[int, int]:
+    """Add another file's slot names for the slots that have none here. (how many were new, how many could not be
+    read); ValueError when it isn't a slot-name file."""
+    path = Path(path) if path is not None else slot_names_path()
+    others = safe_file.parse_json(raw)
+    if not isinstance(others, dict):
+        raise ValueError("not a slot-name file")
+    good, bad = [], 0
+    for key, names in others.items():
+        if not isinstance(names, dict):
+            bad += 1
+            continue
+        for slot, name in names.items():
+            if isinstance(name, str) and slot.isdecimal():
+                if clean_slot_name(name):
+                    good.append((key, str(int(slot)), clean_slot_name(name)))
+            else:
+                bad += 1
+    if not good:
+        return 0, bad
+    with safe_file.editing(path, NAMES_WHAT, _parse_names) as (found, here):
+        data, left_out = found or ({}, False)
+        added = 0
+        for key, slot, name in good:
+            names = data.setdefault(key, {})
+            if slot not in names:
+                names[slot] = name
+                added += 1
+        if added:
+            if left_out:
+                safe_file.keep_copy(path, here)
+            safe_file.save(path, NAMES_WHAT, json.dumps(data, indent=2).encode("utf-8"))
+    return added, bad
+
+
 def slot_names_of(key: str) -> dict[int, str]:
     """The names given to the slots of one device, {slot id: name}."""
     out = {}

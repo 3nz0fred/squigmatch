@@ -89,7 +89,10 @@ class FitConnectedDeviceTests(unittest.TestCase):
             assert ui_settings.save_look(sample["style"], sample["theme"], sample["theme_id"])
             assert ui_settings.store_custom_theme("Dusk", sample["custom_themes"]["Dusk"]) == ""
             assert ui_settings.set_setting("update_channel", "beta") and ui_settings.set_setting("check_updates", False)
+            from squigmatch.manual_eq import ManualEq
+            assert ui_settings.set_setting("manual_eq", ManualEq.from_dict(sample["manual_eq"]).to_dict())
             saved = ui_settings.load_ui()
+            assert saved["manual_eq"] == sample["manual_eq"]
             def shape(v):
                 return {k: shape(x) for k, x in v.items()} if isinstance(v, dict) else type(v).__name__
             for key in sample:

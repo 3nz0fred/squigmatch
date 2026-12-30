@@ -364,6 +364,28 @@ def change_state(change, path=None) -> dict:
     return state
 
 
+def merge(raw: bytes, path=None) -> tuple[int, int]:
+    """Add another colour file's saved schemes under names that are free here; its chosen colours are taken over only
+    when there is no colour file here yet. (1 when something changed, how many schemes could not be read); ValueError
+    when it isn't a colour file."""
+    p = Path(path) if path is not None else state_path()
+    other = _parse(raw)[0]
+    listed = safe_file.parse_json(raw).get("saved")
+    bad = len(listed) - len(other["saved"]) if isinstance(listed, dict) else 0
+    fresh = safe_file.read_bytes(p) is None
+    changed = []
+
+    def change(state):
+        before = _copy(state)
+        for name, stops in other["saved"].items():
+            state["saved"].setdefault(name, stops)
+        if fresh:
+            state["scheme"], state["custom"] = other["scheme"], other["custom"]
+        changed.append(state != before)
+    change_state(change, p)
+    return int(changed[0]), max(0, bad)
+
+
 def scheme_names(state: dict) -> list[str]:
     """Built-ins, then the saved ones (in the order saved), then Custom."""
     return list(BUILTIN_SCHEMES) + list(state.get("saved", {})) + [CUSTOM]

@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from squigmatch import compare, eq_history, library, presets, qt_import, safe_file
+from squigmatch import band_colours, compare, eq_history, library, presets, qt_import, safe_file
+from squigmatch.hwpeq import service
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ("library.json", "presets.json", "eq_history.json", "compare-sets.json")
+FILES = ("library.json", "presets.json", "eq_history.json", "compare-sets.json", "band-colours.json", "device-slot-names.json")
 
 
 def eq(gain=3.0):
@@ -44,6 +45,10 @@ def folders(tmp_path):
     for n in range(3):
         eq_history.record_eq(f"EQ {n}", eq(n + 1.0), "match", "iem", path=qt / "eq_history.json")
     compare.SetStore(qt / "compare-sets.json").save("Mine", comparison("One", "Two"))
+    colours = band_colours.default_state()
+    band_colours.save_scheme(colours, "Mine", ["#112233", "#445566"])
+    assert band_colours.save_state(colours, qt / "band-colours.json")
+    (qt / "device-slot-names.json").write_text(json.dumps({"dev": {"7": "Rock", "8": "Night"}}))
     (qt / "ui.json").write_text(json.dumps({"compare_last": comparison("Three").to_dict()}), encoding="utf-8")
     return qt, home
 
@@ -61,7 +66,7 @@ def test_an_empty_folder_gets_everything_and_the_old_one_is_only_read(folders):
     before = snapshot(qt)
     said = qt_import.run(qt, home)
     assert said == ("Also copied from your earlier SquigMatch app: 2 items in your lists, 2 presets, 3 recent EQs, "
-                    "1 saved comparison, the comparison you had open.")
+                    "1 saved comparison, your band colours, 2 device slot names, the comparison you had open.")
     assert snapshot(qt) == before
     lib = library.Library(home / "library.json")
     assert [i.model for i in lib.get("iem", "owned")] == ["One"]
@@ -70,6 +75,8 @@ def test_an_empty_folder_gets_everything_and_the_old_one_is_only_read(folders):
     assert new == old and [p.favourite for p in new if p.name == "Warm"] == [True]
     assert eq_history.load_history(home / "eq_history.json") == eq_history.load_history(qt / "eq_history.json")
     assert names(home) == [compare.LAST_SET_NAME, "Mine"]
+    assert band_colours.load_state(home / "band-colours.json") == band_colours.load_state(qt / "band-colours.json")
+    assert json.loads((home / "device-slot-names.json").read_text()) == {"dev": {"7": "Rock", "8": "Night"}}
 
 
 def test_it_happens_once(folders):
@@ -104,7 +111,7 @@ def test_what_the_new_app_has_stays_and_is_not_doubled(folders):
     store.save("mine", comparison("Other"))
     store.save(compare.LAST_SET_NAME, comparison("Now"))
     said = qt_import.run(qt, home)
-    assert "1 item in your lists, 1 preset, 2 recent EQs, 1 saved comparison, the comparison" in said
+    assert "1 item in your lists, 1 preset, 2 recent EQs, 1 saved comparison, your band colours, 2 device slot names, the comparison" in said
     assert [i.model for i in library.Library(home / "library.json").get("iem", "owned")] == ["New", "One"]
     found = presets.Library(home / "presets.json").list()
     assert [p.name for p in found] == ["Bright", "Bright", "Warm"] and kept in found
@@ -180,6 +187,36 @@ def test_a_failed_save_is_tried_again(folders, monkeypatch):
     assert not any((home / n).exists() for n in FILES)
     monkeypatch.setattr(safe_file, "write", real)
     assert "2 presets" in qt_import.run(qt, home)
+
+
+def test_colours_and_slot_names_chosen_here_stay(folders):
+    qt, home = folders
+    mine = band_colours.default_state()
+    band_colours.save_scheme(mine, "Mine", ["#ABCDEF", "#FEDCBA"])
+    band_colours.save_scheme(mine, "Other", ["#000000", "#FFFFFF"])
+    band_colours.save_state(mine, home / "band-colours.json")
+    (home / "device-slot-names.json").write_text(json.dumps({"dev": {"7": "Jazz"}, "two": {"1": "A"}}))
+    said = qt_import.run(qt, home)
+    assert "1 device slot name," in said and "band colours" not in said
+    assert band_colours.load_state(home / "band-colours.json") == mine
+    assert json.loads((home / "device-slot-names.json").read_text()) == {"dev": {"7": "Jazz", "8": "Night"}, "two": {"1": "A"}}
+
+
+def test_a_new_colour_scheme_is_added_without_being_chosen(tmp_path):
+    here = tmp_path / "band-colours.json"
+    state = band_colours.default_state()
+    band_colours.save_scheme(state, "Here", ["#000000", "#FFFFFF"])
+    band_colours.save_state(state, here)
+    other = {"scheme": "There", "saved": {"There": ["#112233", "#445566"], "Bad": ["nope"]}}
+    assert band_colours.merge(json.dumps(other).encode(), here) == (1, 1)
+    found = band_colours.load_state(here)
+    assert found["scheme"] == "Here" and list(found["saved"]) == ["Here", "There"]
+
+
+def test_damaged_slot_names_are_left_out(tmp_path):
+    raw = json.dumps({"dev": {"7": " Rock  n ", "x": "A", "8": 3}, "bad": []}).encode()
+    assert service.merge_slot_names(raw, tmp_path / "names.json") == (1, 3)
+    assert json.loads((tmp_path / "names.json").read_text()) == {"dev": {"7": "Rock n"}}
 
 
 def test_nothing_there(tmp_path):

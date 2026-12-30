@@ -1,8 +1,16 @@
 package app.squigmatch.desktop
 
 import app.squigmatch.shared.CurveRef
+import app.squigmatch.shared.Engine
+import app.squigmatch.shared.EngineBridge
+import app.squigmatch.shared.EqBandDto
+import app.squigmatch.shared.EqDocument
 import app.squigmatch.shared.Limits
 import app.squigmatch.shared.Prefs
+import app.squigmatch.shared.eq.EDITOR_STORE
+import app.squigmatch.shared.eq.SharedEqBand
+import app.squigmatch.shared.eq.SharedEqEditorViewModel
+import app.squigmatch.shared.eq.putEditorEq
 import app.squigmatch.shared.platform.DesktopSettingsFiles
 import app.squigmatch.shared.settings.AppSettings
 import app.squigmatch.shared.settings.Defaults
@@ -10,6 +18,8 @@ import app.squigmatch.shared.settings.Profile
 import app.squigmatch.shared.settings.appSettings
 import app.squigmatch.shared.ui.theme.ThemeSpec
 import app.squigmatch.shared.ui.theme.ThemeStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,7 +50,9 @@ class QtImportTest {
     @Test fun everythingComesOverAndTheQtFileIsUntouched() {
         put(sample)
         val before = qt.listFiles()!!.associate { it.name to it.readBytes().toList() }
-        assertEquals("Copied from your earlier SquigMatch app: start-up defaults, 1 profile, 1 colour theme, your look, update settings.", start())
+        assertEquals("Copied from your earlier SquigMatch app: start-up defaults, 1 profile, 1 colour theme, your look, update settings, the EQ in the editor.", start())
+        assertEquals("EQ from the earlier app" to listOf(SharedEqBand("LSC", 105.0, 3.0, 0.7), SharedEqBand("PK", 2500.0, -1.5, 2.0, enabled = false)), editor().eq.let { it.title to it.bands })
+        assertEquals(-3.0, editor().eq.preamp)
         val s = settings()
         assertEquals(Defaults("headphone", smooth = false, bands = 13, device = "Generic", maxOut = true, shelves = false), s.defaults)
         assertEquals(listOf(Profile(
@@ -51,6 +63,30 @@ class QtImportTest {
         assertEquals(listOf("black", "glass", "custom:Dusk", true, "beta", false), listOf(s.theme, s.style, s.themeId, s.themeChosen, s.updateChannel, s.checkUpdatesOnStart))
         assertEquals(listOf(ThemeSpec("Dusk", "#AA5522", contrast = "high", variant = "colourful", level = 2)), themes())
         assertEquals(before, qt.listFiles()!!.associate { it.name to it.readBytes().toList() })
+    }
+
+    /** The editor as the app opens it at its next start. */
+    private fun editor() = SharedEqEditorViewModel(
+        Engine(object : EngineBridge { override fun call(fn: String, args: List<Any?>) = "{}" }), CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined,
+        store = DesktopSettingsFiles(File(home, "settings.json")).open(EDITOR_STORE),
+    ).ui.value
+
+    @Test fun theEqAlreadyInTheEditorStays() {
+        DesktopSettingsFiles(File(home, "settings.json")).open(EDITOR_STORE).let { putEditorEq(it, EqDocument(-1.0, listOf(EqBandDto(gain = 1.0))), "Mine") }
+        put(sample)
+        assertFalse(start()!!.contains("editor"))
+        assertEquals("Mine", editor().eq.title)
+    }
+
+    @Test fun anEqThatDoesNothingOrIsDamagedIsLeftOut() {
+        put("""{"manual_eq":{"preamp":0.0,"bands":[{"type":"PK","fc":100.0,"gain":0.0,"q":1.0,"enabled":true}]}}""")
+        assertNull(start())
+        home.listFiles()!!.forEach { it.deleteRecursively() }
+        for (bad in listOf("""{"bands":[{"type":"PK","fc":"x","gain":1,"q":1}]}""", """{"preamp":1}""", """{"bands":[{"type":"XX","fc":1,"gain":1,"q":1}]}""")) {
+            put("""{"manual_eq":$bad}""")
+            assertEquals("1 saved item there could not be read and was left out.", start(), bad)
+            home.listFiles()!!.forEach { it.deleteRecursively() }
+        }
     }
 
     @Test fun itRunsOnce() {

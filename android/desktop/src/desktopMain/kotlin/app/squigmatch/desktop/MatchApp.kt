@@ -47,6 +47,7 @@ import app.squigmatch.shared.device.SharedDeviceViewModel
 import app.squigmatch.shared.device.SidecarDeviceClient
 import app.squigmatch.shared.device.ui.DeviceOutcomeDialog
 import app.squigmatch.shared.device.ui.SharedDeviceScreen
+import app.squigmatch.shared.eq.EDITOR_STORE
 import app.squigmatch.shared.eq.SharedEqEditorViewModel
 import app.squigmatch.shared.eq.shapeLimitsFor
 import app.squigmatch.shared.eq.toOutputDocument
@@ -160,7 +161,7 @@ fun MatchApp(
     var abSource by remember { mutableStateOf("pink_noise") }
     var abLoudnessMatch by remember { mutableStateOf(true) }
     val compareVm = compareViewModel ?: remember(engine) { SharedCompareViewModel(engine, scope, Dispatchers.IO) }
-    val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO, store = services.settings.open("eq_editor"), writer = services.settings.writeExecutor) }
+    val eqVm = eqEditorViewModel ?: remember(engine) { SharedEqEditorViewModel(engine, scope, Dispatchers.IO, store = services.settings.open(EDITOR_STORE), writer = services.settings.writeExecutor) }
     // a drag still going on is finished first, so that it is saved before the last write
     val close = { eqVm.endEdit(); onClose() }
     val deviceVm = deviceViewModel ?: remember(engine) {
