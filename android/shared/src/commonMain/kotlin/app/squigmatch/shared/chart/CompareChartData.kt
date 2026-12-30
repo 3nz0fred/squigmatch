@@ -184,8 +184,11 @@ fun compareDbRange(yRange: List<Float>, series: List<FloatArray>): DbRange {
 
 class CompareReadout(val label: String, val argb: Int, val db: Float)
 
-fun CompareChartData.readoutAt(index: Int): List<CompareReadout> =
-    series.mapNotNull { s ->
-        val v = s.db.getOrNull(index)
-        if (v == null || v.isNaN()) null else CompareReadout(cmpShortName(s.label), s.argb, v)
+fun CompareChartData.readoutAt(index: Int): List<CompareReadout> = buildList {
+    fun addLevel(s: CompareSeries, prefix: String) {
+        val v = s.db.getOrNull(index)?.takeIf { it.isFinite() } ?: return
+        add(CompareReadout(prefix + cmpShortName(s.label), s.argb, v))
     }
+    series.forEach { addLevel(it, "") }
+    eqSeries.forEach { addLevel(it, "EQ · ") }
+}

@@ -5,9 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,7 +13,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -42,27 +38,22 @@ fun SharedCompareChart(
     onZoomGesture: ((anchor: Float, pan: Float, zoom: Float) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
     dbZoom: Float = 1f,
+    onDbScale: ((Float) -> Unit)? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label)
     val painter = ChartPainter(colors = colors, measurer = measurer, labelStyle = labelStyle)
-    val cursor = remember { mutableStateOf<Float?>(null) }
-    val touch = remember { TouchState() }
-    val zoomHandler = rememberUpdatedState(onZoomGesture)
-    val doubleTapHandler = rememberUpdatedState(onDoubleTap)
-    val window = freqWindow?.let { FreqWindow(it.first, it.second) } ?: FreqWindow.FULL
+    val input = chartInput(data != null, freqWindow, dbZoom, onZoomGesture, onDbScale, onDoubleTap)
     Canvas(
         modifier
             .clip(RoundedCornerShape(CORNER_RADIUS))
             .background(colors.background)
-            .onSizeChanged { touch.width = it.width.toFloat() }
-            .cursorGestures(cursor, touch, doubleTapHandler)
-            .then(if (onZoomGesture != null) Modifier.pinchGestures(touch, zoomHandler) else Modifier),
+            .then(input.modifier),
     ) {
         val shown = data ?: return@Canvas
-        val upperFrame = drawCompareChart(shown, painter, colors, measurer, labelStyle, window, dbZoom)
+        val upperFrame = drawCompareChart(shown, painter, colors, measurer, labelStyle, input.window, input.level)
 
-        val x = cursor.value
+        val x = input.cursorX
         if (x != null && !shown.isEmpty) drawCompareCursor(upperFrame, shown, x, colors, measurer, labelStyle, painter)
     }
 }

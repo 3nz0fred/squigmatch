@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**State on 2026-12-30:** done: A1–A5, B1–B3, B5–B11, C1–C10 (25 of 37). Left: B4, B12–B20, C11, C12. C11 notices and guides are prepared locally. The GitHub trial and comparison with the release files remain open. See the [handoff](handoff-2026-12-30.md) and [roadmap](roadmap.md).
+**State on 2026-12-30:** done: A1–A5, B1–B3, B5–B11, B14, C1–C10 (26 of 37). Left: B4, B12–B13, B15–B20, C11, C12. C11 notices and guides are prepared locally. The GitHub trial and comparison with the release files remain open. See the [handoff](handoff-2026-12-30.md) and [roadmap](roadmap.md).
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 

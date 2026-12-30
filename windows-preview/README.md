@@ -19,6 +19,13 @@ See the [privacy details](../PRIVACY.md#windows-preview) and [component notices]
 To build from source on Windows, run `py -3.10 packaging/build_compose_desktop.py` and then
 `py -3.10 packaging/build_preview_installer.py` with Inno Setup installed.
 
+### Exploring Match and Compare charts
+
+In builds with mouse controls, point at a curve to read the frequency and levels. Roll the wheel
+to zoom around that frequency, then drag left or right to move along the frequency axis.
+Hold **Ctrl** while rolling to change the dB scale. Double-click to reset both axes.
+Compare uses the current zoom when you export a PNG.
+
 ## Portable builds from 29 December
 
 Use the files on the **engine/beta** branch. These are unsigned previews with matching EQ engines. The title bar still shows beta.5. No installer, update or change to the stable channel is involved. These packages are from 29 December: the source on this branch is newer ([what changed](../docs/plans/handoff-2026-12-30.md)).

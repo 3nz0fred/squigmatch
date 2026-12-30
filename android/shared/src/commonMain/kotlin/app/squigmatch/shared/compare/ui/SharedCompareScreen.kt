@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.squigmatch.shared.chart.FreqWindow
+import app.squigmatch.shared.chart.scaleDb
 import app.squigmatch.shared.chart.SharedCompareChart
 import app.squigmatch.shared.chart.toSharedChartData
 import app.squigmatch.shared.chart.toSimilarChartData
@@ -585,6 +586,7 @@ private fun CompareWidePage(
                     onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
                     onDoubleTap = { view = FreqWindow.FULL; dbZoom = 1f },
                     dbZoom = dbZoom,
+                    onDbScale = { dbZoom = scaleDb(dbZoom, it) },
                 )
                 SmText(
                     graphCaption(ui) ?: "Click any curve in the list to change colour, offset, baseline, or send to Match.",
@@ -832,6 +834,7 @@ private fun CompareNarrowPage(
                                 onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
                                 onDoubleTap = { view = FreqWindow.FULL; dbZoom = 1f },
                                 dbZoom = dbZoom,
+                                onDbScale = { dbZoom = scaleDb(dbZoom, it) },
                             )
                             if (state != null) CompareGraphControls(vm, ui, state) { OverlayButton(vm, ui) }
                             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {

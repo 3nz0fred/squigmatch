@@ -13,13 +13,15 @@ The portable packages above are unchanged.
 **Next:** the C8 trial on GitHub needs approval. Check the resulting installer and documentation
 against the actual release files before closing C11.
 
+**B14 implemented locally.** Match and Compare share mouse controls. See the
+[preview guide](../../windows-preview/README.md#exploring-match-and-compare-charts).
+
 ### Offered and saved for later
 
 Choices that were offered on 29 and 30 December and not picked. All are still to do.
 
 | Item | What it is | Needs |
 |---|---|---|
-| B14. Chart zoom, pan and hover | On all charts of the new Windows app | Nothing |
 | Restore button | Bring back one of the copies in `backups/` from inside the app. Today you copy the files by hand | Nothing |
 | Faster app start | Make Java's class archive on the user's PC. Expected gain about one second, to be measured first | Nothing |
 | 👤 Try the preview | Install it, look at the new settings, and say what is wrong | The user |
@@ -30,7 +32,9 @@ Not picked and closed, because the other choice replaced them: sharing the Qt ap
 
 **Next local milestone** — open a packaged Compose preview with an isolated copy of a Qt library, fit and edit a PEQ, save it, restart and return to Qt with the original data intact. Keep both apps available. Engine work is complete for this cycle. See the [handoff](handoff-2026-12-29.md) and [eight-commit review](eq-engine-review-2026-12-29.md).
 
-**Open Qt shutdown issue** — On both `5f4e89a` and `b653199`, closing the app during startup with damaged JSON and a deliberately slow close handler can hit the six-second watchdog. Reproduce with `python -m pytest -q "tests/test_data_fixes.py::test_closing_before_the_start_up_messages_still_ends_the_app[50-0.6]"` using isolated data and offscreen Qt. Trace startup and shutdown through `_start_with_loading_window` and the main window. Verify both timing cases before signing off the Qt fallback.
+**Qt shutdown fixed locally** (`278218e`). A blocked startup update check reproduced the six-second
+watchdog failure. Closing the window now waits at most 250 ms for startup checks. Both timing cases
+pass with isolated data and offscreen Qt. The original failure did not log which worker was running.
 
 | Order | Deliverable | Evidence needed |
 |---|---|---|
@@ -58,7 +62,7 @@ These are local engineering priorities. The historical release queue below still
 | 7. Small bugs | See the to-do list below | next, needs nothing from the user |
 | 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
 | 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
-| 10. Finish the new Windows app | 25 of 37 tasks done: A1–A5, B1–B3, B5–B11, C1–C10. Left: B4, B12–B20, C11, C12 | in progress, [new-windows-app.md](new-windows-app.md) |
+| 10. Finish the new Windows app | 26 of 37 tasks done: A1–A5, B1–B3, B5–B11, B14, C1–C10. Left: B4, B12–B13, B15–B20, C11, C12 | in progress, [new-windows-app.md](new-windows-app.md) |
 | 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
 | 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
 

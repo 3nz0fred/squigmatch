@@ -14,6 +14,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- In Match and Compare on the Windows preview and Android, hover to read levels, use the mouse wheel to zoom frequency or Ctrl+wheel to zoom dB, drag to pan across frequencies and double-click to reset.
 - The Qt window closes promptly when a startup update or device list check is waiting for the network.
 
 The engine preview branch includes a standalone Compose package check and optional Windows startup and memory measurements for both desktop apps.

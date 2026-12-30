@@ -18,9 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,7 +33,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -129,6 +126,7 @@ fun ResponseChart(
     dbZoom: Float = 1f,
     regionFontFamily: androidx.compose.ui.text.font.FontFamily? = null,
     animate: Boolean = true,
+    onDbScale: ((Float) -> Unit)? = null,
 ) {
     val painter = ChartPainter(
         colors = colors,
@@ -137,21 +135,15 @@ fun ResponseChart(
         regionStyle = MaterialTheme.typography.labelSmall.copy(color = colors.label, fontFamily = regionFontFamily ?: MaterialTheme.typography.labelSmall.fontFamily),
     )
     val transition = rememberChartTransition(data, animate)
-    val cursor = remember { mutableStateOf<Float?>(null) }
-    val touch = remember { TouchState() }
-    val zoomHandler = rememberUpdatedState(onZoomGesture)
-    val doubleTapHandler = rememberUpdatedState(onDoubleTap)
-    val window = freqWindow?.let { FreqWindow(it.first, it.second) } ?: FreqWindow.FULL
+    val input = chartInput(data != null, freqWindow, dbZoom, onZoomGesture, onDbScale, onDoubleTap)
     Canvas(
         modifier
             .clip(RoundedCornerShape(CORNER_RADIUS))
             .background(colors.background)
-            .onSizeChanged { touch.width = it.width.toFloat() }
-            .cursorGestures(cursor, touch, doubleTapHandler)
-            .then(if (onZoomGesture != null) Modifier.pinchGestures(touch, zoomHandler) else Modifier),
+            .then(input.modifier),
     ) {
         val shown = transition.current() ?: return@Canvas
-        with(painter) { drawChart(shown, hidden, cursor.value, window, dbZoom) }
+        with(painter) { drawChart(shown, hidden, input.cursorX, input.window, input.level) }
     }
 }
 

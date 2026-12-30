@@ -30,6 +30,7 @@ import app.squigmatch.shared.chart.ChartColors
 import app.squigmatch.shared.chart.ChartData
 import app.squigmatch.shared.chart.ChartLegend
 import app.squigmatch.shared.chart.FreqWindow
+import app.squigmatch.shared.chart.scaleDb
 import app.squigmatch.shared.chart.ResponseChart
 import app.squigmatch.shared.ui.components.SmButton
 import app.squigmatch.shared.ui.components.SmText
@@ -104,6 +105,7 @@ fun FullscreenChart(
                     onZoomGesture = { anchor, pan, zoom -> view = view.transformed(zoom, anchor, pan) },
                     onDoubleTap = { view = FreqWindow.FULL; dbZoom = 1f },
                     dbZoom = dbZoom,
+                    onDbScale = { dbZoom = scaleDb(dbZoom, it) },
                     animate = animate,
                 )
                 ChartLegend(data, colors, hidden, onToggle)
