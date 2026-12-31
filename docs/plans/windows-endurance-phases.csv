@@ -1,0 +1,6 @@
+run,stage,handles,threads,front_private,front_ws,worker_private,worker_ws,jvm_commit,Java Heap,Class,Thread,Code,GC,Metaspace,Symbol,Native Memory Tracking,DirectContext,Surface,Bitmap,Canvas,Paint,Path,RenderNode,Paragraph,Font,Typeface,Image,Shader,Picture
+endurance20,start,961,83,423.24,283.17,57.56,76.84,148.56,32.0,5.76,2.23,9.71,41.74,38.1,12.88,4.71,1,2,30,29,700,38,110,215,124,14,0,29,1
+endurance20,end,1051,87,685.75,488.32,130.05,86.16,218.88,64.0,7.08,2.94,35.78,43.55,43.86,14.52,6.01,1,2,50,49,593,66,61,197,186,22,0,15,1
+endurance20,rest,1045,86,687.71,488.62,130.05,86.16,218.53,64.0,7.08,2.87,35.78,43.55,43.86,14.52,6.01,1,2,19,18,226,25,61,95,88,22,0,14,1
+endurance20,collected,1031,82,687.46,488.47,130.05,86.16,218.35,64.0,7.08,2.69,35.78,43.55,43.86,14.52,6.0,1,2,19,18,226,25,61,95,88,22,0,14,1
+endurance20,released,988,75,622.97,487.34,130.05,86.16,217.84,64.0,7.07,2.19,35.78,43.55,43.86,14.52,6.0,1,2,19,18,226,25,61,95,88,22,0,14,1
