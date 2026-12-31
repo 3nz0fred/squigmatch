@@ -112,4 +112,11 @@ with that change passed all 31 catalogue tests and skipped both packaging-only m
 The Gradle test tasks ran offline without the build cache. Workflow routing was checked locally.
 The Linux jobs still need hosted confirmation, as does the Windows runner with its system fonts.
 The original GitHub Tests run at `4afe5b9` remains red. No new workflow, push, merge, release or
-physical device access occurred. The next hosted run requires approval to push the local changes first.
+physical device access occurred. The next hosted run required approval.
+
+## Hosted follow-up
+
+The approved five-commit update advanced `engine/beta` to `87d1d8e`.
+[All five jobs passed](https://github.com/3nz0fred/squigmatch/actions/runs/53026177935),
+including desktop on Windows and the isolated script. The later
+[retirement checks](windows-qt-retirement.md) are local only.

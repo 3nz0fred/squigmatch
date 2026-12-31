@@ -14,6 +14,11 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- The Windows preview keeps earlier backups and unrelated folders when rotating its own backups. Copying trial data leaves pending restores and downloaded updates behind.
+- If the saved import record is damaged or newer than the app understands, the Windows preview pauses the import so deleted items stay deleted.
+- Windows preview updates accept only the Compose installer.
+- Match uses the final polished fit for the last progress reading and keeps full precision until it displays the error by frequency range.
+
 - The Windows preview installer passed install, upgrade and uninstall checks on GitHub and locally. The checks also verified the installed notices and privacy guide.
 
 - Compare keeps drawing the graph when both channels match exactly or no measurement rig is selected.

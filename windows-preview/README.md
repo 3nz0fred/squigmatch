@@ -42,7 +42,13 @@ choose **Restore on next launch**. You can cancel in the same section before res
 Close and reopen the preview. It saves the current files first, then replaces only matching files
 from the selected copy. This includes local settings, lists, presets and slot names. Device EQ,
 device write backups and downloaded measurements stay untouched. To undo the replacements,
-select the **before-restore** copy before it rotates out of the three most recent backups.
+select the **before-restore** copy before it rotates out of the three most recent automatic backups.
+Earlier backups without a file inventory remain available. A backup containing extra files is also
+kept. When copying trial data, the preview ignores pending restores and downloaded updates.
+
+If the preview pauses saved data import because it cannot recognise `qt-import.json`, check that
+you are running the correct app version. If needed, restore a known good backup that includes
+the import record. Deleting the record can bring back items you removed after the original import.
 
 ### Exploring Match and Compare charts
 

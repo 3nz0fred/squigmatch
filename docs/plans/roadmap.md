@@ -1,6 +1,6 @@
 # SquigMatch roadmap: tiers and target list
 
-Start with the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The local Compose implementation now covers B17 through B20. The release status below is historical.
+Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The local Compose implementation now covers B17 through B20. The release status below is historical.
 
 ## Windows and EQ work · 30 December 2026
 
@@ -34,7 +34,7 @@ Not picked and closed, because the other choice replaced them: sharing the Qt ap
 
 **Engine beta update** · [C3 portable check and C4 measurements](engine-beta.md) complete. The C9, installed-copy and C5 work that followed is done.
 
-**Next local milestone** — open a packaged Compose preview with an isolated copy of a Qt library, fit and edit a PEQ, save it, restart and return to Qt with the original data intact. Keep both apps available. Engine work is complete for this cycle. See the [handoff](handoff-2026-12-29.md) and [eight-commit review](eq-engine-review-2026-12-29.md).
+**Local migration milestone verified.** The packaged preview imported a synthetic Qt library. Its worker fitted, edited and saved a PEQ. Both apps reopened with separate preset lists. See the [remaining checks](windows-qt-retirement.md#remaining-checks). Keep both apps available. Engine work is complete for this cycle. See the [handoff](handoff-2026-12-29.md) and [eight-commit review](eq-engine-review-2026-12-29.md).
 
 **Qt shutdown fixed locally** (`278218e`). A blocked startup update check reproduced the six-second
 watchdog failure. Closing the window now waits at most 250 ms for startup checks. Both timing cases

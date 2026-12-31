@@ -48,7 +48,7 @@ Not a folder per version: every update would start empty or need another copy, a
 | What opens the folder | What happens |
 |---|---|
 | Same version | Nothing extra |
-| Another version, format known | The user's files are copied to `backups/<other version>/` first. The three newest copies stay |
+| Another version, format known | The user's files are copied to `backups/<other version>/` first. The three newest managed copies stay. Legacy copies are retained |
 | A version older than the format | It says so and ends. Nothing is changed |
 | No mark, or a damaged one | A copy goes to `backups/unknown/`, then it is used |
 
@@ -56,4 +56,8 @@ Copies hold presets, lists, settings, themes, history, comparisons, colours, slo
 
 **When to raise `DATA_FORMAT`:** only when an older version could misread or damage what this one writes. A new file or a new optional field does not need it. The step that converts the old format belongs in `prepareDataFolder`, after the copy, and must not go on if the copy failed.
 
-Going back to an older version keeps the current data as long as the format is the same. There is no button yet to restore a copy: close the app and copy the files back by hand.
+Going back to an older version keeps the current data as long as the format is the same. Use [Restore backup](../../windows-preview/README.md#restoring-a-backup) in Settings. Selected files are staged and restored on the next launch.
+
+New automatic backups include a file inventory for rotation. Unmarked copies and folders with
+extra files are left alone. The import record travels with the other JSON files. The
+[packaged coexistence check](windows-qt-retirement.md) uses separate disposable folders.

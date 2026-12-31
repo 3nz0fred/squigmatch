@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Status, 31 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [GitHub trial installer](windows-engine-log.md#github-trial). C12 now trims the Windows package by default.
+**Status, 31 December 2026.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [GitHub trial installer](windows-engine-log.md#github-trial). C12 now trims the Windows package by default.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -502,14 +502,17 @@ See the [paired startup and memory measurements](windows-checkpoint-2026-12-30.m
 3. Moving the window between monitors with different scaling.
 4. Taskbar icon and grouping.
 5. One real update from one beta to the next.
-6. Qt and the new app open together on a copy of the data folder.
+6. Review an upgrade with a representative library. The automated coexistence test opens Qt offscreen and Compose with separate synthetic folders.
 
-# What could not be determined
+# Remaining environment checks
 
 - Reboot-cold startup time on a clean machine.
 - Whether the Equalizer APO folder is normally writable without permission.
 - Real behaviour of graphics, sound and Bluetooth over sleep or a display change.
-- Whether 9.1.2 and beta data files are fully interchangeable (C9 settles it).
-- Whether every compare curve can be stacked into Match (B15 settles it).
-- Whether curve ids stay the same when a saved comparison is loaded again (A1 must not rely on it).
-- Whether the new app shows the error by band count and by frequency range exactly as Qt does. Compare them side by side before 9.2.0.
+
+# Questions reviewed locally
+
+- [C9](c9-data-folder.md) found lost saves with concurrent old writers. Keep the two folders separate.
+- B15 accepts compatible measurements, including local files. Targets, mixed kinds and incompatible rigs are refused. Saved local files need to be reopened.
+- Two indexed curves retained their IDs after save and reload. The stack and spread matched Qt on both sides. Continue to handle missing curves on engine restart.
+- The band history and all seven ranges now have [numerical comparisons](windows-qt-retirement.md) against the Qt workspace. Visual review is separate.
