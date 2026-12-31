@@ -1,6 +1,7 @@
 package app.squigmatch.desktop
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.intOrNull
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -72,6 +74,35 @@ internal fun copyFile(from: File, to: File) {
     }
 }
 
+private const val INVENTORY = ".squigmatch-backup"
+
+private fun inventory(root: File, files: List<File>) =
+    JsonArray(files.map { it.relativeTo(root).invariantSeparatorsPath }.sorted().map { JsonPrimitive(it) }).toString()
+
+/** Leave unmarked legacy backups available for restore. Never recursively delete a folder
+ * just because it happens to be under backups, or follow links into another folder. */
+private fun rotateBackups(root: File, newest: File) {
+    val previous = root.listFiles().orEmpty().filter {
+        it != newest && !it.name.startsWith(".") && plainFolder(it) &&
+            Files.isRegularFile(File(it, INVENTORY).toPath(), NOFOLLOW_LINKS)
+    }.sortedByDescending { it.lastModified() }
+    for (dir in previous.drop(KEPT_BACKUPS - 1)) {
+        val mark = File(dir, INVENTORY)
+        val slots = File(dir, "device-slots")
+        val entries = dir.listFiles()?.toList() ?: continue
+        val nested = if (slots in entries) {
+            if (!plainFolder(slots)) continue
+            slots.listFiles()?.toList() ?: continue
+        } else emptyList()
+        val files = entries.filter { it != mark && it != slots } + nested
+        if (files.any { it.extension != "json" || !Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }) continue
+        if (mark.readText() != inventory(dir, files)) continue
+        files.forEach { it.delete() }
+        if (slots in entries) slots.delete()
+        if (dir.listFiles()?.singleOrNull() == mark && mark.delete()) dir.delete()
+    }
+}
+
 internal fun backUp(home: File, version: String) {
     val files = userFiles(home)
     if (files.isEmpty()) return
@@ -85,18 +116,29 @@ internal fun backUp(home: File, version: String) {
     val part = Files.createTempDirectory(all.toPath(), ".part-").toFile()
     try {
         files.forEach { copyFile(it, File(part, it.relativeTo(home).path)) }
+        File(part, INVENTORY).writeText(inventory(home, files))
         Files.move(part.toPath(), target.toPath())
     } finally {
         part.deleteRecursively()
     }
     target.setLastModified(System.currentTimeMillis())
-    all.listFiles().orEmpty().filter { !it.name.startsWith(".") && plainFolder(it) }.sortedByDescending { it.lastModified() }.drop(KEPT_BACKUPS)
-        .forEach { it.deleteRecursively() }
+    try {
+        rotateBackups(all, target)
+    } catch (_: IOException) {
+        // The new copy is complete. A busy older backup can wait for the next rotation.
+        System.err.println("[desktop] could not rotate older backups")
+    }
 }
 
-/** Everything but locks and half-written files; what [home] already has stays. The trial folder is only read. */
+/** Copy trial data without inheriting its queued restores, partial copies or staged updates. */
 private fun copyTrial(trial: File, home: File) {
-    trial.walkTopDown().onFail { _, e -> throw e }.filter { it.isFile }.forEach { f ->
+    trial.walkTopDown().onEnter { dir ->
+        if (dir == trial) true else {
+            val dest = File(home, dir.relativeTo(trial).path)
+            !dir.name.startsWith(".") && !dir.name.equals("updates", ignoreCase = true) &&
+                plainFolder(dir) && (!Files.exists(dest.toPath(), NOFOLLOW_LINKS) || plainFolder(dest))
+        }
+    }.onFail { _, e -> throw e }.filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }.forEach { f ->
         val to = File(home, f.relativeTo(trial).path)
         val passing = f.extension in setOf("lock", "tmp", "part") || f.name == "window.show" || f.name == MARK
         if (!passing && !to.exists()) copyFile(f, to)
