@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Local status, 30 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed local installer verification. The GitHub trial and candidate comparison remain open. C12 now trims the Windows package by default.
+**Status, 31 December 2026.** The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [GitHub trial installer](windows-engine-log.md#github-trial). C12 now trims the Windows package by default.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -424,13 +424,13 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 ## C8. CI build and publish (M, SENSITIVE: updates)
 
-**Built 30 December 2026, not run on GitHub yet.** The `desktop` job in `release.yml`, checked by `tests/test_release_workflow.py`.
+**GitHub desktop job verified 31 December 2026.** The `desktop` job in `release.yml`, checked by `tests/test_release_workflow.py`.
 
 - It builds the engine and the app, then runs the installer's whole test (self-test, upgrade, uninstall) before handing the installer over. It has no secret and may only read the repository.
 - A release now has a sixth file, `SquigMatch-Desktop-Setup.exe`, in the signed list. The other five keep their names and jobs. Publishing waits for all three build jobs, so a failed preview build also holds back the current app's release.
 - Every branch that has this workflow publishes the preview with its releases. It is only on this branch now: merging it into `beta` or `main` is the decision to publish.
 - The packaged self-test now compares the EQ curve (within 0.3 dB) instead of the exact filters. On other kinds of processor the engine picks other filters with the same result, up to 0.12 dB away, and the old check called that a failure. The packages in `windows-preview` still have the old check.
-- Rehearsed on this PC from a fresh clone with the job's own commands: all pass in under five minutes. Not checked: a GitHub machine, where the app has to open its window without a graphics card.
+- Rehearsed on this PC from a fresh clone with the job's own commands: all pass in under five minutes. The hosted Windows runner also opened the preview and passed both installed self-tests.
 
 - **Before C8:** `release.yml` published a fixed list of five files.
 - **Files:** `release.yml`, release tests.
@@ -477,7 +477,7 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 **Locally verified on 30 December 2026.** See [the C11 checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026).
 The build checks the actual frozen imports, JARs, native files and Java modules. The installer test
-compares the delivered files on install and upgrade. Verification of the GitHub candidate remains open.
+compares the delivered files on install and upgrade. The [trial candidate](windows-engine-log.md#github-trial) also passed a separate local install, upgrade and uninstall.
 
 - **Files:** `THIRD_PARTY_NOTICES.md`, README, privacy page, guides, `CHANGELOG`, roadmap.
 - **Downloads:** the standard installer and portable executable still use Qt. The Compose installer has its own name and can be offered alongside them.

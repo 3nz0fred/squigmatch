@@ -242,9 +242,8 @@ Recheck the selector if a dependency changes the Material icon package structure
 1. The local Compose implementation covers the roadmap through B20. For hands-on review, try the native Windows
    multi-file picker, check keyboard and screen-reader access to Browse, and test a real display change.
    Keep all device access simulated unless separately authorised.
-2. **C11** is verified against the local installer. The remaining evidence needs a separately approved
-   GitHub trial and the actual candidate from that run. Check the same revision, asset name, version,
-   installed documentation and job results. Local hashes identify this build only.
+2. **C11** passed on the local installer and the [GitHub trial candidate](windows-engine-log.md#github-trial)
+   from `4afe5b9`. Use the digest for the corresponding build. The two installers have the same version.
    **C12** is enabled locally. The [JVM follow-up](windows-jvm.md) covers the initial heap, startup and repeated fits. The [extended interaction check](windows-first-frame.md) covers Browse, charts, editing and Compare. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
    and [earlier handoff](handoff-2026-12-30.md). Keep the Qt fallback until retirement is approved.
 

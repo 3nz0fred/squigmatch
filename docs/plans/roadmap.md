@@ -4,14 +4,14 @@ Start with the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The local
 
 ## Windows and EQ work · 30 December 2026
 
-**Done, source only, no release:** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C8 (GitHub build job, not run there yet), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.
+**Done, source only, no release:** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C8 (GitHub build job, trial verified on 31 December), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.
 
-**C11 verified locally.** [The installer checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026)
+**C11 verified locally and on GitHub.** [The installer checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026)
 matched all 396 files on install and upgrade, including the privacy guide and notices.
 The [installed preview guide](../../windows-preview/README.md#installed-windows-preview) distinguishes
 the Compose installer from the Qt downloads and earlier portable builds.
 
-The C8 trial on GitHub needs approval. Check the candidate from that run before closing C11.
+The [GitHub trial installer](windows-engine-log.md#github-trial) passed a second lifecycle check locally. No release was published.
 
 **B14 implemented locally.** Match and Compare share mouse controls. See the
 [preview guide](../../windows-preview/README.md#exploring-match-and-compare-charts).
@@ -66,7 +66,7 @@ These are local engineering priorities. The historical release queue below still
 | 7. Small bugs | See the to-do list below | next, needs nothing from the user |
 | 8. Next beta | Everything on local `beta` (a small `beta.6` is on hold at the user's word) | after steps 5 to 7; 👤 yes for the push |
 | 9. FiiO over USB, second batch | K15, K17, K17 R2R, K19, then KG13 | straight after the next beta; needs testers |
-| 10. Finish the new Windows app | Local implementations through B20. C12 and the [JVM changes](windows-jvm.md) are Windows defaults locally. See the [engine log and endurance checks](windows-engine-log.md). C11 still needs the GitHub candidate check. | in progress, [new-windows-app.md](new-windows-app.md) |
+| 10. Finish the new Windows app | Local implementations through B20. C12 and the [JVM changes](windows-jvm.md) are Windows defaults locally. See the [engine log and endurance checks](windows-engine-log.md). C11 passed on the GitHub candidate. | in progress, [new-windows-app.md](new-windows-app.md) |
 | 11. `9.2.0` stable | The new Windows app next to Qt | after 👤 checks of step 10 |
 | 12. Retire Qt | Only when the new app does everything Qt does | 👤 sign-off |
 

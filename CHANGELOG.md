@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- The Windows preview installer passed install, upgrade and uninstall checks on GitHub and locally. The checks also verified the installed notices and privacy guide.
+
 - Compare keeps drawing the graph when both channels match exactly or no measurement rig is selected.
 - The Windows preview starts faster and uses less memory in local tests with repeated EQ fits.
 - The Windows preview installer is smaller because it bundles only the Material icons the app uses.

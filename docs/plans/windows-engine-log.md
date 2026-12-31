@@ -52,5 +52,43 @@ for 396 Android, 547 shared and 315 desktop tests, plus one skipped shared bench
 
 The [Windows checkpoint](windows-checkpoint-2026-12-30.md) lists the outstanding verification.
 See the [first-frame report](windows-first-frame.md) for initial graphics measurements.
-The release job has not been run as part of this work. A branch update does not verify a
-release candidate, publish a new installer or change the application version.
+## GitHub trial
+
+On 31 December 2026 both manual runs used `engine/beta` at `4afe5b914e615228277c19660a08a1cc0a602254`.
+[Tests](https://github.com/3nz0fred/squigmatch/actions/runs/52889153116) failed in two jobs. The package passed 2,165 tests with 119 skipped.
+The engine and bridge job passed with 92 skips in 216 cases. The isolated script hit two import
+errors and the Ubuntu desktop suite failed five locking and four layout assertions.
+[Release dry run](https://github.com/3nz0fred/squigmatch/actions/runs/52889187510) passed all three build jobs. Publication was skipped.
+
+The [desktop job](https://github.com/3nz0fred/squigmatch/actions/runs/52889187510/job/163736760001)
+checked the frozen engine and the notices against the build. All 396 files matched on install
+and again after upgrade. Both installed self-tests passed on the hosted Windows runner.
+
+| Candidate | Value |
+|---|---|
+| Installer | `SquigMatch-Desktop-Setup.exe`, SquigMatch Preview 9.2.0-beta.5, 90,651,984 bytes |
+| Installer SHA-256 | `05042c3b014692953d1507aad3b2c251a7737c91d36fe55a76c123d6b8317936` |
+| Desktop artifact | `18298068645`, 90,169,552 bytes, one-day retention |
+| ZIP SHA-256 | `7b5741d752fc6bc6466af7078196a57afd0e58b93e453c211958335b1df6e205` |
+
+The downloaded archive matched GitHub's digest and contained just the installer. A separate
+local `--test-only` run compared the installed notices, privacy guide and licence with source
+twice and checked notice coverage. Only the runner had the matching full build image.
+The installer refused a folder containing the current app. Upgrade and uninstall respected
+the running preview. Upgrade removed a stale program file and both self-tests passed.
+Uninstall preserved user files and settings. The existing app and data were unchanged.
+Local checks used disposable profiles with scanning disabled. C11 is complete for this candidate.
+No release, merge or physical device testing took place.
+
+## Local follow-up after the trial
+
+- `00f4419` moves desktop tests to Windows for file locks and system fonts. Android and shared
+  tests stay on Linux. All nine failures passed on Windows. The uncached run passed 314 with one
+  optional skip. A repeat with the local packaged icons passed all 315.
+- `daa7c71` handles two source-only packaging modules during isolated script discovery.
+  Copying helpers into the script test folder exposed a missing source data directory, so that
+  experiment was reverted. All 73 focused source checks passed and isolated discovery succeeded.
+- **Pending at handoff** Check the end of `android/build/c11-single-isolated.log` for the full
+  rerun. If incomplete, run `py -3.10 packaging/test_single_file.py` with
+  `SQUIGMATCH_NO_DEVICE_SCAN=1` and `QT_QPA_PLATFORM=offscreen`. The original GitHub Tests run
+  remains red. The local fixes need separate push approval before a new hosted run.
