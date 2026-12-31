@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from squigmatch import elevate
 
@@ -51,17 +52,18 @@ class ElevateTests(unittest.TestCase):
 
     def test_a_staged_file_changed_after_staging_is_refused(self):
         """Another program rewriting a staged file while the UAC prompt is open must not get its bytes copied."""
-        def tamper_then_run(exe, params, timeout_s):
-            for folder in Path(tempfile.gettempdir()).glob("squigmatch-admin-*"):
-                try:  # another test run may be removing its own staging folder right now
-                    for staged in folder.glob("*.bin"):
-                        staged.write_bytes(b"evil")
-                except FileNotFoundError:
-                    continue
-            return run_unelevated(exe, params, timeout_s)
         with tempfile.TemporaryDirectory() as d:
+            # Never modify staging files belonging to the app or a parallel test run.
+            stage = Path(tempfile.mkdtemp(dir=d))
             target = Path(d) / "profile.txt"
-            with self.assertRaises(elevate.ElevationFailed) as ctx:
+
+            def tamper_then_run(exe, params, timeout_s):
+                staged, = stage.glob("*.bin")
+                staged.write_bytes(b"changed test data")
+                return run_unelevated(exe, params, timeout_s)
+
+            with mock.patch.object(elevate, "tempfile") as temp, self.assertRaises(elevate.ElevationFailed) as ctx:
+                temp.mkdtemp.return_value = str(stage)
                 elevate.write_files_as_admin({target: b"Preamp: -3 dB"}, runner=tamper_then_run)
             self.assertIn("changed", str(ctx.exception))
             self.assertFalse(target.exists())
