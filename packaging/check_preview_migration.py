@@ -1,0 +1,208 @@
+"""Exercise the packaged Windows launch path with two disposable data folders and no device scans.
+
+Run from the checkout with py -3.10 packaging/check_preview_migration.py [path to app image].
+The Qt input is synthetic. Add --with-qt to keep the old app open offscreen during a fourth launch.
+No real catalogue or installer registration is needed.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+
+import psutil
+
+from build_preview_installer import APP, ROOT, ask_to_close, wait_for
+from profile_windows import environment, synthetic
+
+
+def launch(exe, home, user, step):
+    trace = user / f"launch-{step}.txt"
+    env = environment(home)
+    # Explicit SquigMatch homes disable migration. Redirect both default locations instead.
+    env.pop("SQUIGMATCH_HOME")
+    env.update(USERPROFILE=str(user), APPDATA=str(home.parent), LOCALAPPDATA=str(user / "Local"),
+               JAVA_TOOL_OPTIONS=f'"-Duser.home={user}"', SQUIGMATCH_STARTUP_TRACE=str(trace))
+    app = subprocess.Popen([str(exe)], env=env, cwd=user, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        def ready():
+            if app.poll() is not None:
+                raise RuntimeError(f"Preview exited during launch {step}")
+            return trace.exists() and "usable" in trace.read_text(encoding="utf-8")
+        wait_for(ready, 60, "Preview did not reach usable search")
+        wait_for(lambda: ask_to_close(app.pid) or any(ask_to_close(c.pid) for c in
+                 psutil.Process(app.pid).children(recursive=True)), 10, "No preview window")
+        assert app.wait(30) == 0
+    finally:
+        if app.poll() is None:
+            app.kill()
+            app.wait(10)
+
+
+def save_edited_fit(image, home):
+    """Use the shipped worker protocol while the window is closed, on the same disposable data."""
+    worker = image / "app/resources/sidecar/squigmatch-sidecar.exe"
+    with subprocess.Popen([str(worker), "--home", str(home)], cwd=worker.parent, env=environment(home),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        timeout = threading.Timer(90, proc.kill)
+        timeout.start()
+        try:
+            def call(fn, *args):
+                request = {"id": 1, "fn": fn, "args": args}
+                proc.stdin.write(json.dumps(request).encode() + b"\n")
+                proc.stdin.flush()
+                reply = json.loads(proc.stdout.readline())
+                assert reply["ok"], (fn, reply.get("error"))
+                return json.loads(reply["result"])
+
+            call("load_index", "iem")
+            for side, index in (("source", 743), ("target", 786)):
+                call("load", "iem", side, index)
+            call("set_settings", "iem", '{"n_bands": 11}')
+            fit = call("fit", "iem")
+            assert fit["ok"]
+            curves = fit["state"]["curves"]
+            assert curves["history"] == call("fit_progress", "iem")["history"]
+            gain = -2.5 if curves["filters"][0]["gain"] > 0 else 2.5
+            edited = call("fit_edit", "iem", 0, "gain", str(gain), curves["fit_revision"])
+            assert edited["curves"]["eq"] != curves["eq"]
+            document = call("eq_from_fit", "iem")
+            assert document["bands"][0]["gain"] == gain
+            saved = call("presets_save", "Edited fit", json.dumps(document), "iem")
+            proc.stdin.close()
+            assert proc.wait(30) == 0
+            return saved["eq"]
+        finally:
+            timeout.cancel()
+            if proc.poll() is None:
+                proc.kill()
+
+
+def qt_window(qt, ready, stop):
+    """Spawned separately so the two engines resolve independent folders before first import."""
+    os.environ.update(environment(qt), QT_QPA_PLATFORM="offscreen")
+    from PyQt6.QtWidgets import QApplication
+    from squigmatch import squig, target_curves
+    from squigmatch.ui.main_window import MainWindow
+    assert squig.CONFIG_DIR == qt
+    squig.build_index = lambda *a, **kw: []
+    target_curves.build_index = lambda *a, **kw: []
+    app = QApplication([])
+    window = MainWindow()
+    try:
+        window.show()
+        app.processEvents()
+        assert window.isVisible()
+        assert [i.model for i in window.library.get("iem", "favourites")] == ["Test"]
+        ready.set()
+        while not stop.wait(0.025):
+            app.processEvents()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def alongside_qt(exe, home, qt, user):
+    import multiprocessing
+    ctx = multiprocessing.get_context("spawn")
+    ready, stop = ctx.Event(), ctx.Event()
+    old = ctx.Process(target=qt_window, args=(qt, ready, stop))
+    old.start()
+    try:
+        wait_for(lambda: ready.is_set() or not old.is_alive(), 60, "Qt did not open")
+        assert ready.is_set() and old.is_alive()
+        launch(exe, home, user, 4)
+        assert old.is_alive(), "Qt exited during the Compose run"
+    finally:
+        stop.set()
+        old.join(30)
+        if old.is_alive():
+            old.terminate()
+            old.join(10)
+    assert old.exitcode == 0, "Qt did not close normally"
+
+
+def check(image, user, with_qt):
+    qt = user / ".squigmatch"
+    home = user / "Roaming" / "SquigMatch"
+    qt.mkdir()
+    home.mkdir(parents=True)
+    (user / "Local").mkdir()
+    synthetic(home)
+    os.environ.update(SQUIGMATCH_HOME=str(home), SQUIGMATCH_NO_DEVICE_SCAN="1")
+    from squigmatch import compare, eq_history, library, presets
+
+    eq = {"preamp": -3.0, "bands": [{"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.0, "enabled": True}]}
+    source = presets.Library(qt / "presets.json")
+    source.set_favourite(source.save("Warm", eq, kind="iem").id, True)
+    library.Library(qt / "library.json").add("iem", "favourites",
+        library.LibraryItem(kind="iem", model="Test", base_url="http://127.0.0.1:1/", file="1"))
+    eq_history.record_eq("Test EQ", eq, "match", "iem", path=qt / "eq_history.json")
+    curves = compare.CompareSet()
+    curves.add(compare.CurveRef(id="one", kind="measurement", label="Test", model="Test",
+                                base_url="http://127.0.0.1:1/", variant="Default", file="1"))
+    compare.SetStore(qt / "compare-sets.json").save("Saved", curves)
+    ui = json.loads((ROOT / "tests/data/qt_ui.json").read_text(encoding="utf-8"))
+    ui["compare_last"] = curves.to_dict()
+    (qt / "ui.json").write_text(json.dumps(ui), encoding="utf-8")
+
+    def snapshot():
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in qt.iterdir()}
+
+    before = snapshot()
+    exe = image / "SquigMatch.exe"
+    mark = home / "qt-import.json"
+    folder = home / "data-folder.json"
+    for step in range(1, 4):
+        launch(exe, home, user, step)
+        assert snapshot() == before, "Qt data changed"
+        settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+        prefs = settings["squigmatch_settings"]
+        assert settings["qt_import"]["done"] and prefs["default_bands"] == 13
+        assert prefs["theme_id"] == "custom:Dusk" and not prefs["check_updates_on_start"]
+        assert [p["name"] for p in json.loads(prefs["profiles"])] == ["Night"]
+        assert [i.model for i in library.Library(home / "library.json").get("iem", "favourites")] == ["Test"]
+        assert len(eq_history.load_history(home / "eq_history.json")) == (1 if step == 1 else 2)
+        assert {s["name"] for s in compare.SetStore(home / "compare-sets.json").list()} == {"Saved", compare.LAST_SET_NAME}
+        saved = presets.Library(home / "presets.json")
+        if step == 1:
+            preset, = saved.list()
+            assert preset.name == "Warm" and preset.favourite
+            saved.delete(preset.id)
+            edited_eq = save_edited_fit(image, home)
+            record = mark.read_bytes()
+            assert "presets" in json.loads(record)["done"]
+            # Simulate a version transition without modifying the app.
+            data = json.loads(folder.read_text())
+            data["app"] = "previous"
+            folder.write_text(json.dumps(data))
+        else:
+            edited, = saved.list()
+            assert edited.name == "Edited fit" and edited.to_dict()["eq"] == edited_eq
+            assert (home / "backups/previous/qt-import.json").read_bytes() == record
+            if step == 2:
+                assert mark.read_bytes() == record
+                mark.write_text("{")
+            else:
+                assert mark.read_text() == "{", "Damaged record was overwritten"
+        print(f"Launch {step} passed", flush=True)
+
+    if with_qt:
+        mark.write_bytes(record)
+        alongside_qt(exe, home, qt, user)
+        assert [p.name for p in presets.Library(qt / "presets.json").list()] == ["Warm"]
+        edited, = presets.Library(home / "presets.json").list()
+        assert edited.name == "Edited fit" and edited.to_dict()["eq"] == edited_eq
+        assert mark.read_bytes() == record
+        print("Qt and Compose opened together and retained separate preset lists", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", nargs="?", type=Path, default=APP)
+    parser.add_argument("--with-qt", action="store_true")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="squigmatch-migration-") as tmp:
+        check(args.image.resolve(), Path(tmp), args.with_qt)
