@@ -1,11 +1,16 @@
 import hashlib
 import shutil
 import sys
+import unittest
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packaging"))
+PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
+if "smsingle" in sys.modules and not (PACKAGING / "check_preview_notices.py").is_file():
+    raise unittest.SkipTest("The single-file script does not include Windows packaging tools")
+
+sys.path.insert(0, str(PACKAGING))
 import check_preview_notices as notices
 sys.path.pop(0)
 

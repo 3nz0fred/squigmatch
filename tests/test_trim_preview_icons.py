@@ -1,11 +1,16 @@
 """Minimal archives exercise the optional desktop icon copy without requiring Gradle."""
 import sys
+import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packaging"))
+PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
+if "smsingle" in sys.modules and not (PACKAGING / "trim_preview_icons.py").is_file():
+    raise unittest.SkipTest("The single-file script does not include Windows packaging tools")
+
+sys.path.insert(0, str(PACKAGING))
 import trim_preview_icons as trim
 sys.path.pop(0)
 
