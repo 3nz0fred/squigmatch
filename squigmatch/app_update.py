@@ -132,8 +132,9 @@ class Updater:
 
     def download(self, channel: str, asset: str, version: str, current: str = __version__) -> dict:
         """{"ready", "version"}; ready is false when it was cancelled. `version` is the one the user was shown."""
-        if os.path.basename(asset) != asset or not asset.lower().endswith(".exe"):
-            raise ValueError("not an installer's file name")
+        # The same release also contains the Qt installer and portable executables.
+        if asset != "SquigMatch-Desktop-Setup.exe":
+            raise ValueError("This is not the Windows preview installer.")
         if not self._busy.acquire(blocking=False):
             raise UpdateError("The update is already being downloaded.")
         try:

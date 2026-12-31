@@ -74,6 +74,16 @@ def left(w):
     return sorted(p.name for p in w.up.folder.iterdir()) if w.up.folder.exists() else []
 
 
+@pytest.mark.parametrize("other", ["SquigMatch-Setup.exe", "SquigMatch.exe", "squigmatch-cli.exe", "../" + ASSET])
+def test_only_the_compose_installer_can_replace_the_preview(world, monkeypatch, other):
+    world.download()
+    monkeypatch.setattr(updates, "fetch_releases", lambda *a, **k: pytest.fail("unexpected lookup"))
+    with pytest.raises(ValueError, match="Windows preview"):
+        world.up.download("stable", other, world.version)
+    assert left(world) == [ASSET]
+    assert world.up.install(world.app)["started"]
+
+
 def test_a_signed_installer_is_downloaded_and_started_for_this_app(world):
     assert world.download() == {"ready": True, "version": "9.9.0"}
     assert world.up.progress() == {"done": len(SETUP), "total": len(SETUP)}
