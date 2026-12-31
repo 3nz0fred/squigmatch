@@ -106,6 +106,48 @@ class BridgeFitTests(unittest.TestCase):
         self.assertEqual(c["notes"], [])
         self.assertIn("weighted error", res["message"])
 
+    def test_compose_range_values_and_band_history_match_the_qt_workspace(self):
+        from unittest.mock import Mock, patch
+        from squigmatch.ui.workspace import Workspace
+
+        self.bridge.load("iem", "source", self.hit("hexa")["id"], 0, True)
+        self.bridge.load("iem", "target", self.hit("monarch")["id"])
+        self.settings(n_bands=11)
+        result = json.loads(self.bridge.fit("iem"))
+        self.assertTrue(result["ok"])
+        session = self.bridge._kind("iem").session
+        qt = Mock()
+        history = session.result.history
+        Workspace._on_fit_progress(qt, dict(history=history, stage="test", bands=11, rmse=0,
+                                            elapsed=1, eq_db=None), 11)
+        points = [list(pair) for pair in zip(*qt.hist_curve.setData.call_args.args)]
+        self.assertEqual(result["state"]["curves"]["history"], points)
+        final = json.loads(self.bridge.fit_progress("iem"))
+        self.assertEqual(final["history"], points)
+        self.assertEqual(final["rmse"], session.result.rmse_db)
+        self.assertEqual(final["eq"], self.bridge._resample(session.result.eq_db))
+
+        # Exercise the actual table writer on identical full-resolution arrays. Values near
+        # a display boundary must not be rounded to three decimals before the UI formats them.
+        for boundary in (None, 0.99499, 1.99999):
+            curves = session.curves()
+            if boundary is not None:
+                curves["err"] = curves["err"] * 0 + boundary
+            qt.range_table.reset_mock()
+            Workspace._update_range_table(qt, curves)
+            cells = {(r, col): item.text() for r, col, item in
+                     (call.args for call in qt.range_table.setItem.call_args_list)}
+            with patch.object(session, "curves", return_value=curves):
+                rows = self.bridge._curves(session)["ranges"]
+            self.assertEqual(len(rows), 7)
+            for i, row in enumerate(rows):
+                self.assertEqual(cells[i, 0], row["name"])
+                for col, key in enumerate(("src", "tgt", "needed"), 2):
+                    self.assertEqual(cells[i, col], f"{row[key]:+.1f} dB")
+                self.assertEqual(cells[i, 5], f"{row['err']:.2f} dB")
+                if boundary is not None:
+                    self.assertEqual(row["err"] < 2, boundary < 2)
+
     def test_target_curves_list_starred_and_standard_first(self):
         listed = json.loads(self.bridge.target_curves("iem"))
         self.assertEqual([r["name"] for r in listed], ["Harman IE 2019v2", "Diffuse field", "Super 22"])

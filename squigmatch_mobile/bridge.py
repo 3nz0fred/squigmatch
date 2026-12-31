@@ -1187,7 +1187,7 @@ def fit(kind: str) -> str:
         k.fit_info = {"running": True, "bands": int(info["bands"]), "total": k.fit_info["total"],
                       "rmse": float(info["rmse"]), "elapsed": float(info["elapsed"]), "stage": str(info["stage"]),
                       "eq": _resample(info["eq_db"]) if info["bands"] else None,
-                      "history": [[int(n), round(float(r), 3)] for n, r in info["history"]]}
+                      "history": [[int(n), float(r)] for n, r in info["history"]]}
     try:
         result = s.run_fit(job, on_progress, k.stop.is_set)
     except BaseException:
@@ -1195,8 +1195,15 @@ def fit(kind: str) -> str:
             k.fit_info = {**k.fit_info, "running": False}
         raise
     with k.lock:
-        k.fit_info = {**k.fit_info, "running": False}
+        # Final polishing and removing inaudible bands can change the last reported
+        # point. Publish the finished curve and history together for the last poll.
         kept = s.apply_fit(job, result)
+        finished = {**k.fit_info, "running": False}
+        if kept:
+            finished.update(rmse=float(result.rmse_db), elapsed=float(result.seconds),
+                            eq=_resample(result.eq_db) if result.filters else None,
+                            history=[[int(n), float(r)] for n, r in result.history])
+        k.fit_info = finished
         fit_filters = s.all_filters() if kept else []
         fit_label = s.profile_name() if kept else ""
         fit_kind = s.kind
@@ -1308,7 +1315,8 @@ def _resample(arr):
 
 
 def _number(v):
-    return round(float(v), 3) if v is not None and math.isfinite(v) else None
+    # Keep the original precision until the UI colours and formats the fit statistics.
+    return float(v) if v is not None and math.isfinite(v) else None
 
 
 def _curves(s) -> dict:
@@ -1335,7 +1343,7 @@ def _curves(s) -> dict:
         "ranges": [{"name": r["name"], "lo": r["lo"], "hi": r["hi"], "src": _number(r.get("src")),
                     "tgt": _number(r.get("tgt")), "needed": _number(r.get("needed")), "err": _number(r.get("err"))}
                    for r in s.range_rows(c)] if both else [],
-        "history": [[int(n), round(float(r), 3)] for n, r in s.result.history] if s.result is not None else [],
+        "history": [[int(n), float(r)] for n, r in s.result.history] if s.result is not None else [],
         "notes": s.notes(c),
         "warn": c["warn"], "fit_ok": bool(c["fit_ok"]), "converted": c.get("converted", ""),
     }
