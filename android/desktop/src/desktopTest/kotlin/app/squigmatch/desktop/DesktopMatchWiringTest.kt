@@ -46,12 +46,13 @@ import org.junit.jupiter.api.Test
 @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class DesktopMatchWiringTest {
     private class Recording(var state: String, var hits: String = "[]") : EngineBridge {
+        var rows = """{"total":0,"matched":0,"rows":[]}"""
         val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<Any?>>>()
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
             return when (fn) {
                 "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> hits; "browse_brands", "target_curves", "target_curve_list" -> "[]"
-                "browse" -> """{"total":0,"matched":0,"rows":[]}"""
+                "browse" -> rows
                 else -> state
             }
         }
@@ -223,6 +224,35 @@ class DesktopMatchWiringTest {
             assertEquals(Side.Source, w.iem.browsing)
             for (text in listOf("All IEMs", "My IEMs", "Favourites", "Brand")) assertNotNull(w.labelled(text), "the library shows \"$text\"")
             assertTrue(bridge.calls.any { it.first == "browse_brands" }, "the brand list is asked for")
+        } finally { w.close() }
+    }
+
+    @Test fun browseActionsAreNamedAndKeyboardActivationDoesNotLoadTheParentRow() {
+        val bridge = Recording(fitted("iem"))
+        bridge.rows = """{"total":1,"matched":1,"rows":[{"id":7,"label":"Example","mine":true}]}"""
+        val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Library")
+            val labels = listOf("Add Example to favourites", "Remove Example from Mine",
+                "Use Example as source", "Use Example as target")
+            w.await(labels.first())
+            w.focus(labels.first())
+            for ((i, label) in labels.withIndex()) {
+                if (i > 0) w.key(androidx.compose.ui.input.key.Key.Tab)
+                assertTrue(w.focused(label), label)
+                assertTrue(SemanticsActions.OnClick in w.button(label).config)
+            }
+            w.focus(labels.first())
+            w.key(keyEnter)
+            w.scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(keyEnter, androidx.compose.ui.input.key.KeyEventType.KeyUp))
+            w.settle()
+            val call = bridge.calls.single { it.first == "list_toggle_entry" }
+            assertEquals("favourites", call.second.last())
+            assertEquals(Side.Source, w.iem.browsing)
+            assertTrue(bridge.calls.none { it.first in setOf("load", "load_saved") })
+            w.key(keyEscape)
+            assertNull(w.iem.browsing)
         } finally { w.close() }
     }
 
