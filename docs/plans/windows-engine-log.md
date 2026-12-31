@@ -88,7 +88,28 @@ No release, merge or physical device testing took place.
 - `daa7c71` handles two source-only packaging modules during isolated script discovery.
   Copying helpers into the script test folder exposed a missing source data directory, so that
   experiment was reverted. All 73 focused source checks passed and isolated discovery succeeded.
-- **Pending at handoff** Check the end of `android/build/c11-single-isolated.log` for the full
-  rerun. If incomplete, run `py -3.10 packaging/test_single_file.py` with
-  `SQUIGMATCH_NO_DEVICE_SCAN=1` and `QT_QPA_PLATFORM=offscreen`. The original GitHub Tests run
-  remains red. The local fixes need separate push approval before a new hosted run.
+- `219fd83` isolates the catalogue test's mock. Restoring the entire environment on Windows
+  lost empty values and broke Git in a later temporary repository test. The two-test reproduction
+  failed before the fix. All 46 catalogue and release checks then passed in the original order.
+
+## Local CI verification, 31 December 2026
+
+The interrupted single-file log had no final result. A fresh full run completed successfully.
+All local checks used Windows with device scanning disabled and Qt offscreen.
+
+| Check | Passed | Skipped | Details |
+|---|---:|---:|---|
+| Isolated generated script | 817 | 139 | 956 cases in 20m 36s, including two source-only module skips |
+| Source package | 2,177 | 107 | Normal pytest order in 22m 40s, no reordering needed |
+| Engine and bridge | 124 | 92 | Workflow test list with cached NumPy 1.23.3 and SciPy 1.8.1 |
+| Android unit tests | 396 | 0 | Local JVM |
+| Shared desktop | 547 | 1 | Timing benchmark skipped |
+| Windows desktop | 314 | 1 | Optional packaged icon check skipped |
+| Windows desktop with local packaged icons | 315 | 0 | Separate repeat using the existing local image |
+
+The generated script suite had already copied its tests before `219fd83`. A fresh isolated copy
+with that change passed all 31 catalogue tests and skipped both packaging-only modules as expected.
+The Gradle test tasks ran offline without the build cache. Workflow routing was checked locally.
+The Linux jobs still need hosted confirmation, as does the Windows runner with its system fonts.
+The original GitHub Tests run at `4afe5b9` remains red. No new workflow, push, merge, release or
+physical device access occurred. The next hosted run requires approval to push the local changes first.
