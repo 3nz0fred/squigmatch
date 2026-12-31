@@ -1,6 +1,11 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
 **Resume in the c11-notices worktree on `local/c11-notices`.** Find it with `git worktree list`.
+**Latest 31 December checkpoint.** Read the [individual engine log](windows-engine-log.md),
+[native allocation control](windows-graphics-lifetime.md) and [40 interaction cycles](windows-endurance.md).
+Keep the 64 MiB graphics cache and label-first diagnostic lookup. Check repeated window creation
+and the remaining tab-switch delay separately. Earlier profiling used the slower lookup.
+
 **31 December follow-up.** The [first frame and interaction results](windows-first-frame.md)
 cover parallel icon and font preparation, the Compare chart fix and the decision to keep the
 64 MiB Skia cache. The latest local installer is `dist/Windows-Frame/SquigMatch-Desktop-Setup.exe`.
