@@ -350,7 +350,9 @@ class RepoCatalogueTests(unittest.TestCase):
             self.assertEqual(tool.main([str(tmp)]), 1)
         self.assertFalse(tmp.with_name("catalogue.json.sig").exists())
         tmp.write_bytes(doc([NEW]))
-        with mock.patch.dict("os.environ", {"UPDATE_SIGNING_KEY": base64.b64encode(SEED).decode()}), \
+        # Restoring the whole process environment drops empty values on Windows.
+        fake_os = mock.Mock(environ={"UPDATE_SIGNING_KEY": base64.b64encode(SEED).decode()})
+        with mock.patch.object(tool, "os", fake_os), \
                 mock.patch.object(tool, "UPDATE_PUBLIC_KEY", PUB_B64), mock.patch("builtins.print"):
             self.assertEqual(tool.main([str(tmp)]), 0)
         sig = tmp.with_name("catalogue.json.sig").read_text().strip()
