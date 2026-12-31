@@ -60,11 +60,15 @@ def _read_mark(path: Path) -> list[str]:
     raw = safe_file.read_bytes(path)
     if raw is None:
         return []
-    try:
-        done = safe_file.parse_json(raw)["done"]
-        return [k for k in done if k in _KINDS]
-    except (ValueError, KeyError, TypeError):
-        return []
+    # Only absence means first use. Guessing at a damaged or newer record can
+    # bring back items deliberately deleted since the first import.
+    record = safe_file.parse_json(raw)
+    if not isinstance(record, dict) or type(record.get("version")) is not int or record["version"] != 1:
+        raise ValueError("Unsupported import record")
+    done = record.get("done")
+    if not isinstance(done, list) or not all(isinstance(k, str) and k in _KINDS for k in done):
+        raise ValueError("Invalid import record")
+    return done
 
 
 def run(qt_home, home) -> str | None:
@@ -72,8 +76,11 @@ def run(qt_home, home) -> str | None:
     qt_home, home = Path(qt_home), Path(home)
     try:
         done = _read_mark(home / MARK)
+    except ValueError:
+        return ("Saved data import paused. SquigMatch can't recognise qt-import.json. "
+                "Check the app version or restore a known good backup in Settings.")
     except OSError:
-        return None         # can't tell what was done: the next start tries again
+        return "Saved data import paused. SquigMatch can't read qt-import.json and will retry at the next start."
     before = list(done)
     got, damaged, failed, left_out = [], [], False, 0
     for kind, (name, merge, words, what) in _KINDS.items():

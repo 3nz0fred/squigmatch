@@ -89,6 +89,25 @@ def test_it_happens_once(folders):
     assert snapshot(home) == after      # what was removed here doesn't come back
 
 
+@pytest.mark.parametrize("record", [
+    "{", "null", '{}', '{"version":2,"done":[]}', '{"version":true,"done":[]}',
+    '{"version":1,"done":"lists"}', '{"version":1,"done":[{}]}', '{"version":1,"done":["future"]}',
+])
+def test_an_unusable_import_record_never_replays_deletions(folders, record):
+    qt, home = folders
+    qt_import.run(qt, home)
+    library.Library(home / "library.json").remove("iem", "owned", item("One"))
+    mark = home / qt_import.MARK
+    original = mark.read_bytes()
+    mark.write_text(record)
+    before = snapshot(qt), snapshot(home)
+    assert "qt-import.json" in qt_import.run(qt, home)
+    assert before == (snapshot(qt), snapshot(home))
+    mark.write_bytes(original)
+    assert qt_import.run(qt, home) is None
+    assert not library.Library(home / "library.json").get("iem", "owned")
+
+
 def test_doing_it_again_after_a_lost_mark_adds_nothing(folders):
     qt, home = folders
     qt_import.run(qt, home)
