@@ -47,6 +47,20 @@ class CompareSidecarTest {
         return home
     }
 
+    @Test fun noRigOrNoChannelDifferenceStillProducesAChart() {
+        val empty = parseCmpRender("""{"rig_target":null,"series":[]}""")
+        assertEquals(null, empty.rigTarget)
+        val chart = parseCmpRender(
+            """{"rig_target":"711","series":[
+                {"id":"a","db":[1,2],"imbalance":{"flag":false,"lo_hz":null,"hi_hz":null}},
+                {"id":"b","db":[3,4],"imbalance":{"flag":true,"worst_db":6,"lo_hz":100,"hi_hz":500}}
+            ]}""",
+        )
+        assertEquals(listOf(1f, 2f), chart.series.first().db)
+        assertEquals(null, cmpImbalanceText(chart.series.first()))
+        assertEquals(true, cmpImbalanceText(chart.series.last())?.contains("100 Hz and 500 Hz"))
+    }
+
     @Test fun tryingAgainKeepsAnAddedCurveWithTheRealEngine() {
         val root = repoRoot()
         assumeTrue(root != null && pythonAvailable(), "SKIPPED: Python 3.10 or the repo root is not available")

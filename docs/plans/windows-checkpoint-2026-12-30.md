@@ -1,8 +1,12 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
 **Resume in the c11-notices worktree on `local/c11-notices`.** Find it with `git worktree list`.
+**31 December follow-up.** The [first frame and interaction results](windows-first-frame.md)
+cover parallel icon and font preparation, the Compare chart fix and the decision to keep the
+64 MiB Skia cache. The latest local installer is `dist/Windows-Frame/SquigMatch-Desktop-Setup.exe`.
+
 The Windows packaging default changed in `5e6cd31`. The later [JVM measurements](windows-jvm.md)
-cover the startup memory increase and updated Windows defaults. The new local preview is at
+cover the startup memory increase and updated Windows defaults. The earlier JVM preview is at
 `dist/Windows-JVM/SquigMatch-Desktop-Setup.exe`. Older C12 measurements below use the original JVM settings.
 The C12 icon experiment is `65d0ef6`. The C11 packaging and documentation commit is `698205e`, following the B17 to B20 checkpoint at `a3b102a`.
 This checkpoint supersedes the resume instructions in the older handoff.
@@ -236,7 +240,7 @@ Recheck the selector if a dependency changes the Material icon package structure
 2. **C11** is verified against the local installer. The remaining evidence needs a separately approved
    GitHub trial and the actual candidate from that run. Check the same revision, asset name, version,
    installed documentation and job results. Local hashes identify this build only.
-   **C12** is enabled locally. The [JVM follow-up](windows-jvm.md) covers the initial heap, startup and repeated fits. Check longer editor and graph sessions next. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
+   **C12** is enabled locally. The [JVM follow-up](windows-jvm.md) covers the initial heap, startup and repeated fits. The [extended interaction check](windows-first-frame.md) covers Browse, charts, editing and Compare. See the [task list](new-windows-app.md), [roadmap](roadmap.md)
    and [earlier handoff](handoff-2026-12-30.md). Keep the Qt fallback until retirement is approved.
 
 ## Local checks

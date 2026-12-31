@@ -92,6 +92,13 @@ private fun launchDesktop(onHome: (File) -> Unit) {
     val bridge = SidecarBridge(home, importFrom = folder.qt?.takeIf { it.isDirectory }?.path)
     val engine = Engine(bridge)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // Decode the title icon and resolve the two system typefaces while the window starts.
+    // The UI uses the same synchronised caches. Keep composition and drawing on the UI thread.
+    scope.launch(Dispatchers.IO) {
+        appIconImages()
+        Fonts.text
+        Fonts.mono
+    }
     val services = desktopPlatformServices(File(home, "settings.json"))
     // before anything reads the settings or the themes, so the first window already has the user's own
     val importMessage = folder.qt?.let { importQtSettings(it, File(home), services.settings) }

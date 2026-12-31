@@ -101,8 +101,8 @@ data class CmpState(
 data class CmpImbalance(
     val flag: Boolean = false,
     @SerialName("worst_db") val worstDb: Double = 0.0,
-    @SerialName("lo_hz") val loHz: Double = 0.0,
-    @SerialName("hi_hz") val hiHz: Double = 0.0,
+    @SerialName("lo_hz") val loHz: Double? = null,
+    @SerialName("hi_hz") val hiHz: Double? = null,
     val score: Double = 0.0,
 )
 
@@ -140,7 +140,7 @@ data class CmpRender(
     @SerialName("y_center") val yCenter: Float = 0f,
     @SerialName("baseline_id") val baselineId: String? = null,
     @SerialName("rig_warning") val rigWarning: String = "",
-    @SerialName("rig_target") val rigTarget: String = "",
+    @SerialName("rig_target") val rigTarget: String? = null,
     val notes: List<String> = emptyList(),
     val missing: List<String> = emptyList(),
     val truncated: Int = 0,

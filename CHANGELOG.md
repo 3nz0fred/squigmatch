@@ -14,6 +14,7 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Compare keeps drawing the graph when both channels match exactly or no measurement rig is selected.
 - The Windows preview starts faster and uses less memory in local tests with repeated EQ fits.
 - The Windows preview installer is smaller because it bundles only the Material icons the app uses.
 - Use Browse to change favourites and Mine or load a row directly as source or target.

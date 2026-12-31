@@ -370,6 +370,8 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C5. Faster start-up (M, SENSITIVE: devices)
 
+The [first-frame and interaction check](windows-first-frame.md) covers icon and font preparation, native memory and the Compare chart fix.
+
 The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 level 1 locally. The ceiling remains 256 MiB.
 
 **Built 29 December 2026** · [Startup and memory measurements](compose-c5.md) show the worker ready before first composition in all ten launches. End-to-end gains are small and uncertain. The packaged downloads still contain C4.

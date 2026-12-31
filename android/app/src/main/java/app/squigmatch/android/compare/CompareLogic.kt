@@ -128,14 +128,7 @@ fun offsetText(db: Double): String = String.format(Locale.US, "%+.1f dB", db)
 fun snapOffset(v: Double, range: Double = 20.0): Double = ((v * 2).roundToInt() / 2.0).coerceIn(-range, range)
 
 /** The imbalance note for the curve sheet, or null when the curve is balanced (or has one channel). */
-fun imbalanceText(s: CmpSeries?): String? {
-    val i = s?.imbalance ?: return null
-    if (!i.flag) return null
-    return String.format(
-        Locale.US, "Left and right differ by about %.1f dB between %s and %s: check the seating, or look at one channel.",
-        i.worstDb, formatHz(i.loHz), formatHz(i.hiHz),
-    )
-}
+fun imbalanceText(s: CmpSeries?): String? = app.squigmatch.shared.compare.cmpImbalanceText(s)
 
 // ---- hover readout
 

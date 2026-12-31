@@ -94,7 +94,7 @@ fun cmpSnapOffset(v: Double, range: Double = 20.0): Double = ((v * 2).roundToInt
 
 fun cmpImbalanceText(s: CmpSeries?): String? {
     val i = s?.imbalance ?: return null
-    if (!i.flag) return null
+    if (!i.flag || i.loHz == null || i.hiHz == null) return null
     return String.format(
         Locale.US, "Left and right differ by about %.1f dB between %s and %s: check the seating, or look at one channel.",
         i.worstDb, cmpFormatHz(i.loHz), cmpFormatHz(i.hiHz),
