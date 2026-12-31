@@ -148,6 +148,45 @@ class BridgeFitTests(unittest.TestCase):
                 if boundary is not None:
                     self.assertEqual(row["err"] < 2, boundary < 2)
 
+    def test_reloaded_comparison_stacks_the_same_measurements_as_qt(self):
+        from unittest.mock import Mock, patch
+        import numpy as np
+        from squigmatch import measurements
+        from squigmatch.ui.workspace import Workspace
+
+        b = self.bridge
+        b.cmp_clear(False)
+        for name in ("hexa", "monarch"):
+            rows = json.loads(b.cmp_add("iem", {"id": self.hit(name)["id"]}))["curves"]
+        ids = [r["id"] for r in rows]
+        self.assertEqual(len(ids), 2)
+        original = [b._ctx["cmp"].loaded[i] for i in ids]
+        saved = json.loads(b.cmp_sets_save("Reload test"))
+        b.cmp_clear(False)
+        # The fixture downloader recognises an index entry by object identity. A saved
+        # set reconstructs the entry, so serve the same files by their persisted keys.
+        files = {(m.base_url, m.file): m for m in original}
+        def download(entry, variant):
+            return files[entry["base_url"], variant["file"]]
+
+        with patch.object(b._ctx["squig"], "download_measurement", download):
+            loaded = json.loads(b.cmp_sets_load(saved["id"]))
+        self.assertEqual(loaded["notes"], [])
+        self.assertEqual([r["id"] for r in loaded["state"]["curves"]], ids)
+
+        qt = Mock()
+        qt.stacks = {}
+        qt._identity = Workspace._identity
+        qt._measurements_changed.return_value = ""
+        for side in ("source", "target"):
+            Workspace._add_measurements(qt, side, original, True)
+            expected = measurements.summarize(qt.stacks[side])
+            b.cmp_stack_to_match(json.dumps(ids), "iem", side)
+            actual = b._kind("iem").session.sides[side].summary
+            self.assertEqual((actual.n, actual.rig, actual.labels), (2, expected.rig, expected.labels))
+            for key in ("spl", "valid", "lo", "hi", "std"):
+                np.testing.assert_array_equal(getattr(actual, key), getattr(expected, key))
+
     def test_target_curves_list_starred_and_standard_first(self):
         listed = json.loads(self.bridge.target_curves("iem"))
         self.assertEqual([r["name"] for r in listed], ["Harman IE 2019v2", "Diffuse field", "Super 22"])
