@@ -64,3 +64,30 @@ percentile was 14.77 ms, with 170 delays over 50 ms, 62 over 100 ms and a worst 
 cannot explain the longest delay. The probe searched UI semantics, collected detailed memory
 statistics and shared the machine with Python verification. The readings include this work.
 These queue timings do not measure physical input or display latency.
+
+## Checking the long waits
+
+Two [ten-cycle follow-ups](windows-timing-check.csv) used the same app, fresh synthetic homes
+and no JVM native tracking or Skia wrapper counters. The probe captured the event thread stack
+when a pending callback had waited over 70 ms at a timer tick. Startup and idle stacks were
+excluded. In the first run, all 29 sampled stacks were checking whether a test control was
+visible. Of those, 27 were inside the Windows screen position query.
+
+The second run changed only the test helper. It matched control labels before requesting
+bounds, avoiding a screen position lookup for every unrelated node. All ten cycles again
+passed the graph and editing checks. The one captured stack was in Compose during a headphone
+tab change. Each run moved all 60 requested EQ bands. Event counts vary because drag sweeps
+continue while a fit runs.
+
+| Queue measurement | Original search | Match label first |
+|---|---:|---:|
+| Synthetic inputs | 30,502 | 30,750 |
+| 99th percentile input delay (ms) | 2.30 | 2.30 |
+| 99th percentile UI delay (ms) | 12.03 | 6.66 |
+| Longest UI wait (ms) | 430.87 | 94.41 |
+| Waits over 100 ms | 29 | 0 |
+
+This implicates the test helper in the largest stalls. It does not establish a speedup in
+the production UI. Both sessions overlapped parts of Python verification, with different
+system load. Use label-first checks in subsequent tests and verify any remaining tab delay
+independently before changing application code. No physical input was used.
