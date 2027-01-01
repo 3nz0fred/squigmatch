@@ -1,5 +1,48 @@
 # Windows Compose readiness for Qt retirement
 
+## Runtime cleanup and trial at d0dd5bf
+
+All five [Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53192711442)
+and all three [trial builds](https://github.com/3nz0fred/squigmatch/actions/runs/53204222394)
+passed at `d0dd5bf`. Publication was skipped. The downloaded installer passed the accessibility
+diagnostic, migration, repair and removal. Switching back to trial `53151848198` in place
+restored all 396 earlier files but left two bridge DLLs and three licence files. Both trial
+installers delete the app configuration before checking it again for runtime cleanup.
+
+Local fix `9e37f2f` removes the runtime first. Both deletions still require the preview
+configuration. The ordering test failed before the fix. All 93 focused tests passed afterwards.
+The live upgrade test now plants an obsolete JAR, DLL and nested licence, checks that they stay
+while the app is open and verifies their removal after close. Fresh install, upgrade and both
+repair checks each matched 401 files. The unknown-folder and open-window guards passed.
+Uninstall preserved the test data.
+
+| Unsigned Preview 9.2.0-beta.5 | Bytes | SHA-256 |
+|---|---:|---|
+| Hosted trial 53204222394 | 90,763,121 | `2d7d7f88e4e5f9f4d6c8bb9b736f1af9544c06214ed710fc858536b1fc6c26cd` |
+| Corrected local installer | 90,754,831 | `ba42f4d19924318670f21fcb3a68d2fc81c391408a267d60769635e3dba65116` |
+
+The local installer repackages the existing accessibility image. To repeat the lifecycle check
+on a Windows test account without an installed preview, use the matching image and installer.
+
+```powershell
+$env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
+$env:QT_QPA_PLATFORM = "offscreen"
+py -3.10 packaging/build_preview_installer.py --test-only dist/Windows-Runtime-Cleanup/SquigMatch-Desktop-Setup.exe --app android/desktop/build/compose/binaries/main/app/SquigMatch --repair
+```
+
+A separate disposable test went from trial `53151848198` to `53204222394` to the corrected
+local installer. For the reverse step only, a temporary installer paired the corrected script
+with the original 396-file payload. Both DLLs and all three extra licence files disappeared.
+The older image matched its original hashes and reinstalling the local preview restored the
+exact 401-file image. All five launches preserved the synthetic preset and band count, including
+the favourite after it was set. Both downloads remained unchanged.
+
+**Rollback limitation.** Cleanup depends on the incoming installer. For the older uncorrected
+trial, uninstalling the preview before reinstalling that trial restored the clean 396-file
+image in the synthetic check. Do not assume a future older version can read newer profile data.
+Keep the [fallback plan](#proposed-transition-and-rollback) until a signed version change
+and the [remaining checks](#remaining-checks) pass.
+
 ## Local Windows accessibility check
 
 The hosted trial at `418ee3c` lacked `jdk.accessibility`. Local change `ffe76b5` includes the
@@ -283,7 +326,7 @@ can read it. Do not replace existing release files to change the default.
    device backup and restore, and Equalizer APO per-output assignment, removal and prompt behaviour.
    The local tests used synthetic data and simulated operations. Hardware and system writes stay out of scope.
 3. Before switching the default download, verify an actual approved beta-to-beta signed update
-   and rollback on that release path. Local recovery covered simulated missing files. Keep a working fallback for existing users.
+   and rollback on that release path. Include stale runtime cleanup, profile compatibility and the Qt fallback. Same-version checks used unsigned previews. Keep a working fallback for existing users.
    Never substitute a Compose installer for an asset expected by the single-file or portable updater.
 4. Decide how long to maintain the legacy installer, portable executable and Python GUI.
    Keep the CLI and engine independent of GUI retirement. Review the proposed transition, rollback
