@@ -85,7 +85,13 @@ class DesktopMatchWiringTest {
             if (initialEq != null) check(app.squigmatch.shared.eq.putEditorEq(
                 services.settings.open(app.squigmatch.shared.eq.EDITOR_STORE), initialEq, "Test 743 to Test 786"))
         }
-        val scene = ImageComposeScene((1440 * scale).toInt(), (height * scale).toInt(), Density(scale)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
+        val density = androidx.compose.runtime.mutableStateOf(Density(scale))
+        val scene = ImageComposeScene((1440 * scale).toInt(), (height * scale).toInt(), Density(scale)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density.value) {
+                MatchApp(iem, headphones, engine, services, Appearance.fromProperties(),
+                    initialKind = initialKind, engineRestarts = restarts.value)
+            }
+        }
         var t = 0L
 
         fun settle(frames: Int = 12) { repeat(frames) { scene.render(t); t += 50_000_000L } }
@@ -355,6 +361,43 @@ class DesktopMatchWiringTest {
             w.shoot("empty-editor")
             w.click("Add band")
             assertTrue(w.enabled("Undo"))
+        } finally { w.close() }
+    }
+
+    @Test fun changingDensityKeepsBrowseFocusAndEditorHistory() {
+        // A fixed 2160 by 1350 surface. At 200% this leaves 1080 by 675 logical pixels.
+        val bridge = Recording(fitted("iem"))
+        bridge.rows = """{"total":1,"matched":1,"rows":[{"id":7,"label":"Example"}]}"""
+        val w = Window(bridge, Picker(), scale = 1.5f)
+        try {
+            w.settle()
+            w.click("Library")
+            val label = "Use Example as source"
+            w.await(label)
+            w.focus(label)
+            val original = w.button(label).boundsInRoot.width
+            for (scale in listOf(2f, 1.25f, 1f, 1.5f)) {
+                w.density.value = Density(scale)
+                w.settle()
+                assertTrue(w.focused(label), "Focus lost at $scale")
+                val bounds = w.button(label).boundsInRoot
+                assertTrue(bounds.height > 0 && bounds.bottom <= 1350 && bounds.right <= 2160, "$scale: $bounds")
+                assertEquals(original * scale / 1.5f, bounds.width, 5f)
+            }
+            w.key(keyEscape)
+            w.click("EQ editor")
+            w.await("Add band")
+            w.click("Add band")
+            w.density.value = Density(2f)
+            w.settle()
+            assertTrue(w.enabled("Undo"))
+            w.click("Undo")
+            w.density.value = Density(1f)
+            w.settle()
+            assertTrue(w.enabled("Redo"))
+            w.click("Redo")
+            assertTrue(w.enabled("Undo"))
+            assertEquals(1, bridge.kindsOf("load_index").size)
         } finally { w.close() }
     }
 
