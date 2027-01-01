@@ -173,8 +173,8 @@ class Session:
     def browse(self, flt: dict) -> dict:
         """Filtered, sorted rows of the index (scope "all") or of My IEMs / Favourites ("owned" / "favourites").
 
-        `flt`: scope, text, brand, tips, nozzle, rig, variants_only, sort (one of BROWSE_SORTS), desc, limit.
-        Returns {"total": entries in scope, "matched": rows passing, "rows": first `limit` of them}. A row is a
+        `flt`: scope, text, brand, tips, nozzle, rig, variants_only, sort (one of BROWSE_SORTS), desc, limit, offset.
+        Returns {"total": entries in scope, "matched": rows passing, "rows": up to `limit` rows after `offset`}. A row is a
         whole model ("3 variants") unless a tips / nozzle filter is on, which lists the matching variants one by
         one. Index rows carry "id" and "variant" (what `load` takes); saved rows carry "saved_id"."""
         scope = flt.get("scope") or BROWSE_ALL
@@ -222,7 +222,8 @@ class Session:
             key = lambda r: (str(r[col]).casefold(), r["model"].casefold(), r["variant_label"].casefold())  # noqa: E731
         rows.sort(key=key, reverse=bool(flt.get("desc")))
         limit = max(1, min(int(flt.get("limit") or BROWSE_LIMIT), 2000))
-        return {"total": total, "matched": len(rows), "rows": rows[:limit]}
+        offset = max(0, int(flt.get("offset") or 0))
+        return {"total": total, "matched": len(rows), "rows": rows[offset:offset + limit]}
 
     def _browse_row(self, item, variant_label, whole, fav_keys, mine_keys, **ids) -> dict:
         key = self._entry_key(item) if whole else item.key

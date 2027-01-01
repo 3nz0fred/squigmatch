@@ -33,7 +33,7 @@ def render(home, out):
     assert fit["ok"]
     session = bridge._kind("iem").session
     eq = json.loads(bridge.eq_from_fit("iem"))
-    replies = dict(state=bridge.state("iem"), browse=bridge.browse("iem", {"limit": 100}),
+    replies = dict(state=bridge.state("iem"), browse=bridge.browse("iem", {"limit": 300}),
                    browse_brands=bridge.browse_brands("iem"), cmp_get=bridge.cmp_get(),
                    cmp_render=bridge.cmp_render(), eq=bridge.eq_from_fit("iem"))
     assert json.loads(replies["cmp_get"])["count"] == 2

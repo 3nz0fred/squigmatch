@@ -396,6 +396,16 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(json.loads(b.browse("iem", json.dumps({"scope": "owned"})))["rows"], [])
         self.assertEqual(json.loads(b.browse("iem", "{\"rig\": \"5128\"}"))["matched"], 1)
 
+    def test_browse_pages_keep_sorted_ids(self):
+        def page(**options):
+            return json.loads(self.bridge.browse("iem", json.dumps(dict(sort="brand", desc=True, **options))))
+        full = page()
+        self.assertGreater(full["matched"], 2)
+        for start in range(0, full["matched"] + 2, 2):
+            result = page(limit=2, offset=start)
+            self.assertEqual(result, {**full, "rows": full["rows"][start:start + 2]})
+        self.assertEqual(page(offset=-1), full)
+
     def test_manual_eq_from_text(self):
         text = "Preamp: -5.8 dB\r\nFilter 1: ON LS Fc 105 Hz Gain 4.1 dB Q 0.70\r\nFilter 2: OFF PK Fc 2795 Hz Gain -2.3 dB Q 1.4\r\nFilter 3: ON LP Fc 9000 Hz Gain 0 dB Q 0.7\r\n"
         out = json.loads(self.bridge.eq_from_text(text))

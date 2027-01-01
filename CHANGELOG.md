@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Windows Browse shows more results at once and lets you page through every match without narrowing the filters.
+
 - The Windows preview and its shortcuts now use the same taskbar identity, separate from the Qt app.
 
 - The Windows preview checks the list of saved files before restoring a backup. If a listed file is missing or another data file was added, it leaves your current data alone.

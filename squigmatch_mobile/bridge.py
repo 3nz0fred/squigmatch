@@ -288,7 +288,7 @@ def stack_clear(kind: str, side: str) -> str:
 def browse(kind: str, filters: str) -> str:
     """The library browser's rows, from the index already loaded (nothing is downloaded). `filters` is JSON:
     {"scope": "all"|"owned"|"favourites", "text", "brand", "tips", "nozzle", "rig": ""|"711"|"5128"|…,
-     "variants_only", "sort": "model"|"brand"|"reviewer"|"rig"|"variant"|"fav"|"mine", "desc", "limit"}.
+     "variants_only", "sort": "model"|"brand"|"reviewer"|"rig"|"variant"|"fav"|"mine", "desc", "limit", "offset"}.
     Returns {"total", "matched", "rows": [...]}; see ENGINE_API.md."""
     k = _kind(kind)
     flt = json.loads(filters) if isinstance(filters, str) else dict(filters)

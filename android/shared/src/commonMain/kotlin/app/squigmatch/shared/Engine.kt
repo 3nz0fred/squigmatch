@@ -233,8 +233,8 @@ class Engine(private val bridge: EngineBridge) {
     fun updateExpectedSha256(sums: ByteArray, signature: String, apkName: String): String =
         call("update_expected_sha256", java.util.Base64.getEncoder().encodeToString(sums), signature, apkName)
     /** The browser's rows for [filters] (see [BrowseFilters]); no network. */
-    fun browse(kind: String, filters: BrowseFilters, limit: Int? = null): BrowseResult =
-        parseBrowseResult(call("browse", kind, filters.toJson(limit).toString()))
+    fun browse(kind: String, filters: BrowseFilters, limit: Int? = null, offset: Int = 0): BrowseResult =
+        parseBrowseResult(call("browse", kind, filters.toJson(limit, offset).toString()))
     fun cmpGet(cap: Int): CmpState = parseCmpState(call("cmp_get", cap))
     /** Adds one variant of an index entry (an id from search or browse). Blocks (download). Throws at the cap. */
     fun cmpAdd(kind: String, entryId: Int, variant: Int, cap: Int): CmpState =

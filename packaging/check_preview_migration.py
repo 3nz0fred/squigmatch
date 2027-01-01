@@ -63,6 +63,13 @@ def save_edited_fit(image, home):
                 return json.loads(reply["result"])
 
             call("load_index", "iem")
+            pages = [call("browse", "iem", json.dumps({"limit": 300, "offset": offset}))
+                     for offset in (0, 300, 600)]
+            assert [len(page["rows"]) for page in pages] == [300, 300, 200]
+            assert all(page["matched"] == 800 for page in pages)
+            ids = [row["id"] for page in pages for row in page["rows"]]
+            assert ids == sorted(range(800), key=lambda i: f"Test {i}")
+            print("Bundled engine returned all 800 rows in sorted order across three pages", flush=True)
             for side, index in (("source", 743), ("target", 786)):
                 call("load", "iem", side, index)
             call("set_settings", "iem", '{"n_bands": 11}')

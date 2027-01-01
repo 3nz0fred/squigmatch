@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Star
 import app.squigmatch.shared.ui.components.SmButtonKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key as contentKey
+import app.squigmatch.shared.ui.tokens.SmDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,6 +125,7 @@ private fun BrowseBody(
     val d = LocalSmDensity.current
     val filters = vm.browseFilters
     val result = vm.browseResult
+    val desktop = d == SmDensity.Desktop
     val stacking = side in vm.stackArmed
     var brands by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(filters.scope) { brands = vm.browseBrands(filters.scope) }
@@ -183,17 +186,29 @@ private fun BrowseBody(
                         )
                         SmChip(if (filters.desc) "Z \u2192 A" else "A \u2192 Z", selected = filters.desc, onClick = { vm.updateBrowseFilters(filters.copy(desc = !filters.desc)) })
                     }
-                    SmText(if (vm.browseBusy && result.rows.isEmpty()) "Loading\u2026" else result.countText(), color = t.tx2, size = d.small, weight = FontWeight.Medium)
+                    if (desktop && result.matched > MatchViewModel.BROWSE_LIMIT) {
+                        val start = vm.browseOffset
+                        val end = start + result.rows.size
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            SmText("Showing ${start + 1} to $end of ${result.matched} matches", Modifier.weight(1f), color = t.tx2, size = d.small)
+                            SmButton("Previous", { vm.browsePage(false) }, enabled = !vm.browseBusy && start > 0)
+                            SmButton("Next", { vm.browsePage(true) }, enabled = !vm.browseBusy && end < result.matched)
+                        }
+                    } else {
+                        SmText(if (vm.browseBusy && result.rows.isEmpty()) "Loading\u2026" else result.countText(), color = t.tx2, size = d.small, weight = FontWeight.Medium)
+                    }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(t.line2))
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                    itemsIndexed(result.rows, key = { i, r -> "${r.id}/${r.variant}/${r.savedId}/$i" }) { _, row ->
-                        BrowseRowItem(row, vm, onLoad = { destination ->
-                            vm.pickRow(row, false, destination)
-                            if (stacking) close()
-                        }) {
-                            vm.pickRow(row, stacking)
-                            if (stacking) close()
+                contentKey(vm.browseOffset) {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        itemsIndexed(result.rows, key = { i, r -> "${r.id}/${r.variant}/${r.savedId}/$i" }) { _, row ->
+                            BrowseRowItem(row, vm, onLoad = { destination ->
+                                vm.pickRow(row, false, destination)
+                                if (stacking) close()
+                            }) {
+                                vm.pickRow(row, stacking)
+                                if (stacking) close()
+                            }
                         }
                     }
                 }
@@ -210,26 +225,44 @@ private fun scopeLabel(scope: String, nounPlural: String) = when (scope) {
 
 @Composable
 private fun BrowseRowItem(row: BrowseRow, vm: MatchViewModel, onLoad: (Side) -> Unit, onClick: () -> Unit) {
+    val d = LocalSmDensity.current
+    val item = Modifier.fillMaxWidth().defaultMinSize(minHeight = d.target + 8.dp)
+        .clickable(onClick = onClick, role = Role.Button)
+    if (d == SmDensity.Desktop) {
+        Row(item.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrowseDescription(row, Modifier.weight(1f).padding(end = 8.dp))
+            BrowseActions(row, vm, onLoad)
+        }
+    } else {
+        Column(item.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            BrowseDescription(row, Modifier)
+            BrowseActions(row, vm, onLoad)
+        }
+    }
+}
+
+@Composable
+private fun BrowseDescription(row: BrowseRow, modifier: Modifier) {
     val t = LocalSmTokens.current
     val d = LocalSmDensity.current
-    Column(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = d.target + 8.dp).clickable(onClick = onClick, role = Role.Button).padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        Column {
-            SmText(row.model.ifBlank { row.label }, maxLines = 2)
-            SmText(listOf(row.brand, row.reviewer, row.rig, row.variantLabel).filter { it.isNotBlank() }.joinToString(" \u00b7 "), color = t.tx2, size = d.small, maxLines = 2)
+    Column(modifier) {
+        SmText(row.model.ifBlank { row.label }, maxLines = 2)
+        SmText(listOf(row.brand, row.reviewer, row.rig, row.variantLabel).filter { it.isNotBlank() }.joinToString(" \u00b7 "), color = t.tx2, size = d.small, maxLines = 2)
+    }
+}
+
+@Composable
+private fun BrowseActions(row: BrowseRow, vm: MatchViewModel, onLoad: (Side) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!row.local) {
+            SmButton(null, { vm.toggleRow(row, "favourites") }, icon = Icons.Rounded.Star,
+                kind = if (row.fav) SmButtonKind.Primary else SmButtonKind.Plain,
+                tooltip = if (row.fav) "Remove ${row.label} from favourites" else "Add ${row.label} to favourites")
+            if (!row.curve) SmButton(null, { vm.toggleRow(row, "owned") }, icon = Icons.Rounded.Check,
+                kind = if (row.mine) SmButtonKind.Primary else SmButtonKind.Plain,
+                tooltip = if (row.mine) "Remove ${row.label} from Mine" else "Add ${row.label} to Mine")
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!row.local) {
-                SmButton(null, { vm.toggleRow(row, "favourites") }, icon = Icons.Rounded.Star,
-                    kind = if (row.fav) SmButtonKind.Primary else SmButtonKind.Plain,
-                    tooltip = if (row.fav) "Remove ${row.label} from favourites" else "Add ${row.label} to favourites")
-                if (!row.curve) SmButton(null, { vm.toggleRow(row, "owned") }, icon = Icons.Rounded.Check,
-                    kind = if (row.mine) SmButtonKind.Primary else SmButtonKind.Plain,
-                    tooltip = if (row.mine) "Remove ${row.label} from Mine" else "Add ${row.label} to Mine")
-            }
-            if (!row.curve) SmButton("Source", { onLoad(Side.Source) }, contentDescription = "Use ${row.label} as source")
-            SmButton("Target", { onLoad(Side.Target) }, contentDescription = "Use ${row.label} as target")
-        }
+        if (!row.curve) SmButton("Source", { onLoad(Side.Source) }, contentDescription = "Use ${row.label} as source")
+        SmButton("Target", { onLoad(Side.Target) }, contentDescription = "Use ${row.label} as target")
     }
 }

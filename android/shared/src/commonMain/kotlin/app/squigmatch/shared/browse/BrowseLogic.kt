@@ -46,10 +46,11 @@ data class BrowseFilters(
     /** "Clear filters": every filter off; the scope and the sort stay (as on the PC). */
     fun cleared() = copy(text = "", brand = "", tips = "", nozzle = "", rig = "", variantsOnly = false)
 
-    fun toJson(limit: Int? = null): JsonObject = buildJsonObject {
+    fun toJson(limit: Int? = null, offset: Int = 0): JsonObject = buildJsonObject {
         put("scope", scope); put("text", text.trim()); put("brand", brand); put("tips", tips.trim())
         put("nozzle", nozzle.trim()); put("rig", rig); put("variants_only", variantsOnly)
         put("sort", sort); put("desc", desc)
+        if (offset > 0) put("offset", JsonPrimitive(offset))
         if (limit != null) put("limit", JsonPrimitive(limit))
     }
 }

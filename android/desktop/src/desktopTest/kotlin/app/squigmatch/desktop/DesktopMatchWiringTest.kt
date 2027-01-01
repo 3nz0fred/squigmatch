@@ -301,6 +301,39 @@ class DesktopMatchWiringTest {
         } finally { w.close() }
     }
 
+    @Test fun desktopBrowseCanReachTheLastPageAndRecoverWhenItDisappears() {
+        val bridge = Recording(fitted("iem"))
+        fun page(total: Int, start: Int) {
+            val rows = (start until minOf(start + 300, total)).joinToString { """{"id":$it,"label":"Item $it","fav":true}""" }
+            bridge.rows = """{"total":$total,"matched":$total,"rows":[$rows]}"""
+        }
+        page(301, 0)
+        val w = Window(bridge, Picker())
+        try {
+            w.settle()
+            w.click("Library")
+            w.await("Next")
+            assertFalse(w.enabled("Previous"))
+            page(301, 300)
+            w.click("Next")
+            w.await("Use Item 300 as source")
+            assertTrue(bridge.calls.last { it.first == "browse" }.second.last().toString().contains(""""offset":300"""))
+            assertFalse(w.enabled("Next"))
+            page(301, 0)
+            w.click("Previous")
+            w.await("Use Item 0 as source")
+            page(301, 300)
+            w.click("Next")
+            w.await("Use Item 300 as source")
+            page(300, 0)
+            w.click("Remove Item 300 from favourites")
+            w.await("Use Item 0 as source")
+            assertEquals(0, w.iem.browseOffset)
+            assertNull(w.labelled("Next"))
+            assertTrue(bridge.calls.none { it.first == "load" })
+        } finally { w.close() }
+    }
+
     @Test fun emptyCatalogueStillAllowsBrowsingComparisonAndManualEditing() {
         // Same logical window size as the offscreen Qt comparison.
         val w = Window(Recording("{}", count = 0), Picker(), height = 1152)

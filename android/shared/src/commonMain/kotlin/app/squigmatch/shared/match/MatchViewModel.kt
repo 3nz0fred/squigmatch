@@ -180,6 +180,8 @@ class MatchViewModel(
     var browseFilters by mutableStateOf(BrowseFilters()); private set
     var browseResult by mutableStateOf(BrowseResult()); private set
     var browseBusy by mutableStateOf(false); private set
+    var browseOffset by mutableStateOf(0); private set
+    private var browseRequest = 0L
     private var browseJob: Job? = null
 
     private val steps = ConcurrentHashMap<Side, List<SideStep>>()
@@ -591,11 +593,21 @@ class MatchViewModel(
 
     fun openBrowse(side: Side) {
         browsing = side
-        browseJob?.cancel()
         runBrowse(0)
     }
 
-    fun closeBrowse() { browsing = null; browseJob?.cancel() }
+    fun closeBrowse() {
+        browsing = null
+        browseRequest++
+        browseJob?.cancel()
+        browseBusy = false
+    }
+
+    fun browsePage(next: Boolean) {
+        if (browsing == null || browseBusy) return
+        val offset = browseOffset + if (next) BROWSE_LIMIT else -BROWSE_LIMIT
+        if (offset in 0 until browseResult.matched) runBrowse(0, offset)
+    }
 
     /** Changes the filters and shows the rows again; typing waits a moment first. */
     fun updateBrowseFilters(filters: BrowseFilters) {
@@ -604,14 +616,28 @@ class MatchViewModel(
         runBrowse(if (textOnly) 200 else 0)
     }
 
-    private fun runBrowse(delayMs: Long) {
+    private fun runBrowse(delayMs: Long, offset: Int = 0) {
+        val request = ++browseRequest
+        val filters = browseFilters
         browseJob?.cancel()
+        browseBusy = true
         browseJob = uiScope.launch {
-            if (delayMs > 0) delay(delayMs)
-            browseBusy = true
-            try { browseResult = withContext(io) { engine.browse(kind, browseFilters, BROWSE_LIMIT) } }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "The library could not be listed." }
-            finally { browseBusy = false }
+            try {
+                if (delayMs > 0) delay(delayMs)
+                var start = offset
+                var page = withContext(io) { engine.browse(kind, filters, BROWSE_LIMIT, start) }
+                // Removing the final favourite on a page can leave that page empty.
+                if (start > 0 && start >= page.matched) {
+                    start = (page.matched - 1).coerceAtLeast(0) / BROWSE_LIMIT * BROWSE_LIMIT
+                    if (page.matched > 0) page = withContext(io) { engine.browse(kind, filters, BROWSE_LIMIT, start) }
+                }
+                if (request == browseRequest) {
+                    browseResult = page
+                    browseOffset = start
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                error = e.message ?: "The library could not be listed."
+            } finally { if (request == browseRequest) browseBusy = false }
         }
     }
 
@@ -622,7 +648,7 @@ class MatchViewModel(
     /** Toggle list membership without loading a measurement or changing the fit. */
     fun toggleRow(row: BrowseRow, name: String) {
         val id = if (row.isSaved) -row.savedId - 1 else row.id
-        run(null, commit = { runBrowse(0) }) { engine.toggleEntry(kind, id, row.variant, row.whole, row.label, name) }
+        run(null, commit = { if (browsing != null) runBrowse(0, browseOffset) }) { engine.toggleEntry(kind, id, row.variant, row.whole, row.label, name) }
     }
 
     fun pickRow(row: BrowseRow, stack: Boolean, destination: Side? = null) {

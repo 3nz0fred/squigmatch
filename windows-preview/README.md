@@ -67,6 +67,13 @@ If the preview pauses saved data import because it cannot recognise `qt-import.j
 you are running the correct app version. If needed, restore a known good backup that includes
 the import record. Deleting the record can bring back items you removed after the original import.
 
+### Browsing a large library
+
+Open **Library** or **Browse**. The Windows preview shows up to 300 matches per page.
+Choose **Next** or **Previous** to move through the results. Changing the filters or sort
+order returns you to the first page. Use the star or check mark to update a saved list
+without replacing a curve. **Source** and **Target** load the selected measurement.
+
 ### Exploring Match and Compare charts
 
 In builds with mouse controls, point at a curve to read the frequency and levels. Roll the wheel
