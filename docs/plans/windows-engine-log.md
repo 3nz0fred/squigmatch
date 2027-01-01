@@ -136,3 +136,9 @@ The [paired review and installation results](windows-qt-retirement.md#january-de
 cover the taskbar ID (`285b5b8`), saved editor check (`c54a4e6`), populated renders (`eb0590a`),
 Windows Browse paging (`5f76a05`), live density test (`de1d2ef`) and offline review page (`3f1221d`).
 These seven commits reached `engine/beta`. The [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c) passed all three builds and skipped publication. Keep Qt available while acceptance is pending.
+
+## Local accessibility follow-up, 1 January 2027
+
+`7b3b152` records the hosted trial. `ffe76b5` includes Java Access Bridge in the Windows image.
+`1dcb3a4` adds the [local Windows accessibility check](windows-qt-retirement.md#local-windows-accessibility-check). The offline installer passed four 401-file comparisons.
+Keep Qt available pending clean-machine, screen-reader, hardware and signed update acceptance.

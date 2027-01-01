@@ -1,5 +1,30 @@
 # Windows Compose readiness for Qt retirement
 
+## Local Windows accessibility check
+
+The hosted trial at `418ee3c` lacked `jdk.accessibility`. Local change `ffe76b5` includes the
+Windows Java Access Bridge provider and both DLLs. The exact package audit requires them.
+Older images remain eligible for fallback inspection. No user settings were changed.
+
+The unsigned local Preview 9.2.0-beta.5 in `dist/Windows-Access-Preview` is 90,754,831 bytes.
+SHA-256 `6001c0f63d7fe5dd5a5c6a67812979141728e68fff9eaf3a9a5927ed119cdd8a`.
+The offline build checked 85 engine imports and the notices. Four comparisons of all 401 files
+passed across installation, upgrade and recovery. Both repair paths, open-window guards,
+shortcut identity, removal, the 800-row library and synthetic migration checks passed again.
+The focused Python run passed 93 tests.
+
+With a JDK 17 in `JAVA_HOME`, run from the checkout on Windows with the preview in the foreground.
+
+```powershell
+py -3.10 packaging/check_preview_focus.py android/desktop/build/compose/binaries/main/app/SquigMatch
+```
+
+The diagnostic in `1dcb3a4` compiles a test entry point into a temporary copy, uses the bundled
+runtime and engine, disables device scans and sends AWT events only in its own JVM. Three runs
+confirmed provider discovery, the accessible IEMs tab gaining focus, Ctrl+K showing actions,
+Escape returning focus, Ctrl+2 and Ctrl+1 switching libraries, normal close and cleanup.
+It does not enable the bridge, verify speech or exercise the physical keyboard.
+
 ## Hosted trial at 418ee3c
 
 All five jobs in [Tests 53149465908](https://github.com/3nz0fred/squigmatch/actions/runs/53149465908)
@@ -253,7 +278,7 @@ can read it. Do not replace existing release files to change the default.
 
 1. Review the packaged app on a clean Windows installation, including reboot-cold launch,
    taskbar grouping, high DPI transitions between displays and actual screen-reader output.
-   Check the live packaged windows against the populated offscreen review, including keyboard navigation.
+   Check the live packaged windows against the populated offscreen review, including keyboard navigation beyond the [local shortcut checks](#local-windows-accessibility-check).
 2. Separately qualify real sleep and resume, audio playback, USB and Bluetooth round trips,
    device backup and restore, and Equalizer APO per-output assignment, removal and prompt behaviour.
    The local tests used synthetic data and simulated operations. Hardware and system writes stay out of scope.

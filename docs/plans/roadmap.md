@@ -4,6 +4,7 @@ Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows
 
 ## Local Windows follow-up on 1 January 2027
 
+The [local Windows accessibility check](windows-qt-retirement.md#local-windows-accessibility-check) passed on a newer offline build. Screen-reader output remains open.
 The [recovery checks](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027)
 cover missing program files, a larger synthetic library, interrupted restore and four display scales.
 The backup inventory fix passed [hosted tests](https://github.com/3nz0fred/squigmatch/actions/runs/53087506090).

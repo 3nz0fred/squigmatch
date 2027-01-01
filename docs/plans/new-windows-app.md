@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Status, 1 January 2027.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c). C12 now trims the Windows package by default.
+**Status, 1 January 2027.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c). C12 now trims the Windows package by default. The [local Windows accessibility check](windows-qt-retirement.md#local-windows-accessibility-check) covers focus and shortcuts on the rebuilt preview.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
