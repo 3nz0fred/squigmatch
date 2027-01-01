@@ -18,7 +18,7 @@ from build_preview_installer import APP, ROOT, ask_to_close, wait_for
 from profile_windows import environment, synthetic
 
 
-def launch(exe, home, user, step):
+def launch(exe, home, user, step, restore=False):
     trace = user / f"launch-{step}.txt"
     env = environment(home)
     # Explicit SquigMatch homes disable migration. Redirect both default locations instead.
@@ -27,6 +27,11 @@ def launch(exe, home, user, step):
                JAVA_TOOL_OPTIONS=f'"-Duser.home={user}"', SQUIGMATCH_STARTUP_TRACE=str(trace))
     app = subprocess.Popen([str(exe)], env=env, cwd=user, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
+        if restore:
+            # The restore status dialog blocks startup before the main window exists.
+            wait_for(lambda: ask_to_close(app.pid) or any(ask_to_close(c.pid) for c in
+                     psutil.Process(app.pid).children(recursive=True)), 30, "No restore notice")
+
         def ready():
             if app.poll() is not None:
                 raise RuntimeError(f"Preview exited during launch {step}")
@@ -124,6 +129,90 @@ def alongside_qt(exe, home, qt, user):
     assert old.exitcode == 0, "Qt did not close normally"
 
 
+def check_library(image, user):
+    """Use real storage APIs to populate both homes. Exercise restore startup without touching live data."""
+    import shutil
+    qt = user / ".squigmatch"
+    home = user / "Roaming" / "SquigMatch"
+    qt.mkdir()
+    home.mkdir(parents=True)
+    (user / "Local").mkdir()
+    synthetic(home)
+    os.environ.update(SQUIGMATCH_HOME=str(home), SQUIGMATCH_NO_DEVICE_SCAN="1")
+    from squigmatch import compare, eq_history, library, presets
+
+    def saved(root):
+        return presets.Library(root / "presets.json")
+
+    eq = {"preamp": -3.0, "bands": [{"type": "PK", "fc": 1000.0, "gain": 3.0, "q": 1.0, "enabled": True}]}
+    (home / "settings.json").write_text('{"squigmatch_settings":{"check_updates_on_start":false}}')
+    local = saved(home).save("Local only", eq)
+    old = saved(qt)
+    lists = library.Library(qt / "library.json")
+    sets = compare.SetStore(qt / "compare-sets.json")
+    for i in range(128):
+        kind = "iem" if i % 2 else "headphone"
+        name = f"Studio \u03a9 {i}"
+        item = old.save(name, eq, kind=kind, notes=f"Note {i}")
+        if i % 3 == 0:
+            old.set_favourite(item.id)
+        for page in library.LISTS:
+            assert lists.add(kind, page, library.LibraryItem(
+                kind=kind, model=name, base_url="http://127.0.0.1:1/", file=str(i)))
+        if i < eq_history.MAX_ENTRIES:
+            eq_history.record_eq(name, eq, "match", kind, path=qt / "eq_history.json")
+        if i < 16:
+            group = compare.CompareSet()
+            group.add(compare.CurveRef(id=str(i), kind="measurement", label=name, model=name,
+                                       base_url="http://127.0.0.1:1/", variant="Default", file=str(i)))
+            sets.save(name, group)
+
+    def snapshot():
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in qt.iterdir()}
+
+    before = snapshot()
+    expected = {p.id: p.to_dict() for p in old.list() + [local]}
+    exe = image / "SquigMatch.exe"
+    for step in (1, 2):
+        launch(exe, home, user, step)
+        assert snapshot() == before
+        imported = saved(home).list()
+        assert len(imported) == len(expected) and {p.id: p.to_dict() for p in imported} == expected
+        copied = library.Library(home / "library.json")
+        for kind in ("iem", "headphone"):
+            for page in library.LISTS:
+                assert copied.get(kind, page) == lists.get(kind, page)
+        assert eq_history.load_history(home / "eq_history.json") == eq_history.load_history(qt / "eq_history.json")
+        current = compare.SetStore(home / "compare-sets.json")
+        assert current.list() == sets.list()
+        for row in sets.list():
+            assert current.load(row["id"]).to_dict() == sets.load(row["id"]).to_dict()
+        if step == 1:
+            marker = home / "data-folder.json"
+            marker.write_text(json.dumps({**json.loads(marker.read_text()), "app": "previous"}))
+    print("Mixed library passed twice with 129 presets, 256 list entries, 30 history entries and 16 sets", flush=True)
+
+    # Stage the same files as the restore dialog. The UI's queue and cancel paths have JVM tests.
+    backup = home / "backups/previous"
+    pending = home / ".restore-pending"
+    saved(home).delete(local.id)
+    edited = (home / "presets.json").read_bytes()
+    shutil.copytree(backup, pending)
+    (pending / "library.json").unlink()
+    launch(exe, home, user, 3, restore=True)
+    assert pending.is_dir() and (home / "presets.json").read_bytes() == edited
+    shutil.copyfile(backup / "library.json", pending / "library.json")
+    launch(exe, home, user, 4, restore=True)
+    assert not pending.exists() and {p.id: p.to_dict() for p in saved(home).list()} == expected
+    undo, = (home / "backups").glob("before-restore-*")
+    assert (undo / "presets.json").read_bytes() == edited
+    shutil.copytree(undo, home / ".restore-applying")
+    launch(exe, home, user, 5, restore=True)
+    assert not (home / ".restore-applying").exists()
+    assert (home / "presets.json").read_bytes() == edited and snapshot() == before
+    print("Incomplete restore refused, repaired copy restored and interrupted undo resumed", flush=True)
+
+
 def check(image, user, with_qt):
     qt = user / ".squigmatch"
     home = user / "Roaming" / "SquigMatch"
@@ -203,6 +292,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", nargs="?", type=Path, default=APP)
     parser.add_argument("--with-qt", action="store_true")
+    parser.add_argument("--library", action="store_true", help="also exercise a larger library, restore and undo")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="squigmatch-migration-") as tmp:
         check(args.image.resolve(), Path(tmp), args.with_qt)
+    if args.library:
+        with tempfile.TemporaryDirectory(prefix="squigmatch-library-") as tmp:
+            check_library(args.image.resolve(), Path(tmp))
