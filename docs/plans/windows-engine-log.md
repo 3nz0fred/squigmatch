@@ -127,4 +127,12 @@ Nine more commits took the branch to `3f39f4c`. All five Tests jobs and all thre
 The [local recovery report](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027)
 records the new backup inventory check (`45a1164`), mixed library (`12762bd`), installer recovery
 (`1dce5f9`), scale checks (`87bb940`) and empty catalogue review (`8bd576b`). These changes
-postdate the hosted trial. Keep the two installer digests separate.
+postdate the hosted trial. All seven commits reached `da4417b` on `engine/beta`.
+[All five Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53087506090) passed.
+
+## Local desktop review
+
+The [paired review and installation results](windows-qt-retirement.md#january-desktop-review-and-hosted-tests)
+cover the taskbar ID (`285b5b8`), saved editor check (`c54a4e6`), populated renders (`eb0590a`),
+Windows Browse paging (`5f76a05`), live density test (`de1d2ef`) and offline review page (`3f1221d`).
+The local installer includes all production changes. Keep Qt available while acceptance is pending.

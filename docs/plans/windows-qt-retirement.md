@@ -1,5 +1,74 @@
 # Windows Compose readiness for Qt retirement
 
+## January desktop review and hosted tests
+
+The [manual Tests run](https://github.com/3nz0fred/squigmatch/actions/runs/53087506090) on
+`engine/beta` at `da4417b` passed all five jobs. The package had 2,177 passes and 121 skips.
+The generated script had 817 passes and 141 skips. The Android-version engine job had
+124 passes and 92 skips. Both Kotlin jobs passed. The latest hosted installer is still the
+earlier trial at `3f39f4c`. The following changes are local.
+
+### Populated windows
+
+Run `py -3.10 packaging/check_preview_views.py` in a Windows checkout with cached Gradle
+dependencies. It renders four Qt windows offscreen and passes the same synthetic engine
+replies to the desktop Compose test. Open `android/build/preview-views/index.html` to compare
+the two apps together or separately. All eight images are embedded. The fixture uses 800
+index entries and two generated measurements. Each view is 1440 by 1152 pixels at 100%.
+
+* **Match and Compare.** Both use Test 743 and Test 786. The Match view uses the same 11-band
+  fit in both interfaces. Compare draws both traces. The layouts differ, especially the
+  placement of the Find similar panel. These are visual checks with a shared engine result.
+* **Editor.** The Qt model matched the engine's bands and preamp. Compose displayed the saved
+  title and 11 bands, with the preamp shown as -4.4 dB. The initial five-band screenshot was a
+  fixture error from writing the EQ after the scene was created. A separate packaged migration
+  check compared the saved Qt preamp and both bands, including one disabled band, on four launches.
+* **Browse.** The Windows panel now pages through the full sorted set, 300 at a time, preserving
+  the original row IDs. The packaged worker returned all 800 rows exactly once across three
+  pages. The row actions now sit beside the model details. Filtering or sorting returns to page
+  one. Removing the last result on a page selects the last remaining page. Phone controls are unchanged.
+
+### Windows shell and display checks
+
+The packaged identity setter returned `SquigMatch.Desktop.Preview` when queried through the Windows
+shell API in a test JVM. The installed Start menu link reported that same ID after installation,
+upgrade and repair. Both installer shortcuts declare the ID. Qt uses `SquigMatch.App`.
+Confirm actual pinning and grouping on the taskbar separately, including previously pinned links.
+
+In a single offscreen Compose scene, density changes from 150% to 200%, 125%, 100% and back to
+150% kept the focused Browse action. Undo and Redo worked across density changes in the
+editor. The test changes the Compose density on a fixed surface. Native display messages,
+screen-reader speech and physical displays remain outside this check.
+
+### Local installer and fallback
+
+`dist/Windows-Paged-Preview/SquigMatch-Desktop-Setup.exe` is the local preview at `5f76a05`,
+version `9.2.0-beta.5`, 90,657,728 bytes. It was built offline with the checked engine environment.
+SHA-256 `8969ac72b8e5196e2edbebbb7f72ab6f2c4a168453d136f9d585cf71371adc57`.
+
+The installer matched all 396 files on install, upgrade and both repair checks. All nine migration
+launches passed against the installed copy. A separate temporary install went from the January
+GitHub trial to the local installer, back to the trial and forward again. Both builds reproduced
+their own 396 files byte for byte. A saved preset, the default band count and a favourite changed
+in the newer app survived the round trip. Uninstall preserved the test data and the existing app.
+Both executables have the same version. A signed cross-version rollback still needs verification.
+
+### Local verification after the Browse change
+
+| Suite | Passed | Skipped |
+|---|---:|---:|
+| Full Python package | 2,190 | 110 |
+| Generated single-file fallback | 817 | 142 |
+| Engine and bridge with Android's NumPy 1.23.3 and SciPy 1.8.1 on Windows | 124 | 93 |
+| Android JVM | 396 | 0 |
+| Shared desktop | 547 | 1 |
+| Windows desktop including populated views and bundled icons | 324 | 0 |
+
+The bridge tests run in a fresh interpreter from a parent test. The optional shared benchmark
+was skipped. After adding the density transition case, all 31 tests in the affected Windows
+class passed, including the populated comparison. The review page generator passed separately.
+A copy of the standalone page is beside the installer as `Compare-Qt-and-Compose.html`.
+
 ## Hosted Compose trial on 1 January 2027
 
 All five [Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53068617304) passed at
@@ -159,7 +228,7 @@ can read it. Do not replace existing release files to change the default.
 
 1. Review the packaged app on a clean Windows installation, including reboot-cold launch,
    taskbar grouping, high DPI transitions between displays and actual screen-reader output.
-   Compare populated Match, Browse, Compare and editor views using the same library and fit.
+   Check the live packaged windows against the populated offscreen review, including keyboard navigation.
 2. Separately qualify real sleep and resume, audio playback, USB and Bluetooth round trips,
    device backup and restore, and Equalizer APO per-output assignment, removal and prompt behaviour.
    The local tests used synthetic data and simulated operations. Hardware and system writes stay out of scope.

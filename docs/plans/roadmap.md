@@ -6,7 +6,9 @@ Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows
 
 The [recovery checks](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027)
 cover missing program files, a larger synthetic library, interrupted restore and four display scales.
-The backup inventory fix is local. Keep the [fallback plan](windows-qt-retirement.md#proposed-transition-and-rollback)
+The backup inventory fix passed [hosted tests](https://github.com/3nz0fred/squigmatch/actions/runs/53087506090).
+The [latest local preview](windows-qt-retirement.md#january-desktop-review-and-hosted-tests)
+adds Windows Browse paging and a separate preview taskbar identity. Keep the [fallback plan](windows-qt-retirement.md#proposed-transition-and-rollback)
 in place while the [remaining checks](windows-qt-retirement.md#remaining-checks) are open.
 
 ## Windows and EQ work · 30 December 2026

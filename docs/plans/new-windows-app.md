@@ -282,7 +282,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## B17. Browse row actions (S, SENSITIVE: user data)
 
-**Implemented locally.** Browse offers labelled Favourite and Mine actions and explicit Source and Target buttons. Saved rows use negative IDs and check the displayed label before a toggle.
+**Implemented locally.** The [populated comparison](windows-qt-retirement.md#populated-windows) led to desktop paging through all results and more compact rows. Browse offers labelled Favourite and Mine actions and explicit Source and Target buttons. Saved rows use negative IDs and check the displayed label before a toggle.
 
 - **Interface:** `list_toggle_entry(kind, entry_key, name) -> {"in_list": bool}`; `name` is one of the bridge's existing `LISTS`, `entry_key` as in `cmp_add`.
 - **Files:** `bridge.py`, `BrowseScreen.kt`.
