@@ -45,14 +45,15 @@ import org.junit.jupiter.api.Test
  */
 @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class DesktopMatchWiringTest {
-    private class Recording(var state: String, var hits: String = "[]") : EngineBridge {
+    private class Recording(var state: String, var hits: String = "[]", val count: Int = 1) : EngineBridge {
         var rows = """{"total":0,"matched":0,"rows":[]}"""
         val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<Any?>>>()
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
             return when (fn) {
-                "load_index" -> """{"count":1}"""; "progress" -> ""; "search" -> hits; "browse_brands", "target_curves", "target_curve_list" -> "[]"
+                "load_index" -> """{"count":$count}"""; "progress" -> ""; "search" -> hits; "browse_brands", "target_curves", "target_curve_list" -> "[]"
                 "browse" -> rows
+                "cmp_sets_list" -> "[]"
                 else -> state
             }
         }
@@ -67,7 +68,7 @@ class DesktopMatchWiringTest {
         override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
     }
 
-    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem", scale: Float = 1f) {
+    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem", scale: Float = 1f, height: Int = 900) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val base = inMemoryPlatformServices()
         val services = PlatformServices(base.settings, picker, base.clipboard, base.sharer, base.urls)
@@ -77,7 +78,7 @@ class DesktopMatchWiringTest {
         val iem = vm("iem")
         val headphones = vm("headphone")
         val restarts = androidx.compose.runtime.mutableStateOf(0)
-        val scene = ImageComposeScene((1440 * scale).toInt(), (900 * scale).toInt(), Density(scale)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
+        val scene = ImageComposeScene((1440 * scale).toInt(), (height * scale).toInt(), Density(scale)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
         var t = 0L
 
         fun settle(frames: Int = 12) { repeat(frames) { scene.render(t); t += 50_000_000L } }
@@ -253,6 +254,30 @@ class DesktopMatchWiringTest {
             assertTrue(bridge.calls.none { it.first in setOf("load", "load_saved") })
             w.key(keyEscape)
             assertNull(w.iem.browsing)
+        } finally { w.close() }
+    }
+
+    @Test fun emptyCatalogueStillAllowsBrowsingComparisonAndManualEditing() {
+        // Same logical window size as the offscreen Qt comparison.
+        val w = Window(Recording("{}", count = 0), Picker(), height = 1152)
+        try {
+            w.settle()
+            w.shoot("empty-match")
+            w.click("Library")
+            w.await("Brand")
+            w.shoot("empty-browse")
+            w.key(keyEscape)
+            w.click("Compare")
+            w.await("Saved sets")
+            w.settle()
+            assertTrue(w.bridge.calls.any { it.first == "cmp_sets_list" })
+            assertNull(w.labelled("Start a new comparison"))
+            w.shoot("empty-compare")
+            w.click("EQ editor")
+            w.await("Add band")
+            w.shoot("empty-editor")
+            w.click("Add band")
+            assertTrue(w.enabled("Undo"))
         } finally { w.close() }
     }
 
