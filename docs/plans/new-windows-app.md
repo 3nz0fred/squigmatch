@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Status, 31 December 2026.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [GitHub trial installer](windows-engine-log.md#github-trial). C12 now trims the Windows package by default.
+**Status, 1 January 2027.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027). C12 now trims the Windows package by default.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -350,7 +350,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C3. Packaged self-test (M, SENSITIVE: devices)
 
-**Portable check passed.** [Check-SquigMatch.exe --self-test](engine-beta.md) owns the interface below so it can observe shutdown. The installed copy still needs testing.
+**Portable check passed.** [Check-SquigMatch.exe --self-test](engine-beta.md) owns the interface below so it can observe shutdown. The installed copy passed on the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027).
 
 - **Interface:** `desk_self_test() -> {"ok", "version", "checks": [{"name", "ok", "message"}]}`, and a `--self-test` launch option that prints it and exits 0 or 1.
 - **Files:** `bridge.py`, `Main.kt`, a packaging script.
@@ -477,7 +477,7 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 **Locally verified on 30 December 2026.** See [the C11 checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026).
 The build checks the actual frozen imports, JARs, native files and Java modules. The installer test
-compares the delivered files on install and upgrade. The [trial candidate](windows-engine-log.md#github-trial) also passed a separate local install, upgrade and uninstall.
+compares the delivered files on install and upgrade. The [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) passed local installation, migration and removal. All 396 files matched a clean install after upgrading from the December trial.
 
 - **Files:** `THIRD_PARTY_NOTICES.md`, README, privacy page, guides, `CHANGELOG`, roadmap.
 - **Downloads:** the standard installer and portable executable still use Qt. The Compose installer has its own name and can be offered alongside them.

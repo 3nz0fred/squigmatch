@@ -118,5 +118,6 @@ physical device access occurred. The next hosted run required approval.
 
 The approved five-commit update advanced `engine/beta` to `87d1d8e`.
 [All five jobs passed](https://github.com/3nz0fred/squigmatch/actions/runs/53026177935),
-including desktop on Windows and the isolated script. The later
-[retirement checks](windows-qt-retirement.md) are local only.
+including desktop on Windows and the isolated script.
+
+Nine more commits took the branch to `3f39f4c`. All five Tests jobs and all three builds passed. See the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) for hashes and the upgrade comparison.

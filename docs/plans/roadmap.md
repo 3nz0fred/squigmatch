@@ -11,7 +11,7 @@ matched all 396 files on install and upgrade, including the privacy guide and no
 The [installed preview guide](../../windows-preview/README.md#installed-windows-preview) distinguishes
 the Compose installer from the Qt downloads and earlier portable builds.
 
-The [GitHub trial installer](windows-engine-log.md#github-trial) passed a second lifecycle check locally. No release was published.
+The [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) at `3f39f4c` passed all builds and packaged migration. Upgrading from the December trial reproduced all 396 files of a clean install. Both builds use the same version. Signed beta upgrades remain open. No release was published.
 
 **B14 implemented locally.** Match and Compare share mouse controls. See the
 [preview guide](../../windows-preview/README.md#exploring-match-and-compare-charts).

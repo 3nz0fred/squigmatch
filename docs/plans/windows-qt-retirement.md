@@ -1,10 +1,29 @@
 # Windows Compose readiness for Qt retirement
 
-31 December 2026 · Local work on `local/qt-retirement-readiness` in the `c11-notices` worktree,
-based on `87d1d8e`. The [last hosted checks](https://github.com/3nz0fred/squigmatch/actions/runs/53026177935)
-cover the base revision. This round was local. Keep Qt available while the remaining checks are open.
+## Hosted Compose trial on 1 January 2027
 
-## Evidence from this round
+All five [Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53068617304) passed at
+`3f39f4c` on `engine/beta`. The [manual trial](https://github.com/3nz0fred/squigmatch/actions/runs/53071257724)
+passed desktop, Windows and Android. Publication was skipped.
+
+| Item | Verified value |
+|---|---|
+| Desktop archive | Artifact `18373991719`, 90,170,206 bytes |
+| Archive SHA-256 | `dbf6a945c9acc9d87b54223b1b10a741811e184ea16b3091b6a3d920c44360a1` |
+| Installer | `SquigMatch-Desktop-Setup.exe`, 90,652,476 bytes, Preview `9.2.0-beta.5` |
+| Installer SHA-256 | `0c48aa78b2d92dced6f711be09ef786dd028f46c27502ee68407168e92a5f176` |
+
+GitHub compared all 396 installed files with the build twice. The downloaded archive matched
+GitHub's digest. Local install, self-tests, running-app guards, upgrade, removal and four
+migration launches passed. Upgrading from trial `52889187510` removed two paths, added two and
+changed four files in place. All 396 files then matched a clean install. The existing app and
+data were unchanged. Both installers have the same version. The new executable is unsigned.
+A signed update between different versions and interrupted setup recovery remain separate checks.
+
+Keep Qt available while the remaining checks are open.
+
+## December local evidence
+
 
 | Area | What was verified |
 |---|---|
