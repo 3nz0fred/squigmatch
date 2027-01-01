@@ -96,6 +96,46 @@ def render(home, out):
         app.processEvents()
 
 
+def write_review(out):
+    """A self-contained local comparison. Embed only the eight synthetic screenshots."""
+    import base64
+    import struct
+
+    panels = []
+    for key, label in (("match", "Match"), ("browse", "Browse"), ("compare", "Compare"), ("editor", "EQ editor")):
+        figures = []
+        for app, title in (("qt", "Qt"), ("compose", "Compose")):
+            data = (out / f"{app}-{key}.png").read_bytes()
+            if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (1440, 1152):
+                raise ValueError(f"Unexpected image for {title} {label}")
+            src = base64.b64encode(data).decode("ascii")
+            figures.append(f'<figure class="{app}"><figcaption>{title}</figcaption>'
+                           f'<img alt="{title} {label} with synthetic measurements" src="data:image/png;base64,{src}"></figure>')
+        panels.append(f'<section id="{key}"><h2>{label}</h2><div>{"".join(figures)}</div></section>')
+    page = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SquigMatch | Windows comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101418;color:#eff5fc;font:16px/1.5 system-ui}
+header,main,nav{padding:0 3vw}header{padding-top:1rem}h1,h2{margin:.4em 0;font-weight:600}
+p{color:#bfcad5;max-width:78ch}nav{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:1em;
+background:#1a232c;padding-block:.8em;border-block:1px solid #364554;align-items:center}
+a,figcaption{color:#93d5ff}select{font:inherit;color:inherit;background:#273847;padding:.25em}
+label{margin-left:auto}section{scroll-margin-top:8rem;margin:1.5em 0 3em}div{display:flex;gap:1.2vw}
+figure{margin:0;min-width:0;flex:1}figcaption{margin-bottom:.4em;font-weight:600}
+img{display:block;width:100%;height:auto;border:1px solid #425261}
+body:has(option[value=qt]:checked) .compose,body:has(option[value=compose]:checked) .qt{display:none}
+@media(max-width:800px){div{display:block}figure{margin-bottom:1rem}label{margin-left:0}}
+</style>
+<header><h1>SquigMatch Windows comparison</h1>
+<p>Test 743 and Test 786 from the same 800-entry catalogue. Both views use one 11-band fit.
+Each offscreen image is 1440 by 1152 pixels. The controls shown are screenshots.</p></header>
+<nav><a href="#match">Match</a><a href="#browse">Browse</a><a href="#compare">Compare</a>
+<a href="#editor">EQ editor</a><label>Show <select><option>Both apps</option><option value="qt">Qt only</option>
+<option value="compose">Compose only</option></select></label></nav><main>"""
+    (out / "index.html").write_text(page + "".join(panels) + "</main></html>", encoding="utf-8")
+
+
 if __name__ == "__main__":
     gradle_env = dict(os.environ, SQUIGMATCH_REVIEW_VIEWS="1", SQUIGMATCH_NO_DEVICE_SCAN="1")
     with tempfile.TemporaryDirectory(prefix="squigmatch-views-") as tmp:
@@ -105,4 +145,5 @@ if __name__ == "__main__":
     subprocess.run([str(ROOT / "android/gradlew.bat"), "--offline", "--no-build-cache",
                     ":desktop:desktopTest", "--rerun", "--tests", "*DesktopMatchWiringTest.populatedViewsUseTheSameFitAsQt*"],
                    cwd=ROOT / "android", check=True, env=gradle_env)
-    print("Paired views in", out)
+    write_review(out)
+    print("Paired views in", out / "index.html")
