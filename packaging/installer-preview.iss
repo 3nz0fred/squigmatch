@@ -59,8 +59,8 @@ Source: "{#Root}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\SquigMatch Preview"; Filename: "{app}\SquigMatch.exe"
-Name: "{autodesktop}\SquigMatch Preview"; Filename: "{app}\SquigMatch.exe"; Tasks: desktopicon
+Name: "{autoprograms}\SquigMatch Preview"; Filename: "{app}\SquigMatch.exe"; AppUserModelID: "SquigMatch.Desktop.Preview"
+Name: "{autodesktop}\SquigMatch Preview"; Filename: "{app}\SquigMatch.exe"; Tasks: desktopicon; AppUserModelID: "SquigMatch.Desktop.Preview"
 
 [Run]
 Filename: "{app}\SquigMatch.exe"; Description: "{cm:LaunchProgram,SquigMatch Preview}"; Flags: nowait postinstall skipifsilent

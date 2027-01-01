@@ -74,6 +74,7 @@ fun main() {
 
 private fun launchDesktop(onHome: (File) -> Unit) {
     mark("main")
+    setPreviewIdentity()
     val t0 = System.nanoTime()
     val folder = dataFolder()
     onHome(folder.dir)

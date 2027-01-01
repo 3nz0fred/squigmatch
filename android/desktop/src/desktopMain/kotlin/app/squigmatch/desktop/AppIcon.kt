@@ -1,5 +1,8 @@
 package app.squigmatch.desktop
 
+import com.sun.jna.Native
+import com.sun.jna.WString
+import com.sun.jna.win32.StdCallLibrary
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
@@ -20,6 +23,21 @@ fun appIconImages(): List<BufferedImage> = icons
 
 /** The smallest size at least [px] wide, or the largest there is. */
 fun appIconImage(px: Int): BufferedImage = icons.firstOrNull { it.width >= px } ?: icons.last()
+
+internal const val PREVIEW_APP_ID = "SquigMatch.Desktop.Preview"
+
+private interface Shell32 : StdCallLibrary {
+    fun SetCurrentProcessExplicitAppUserModelID(id: WString): Int
+}
+
+/** Match the installed shortcuts before creating any windows. A shell failure must not block startup. */
+internal fun setPreviewIdentity() {
+    if (!System.getProperty("os.name").startsWith("Windows")) return
+    val result = runCatching {
+        Native.load("shell32", Shell32::class.java).SetCurrentProcessExplicitAppUserModelID(WString(PREVIEW_APP_ID))
+    }
+    if (result.getOrNull() != 0) System.err.println("[desktop] Could not set the Windows taskbar identity")
+}
 
 /** All the sizes, so Windows picks a sharp one for the taskbar and for Alt+Tab. */
 fun java.awt.Window.setAppIcon() {

@@ -16,6 +16,16 @@ def test_it_shares_nothing_with_the_current_installer():
     assert "{group}" not in (PACKAGING / "installer-preview.iss").read_text(encoding="utf-8")
 
 
+def test_preview_shortcuts_and_process_have_their_own_taskbar_identity():
+    desktop = PACKAGING.parent / "android/desktop/src/desktopMain/kotlin/app/squigmatch/desktop"
+    source = (desktop / "AppIcon.kt").read_text(encoding="utf-8")
+    identity = re.search(r'const val PREVIEW_APP_ID = "([^"]+)"', source).group(1)
+    assert identity != "SquigMatch.App"
+    script = (PACKAGING / "installer-preview.iss").read_text(encoding="utf-8")
+    links = script.split("[Icons]")[1].split("[Run]")[0].strip().splitlines()
+    assert len(links) == 2 and all(f'AppUserModelID: "{identity}"' in line for line in links)
+
+
 def test_it_never_closes_the_app():
     assert setting("installer-preview.iss", "CloseApplications") == "no"
 
