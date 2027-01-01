@@ -47,9 +47,11 @@ import org.junit.jupiter.api.Test
 class DesktopMatchWiringTest {
     private class Recording(var state: String, var hits: String = "[]", val count: Int = 1) : EngineBridge {
         var rows = """{"total":0,"matched":0,"rows":[]}"""
+        val replies = mutableMapOf<String, String>()
         val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<Any?>>>()
         override fun call(fn: String, args: List<Any?>): String {
             calls += fn to args
+            replies[fn]?.let { return it }
             return when (fn) {
                 "load_index" -> """{"count":$count}"""; "progress" -> ""; "search" -> hits; "browse_brands", "target_curves", "target_curve_list" -> "[]"
                 "browse" -> rows
@@ -68,7 +70,8 @@ class DesktopMatchWiringTest {
         override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
     }
 
-    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem", scale: Float = 1f, height: Int = 900) {
+    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem", scale: Float = 1f, height: Int = 900,
+                         initialEq: app.squigmatch.shared.EqDocument? = null) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val base = inMemoryPlatformServices()
         val services = PlatformServices(base.settings, picker, base.clipboard, base.sharer, base.urls)
@@ -78,6 +81,10 @@ class DesktopMatchWiringTest {
         val iem = vm("iem")
         val headphones = vm("headphone")
         val restarts = androidx.compose.runtime.mutableStateOf(0)
+        init {
+            if (initialEq != null) check(app.squigmatch.shared.eq.putEditorEq(
+                services.settings.open(app.squigmatch.shared.eq.EDITOR_STORE), initialEq, "Test 743 to Test 786"))
+        }
         val scene = ImageComposeScene((1440 * scale).toInt(), (height * scale).toInt(), Density(scale)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
         var t = 0L
 
@@ -254,6 +261,43 @@ class DesktopMatchWiringTest {
             assertTrue(bridge.calls.none { it.first in setOf("load", "load_saved") })
             w.key(keyEscape)
             assertNull(w.iem.browsing)
+        } finally { w.close() }
+    }
+
+    /** The matching Qt views and engine replies are created by packaging/check_preview_views.py. */
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "SQUIGMATCH_REVIEW_VIEWS", matches = "1")
+    @Test fun populatedViewsUseTheSameFitAsQt() {
+        val out = java.io.File("../build/preview-views")
+        fun data(name: String) = out.resolve("$name.json").readText()
+        val bridge = Recording(data("state"), count = 800)
+        for (name in listOf("browse", "browse_brands", "cmp_get", "cmp_render")) bridge.replies[name] = data(name)
+        val doc = EngineJson.json.decodeFromString(app.squigmatch.shared.EqDocument.serializer(), data("eq"))
+        assertEquals(11, doc.bands.size)
+        val w = Window(bridge, Picker(), height = 1152, initialEq = doc)
+        try {
+            fun capture(name: String) {
+                w.settle()
+                val png = w.scene.render(w.t).use { image ->
+                    image.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.use { it.bytes }
+                }
+                out.resolve("compose-$name.png").writeBytes(png)
+            }
+            w.settle()
+            assertEquals(11, w.iem.state!!.curves.filters.size)
+            capture("match")
+            w.click("Library")
+            w.await("Brand")
+            capture("browse")
+            w.key(keyEscape)
+            w.click("Compare")
+            w.await("Saved sets")
+            capture("compare")
+            w.click("EQ editor")
+            w.await("Add band")
+            w.await("Test 743 to Test 786")
+            w.await("Band 1 of 11")
+            capture("editor")
+            assertTrue(bridge.replies.keys.all { fn -> bridge.calls.any { it.first == fn } })
         } finally { w.close() }
     }
 
