@@ -108,7 +108,7 @@ def wait_for(what, seconds: float, message: str) -> None:
         time.sleep(0.2)
 
 
-def test(setup: Path, built: Path | None = None) -> None:
+def test(setup: Path, built: Path | None = None, *, repair: bool = False) -> None:
     import psutil
 
     import profile_windows
@@ -180,6 +180,30 @@ def test(setup: Path, built: Path | None = None) -> None:
             self_test()
             step("an upgrade waits until the app is closed, removes old program files and passes the self-test")
 
+            if repair:
+                # Simulate partial extraction in this disposable installation only. No process
+                # is killed and no real installed program or profile is renamed.
+                settings = tmp / "home1" / "settings.json"
+                saved = settings.read_bytes()
+                (folder / "runtime").rename(tmp / "old-runtime")
+                assert install() == 0
+                self_test()
+                assert own.read_text() == "the user's" and settings.read_bytes() == saved
+                step("running setup again repairs a missing runtime")
+
+                (folder / "app").rename(tmp / "old-app")
+                held = files_of(folder)
+                assert install() != 0 and files_of(folder) == held
+                step("a launcher without the preview configuration is protected")
+                damaged = tmp / "damaged"
+                folder.rename(damaged)
+                assert install() == 0
+                self_test()
+                assert files_of(damaged) == held and settings.read_bytes() == saved
+                assert (damaged / own.name).read_text() == "the user's"
+                own.write_text("the user's")
+                step("a fresh install works with the damaged folder set aside and preserves its contents")
+
             app = open_app(tmp / "home2")
             uninstaller = str(folder / "unins000.exe")
             held = files_of(folder)
@@ -213,14 +237,17 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--test", action="store_true", help="build, then test")
     ap.add_argument("--test-only", type=Path, metavar="SETUP", help="test this installer")
+    ap.add_argument("--repair", action="store_true", help="also simulate missing runtime and app folders")
     a = ap.parse_args()
+    if a.repair and not (a.test or a.test_only):
+        ap.error("--repair requires --test or --test-only")
     if a.test_only:
-        test(a.test_only.resolve(), a.app.resolve() if a.app else None)
+        test(a.test_only.resolve(), a.app.resolve() if a.app else None, repair=a.repair)
     else:
         app = (a.app or APP).resolve()
         setup = build(app, a.out.resolve())
         if a.test:
-            test(setup.resolve(), app)
+            test(setup.resolve(), app, repair=a.repair)
     return 0
 
 
