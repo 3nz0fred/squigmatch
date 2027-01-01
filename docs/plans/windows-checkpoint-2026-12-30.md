@@ -1,7 +1,7 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
-**Current handoff** See [Qt retirement checks](windows-qt-retirement.md). The earlier checkpoints below describe their own builds.
-**Latest 31 December checkpoint.** Read the [individual engine log](windows-engine-log.md),
+**Current handoff** See [Qt retirement checks](windows-qt-retirement.md). The January hosted trial is at `3f39f4c`. The subsequent local build adds restore inventory checks. The earlier checkpoints below describe their own builds.
+**31 December checkpoint.** Read the [individual engine log](windows-engine-log.md),
 [native allocation control](windows-graphics-lifetime.md) and [40 interaction cycles](windows-endurance.md).
 Keep the 64 MiB graphics cache and label-first diagnostic lookup. Check repeated window creation
 and the remaining tab-switch delay separately. Earlier profiling used the slower lookup.

@@ -121,3 +121,10 @@ The approved five-commit update advanced `engine/beta` to `87d1d8e`.
 including desktop on Windows and the isolated script.
 
 Nine more commits took the branch to `3f39f4c`. All five Tests jobs and all three builds passed. See the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) for hashes and the upgrade comparison.
+
+## Local follow-up after the January trial
+
+The [local recovery report](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027)
+records the new backup inventory check (`45a1164`), mixed library (`12762bd`), installer recovery
+(`1dce5f9`), scale checks (`87bb940`) and empty catalogue review (`8bd576b`). These changes
+postdate the hosted trial. Keep the two installer digests separate.

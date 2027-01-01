@@ -87,18 +87,86 @@ run passed in 22m 32s. It used the suite's own disposable app home. An earlier a
 an explicit disposable home failed the Qt test that checks the default test folder name.
 Gradle ran offline without the build cache. The shared skip was the optional timing benchmark.
 
+## Local recovery and migration checks on 1 January 2027
+
+The separate local installer in `dist/Windows-Restore-Check` includes the restore fix at
+`45a1164`. The GitHub trial above predates that fix. This offline build used the existing
+engine environment checked against the dependency lock. The executable is 90,650,226 bytes.
+SHA-256 `eba3d3ef35c8b65445be5f6937d6f9571b427f4743cea6804bf0378d39ad4936`.
+
+* **Restore.** Two regression tests reproduced a missing check on the stored backup inventory.
+  Restore now compares the names of the data files when queuing the copy and before applying it.
+  It also records an inventory for the queued copy. Legacy copies without an inventory remain
+  readable. This checks file membership and JSON parsing. It cannot detect every content change.
+* **Library.** The packaged image passed the original four launches plus five additional launches
+  using a separate synthetic library. The test compared 129 presets including an existing local
+  one, 256 list entries across IEMs and headphones, 30 EQ history entries and 16 saved sets.
+  A missing file stopped a queued restore before replacement. Repairing the staged copy allowed
+  restore and a simulated interrupted undo resumed. Qt file bytes and modification times stayed
+  unchanged. The test stages the directories directly. JVM tests cover queuing and cancellation.
+* **Installer.** Each install, upgrade and repair passed the self-test and matched all 396 program
+  files. Rerunning setup repaired a missing runtime. With the app directory missing, setup
+  refused to overwrite the launcher. A fresh install after setting the damaged folder aside
+  preserved its contents and the disposable settings. See [recovery steps](../../windows-preview/README.md#if-a-preview-upgrade-stops-partway-through).
+  This simulates incomplete files without cutting power or terminating a live installer.
+* **Scaling.** Offscreen scenes at 100%, 125%, 150% and 200% exercised Library, Browse actions,
+  keyboard focus and dismissal, Compare saved sets and adding a band, undoing it and checking
+  that Redo becomes available. Each scene started at its own scale.
+  Live changes between displays and screen-reader announcements remain unverified.
+
+* **Offscreen review.** With empty catalogues at 100%, the main windows were 1440 by 1152.
+  Qt Browse used a separate 1440 by 900 window. Compose presents the same filter categories in
+  an overlay. Match places target adjustments on the left and fit controls on the right.
+  Compare keeps similar results beside the graph. The editor opened with five flat bands in
+  the Compose fixture and no bands in Qt. Verify those defaults with a real saved manual EQ.
+  A false recovery warning in the test came from the fake engine returning an object for the
+  saved-set list. The corrected empty list opened without a warning.
+* **Local suites.** 113 focused Python tests passed. The offline Gradle run passed 396 Android JVM,
+  547 shared and 321 desktop tests with one optional shared benchmark skipped. After adding
+  the empty catalogue case, all 28 tests in the affected desktop class passed again. Earlier
+  complete Python results above apply to the December code.
+
+To repeat with a matching packaged image from the repository root, use disposable profiles.
+The installer harness refuses to replace an existing installed preview.
+
+```powershell
+$env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
+$env:QT_QPA_PLATFORM = "offscreen"
+py -3.10 packaging/check_preview_migration.py --with-qt --library
+py -3.10 packaging/build_preview_installer.py --test-only dist/Windows-Restore-Check/SquigMatch-Desktop-Setup.exe --app android/desktop/build/compose/binaries/main/app/SquigMatch --repair
+```
+
+## Proposed transition and rollback
+
+Keep both installers available until the acceptance checks below are complete. Preserve the
+download names used by existing updaters.
+
+| Consumer | Asset to preserve | Transition |
+|---|---|---|
+| Windows Compose | `SquigMatch-Desktop-Setup.exe` | Offer alongside Qt. Change the recommended download only after approval. |
+| Installed Qt | `SquigMatch-Setup.exe` | Keep the original installer and independent data while rollback is needed. |
+| Portable Qt | `SquigMatch.exe` | Keep the standalone format for existing updaters pending a separate retirement decision. |
+| Python GUI | `SquigMatch.py` | Keep the script usable until its support period is decided. |
+| Command line | `squigmatch-cli.exe` | Preserve the CLI and shared engine independently of the GUI decision. |
+
+If migration loses data, setup fails or a critical workflow regresses, pause the switch and
+keep Qt as the recommended download. Export any new EQs from Compose where possible, close it
+and reopen Qt with its original profile. Changes made after the one-time import stay separate.
+Never point both apps at a shared folder. Restore the preview's own backup only in a version that
+can read it. Do not replace existing release files to change the default.
+
 ## Remaining checks
 
 1. Review the packaged app on a clean Windows installation, including reboot-cold launch,
    taskbar grouping, high DPI transitions between displays and actual screen-reader output.
-   Compare Match, Browse, Compare and the editor visually at equal scale.
+   Compare populated Match, Browse, Compare and editor views using the same library and fit.
 2. Separately qualify real sleep and resume, audio playback, USB and Bluetooth round trips,
    device backup and restore, and Equalizer APO per-output assignment, removal and prompt behaviour.
    The local tests used synthetic data and simulated operations. Hardware and system writes stay out of scope.
 3. Before switching the default download, verify an actual approved beta-to-beta signed update
-   and recovery from an interrupted install. Keep a working fallback for existing users.
+   and rollback on that release path. Local recovery covered simulated missing files. Keep a working fallback for existing users.
    Never substitute a Compose installer for an asset expected by the single-file or portable updater.
 4. Decide how long to maintain the legacy installer, portable executable and Python GUI.
-   Keep the CLI and engine independent of GUI retirement. Document the transition and rollback,
-   review data migration with a representative library and obtain explicit approval before retiring Qt.
+   Keep the CLI and engine independent of GUI retirement. Review the proposed transition, rollback
+   and migration with a representative library. Obtain explicit approval before retiring Qt.
    Publishing, merging and changing the default release assets are separate decisions.

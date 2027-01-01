@@ -391,12 +391,12 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 - Setup and uninstall never close the app. They ask for it to be closed; a silent run waits 60 seconds (`/WAITSECONDS`) and then gives up without a change. The engine counts as open too, as it may outlive the window during a device write.
 - An upgrade first removes its own `app` and `runtime` folders. The data folder is never touched.
 - `--test` installs into a temporary folder, runs the C3 self-test on the installed files, and tries an upgrade and an uninstall with the app open and closed. It compares the current SquigMatch and both data folders before and after.
-- The installer is not signed, so Windows may warn about an unknown publisher. The CI build (C8) comes later.
+- The installer is not signed, so Windows may warn about an unknown publisher. See the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) for the CI result.
 
 - **Files:** a new Inno Setup script beside `installer.iss`, `build.gradle.kts`.
 - **Steps:** its own AppId, name, folder and shortcuts; remove old program files before copying new ones, but only inside its own folder; wait for the app and engine to close, and never force them; show the full beta version; run C3 on the installed copy.
 - **Watch out:** the Qt installer uses `CloseApplications=yes`. Do not copy that here, because it could interrupt a device write.
-- **Tests:** install, upgrade and uninstall leave Qt and the data folder untouched; upgrade while the app is open waits. Inno Setup was not found on this computer in the usual places, so CI or an install is needed.
+- **Tests:** install, upgrade and uninstall leave Qt and the data folder untouched; upgrade while the app is open waits. The [local repair rehearsal](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027) also checked missing program files.
 - **Acceptance:** Qt still starts and updates itself afterwards.
 - **Depends on:** C1, C2, C3.
 
@@ -424,7 +424,7 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 ## C8. CI build and publish (M, SENSITIVE: updates)
 
-**GitHub desktop job verified 31 December 2026.** The `desktop` job in `release.yml`, checked by `tests/test_release_workflow.py`.
+**GitHub desktop job verified again on 1 January 2027.** The `desktop` job in `release.yml`, checked by `tests/test_release_workflow.py`.
 
 - It builds the engine and the app, then runs the installer's whole test (self-test, upgrade, uninstall) before handing the installer over. It has no secret and may only read the repository.
 - A release now has a sixth file, `SquigMatch-Desktop-Setup.exe`, in the signed list. The other five keep their names and jobs. Publishing waits for all three build jobs, so a failed preview build also holds back the current app's release.
@@ -443,10 +443,10 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 **Built 29 December 2026, not in a release yet.** The app has its own folder. See [the findings and version rules](c9-data-folder.md).
 
-- **Today:** `trialHome()` uses `-Dsquigmatch.home` or a trial folder, and ignores `SQUIGMATCH_HOME`.
+- **Installed preview** uses the Java property first, then `SQUIGMATCH_HOME`, then its own folder under Windows app data. Keep Qt in its separate home.
 - **Files:** `Main.kt`, `SingleInstance.kt`, `safe_file` users.
 - **Steps:** order: `-Dsquigmatch.home`, then `SQUIGMATCH_HOME`, then the folder the user agrees to. Development runs always use a temporary folder. Keep Compose-only files under names Qt does not use. Offer to copy trial data; never move or delete it.
-- **Before starting:** compare the file formats of 9.1.2 and this version. Whether they are identical is not known. If an older Qt cannot read a newer file, do not share the folder.
+- The [format and concurrency review](c9-data-folder.md) found that older writers can lose changes when sharing a folder.
 - **Tests:** the order; both apps open on one temporary folder and both keep their changes; a 9.1.2 folder opens and is still readable by 9.1.2.
 - **Acceptance:** no existing file is lost or changed by opening the new app.
 - **Depends on:** A2, A3.
@@ -502,7 +502,7 @@ See the [paired startup and memory measurements](windows-checkpoint-2026-12-30.m
 3. Moving the window between monitors with different scaling.
 4. Taskbar icon and grouping.
 5. One real update from one beta to the next.
-6. Review an upgrade with a representative library. The automated coexistence test opens Qt offscreen and Compose with separate synthetic folders.
+6. Review an upgrade with a representative personal library. The [synthetic library](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027) passed migration, restore and undo.
 
 # Remaining environment checks
 

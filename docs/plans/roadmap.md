@@ -2,6 +2,13 @@
 
 Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The local Compose implementation now covers B17 through B20. The release status below is historical.
 
+## Local Windows follow-up on 1 January 2027
+
+The [recovery checks](windows-qt-retirement.md#local-recovery-and-migration-checks-on-1-january-2027)
+cover missing program files, a larger synthetic library, interrupted restore and four display scales.
+The backup inventory fix is local. Keep the [fallback plan](windows-qt-retirement.md#proposed-transition-and-rollback)
+in place while the [remaining checks](windows-qt-retirement.md#remaining-checks) are open.
+
 ## Windows and EQ work · 30 December 2026
 
 **Done, source only, no release:** C5 (earlier engine start, small gain), C6 (preview installer), C7 (updates inside the app), C8 (GitHub build job, trial verified on 31 December), C9 (own data folder), B2 (start-up defaults and profiles), C10 (one-time copy of the Qt app's data), the faster EQ editor opening and the 256 MB memory default. Details and what was not checked: [30 December handoff](handoff-2026-12-30.md). The packages in `windows-preview` still contain C4.

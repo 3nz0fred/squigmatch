@@ -35,6 +35,21 @@ To save a device support dump, use **Save** in its dialog. To edit a proposed de
 **Edit in editor** in the write preview. This cancels the pending write. Preview the edited EQ and
 confirm again to write it.
 
+### If a preview upgrade stops partway through
+
+1. Let any current operation finish, then close the preview. Keep the Qt installation and both
+   data folders intact. If you need to keep working, open the original **SquigMatch** from Start.
+   Its library still contains the edits made in Qt. New edits made in Compose stay in Compose.
+2. Use the verified **SquigMatch-Desktop-Setup.exe** for the version you intended to install.
+   Rerunning it can replace missing runtime files. Do not point it at the Qt installation.
+3. If setup reports another version in the folder, stop and check the location. If you can confirm
+   it is the damaged **SquigMatch Preview** program folder, close the app and rename that folder
+   to an unused name to keep it for recovery. Leave the data in `%APPDATA%\SquigMatch` in place.
+   Run the preview installer again. If you cannot identify the folder, leave it alone.
+4. Open the preview and check your library, settings and a saved comparison before doing further
+   work. If the app reports a newer data format, reinstall the compatible newer version.
+   Keep the set-aside folder until you have checked the recovered installation.
+
 ### Restoring a backup
 
 Open **Settings & Appearance → Data backups → Restore backup…**. Select a version and date, then
