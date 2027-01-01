@@ -101,6 +101,8 @@ def qt_window(qt, ready, stop):
         app.processEvents()
         assert window.isVisible()
         assert [i.model for i in window.library.get("iem", "favourites")] == ["Test"]
+        expected = json.loads((qt / "ui.json").read_text(encoding="utf-8"))["manual_eq"]
+        assert window.eq_editor.model.to_dict() == expected
         ready.set()
         while not stop.wait(0.025):
             app.processEvents()
@@ -244,10 +246,17 @@ def check(image, user, with_qt):
     exe = image / "SquigMatch.exe"
     mark = home / "qt-import.json"
     folder = home / "data-folder.json"
+    def check_editor():
+        settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+        editor = json.loads(settings["eq_editor"]["state"])
+        assert editor["eq"]["bands"] == ui["manual_eq"]["bands"]
+        assert editor["eq"]["preamp"] == ui["manual_eq"]["preamp"]
+
     for step in range(1, 4):
         launch(exe, home, user, step)
         assert snapshot() == before, "Qt data changed"
         settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+        check_editor()
         prefs = settings["squigmatch_settings"]
         assert settings["qt_import"]["done"] and prefs["default_bands"] == 13
         assert prefs["theme_id"] == "custom:Dusk" and not prefs["check_updates_on_start"]
@@ -281,6 +290,7 @@ def check(image, user, with_qt):
     if with_qt:
         mark.write_bytes(record)
         alongside_qt(exe, home, qt, user)
+        check_editor()
         assert [p.name for p in presets.Library(qt / "presets.json").list()] == ["Warm"]
         edited, = presets.Library(home / "presets.json").list()
         assert edited.name == "Edited fit" and edited.to_dict()["eq"] == edited_eq
