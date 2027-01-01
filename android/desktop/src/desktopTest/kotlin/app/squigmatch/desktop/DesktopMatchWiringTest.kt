@@ -67,7 +67,7 @@ class DesktopMatchWiringTest {
         override suspend fun saveBytes(suggestedName: String, bytes: ByteArray, extensions: List<String>): SaveResult = SaveResult.Cancelled
     }
 
-    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem") {
+    private class Window(val bridge: Recording, val picker: Picker, initialKind: String = "iem", scale: Float = 1f) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val base = inMemoryPlatformServices()
         val services = PlatformServices(base.settings, picker, base.clipboard, base.sharer, base.urls)
@@ -77,7 +77,7 @@ class DesktopMatchWiringTest {
         val iem = vm("iem")
         val headphones = vm("headphone")
         val restarts = androidx.compose.runtime.mutableStateOf(0)
-        val scene = ImageComposeScene(1440, 900, Density(1f)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
+        val scene = ImageComposeScene((1440 * scale).toInt(), (900 * scale).toInt(), Density(scale)) { MatchApp(iem, headphones, engine, services, Appearance.fromProperties(), initialKind = initialKind, engineRestarts = restarts.value) }
         var t = 0L
 
         fun settle(frames: Int = 12) { repeat(frames) { scene.render(t); t += 50_000_000L } }
@@ -254,6 +254,41 @@ class DesktopMatchWiringTest {
             w.key(keyEscape)
             assertNull(w.iem.browsing)
         } finally { w.close() }
+    }
+
+    @Test fun scaledWindowsKeepMatchBrowseCompareAndEditorControlsReachable() {
+        for (scale in listOf(1f, 1.25f, 1.5f, 2f)) {
+            val bridge = Recording(fitted("iem"))
+            bridge.rows = """{"total":1,"matched":1,"rows":[{"id":7,"label":"Example","mine":true}]}"""
+            val w = Window(bridge, Picker(), scale = scale)
+            try {
+                fun visible(label: String) {
+                    val node = w.await(label)
+                    val bounds = node.boundsInRoot
+                    assertTrue(bounds.width > 0 && bounds.height > 0 &&
+                        bounds.left >= 0 && bounds.top >= 0 &&
+                        bounds.right <= 1440 * scale && bounds.bottom <= 900 * scale, "$label at $scale: $bounds")
+                    assertTrue(SemanticsActions.OnClick in node.config, "$label at $scale")
+                }
+                w.settle()
+                visible("Library")
+                w.click("Library")
+                visible("Use Example as source")
+                visible("Use Example as target")
+                w.focus("Use Example as source")
+                w.key(androidx.compose.ui.input.key.Key.Tab)
+                assertTrue(w.focused("Use Example as target"))
+                w.key(keyEscape)
+                w.click("Compare")
+                visible("Saved sets")
+                w.click("EQ editor")
+                visible("Add band")
+                w.click("Add band")
+                assertTrue(w.enabled("Undo"))
+                w.click("Undo")
+                assertTrue(w.enabled("Redo"))
+            } finally { w.close() }
+        }
     }
 
     @Test fun profilesOpenAndSaveTheCurrentSettings() {
