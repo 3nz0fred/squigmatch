@@ -123,7 +123,9 @@ def test(setup: Path, built: Path | None = None, *, repair: bool = False) -> Non
     with tempfile.TemporaryDirectory(prefix="squigmatch-test-", ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         folder = tmp / "Compose"        # the name profile_windows' self-test looks for
-        exe, stale, own = folder / "SquigMatch.exe", folder / "app" / "stale.jar", folder / "notes.txt"
+        exe, own = folder / "SquigMatch.exe", folder / "notes.txt"
+        stale = (folder / "app/stale.jar", folder / "runtime/bin/stale.dll",
+                 folder / "runtime/legal/obsolete-module/LICENSE")
 
         def install(wait=60, to=folder) -> int:
             return subprocess.run([str(setup), *SILENT, f"/DIR={to}", f"/WAITSECONDS={wait}", f"/LOG={tmp / 'setup.log'}"], timeout=300).returncode
@@ -166,7 +168,9 @@ def test(setup: Path, built: Path | None = None, *, repair: bool = False) -> Non
             self_test()
             step(f"installed as {entry['DisplayName']}, self-test of the installed files")
 
-            stale.write_text("from an older version")
+            for path in stale:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("from an older version")
             own.write_text("the user's")
             app = open_app(tmp / "home1")
             held = files_of(folder)
@@ -174,11 +178,14 @@ def test(setup: Path, built: Path | None = None, *, repair: bool = False) -> Non
             step("an upgrade while the app is open gives up without changing or closing anything")
             upgrade = subprocess.Popen([str(setup), *SILENT, f"/DIR={folder}", "/WAITSECONDS=60"])
             time.sleep(4)
-            assert upgrade.poll() is None and app.poll() is None and stale.exists()
+            assert upgrade.poll() is None and app.poll() is None and all(path.exists() for path in stale)
             close(app)
-            assert upgrade.wait(180) == 0 and not stale.exists() and own.exists()
+            assert upgrade.wait(180) == 0
+            leftovers = [path.relative_to(folder) for path in stale if path.exists()]
+            assert not leftovers, f"Obsolete files after upgrade: {leftovers}"
+            assert own.read_text() == "the user's"
             self_test()
-            step("an upgrade waits until the app is closed, removes old program files and passes the self-test")
+            step("an upgrade waits until the app is closed, removes obsolete app and runtime files and passes the self-test")
 
             if repair:
                 # Simulate partial extraction in this disposable installation only. No process

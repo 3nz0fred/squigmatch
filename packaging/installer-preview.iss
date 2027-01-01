@@ -49,8 +49,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [InstallDelete]
 ; a file an older version had and this one doesn't must not stay behind
-Type: filesandordirs; Name: "{app}\app"; Check: IsPreview
+; IsPreview checks app\SquigMatch.cfg for each entry, so remove app last.
 Type: filesandordirs; Name: "{app}\runtime"; Check: IsPreview
+Type: filesandordirs; Name: "{app}\app"; Check: IsPreview
 
 [Files]
 Source: "{#App}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- Windows preview upgrades now remove obsolete Java runtime files along with old application files.
+
 - The Windows preview now includes Java Access Bridge for users who enable it in Windows.
 
 - Windows Browse shows more results at once and lets you page through every match without narrowing the filters.

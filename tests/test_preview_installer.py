@@ -30,11 +30,12 @@ def test_it_never_closes_the_app():
     assert setting("installer-preview.iss", "CloseApplications") == "no"
 
 
-def test_only_its_own_program_folders_are_cleared():
+def test_only_preview_folders_are_cleared_and_the_config_survives_until_last():
     text = (PACKAGING / "installer-preview.iss").read_text(encoding="utf-8")
     cleared = re.findall(r"^Type: .*$", text, re.M)
     assert len(cleared) == 2 and all("Check: IsPreview" in line for line in cleared)
-    assert {re.search(r'Name: "([^"]+)"', line).group(1) for line in cleared} == {r"{app}\app", r"{app}\runtime"}
+    # Each IsPreview call needs app\SquigMatch.cfg, including the check for runtime.
+    assert [re.search(r'Name: "([^"]+)"', line).group(1) for line in cleared] == [r"{app}\runtime", r"{app}\app"]
     assert "[UninstallDelete]" not in text
 
 
