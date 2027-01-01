@@ -31,12 +31,32 @@ def preview(tmp_path):
     internal = app / "resources/sidecar/_internal"
     internal.mkdir(parents=True)
     shutil.copyfile(notices.NOTICES, internal / notices.NOTICES.name)
-    (tmp_path / "runtime/release").write_text('MODULES="java.base"')
+    bridge = tmp_path / "runtime/legal/jdk.accessibility"
+    bridge.mkdir()
+    (bridge / "LICENSE").write_text("licence")
+    (tmp_path / "runtime/bin").mkdir()
+    for dll in ("javaaccessbridge.dll", "windowsaccessbridge-64.dll"):
+        (tmp_path / "runtime/bin" / dll).write_bytes(b"dll")
+    (tmp_path / "runtime/release").write_text('MODULES="java.base jdk.accessibility"')
     return tmp_path
 
 
 def test_preview_and_all_allowed_engine_packages_have_notices(preview):
     notices.check_notices(preview)
+
+
+def test_old_runtime_can_be_checked_but_cannot_pass_a_new_build(preview):
+    (preview / "runtime/release").write_text('MODULES="java.base"')
+    notices.check_notices(preview)
+    with pytest.raises(ValueError, match="Missing jdk.accessibility"):
+        notices.check_notices(preview, exact=True)
+
+
+@pytest.mark.parametrize("dll", ["javaaccessbridge.dll", "windowsaccessbridge-64.dll"])
+def test_access_bridge_requires_both_libraries(preview, dll):
+    (preview / "runtime/bin" / dll).unlink()
+    with pytest.raises(ValueError, match=dll):
+        notices.check_notices(preview)
 
 
 def test_unknown_jar_is_not_covered_by_a_similar_name(preview):

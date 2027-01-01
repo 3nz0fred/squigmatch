@@ -46,7 +46,7 @@ for the licence, exceptions and third-party notices for each Java module. The ap
 
 | Component | Bundled modules | Licence |
 |---|---|---|
-| OpenJDK runtime | `java.base`, `java.datatransfer`, `java.xml`, `java.prefs`, `java.desktop`, `java.instrument`, `java.logging`, `java.management`, `jdk.crypto.ec`, `jdk.unsupported` | GPL v2 with Classpath Exception where designated |
+| OpenJDK runtime | `java.base`, `java.datatransfer`, `java.xml`, `java.prefs`, `java.desktop`, `java.instrument`, `java.logging`, `java.management`, `jdk.accessibility`, `jdk.crypto.ec`, `jdk.unsupported` | GPL v2 with Classpath Exception where designated |
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) and Jetpack Compose | `desktop-jvm`, `animation-core-desktop`, `animation-desktop`, `foundation-desktop`, `foundation-layout-desktop`, `runtime-annotation-jvm`, `runtime-desktop`, `runtime-retain-desktop`, `runtime-saveable-desktop` | Apache 2.0 |
 | Compose UI | `ui-backhandler-desktop`, `ui-desktop`, `ui-geometry-desktop`, `ui-graphics-desktop`, `ui-text-desktop`, `ui-tooling-preview-desktop`, `ui-unit-desktop`, `ui-util-desktop` | Apache 2.0 |
 | Compose Material and icons | `material-desktop`, `material-icons-core-desktop`, `material-icons-extended-desktop`, `material-ripple-desktop`, `material3-desktop` | Apache 2.0 |

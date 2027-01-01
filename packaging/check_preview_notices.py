@@ -41,6 +41,14 @@ def check_notices(app: Path, notices: Path = NOTICES, *, exact: bool = False) ->
     java = set(modules[1].split())
     if "java.base" not in java:
         raise ValueError("Missing Java base module")
+    # Older trial installers are still valid rollback fixtures. Enforce this on new builds.
+    if exact or "jdk.accessibility" in java:
+        if "jdk.accessibility" not in java:
+            raise ValueError("Missing jdk.accessibility module")
+        for dll in ("javaaccessbridge.dll", "windowsaccessbridge-64.dll"):
+            path = runtime / "bin" / dll
+            if not path.is_file() or not path.stat().st_size:
+                raise ValueError(f"Missing Java Access Bridge library {dll}")
     for name in sorted(java):
         licence = runtime / "legal" / name / "LICENSE"
         if not licence.is_file() or not licence.stat().st_size:

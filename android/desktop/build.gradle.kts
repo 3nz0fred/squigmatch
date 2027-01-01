@@ -63,6 +63,8 @@ compose.desktop {
             vendor = "SquigMatch"
             // Modules needed by Compose Desktop, Skiko, JNA, and memory/GPU cache hooks.
             modules("java.instrument", "java.management", "jdk.unsupported", "java.prefs")
+            // Keep Java Access Bridge available when enabled by the Windows user.
+            if (System.getProperty("os.name").startsWith("Windows")) modules("jdk.accessibility")
             appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
             windows {
                 // the launcher and installer icon; the window and title bar read the same file (AppIcon.kt)
