@@ -1,6 +1,6 @@
 # Finish the new Windows app
 
-**Status, 1 January 2027.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027). C12 now trims the Windows package by default.
+**Status, 1 January 2027.** See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c). C12 now trims the Windows package by default.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 
@@ -350,7 +350,7 @@ Path short names: `desktop/` is `android/desktop/src/desktopMain/kotlin/app/squi
 
 ## C3. Packaged self-test (M, SENSITIVE: devices)
 
-**Portable check passed.** [Check-SquigMatch.exe --self-test](engine-beta.md) owns the interface below so it can observe shutdown. The installed copy passed on the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027).
+**Portable check passed.** [Check-SquigMatch.exe --self-test](engine-beta.md) owns the interface below so it can observe shutdown. The installed copy passed on the [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c).
 
 - **Interface:** `desk_self_test() -> {"ok", "version", "checks": [{"name", "ok", "message"}]}`, and a `--self-test` launch option that prints it and exits 0 or 1.
 - **Files:** `bridge.py`, `Main.kt`, a packaging script.
@@ -391,7 +391,7 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 - Setup and uninstall never close the app. They ask for it to be closed; a silent run waits 60 seconds (`/WAITSECONDS`) and then gives up without a change. The engine counts as open too, as it may outlive the window during a device write.
 - An upgrade first removes its own `app` and `runtime` folders. The data folder is never touched.
 - `--test` installs into a temporary folder, runs the C3 self-test on the installed files, and tries an upgrade and an uninstall with the app open and closed. It compares the current SquigMatch and both data folders before and after.
-- The installer is not signed, so Windows may warn about an unknown publisher. See the [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) for the CI result.
+- The installer is not signed, so Windows may warn about an unknown publisher. See the [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c) for the CI result.
 
 - **Files:** a new Inno Setup script beside `installer.iss`, `build.gradle.kts`.
 - **Steps:** its own AppId, name, folder and shortcuts; remove old program files before copying new ones, but only inside its own folder; wait for the app and engine to close, and never force them; show the full beta version; run C3 on the installed copy.
@@ -477,7 +477,7 @@ The [Windows JVM follow-up](windows-jvm.md) sets a 32 MiB initial heap and C1 le
 
 **Locally verified on 30 December 2026.** See [the C11 checks](windows-checkpoint-2026-12-30.md#c11-local-verification-30-december-2026).
 The build checks the actual frozen imports, JARs, native files and Java modules. The installer test
-compares the delivered files on install and upgrade. The [January trial](windows-qt-retirement.md#hosted-compose-trial-on-1-january-2027) passed local installation, migration and removal. All 396 files matched a clean install after upgrading from the December trial.
+compares the delivered files on install and upgrade. The [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c) passed local installation, migration and removal. All 396 files matched clean installs in both directions between the two January trials.
 
 - **Files:** `THIRD_PARTY_NOTICES.md`, README, privacy page, guides, `CHANGELOG`, roadmap.
 - **Downloads:** the standard installer and portable executable still use Qt. The Compose installer has its own name and can be offered alongside them.

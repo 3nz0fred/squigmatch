@@ -1,12 +1,37 @@
 # Windows Compose readiness for Qt retirement
 
+## Hosted trial at 418ee3c
+
+All five jobs in [Tests 53149465908](https://github.com/3nz0fred/squigmatch/actions/runs/53149465908)
+passed on `engine/beta`. The Windows package had 2,178 passes and 122 skips, the generated script
+817 passes and 142 skips, and the Android-version engine 124 passes and 93 skips.
+The [manual trial](https://github.com/3nz0fred/squigmatch/actions/runs/53151848198) passed
+desktop, Windows and Android. GitHub skipped publication.
+
+| Item | Verified value |
+|---|---|
+| Desktop archive | Artifact `18407441311`, 90,180,593 bytes |
+| ZIP SHA-256 | `224a297511d48fdaab474472859321d54140d294c424f99fc8b18c255a76ba70` |
+| Installer | `SquigMatch-Desktop-Setup.exe`, unsigned Preview `9.2.0-beta.5`, 90,662,840 bytes |
+| Installer SHA-256 | `209871c5ebbe4dc419895a2463858160740102c5b2048c1c618aaff8e5e9ad32` |
+
+The [desktop job](https://github.com/3nz0fred/squigmatch/actions/runs/53151848198/job/164592614942)
+checked 85 imports and compared 396 files against the build twice. The downloaded ZIP matched
+GitHub's digest. Installation, upgrade, both repairs and uninstall passed locally. Windows
+reported the same ID for the packaged identity setter and Start menu shortcut. Nine migration
+launches passed. The installed engine returned all 800 test entries in three sorted pages.
+
+Going from trial `53071257724` to this build, back and forward again reproduced each build's
+396 files. Three paths were removed, three added and four files changed in place. The preset,
+favourite and default band count survived. Both installers have the same version. Keep the
+[remaining checks](#remaining-checks) open before changing the recommended download.
+
 ## January desktop review and hosted tests
 
 The [manual Tests run](https://github.com/3nz0fred/squigmatch/actions/runs/53087506090) on
 `engine/beta` at `da4417b` passed all five jobs. The package had 2,177 passes and 121 skips.
 The generated script had 817 passes and 141 skips. The Android-version engine job had
-124 passes and 92 skips. Both Kotlin jobs passed. The latest hosted installer is still the
-earlier trial at `3f39f4c`. The following changes are local.
+124 passes and 92 skips. Both Kotlin jobs passed. The following local work was subsequently included in the hosted trial at `418ee3c`.
 
 ### Populated windows
 

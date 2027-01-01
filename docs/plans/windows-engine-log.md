@@ -135,4 +135,4 @@ postdate the hosted trial. All seven commits reached `da4417b` on `engine/beta`.
 The [paired review and installation results](windows-qt-retirement.md#january-desktop-review-and-hosted-tests)
 cover the taskbar ID (`285b5b8`), saved editor check (`c54a4e6`), populated renders (`eb0590a`),
 Windows Browse paging (`5f76a05`), live density test (`de1d2ef`) and offline review page (`3f1221d`).
-The local installer includes all production changes. Keep Qt available while acceptance is pending.
+These seven commits reached `engine/beta`. The [verified trial at `418ee3c`](windows-qt-retirement.md#hosted-trial-at-418ee3c) passed all three builds and skipped publication. Keep Qt available while acceptance is pending.
