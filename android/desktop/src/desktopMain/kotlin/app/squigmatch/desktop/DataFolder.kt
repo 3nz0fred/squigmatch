@@ -74,9 +74,9 @@ internal fun copyFile(from: File, to: File) {
     }
 }
 
-private const val INVENTORY = ".squigmatch-backup"
+internal const val INVENTORY = ".squigmatch-backup"
 
-private fun inventory(root: File, files: List<File>) =
+internal fun inventory(root: File, files: List<File>) =
     JsonArray(files.map { it.relativeTo(root).invariantSeparatorsPath }.sorted().map { JsonPrimitive(it) }).toString()
 
 /** Leave unmarked legacy backups available for restore. Never recursively delete a folder

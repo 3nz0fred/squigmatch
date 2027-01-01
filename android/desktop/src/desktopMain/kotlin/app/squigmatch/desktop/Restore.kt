@@ -30,6 +30,12 @@ private fun checkedFiles(dir: File): List<File> {
     require(!Files.exists(slots.toPath(), NOFOLLOW_LINKS) || plainFolder(slots))
     val files = userFiles(dir)
     require(files.isNotEmpty())
+    // Older backups and restores queued by earlier previews have no inventory.
+    val mark = File(dir, INVENTORY)
+    if (!Files.notExists(mark.toPath(), NOFOLLOW_LINKS)) {
+        require(Files.isRegularFile(mark.toPath(), NOFOLLOW_LINKS))
+        require(mark.readText() == inventory(dir, files))
+    }
     for (file in files) {
         require(Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS))
         val json = Json.parseToJsonElement(file.readText())
@@ -45,7 +51,9 @@ internal fun queueRestore(home: File, source: File) {
     require(!pending.exists())
     val temp = Files.createTempDirectory(home.toPath(), ".restore-").toFile()
     try {
-        for (file in checkedFiles(source)) copyFile(file, File(temp, file.relativeTo(source).path))
+        val files = checkedFiles(source)
+        for (file in files) copyFile(file, File(temp, file.relativeTo(source).path))
+        File(temp, INVENTORY).writeText(inventory(source, files))
         Files.move(temp.toPath(), pending.toPath(), ATOMIC_MOVE)
     } finally {
         temp.deleteRecursively()

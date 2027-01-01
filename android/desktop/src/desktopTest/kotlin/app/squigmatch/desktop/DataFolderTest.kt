@@ -199,6 +199,37 @@ class DataFolderTest {
         assertFalse(pendingRestore(home))
     }
 
+    @Test fun restoreChecksTheRecordedFileListBeforeQueuing() {
+        open("1")
+        val live = put(home, "settings.json", "{}")
+        put(home, "device-slots/a.json", "[]")
+        backUp(home, "1")
+        val source = restoreChoices(home).single()
+        live.writeText("[1]")
+        val extra = put(source, "presets.json", "[]")
+        assertTrue(runCatching { queueRestore(home, source) }.isFailure)
+        assertTrue(extra.delete())
+        assertTrue(File(source, "device-slots/a.json").delete())
+        assertTrue(runCatching { queueRestore(home, source) }.isFailure)
+        assertFalse(pendingRestore(home))
+        assertEquals("[1]", live.readText())
+    }
+
+    @Test fun incompleteStagedRestoreDoesNotReplaceLiveData() {
+        open("1")
+        val live = put(home, "settings.json", "{}")
+        put(home, "presets.json", "[]")
+        backUp(home, "1")
+        queueRestore(home, restoreChoices(home).single())
+        live.writeText("[1]")
+        assertTrue(File(home, ".restore-pending/presets.json").delete())
+        assertTrue(open("1"))
+        assertEquals("[1]", live.readText())
+        assertTrue(pendingRestore(home))
+        cancelRestore(home)
+        assertFalse(pendingRestore(home))
+    }
+
     @Test fun restoreSurvivesRotationAndAFileBlockedDuringReplacement() {
         open("1")
         val live = put(home, "settings.json", "{}")

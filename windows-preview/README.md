@@ -43,8 +43,10 @@ Close and reopen the preview. It saves the current files first, then replaces on
 from the selected copy. This includes local settings, lists, presets and slot names. Device EQ,
 device write backups and downloaded measurements stay untouched. To undo the replacements,
 select the **before-restore** copy before it rotates out of the three most recent automatic backups.
-Earlier backups without a file inventory remain available. A backup containing extra files is also
-kept. When copying trial data, the preview ignores pending restores and downloaded updates.
+The preview checks the list of saved files at selection and again on restart. If a data file is
+missing or an unexpected data file appears, choose another intact backup. Cancel a pending
+restore in Settings before choosing again. Older backups without an inventory remain available.
+A backup containing extra files is kept. When copying trial data, the preview ignores pending restores and downloaded updates.
 
 If the preview pauses saved data import because it cannot recognise `qt-import.json`, check that
 you are running the correct app version. If needed, restore a known good backup that includes

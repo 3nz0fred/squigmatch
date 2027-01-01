@@ -14,6 +14,8 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- The Windows preview checks the list of saved files before restoring a backup. If a listed file is missing or another data file was added, it leaves your current data alone.
+
 - The Windows preview keeps earlier backups and unrelated folders when rotating its own backups. Copying trial data leaves pending restores and downloaded updates behind.
 - If the saved import record is damaged or newer than the app understands, the Windows preview pauses the import so deleted items stay deleted.
 - Windows preview updates accept only the Compose installer.
