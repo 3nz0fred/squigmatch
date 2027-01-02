@@ -2,6 +2,13 @@
 
 Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows checkpoint](windows-checkpoint-2026-12-30.md). The local Compose implementation now covers B17 through B20. The release status below is historical.
 
+## Windows audit on 2 January 2027
+
+The [workflow comparison](windows-qt-parity.md) covers the remaining Qt dependencies, custom
+fitting profiles, flat EQ layouts, graph colours, USB visibility and explicit slot names.
+The local installer passed migration, upgrade, repair and removal. Keep the existing download
+paths until the [acceptance checks](windows-qt-retirement.md#remaining-checks) are signed off.
+
 ## Local Windows follow-up on 1 January 2027
 
 The hosted accessibility trial at `d0dd5bf` exposed an obsolete-file issue during rollback. The [runtime cleanup fix](windows-qt-retirement.md#runtime-cleanup-and-trial-at-d0dd5bf) passed locally. Screen-reader output remains open.

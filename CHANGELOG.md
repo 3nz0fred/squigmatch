@@ -14,6 +14,10 @@ short at the end of this file (no copy of a 2.x was kept). 7.0.0 is where this r
 
 ## [Unreleased]
 
+- The Windows preview remembers the USB list filter. Its EQ write preview offers a suggested or typed slot name and keeps the current name when left blank.
+- First-time Windows preview imports now keep custom graph colours and flat EQ layouts from the Qt editor. The preview also brings over valid custom fitting limits when its own list is untouched.
+- Command-line use of the single-file Python script no longer requires PyQt6 or pyqtgraph. A separate Windows console build is available from source with `--headless-cli`.
+
 - Windows preview upgrades now remove obsolete Java runtime files along with old application files.
 
 - The Windows preview now includes Java Access Bridge for users who enable it in Windows.

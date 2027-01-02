@@ -1,5 +1,11 @@
 # Windows Compose readiness for Qt retirement
 
+## Local audit on 2 January 2027
+
+Read the [Qt dependency and feature audit](windows-qt-parity.md) for the current installer,
+migration checks, console separation and workflow comparison. Keep Qt available pending the
+[remaining checks](#remaining-checks). The earlier installers below describe different images.
+
 ## Runtime cleanup and trial at d0dd5bf
 
 All five [Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53192711442)
