@@ -3,7 +3,9 @@
 **Status, 2 January 2027.** B1 through B20 are implemented. All five Tests jobs and the
 C11 [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) passed at `7b8e4e0`. C12 trims the Windows icon library by default.
 See the [feature audit](windows-qt-parity.md) and [remaining acceptance checks](windows-qt-retirement.md#remaining-checks).
-Keep Qt available while qualifying the transition.
+The [local acceptance checks](windows-qt-retirement.md#local-acceptance-on-2-january-2027) passed automatic relaunch, all six tab shortcuts
+at four scales, migration from copied Qt data and profile compatibility with the previous preview.
+Keep Qt available pending clean Windows, live accessibility, hardware, signed update and owner review.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 

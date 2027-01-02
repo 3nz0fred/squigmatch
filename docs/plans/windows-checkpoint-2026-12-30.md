@@ -1,6 +1,6 @@
 # SquigMatch Windows checkpoint · 30 December 2026
 
-**Current handoff** Start with the [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) at `7b8e4e0` and the [feature audit](windows-qt-parity.md). The earlier checkpoints below describe their own builds.
+**Current handoff** Start with the [local acceptance checks](windows-qt-retirement.md#local-acceptance-on-2-january-2027), the [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) at `7b8e4e0` and the [feature audit](windows-qt-parity.md). The earlier checkpoints below describe their own builds.
 **31 December checkpoint.** Read the [individual engine log](windows-engine-log.md),
 [native allocation control](windows-graphics-lifetime.md) and [40 interaction cycles](windows-endurance.md).
 Keep the 64 MiB graphics cache and label-first diagnostic lookup. Check repeated window creation

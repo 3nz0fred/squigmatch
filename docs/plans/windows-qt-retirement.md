@@ -1,5 +1,42 @@
 # Windows Compose readiness for Qt retirement
 
+## Local acceptance on 2 January 2027
+
+The checks below used the downloaded trial at `7b8e4e0`. Changes to the diagnostics
+run outside the shipped application. No new installer is needed for these tests.
+
+| Check | Evidence | Still open |
+|---|---|---|
+| Setup relaunch | A temporary install waited for the running preview to close, then `/RELAUNCH=1` reached usable search in a new process. The synthetic profile path contained spaces. The band count and 401 file hashes survived. Removing the temporary installation left the existing app and data unchanged. | Same-version setup only. Check the signed updater and recovery across different versions. |
+| Keyboard and accessibility | At 100%, 125%, 150% and 200%, the test read back the Java window scale and checked provider discovery, Tab focus, Ctrl+K, Escape and Ctrl+1 through Ctrl+6. The accessibility tree identified exactly one of the six tabs as selected after each switch. | Check live speech, visual layout and moving between displays. Each scale used a fresh process. |
+| Existing Qt data | Two launches using disposable copies of selected settings and lists preserved the editor bands and preamp, list entries, comparison data, colours, USB visibility and import records. The original files were byte-identical and temporary profile copies were removed. | Review the appearance and workflow with the owner. The rehearsal covered the fields present in the sample. |
+| Preview compatibility | Trial `53230441630` to `53204222394` and back kept an edited preset, editor state, curve colours, fitting limits, USB visibility and the import record. The fixture kept its Qt source unchanged. | This tests profile compatibility between two unsigned builds of the same version. It does not qualify installer downgrade behaviour. |
+
+The combined migration run also passed separate Qt and Compose libraries, the 800-row
+index, mixed-library migration, refusal of an incomplete restore, repaired restore and
+resumed undo. Each launch must create a fresh trace. The diagnostic rejects a missing
+or identical comparison folder. All 129 focused updater, installer, notices, import and
+engine packaging tests passed. Device discovery was disabled throughout.
+
+### Repeat with unpacked preview images
+
+Use JDK 17 and two compatible app directories containing `SquigMatch.exe`, `app` and
+`runtime`. Keep the preview in the foreground during focus checks. The keyboard diagnostic
+uses a disposable app copy and dispatches events inside its own JVM. The migration command
+uses synthetic data and closes each preview before opening the next.
+
+```powershell
+$env:SQUIGMATCH_NO_DEVICE_SCAN = "1"
+$env:QT_QPA_PLATFORM = "offscreen"
+$current = "dist/trial-53230441630/verified-image"
+$previous = "dist/trial-53204222394/verified-image"
+foreach ($scale in "1", "1.25", "1.5", "2") {
+    py -3.10 packaging/check_preview_focus.py $current --scale $scale
+    if ($LASTEXITCODE) { throw "Focus check failed at $scale" }
+}
+py -3.10 packaging/check_preview_migration.py $current --previous-image $previous --with-qt --library
+```
+
 ## Hosted trial on 2 January 2027
 
 All seven commits through `7b8e4e0` landed on `engine/beta`. All five
@@ -356,7 +393,7 @@ can read it. Do not replace existing release files to change the default.
 
 1. Review the packaged app on a clean Windows installation, including reboot-cold launch,
    taskbar grouping, high DPI transitions between displays and actual screen-reader output.
-   Check the live packaged windows against the populated offscreen review, including keyboard navigation beyond the [local shortcut checks](#local-windows-accessibility-check).
+   Check the live packaged windows against the populated offscreen review, including visual checks of compact tabs and focus beyond the [packaged scale checks](#local-acceptance-on-2-january-2027).
 2. Separately qualify real sleep and resume, audio playback, USB and Bluetooth round trips,
    device backup and restore, and Equalizer APO per-output assignment, removal and prompt behaviour.
    The local tests used synthetic data and simulated operations. Hardware and system writes stay out of scope.
@@ -365,5 +402,5 @@ can read it. Do not replace existing release files to change the default.
    Never substitute a Compose installer for an asset expected by the single-file or portable updater.
 4. Decide how long to maintain the legacy installer, portable executable and Python GUI.
    Keep the CLI and engine independent of GUI retirement. Review the proposed transition, rollback
-   and migration with a representative library. Obtain explicit approval before retiring Qt.
+   and migration with the owner, including the look and behaviour of imported settings. Obtain explicit approval before retiring Qt.
    Publishing, merging and changing the default release assets are separate decisions.

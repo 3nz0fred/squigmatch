@@ -6,7 +6,7 @@ Start with the [Qt retirement checks](windows-qt-retirement.md) and the [Windows
 
 The [workflow comparison](windows-qt-parity.md) covers the remaining Qt dependencies, custom
 fitting profiles, flat EQ layouts, graph colours, USB visibility and explicit slot names.
-The [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) passed at `7b8e4e0`, including migration, repair and removal. Keep the existing download
+The [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) passed at `7b8e4e0`, including migration, repair and removal. The [local acceptance checks](windows-qt-retirement.md#local-acceptance-on-2-january-2027) also cover automatic relaunch, scaling and the previous preview. Keep the existing download
 paths until the [acceptance checks](windows-qt-retirement.md#remaining-checks) are signed off.
 
 ## Local Windows follow-up on 1 January 2027

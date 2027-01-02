@@ -96,7 +96,7 @@ The offline build reused the checked engine environment. The later [hosted trial
 | Final focused Python | 118 | 94 |
 | Final embedded CLI and bridge | 8 | 94 |
 
-The two full Python runs began before the final bridge and fitting-profile changes. The focused
+For final full-suite results see the [hosted checkpoint](windows-qt-retirement.md#hosted-trial-on-2-january-2027). The two earlier full Python runs began before the final bridge and fitting-profile changes. The focused
 runs used the final sources and a regenerated script. The bridge harness runs its cases in a
 fresh interpreter and skips the duplicate cases in the parent. The Kotlin suites used the final
 code and included the populated review views. The skipped Kotlin case was a slider timing benchmark.
