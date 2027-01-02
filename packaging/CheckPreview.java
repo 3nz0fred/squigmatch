@@ -15,12 +15,16 @@ import javax.accessibility.*;
 public final class CheckPreview {
     private static final class Snapshot {
         boolean search, tab, actions, headphones, iems;
+        final java.util.Set<String> selected = new java.util.HashSet<>();
+        double scale;
         void visit(Accessible node) {
             if (node == null) return;
             AccessibleContext c = node.getAccessibleContext();
             if (c == null) return;
             String name = c.getAccessibleName();
             if (name != null) {
+                if (c.getAccessibleRole() == AccessibleRole.PAGE_TAB &&
+                        c.getAccessibleStateSet().contains(AccessibleState.SELECTED)) selected.add(name);
                 search |= name.equals("Global search");
                 tab |= name.equals("IEMs") && c.getAccessibleRole() == AccessibleRole.PAGE_TAB
                         && c.getAccessibleStateSet().contains(AccessibleState.FOCUSED);
@@ -39,7 +43,9 @@ public final class CheckPreview {
             EventQueue.invokeAndWait(() -> {
                 for (Window w : Window.getWindows()) if (w.isShowing()) state.visit(w);
                 Window focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow();
-                if (!(focused instanceof java.awt.Frame)) state.tab = false;
+                if (focused instanceof java.awt.Frame frame)
+                    state.scale = frame.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+                else state.tab = false;
             });
             if (ready.test(state)) return;
             Thread.sleep(100);
@@ -73,6 +79,15 @@ public final class CheckPreview {
         await("Headphones", s -> s.headphones && !s.iems);
         key(KeyEvent.VK_1, InputEvent.CTRL_DOWN_MASK);
         await("IEMs", s -> s.iems && !s.headphones);
+        String expected = System.getProperty("squigmatch.testScale");
+        if (expected != null)
+            await("Window scale " + expected, s -> s.scale == Double.parseDouble(expected));
+        String[] tabs = {"IEMs", "Headphones", "Compare", "EQ editor", "Device EQ", "Presets"};
+        for (int index : new int[]{2, 3, 4, 5, 1, 0}) {
+            key(KeyEvent.VK_1 + index, InputEvent.CTRL_DOWN_MASK);
+            await("Selected " + tabs[index], s -> s.selected.contains(tabs[index]) &&
+                    java.util.Arrays.stream(tabs).filter(s.selected::contains).count() == 1);
+        }
     }
 
     public static void main(String[] args) {

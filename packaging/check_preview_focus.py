@@ -28,7 +28,7 @@ def workspace():
                 time.sleep(0.1)
 
 
-def check(image):
+def check(image, scale=None):
     with workspace() as root:
         tmp = str(root)
         copy = root / "image"
@@ -42,6 +42,8 @@ def check(image):
         env = profile_windows.environment(home)
         env.update(APPDATA=tmp, LOCALAPPDATA=tmp, USERPROFILE=tmp)
         env["JAVA_TOOL_OPTIONS"] += f' "-Duser.home={root}"'
+        if scale is not None:
+            env["JAVA_TOOL_OPTIONS"] += f" -Dsun.java2d.uiScale={scale} -Dsquigmatch.testScale={scale}"
         javac = Path(os.environ["JAVA_HOME"]) / "bin/javac.exe"
         source = Path(__file__).with_name("CheckPreview.java")
         subprocess.run([javac, "-proc:none", "-cp", str(app / "*"), "-d", app, source], check=True)
@@ -58,10 +60,13 @@ def check(image):
         result.check_returncode()
         if not (root / "passed.txt").is_file():
             raise RuntimeError("Preview exited before keyboard checks completed")
-    print("Windows provider, Tab focus, search, Escape, Ctrl+2 and Ctrl+1 passed")
+    print(f"Windows provider, Tab focus, search, Escape and Ctrl+1 through Ctrl+6 passed at scale {scale or 'default'}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
-    check(parser.parse_args().image.resolve())
+    parser.add_argument("--scale", type=float, choices=(1.0, 1.25, 1.5, 2.0),
+                        help="force and verify a Java display scale in this disposable copy only")
+    args = parser.parse_args()
+    check(args.image.resolve(), args.scale)
