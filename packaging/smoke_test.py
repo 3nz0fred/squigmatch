@@ -1,6 +1,7 @@
 """Smoke-test the files produced by packaging/build.py before they are released.
 
     python packaging/smoke_test.py [dist-folder]
+    python packaging/smoke_test.py --headless-cli [dist-folder]  (script and standalone console build only)
 
 Checks, without touching the network or your settings:
   * SquigMatch.py runs from a folder that contains nothing else, reports the right version and fits an EQ
@@ -49,9 +50,11 @@ def write_fixtures(folder: Path):
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    headless = argv[:1] == ["--headless-cli"]
+    if headless:
+        argv = argv[1:]
     dist = Path(argv[0] if argv else ROOT / "dist").resolve()
-    from squigmatch import __version__, audio
-    from squigmatch.hwpeq.registry import FAMILY_MODULES
+    from squigmatch import __version__
 
     failures = []
 
@@ -82,8 +85,8 @@ def main(argv=None) -> int:
             print("Not on Windows: skipping the exe checks.")
             return 1 if failures else 0
 
-        cli = dist / "squigmatch-cli.exe"
-        print(f"squigmatch-cli.exe ({cli})")
+        cli = dist / ("squigmatch-cli-headless.exe" if headless else "squigmatch-cli.exe")
+        print(f"{cli.name} ({cli})")
         r = run([cli, "--version"], env)
         expect(r.returncode == 0 and r.stdout.strip() == __version__, f"reports version {__version__}", r.stdout + r.stderr)
         r = run([cli, "devices"], env)
@@ -93,6 +96,18 @@ def main(argv=None) -> int:
         expect(exe.stdout == script.stdout, "produces exactly the same EQ as SquigMatch.py",
                f"--- exe ---\n{exe.stdout}\n--- script ---\n{script.stdout}")
 
+        if headless:
+            from PyInstaller.archive.readers import CArchiveReader
+            from check_bundle import archive_modules
+
+            names = list(CArchiveReader(str(cli)).toc) + archive_modules(cli)
+            forbidden = ("pyqt", "pyside", "pyqtgraph", "squigmatch.ui", "qt6", "qt5")
+            qt = [n for n in names if n.lower().replace("\\", ".").replace("/", ".").startswith(forbidden)]
+            expect(not qt, "contains no Qt libraries or legacy UI", str(qt))
+            return 1 if failures else 0
+
+        from squigmatch import audio
+        from squigmatch.hwpeq.registry import FAMILY_MODULES
         gui = dist / "SquigMatch.exe"
         print(f"SquigMatch.exe ({gui})")
         report_file = tmp / "self-test.json"

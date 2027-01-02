@@ -24,7 +24,8 @@ response into a target's, using any squig.link database or your own measurement 
     python SquigMatch.py                    open the app
     python SquigMatch.py match "A" "B"      command line (python SquigMatch.py --help)
 
-Needs Python 3.10+ and:  pip install numpy scipy requests PyQt6 pyqtgraph sounddevice soundfile
+Python 3.10+ command line: pip install numpy scipy requests
+For the graphical app also install: pip install PyQt6 pyqtgraph sounddevice soundfile
 (sounddevice/soundfile are only needed for the listening panel). Rename to SquigMatch.pyw to start
 the app without a console window.
 
@@ -80,33 +81,30 @@ class _EmbeddedImporter(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
 sys.meta_path.insert(0, _EmbeddedImporter())
 
-_REQUIRED = {{"numpy": "numpy", "scipy": "scipy", "requests": "requests", "PyQt6": "PyQt6", "pyqtgraph": "pyqtgraph"}}
-
-
-def _missing_dependencies():
-    missing = []
-    for module, pip_name in _REQUIRED.items():
-        if importlib.util.find_spec(module) is None:
-            missing.append(pip_name)
-    return missing
+def _missing_dependencies(gui):
+    required = ["numpy", "scipy", "requests"]
+    if gui:
+        required.extend(["PyQt6", "pyqtgraph"])
+    return [name for name in required if importlib.util.find_spec(name) is None]
 
 
 def _main():
-    missing = _missing_dependencies()
+    from squigmatch.__main__ import main, wants_gui
+    gui = wants_gui()
+    missing = _missing_dependencies(gui)
     if missing:
         msg = ("SquigMatch needs these Python packages:\\n\\n    " + " ".join(missing) +
                "\\n\\nInstall them with:\\n\\n    " + f'"{{sys.executable}}" -m pip install ' + " ".join(missing) +
-               " sounddevice soundfile")
+               (" sounddevice soundfile" if gui else ""))
         if sys.stderr is not None:
             sys.stderr.write(msg + "\\n")
-        if sys.platform == "win32":
+        if gui and sys.platform == "win32":
             try:
                 import ctypes
                 ctypes.windll.user32.MessageBoxW(0, msg, "SquigMatch — missing packages", 0x10)
             except Exception:
                 pass
         return 1
-    from squigmatch.__main__ import main
     return main()
 
 

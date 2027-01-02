@@ -2,6 +2,7 @@
 
     python packaging/build.py              script + both exes
     python packaging/build.py --script     only dist/SquigMatch.py
+    python packaging/build.py --headless-cli   only dist/squigmatch-cli-headless.exe (no Qt or gui command)
     python packaging/build.py --onedir     exes as folders (faster start-up, not a single file)
     python packaging/build.py --dist DIR   build somewhere else (e.g. while the old exe is still running)
 
@@ -117,7 +118,7 @@ def version_file(name: str, desc: str) -> Path:
 
 
 def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, onedir: bool, dist: Path = DIST,
-                splash: Path | None = None):
+                splash: Path | None = None, *, headless: bool = False):
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
            "--onedir" if onedir else "--onefile", "--windowed" if windowed else "--console",
            "--name", name, "--icon", str(icon), "--version-file", str(version_file(name, desc)),
@@ -129,16 +130,20 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
     cmd += ["--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}{os.pathsep}."]
     # themes.json / styles.json sit beside the code (squigmatch/data) and are read by path at run time
     cmd += ["--add-data", f"{ROOT / 'squigmatch' / 'data'}{os.pathsep}squigmatch/data"]
-    cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
-    cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
-    # Bluetooth device EQ (Windows): bleak and the winrt projections are imported lazily, and the winrt packages
-    # are namespace packages PyInstaller can't follow, so collect them whole.
-    for pkg in ("bleak", "winrt.windows.devices.bluetooth", "winrt.windows.devices.bluetooth.rfcomm",
-                "winrt.windows.devices.bluetooth.genericattributeprofile", "winrt.windows.devices.enumeration",
-                "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.networking",
-                "winrt.windows.networking.sockets", "winrt.windows.storage.streams"):
-        cmd += ["--hidden-import", pkg]
-    cmd += ["--collect-submodules", "bleak", "--collect-binaries", "winrt", "--collect-submodules", "winrt"]
+    if headless:
+        for module in ("squigmatch.ui", "PyQt6", "PySide6", "pyqtgraph"):
+            cmd += ["--exclude-module", module]
+    else:
+        cmd += ["--hidden-import", "hid"]   # hidapi (Device EQ) is imported lazily, so name it
+        cmd += ["--collect-submodules", "squigmatch.hwpeq"]  # every Device EQ family, however it is imported
+        # Bluetooth device EQ (Windows): bleak and the winrt projections are imported lazily, and the winrt packages
+        # are namespace packages PyInstaller can't follow, so collect them whole.
+        for pkg in ("bleak", "winrt.windows.devices.bluetooth", "winrt.windows.devices.bluetooth.rfcomm",
+                    "winrt.windows.devices.bluetooth.genericattributeprofile", "winrt.windows.devices.enumeration",
+                    "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.networking",
+                    "winrt.windows.networking.sockets", "winrt.windows.storage.streams"):
+            cmd += ["--hidden-import", pkg]
+        cmd += ["--collect-submodules", "bleak", "--collect-binaries", "winrt", "--collect-submodules", "winrt"]
     if splash is not None:
         cmd += ["--splash", str(splash)]   # shown by the bootloader while the exe unpacks, before Python starts
         # DPI-aware from the start (Qt makes itself so anyway), so the splash is drawn sharp at 1:1 instead of
@@ -155,13 +160,24 @@ def pyinstaller(entry: str, name: str, windowed: bool, icon: Path, desc: str, on
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--script", action="store_true", help="only build the single-file script")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--headless-cli", action="store_true", help="only build a separate console executable without Qt")
+    mode.add_argument("--script", action="store_true", help="only build the single-file script")
     ap.add_argument("--onedir", action="store_true", help="build exe folders instead of single-file exes")
     ap.add_argument("--dist", default=str(DIST), help="output folder (default: dist)")
     a = ap.parse_args(argv)
     dist = Path(a.dist).resolve()
 
     sys.path.insert(0, str(ROOT / "packaging"))
+    if a.headless_cli:
+        if sys.platform != "win32":
+            print("The exe must be built on Windows.")
+            return 1
+        icon = ROOT / "android/desktop/src/desktopMain/resources/squigmatch.ico"
+        pyinstaller("entry_headless.py", "squigmatch-cli-headless", False, icon, "SquigMatch command line",
+                    a.onedir, dist, headless=True)
+        return 0
+
     import make_single_file
     out = make_single_file.build(dist / "SquigMatch.py")
     print(f"Wrote {out} ({out.stat().st_size / 1024:.0f} KB)")

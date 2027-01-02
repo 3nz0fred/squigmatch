@@ -112,6 +112,56 @@ def test_the_package_list_is_the_same_for_the_same_folder(tmp_path):
     assert check_bundle.packages(folder, no_archive) == ["certifi", "numpy", "scipy", "squigmatch", "squigmatch_mobile", "winrt"]
 
 
+def test_cli_and_engine_leave_qt_to_the_gui(tmp_path):
+    env = dict(os.environ, SQUIGMATCH_HOME=str(tmp_path), SQUIGMATCH_NO_DEVICE_SCAN="1")
+    env.pop("PYQTGRAPH_QT_LIB", None)
+    probe = """
+import os, sys
+import squigmatch.cli, squigmatch_mobile.bridge, squigmatch.qt_import
+assert "PYQTGRAPH_QT_LIB" not in os.environ
+assert not any(m.startswith(("PyQt", "PySide", "pyqtgraph", "squigmatch.ui")) for m in sys.modules)
+import squigmatch.ui
+assert os.environ["PYQTGRAPH_QT_LIB"] == "PyQt6"
+"""
+    subprocess.run([sys.executable, "-c", probe], cwd=ROOT, env=env, timeout=90, check=True)
+
+
+def test_generated_script_only_requires_qt_for_gui_modes(tmp_path):
+    script = load("make_single_file").build(tmp_path / "SquigMatch.py")
+    probe = """
+import importlib.util, runpy, sys
+single = runpy.run_path(sys.argv[1])
+from squigmatch.__main__ import wants_gui
+find = importlib.util.find_spec
+importlib.util.find_spec = lambda name: None if name in ("PyQt6", "pyqtgraph") else find(name)
+for args in ([], ["gui"], ["--self-test"]):
+    sys.argv[1:] = args
+    assert single["_missing_dependencies"](wants_gui()) == ["PyQt6", "pyqtgraph"]
+sys.argv[1:] = ["--help"]
+assert not single["_missing_dependencies"](wants_gui())
+assert "squigmatch.ui" not in sys.modules
+raise SystemExit(single["_main"]())
+"""
+    result = subprocess.run([sys.executable, "-c", probe, str(script)], cwd=tmp_path,
+                            capture_output=True, text=True, timeout=90,
+                            env=dict(os.environ, SQUIGMATCH_HOME=str(tmp_path), SQUIGMATCH_NO_DEVICE_SCAN="1"))
+    assert result.returncode == 0 and "match" in result.stdout, result.stderr
+
+
+def test_headless_build_is_separate_and_needs_no_qt_artwork(tmp_path, monkeypatch):
+    pack = load("build")
+    monkeypatch.setattr(pack.sys, "platform", "win32")
+    calls = []
+    monkeypatch.setattr(pack, "pyinstaller", lambda *args, **kwargs: calls.append((args, kwargs)))
+    monkeypatch.setattr(pack, "make_icon", lambda *_: pytest.fail("Qt icon generator was used"))
+    assert pack.main(["--headless-cli", "--dist", str(tmp_path)]) == 0
+    (args, options), = calls
+    assert args[:3] == ("entry_headless.py", "squigmatch-cli-headless", False)
+    assert args[3].is_file() and args[-1] == tmp_path
+    assert options == {"headless": True}
+    assert not list(tmp_path.iterdir())
+
+
 def test_every_device_module_is_in_the_import_check():
     wanted = check_bundle.import_modules()
     for py in (ROOT / "squigmatch" / "hwpeq").glob("*.py"):
