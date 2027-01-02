@@ -1,7 +1,8 @@
 """Exercise the packaged Windows launch path with two disposable data folders and no device scans.
 
 Run from the checkout with py -3.10 packaging/check_preview_migration.py [path to app image].
-The Qt input is synthetic. Add --with-qt to keep the old app open offscreen during a fourth launch.
+The Qt input is synthetic. Add --with-qt to keep the old app open offscreen during an additional launch.
+Use --previous-image with a compatible earlier app folder to check a round trip before that launch.
 No real catalogue or installer registration is needed.
 """
 import argparse
@@ -20,6 +21,8 @@ from profile_windows import environment, synthetic
 
 def launch(exe, home, user, step, restore=False):
     trace = user / f"launch-{step}.txt"
+    if trace.exists():
+        raise RuntimeError("Each launch requires a fresh startup trace")
     env = environment(home)
     # Explicit SquigMatch homes disable migration. Redirect both default locations instead.
     env.pop("SQUIGMATCH_HOME")
@@ -127,7 +130,7 @@ def alongside_qt(exe, home, qt, user):
     try:
         wait_for(lambda: ready.is_set() or not old.is_alive(), 60, "Qt did not open")
         assert ready.is_set() and old.is_alive()
-        launch(exe, home, user, 4)
+        launch(exe, home, user, "alongside-qt")
         assert old.is_alive(), "Qt exited during the Compose run"
     finally:
         stop.set()
@@ -222,7 +225,7 @@ def check_library(image, user):
     print("Incomplete restore refused, repaired copy restored and interrupted undo resumed", flush=True)
 
 
-def check(image, user, with_qt):
+def check(image, user, with_qt, previous_image=None):
     qt = user / ".squigmatch"
     home = user / "Roaming" / "SquigMatch"
     qt.mkdir()
@@ -302,6 +305,22 @@ def check(image, user, with_qt):
                 assert mark.read_text() == "{", "Damaged record was overwritten"
         print(f"Launch {step} passed", flush=True)
 
+    if previous_image is not None:
+        # Use a healthy marker for this independent round trip. Only the disposable
+        # profile is shared between launches, and each app closes before the next.
+        mark.write_bytes(record)
+        for step, build in enumerate((previous_image, image), start=4):
+            launch(build / "SquigMatch.exe", home, user, step)
+            assert snapshot() == before, "A preview changed the Qt source"
+            assert mark.read_bytes() == record, "The import record changed across previews"
+            check_editor()
+            settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+            assert settings["squigmatch_settings"]["device_show_all_usb"] is True
+            assert json.loads((home / "devices.json").read_text(encoding="utf-8"))["devices"] == [custom]
+            edited, = presets.Library(home / "presets.json").list()
+            assert edited.name == "Edited fit" and edited.to_dict()["eq"] == edited_eq
+        print("Previous preview and return preserved edits, settings and one-time import", flush=True)
+
     if with_qt:
         mark.write_bytes(record)
         alongside_qt(exe, home, qt, user)
@@ -318,9 +337,13 @@ if __name__ == "__main__":
     parser.add_argument("image", nargs="?", type=Path, default=APP)
     parser.add_argument("--with-qt", action="store_true")
     parser.add_argument("--library", action="store_true", help="also exercise a larger library, restore and undo")
+    parser.add_argument("--previous-image", type=Path, help="also reopen the test profile with an earlier compatible preview and return")
     args = parser.parse_args()
+    previous = args.previous_image.resolve() if args.previous_image else None
+    if previous and (previous == args.image.resolve() or not (previous / "SquigMatch.exe").is_file()):
+        parser.error("--previous-image needs a different preview folder containing SquigMatch.exe")
     with tempfile.TemporaryDirectory(prefix="squigmatch-migration-") as tmp:
-        check(args.image.resolve(), Path(tmp), args.with_qt)
+        check(args.image.resolve(), Path(tmp), args.with_qt, previous)
     if args.library:
         with tempfile.TemporaryDirectory(prefix="squigmatch-library-") as tmp:
             check_library(args.image.resolve(), Path(tmp))
