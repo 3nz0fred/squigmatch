@@ -1,6 +1,9 @@
 # Finish the new Windows app
 
-**Status, 2 January 2027.** The [feature audit](windows-qt-parity.md) covers the local migration and device changes and the separate Qt-free console. See the [Qt retirement checks](windows-qt-retirement.md) for the current evidence and remaining decisions. The Windows Compose work through B20 is implemented locally. See the [Windows checkpoint](windows-checkpoint-2026-12-30.md) for checks and gaps. C11 passed on the hosted trial at `d0dd5bf`. The [runtime cleanup fix](windows-qt-retirement.md#runtime-cleanup-and-trial-at-d0dd5bf) is local. C12 now trims the Windows package by default. The [local Windows accessibility check](windows-qt-retirement.md#local-windows-accessibility-check) covers focus and shortcuts on the rebuilt preview.
+**Status, 2 January 2027.** B1 through B20 are implemented. All five Tests jobs and the
+C11 [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) passed at `7b8e4e0`. C12 trims the Windows icon library by default.
+See the [feature audit](windows-qt-parity.md) and [remaining acceptance checks](windows-qt-retirement.md#remaining-checks).
+Keep Qt available while qualifying the transition.
 
 Based on reading `beta` at 12413e4. Nothing was run, built or changed. Sizes: S is a small single change, M is one normal reviewable change.
 

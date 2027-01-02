@@ -75,7 +75,7 @@ implementation and test coverage. Real-world acceptance is still open where indi
 
 The local unsigned 9.2.0-beta.5 installer in `dist/Windows-Qt-Audit` is 90,772,742 bytes.
 SHA-256 `a113fcd0d555aa0d19aa6e3c72091f578bbcf6b26d164f66aa258a1a91a0f5a6`.
-The offline build reused the checked engine environment. No hosted run covers these changes.
+The offline build reused the checked engine environment. The later [hosted trial and cleanup verification](windows-qt-retirement.md#hosted-trial-on-2-january-2027) covers the final revision.
 
 - All four installed payload comparisons matched 401 files and the notices. Process and
   shortcut identity matched. The installer protected an unrelated folder and an open app,

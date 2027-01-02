@@ -1,5 +1,34 @@
 # Windows Compose readiness for Qt retirement
 
+## Hosted trial on 2 January 2027
+
+All seven commits through `7b8e4e0` landed on `engine/beta`. All five
+[Tests jobs](https://github.com/3nz0fred/squigmatch/actions/runs/53227664355) passed.
+The final local runs passed 2,203 Python package tests, 817 embedded-script tests and
+1,276 Kotlin tests, with 111, 143 and one skipped respectively. These supersede the
+earlier partial reruns in the [feature audit](windows-qt-parity.md).
+
+The [manual trial](https://github.com/3nz0fred/squigmatch/actions/runs/53230441630)
+passed desktop, Windows and Android. Publication was skipped. The downloaded desktop
+artifact `18438552346` contained the unsigned 9.2.0-beta.5 preview installer.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| Verified ZIP | 90,290,881 | `e51cbea26eeacc3401dc85d331e051bb528e6ade25ecce3ebef076313ad6d11e` |
+| Desktop setup | 90,772,800 | `ddfaa2caa24f053f7ea8213452ea66fd8f657accc71cc850a6e2f49cf02a644b` |
+
+The runner compared 401 files against the build twice. The downloaded installer's clean
+payload provided the local baseline. Upgrade and both repair checks reproduced it exactly.
+Startup, notices, identity, open-window protection, keyboard checks, 800 sorted rows,
+synthetic migration, separate Qt presets, library recovery and uninstall passed.
+
+**Runtime cleanup verified.** Upgrading from trial `53204222394` and reinstalling this
+trial both removed a stale JAR, runtime DLL and nested licence folder. All 401 file hashes
+matched the clean install. The unrelated file, preset and band count survived, as did a
+favourite changed before reinstall. This closes the defect for the incoming installer.
+Older setup programs still use their own cleanup rules. Both trials have the same version.
+Keep the [signed upgrade and rollback checks](#remaining-checks) open.
+
 ## Local audit on 2 January 2027
 
 Read the [Qt dependency and feature audit](windows-qt-parity.md) for the current installer,
