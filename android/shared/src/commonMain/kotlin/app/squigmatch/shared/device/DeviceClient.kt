@@ -106,6 +106,8 @@ interface DeviceTransportClient {
     fun readAll(device: SharedDeviceEntry): HwReadDto
     fun readSlot(device: SharedDeviceEntry, slotId: Int): HwReadSlotDto
     fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String = ""): HwWriteDto
+    fun writeNamed(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String, name: String, kind: String): HwWriteDto =
+        error("Slot naming is not available on this transport.")
     fun select(device: SharedDeviceEntry, slot: Int): HwSlotDto
     fun enable(device: SharedDeviceEntry, on: Boolean): HwEnableDto
     /** Writes [backupPath] back; null writes the newest backup taken before a write. */
@@ -135,6 +137,9 @@ class SidecarDeviceClient(private val engine: Engine) : DeviceTransportClient {
 
     override fun write(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String): HwWriteDto =
         engine.hwDeskWrite(device.path, device.raw, eqJson, slot, label)
+
+    override fun writeNamed(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String, name: String, kind: String) =
+        engine.hwDeskWriteNamed(device.path, device.raw, eqJson, slot, label, name, kind)
 
     override fun select(device: SharedDeviceEntry, slot: Int): HwSlotDto =
         engine.hwDeskSelect(device.path, device.raw, slot)

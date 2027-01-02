@@ -1887,8 +1887,9 @@ def hw_desk_read_slot(path: str, info_json, slot_id: int) -> str:
     return _with_desk_transport(path, info_json, lambda t: hw_read_slot(t, info_json, slot_id))
 
 
-def hw_desk_write(path: str, info_json, eq_json, slot: int, label: str = "") -> str:
-    return _with_desk_transport(path, info_json, lambda t: hw_write(t, info_json, eq_json, slot, label))
+def hw_desk_write(path: str, info_json, eq_json, slot: int, label: str = "", name: str = "", name_kind: str = "") -> str:
+    extra = (name, name_kind) if name else ()
+    return _with_desk_transport(path, info_json, lambda t: hw_write(t, info_json, eq_json, slot, label, *extra))
 
 
 def hw_desk_select(path: str, info_json, slot: int) -> str:
@@ -2194,7 +2195,7 @@ def hw_audio(info_json) -> str:
     return _dump(bool(discovery.looks_like_audio(cand, info, output_names=())))
 
 
-def hw_plan(eq_json, info_json) -> str:
+def hw_plan(eq_json, info_json, label: str | None = None) -> str:
     """The fit preview (service.plan_fit; takes a few seconds when the EQ has to be re-fitted). JSON {"eq", "warnings",
     "method", "reasons", "rms_db", "max_db", "max_at_hz", "exact", "freqs", "original_db", "device_db"}: "eq" is
     what the device would store (same shape as hw_fit's), the curves are dB at "freqs" (about 256 points).
@@ -2202,7 +2203,12 @@ def hw_plan(eq_json, info_json) -> str:
     from squigmatch.hwpeq import service
     info = _hw_info(info_json)
     plan = service.plan_fit(_hw_eq_from_any(eq_json), info)
-    return _dump({"eq": _hw_eq_json(plan.device), "warnings": [], "method": plan.method,
+    extra = {}
+    if label is not None:
+        limit, kind, advice = service.hardware_slot_name_rule(info)
+        extra["naming"] = {"limit": limit, "kind": kind, "advice": advice,
+                           "suggestion": service.suggest_slot_name(label, info)}
+    return _dump({**extra, "eq": _hw_eq_json(plan.device), "warnings": [], "method": plan.method,
                   "reasons": list(plan.reasons), "rms_db": round(plan.rms_db, 3), "max_db": round(plan.max_db, 3),
                   "max_at_hz": round(plan.max_at_hz, 1), "exact": bool(plan.exact), "freqs": _hw_freqs(),
                   "original_db": _thin(plan.original_db), "device_db": _thin(plan.device_db)})
@@ -2217,7 +2223,33 @@ def hw_fit(eq_json, info_json) -> str:
     return _dump({"eq": _hw_eq_json(fitted), "warnings": warnings})
 
 
-def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
+def _name_after_write(driver, info, slot, name, kind, out, state):
+    """Optional part of a confirmed write, under the same lock. Never lose the EQ result or backup."""
+    if not name:
+        return
+    if not out["verified"] or not state.get("state_available") or state.get("slot") != slot:
+        out["name_result"] = "Slot name unchanged because the EQ or active slot could not be confirmed."
+        return
+    try:
+        from squigmatch.hwpeq import service
+        resolved = state.get("info", info)
+        target = resolved.slot(slot)
+        if (resolved.key != info.key or not target or not target.writable
+                or service.hardware_slot_name_rule(resolved)[1] != kind
+                or service.sanitize_slot_name(name, resolved) != name):
+            out["name_result"] = "Slot name unchanged because the device or naming rules changed."
+            return
+        if kind == "local":
+            service.save_slot_name(resolved.key, slot, name)
+            out["name_result"] = "Named in SquigMatch only: " + name
+        else:
+            stored, pushed = service.write_slot_name(driver, resolved, slot, name)
+            out["name_result"] = ("Named on the device: " if pushed else "Named in SquigMatch only: ") + stored
+    except Exception:
+        out["name_result"] = "EQ verified. The slot name could not be confirmed. Check it before retrying."
+
+
+def hw_write(transport, info_json, eq_json, slot: int, label: str = "", name: str = "", name_kind: str = "") -> str:
     """Fit, back up the slot, write, read back and compare, then read post-op state. JSON includes {"backup",
     "verified", "diffs", "warnings", "slot", "eq", "pregain", "freqs", "curve_db", "dac", "slots"}.
     Raises (nothing written) when the EQ can't be fitted or the slot isn't writable."""
@@ -2234,6 +2266,11 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
         raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
     if target is not None and not target.writable:
         raise DeviceUnsupported(f"Slot {slot} can't be written on {info.model}.")
+    if name:
+        if (_hw_info_fields(info_json).get("key") != info.key or name_kind != service.hardware_slot_name_rule(info)[1]
+                or not isinstance(name, str) or not name.isprintable()
+                or service.sanitize_slot_name(name, info) != name):
+            raise ValueError("Check the device and the slot name in a new preview. Nothing was written.")
     parsed_eq = _hw_eq_from_any(eq_json)
     if target is None:
         cand_info = service.trial_bank_info(info)
@@ -2251,11 +2288,13 @@ def hw_write(transport, info_json, eq_json, slot: int, label: str = "") -> str:
             info = service.resolve_info(driver, info, active=slot)
             target = info.slot(slot) or cand_target
             state = service.state_after_write(driver, info, slot, out["read_back"])
+            _name_after_write(driver, info, slot, name, name_kind, out, state)
     else:
         fitted, warnings = service.fit_for_device(parsed_eq, info)
         with service.device_lock(info.key):
             out = service.write_with_backup(driver, info, fitted, slot)
             state = service.state_after_write(driver, info, slot, out["read_back"])
+            _name_after_write(driver, info, slot, name, name_kind, out, state)
     resolved = state.get("info", info)
     if out["verified"]:
         slot_name = service.slot_names_of(resolved.key).get(slot) or target.name

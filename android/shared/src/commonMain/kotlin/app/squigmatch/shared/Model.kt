@@ -408,6 +408,7 @@ data class HwWriteDto(
     @SerialName("disabled_slot") val disabledSlot: Int? = null,
     /** False when the device couldn't be read again afterwards: keep the DAC settings already shown. */
     @SerialName("state_available") val stateAvailable: Boolean = true,
+    @SerialName("name_result") val nameResult: String = "",
 )
 
 @Serializable

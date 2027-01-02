@@ -108,6 +108,36 @@ def test_hw_desk_read_and_log_report(monkeypatch):
     assert "BB 0B 00 01" in rep
 
 
+def test_desktop_slot_name_needs_an_explicit_request(monkeypatch):
+    calls = []
+    info = bridge.hw_identify(0x2972, 0x0104, "FiiO KA15", "FiiO", "")
+    fake = FakeTransport()
+    monkeypatch.setattr(bridge, "_desk_open", lambda path, info: bridge._DesktopTransport(fake, "test"))
+    monkeypatch.setattr(bridge, "hw_write", lambda transport, *args: calls.append(args))
+    bridge.hw_desk_write("fake", info, "eq", 7, "Preset")
+    bridge.hw_desk_write("fake", info, "eq", 7, "Preset", "EQ", "word")
+    assert calls == [(info, "eq", 7, "Preset"), (info, "eq", 7, "Preset", "EQ", "word")]
+    assert fake.closed
+
+
+def test_slot_name_requires_confirmed_state_and_keeps_local_choice_local(monkeypatch):
+    from squigmatch.hwpeq import service
+
+    info = registry.identify(_ka15_cand())
+    saved = []
+    monkeypatch.setattr(service, "hardware_slot_name_rule", lambda _: (20, "local", "test"))
+    monkeypatch.setattr(service, "save_slot_name", lambda *args: saved.append(args))
+    monkeypatch.setattr(service, "write_slot_name", lambda *args: pytest.fail("unexpected hardware call"))
+    for slot, available in [(7, False), (8, True)]:
+        out = {"verified": True}
+        bridge._name_after_write(None, info, 7, "Studio", "local", out, {"state_available": available, "slot": slot})
+        assert "unchanged" in out["name_result"] and not saved
+    out = {"verified": True}
+    bridge._name_after_write(None, info, 7, "Studio", "local", out, {"state_available": True, "slot": 7})
+    assert saved == [(info.key, 7, "Studio")]
+    assert "SquigMatch only" in out["name_result"]
+
+
 def test_hw_desk_write_and_select_always_close_on_error(monkeypatch):
     fake = FakeTransport()
     ka15 = _ka15_cand()

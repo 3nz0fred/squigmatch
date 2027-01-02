@@ -219,7 +219,8 @@ class Engine(private val bridge: EngineBridge) {
     /** Copies the result into My Library and returns it. [result] is the search result's raw JSON. */
     fun onlineOpen(result: String): PresetDto = parsePreset(call("online_open", result))
     /** The fit preview for [eqJson] on this device: 3 to 7 seconds when the EQ has to be re-fitted. No transport. */
-    fun hwPlan(eqJson: String, infoJson: String): HwPlanDto = json.decodeFromString(call("hw_plan", eqJson, infoJson))
+    fun hwPlan(eqJson: String, infoJson: String, label: String? = null): HwPlanDto =
+        json.decodeFromString(if (label == null) call("hw_plan", eqJson, infoJson) else call("hw_plan", eqJson, infoJson, label))
     /** What each slot of the device last held, as the engine remembers it. No transport. */
     fun hwKnown(infoJson: String): HwKnownDto = json.decodeFromString(call("hw_known", infoJson))
     /** The friendly name and choices of each DAC setting the desktop knows (name -> spec). Needs no transport. */
@@ -292,6 +293,8 @@ class Engine(private val bridge: EngineBridge) {
         json.decodeFromString(call("hw_desk_read_slot", path, infoJson, slotId))
     fun hwDeskWrite(path: String, infoJson: String, eqJson: String, slot: Int, label: String = ""): HwWriteDto =
         json.decodeFromString(call("hw_desk_write", path, infoJson, eqJson, slot, label))
+    fun hwDeskWriteNamed(path: String, infoJson: String, eqJson: String, slot: Int, label: String, name: String, kind: String): HwWriteDto =
+        json.decodeFromString(call("hw_desk_write", path, infoJson, eqJson, slot, label, name, kind))
     fun hwDeskSelect(path: String, infoJson: String, slot: Int): HwSlotDto =
         json.decodeFromString(call("hw_desk_select", path, infoJson, slot))
     fun hwDeskEnable(path: String, infoJson: String, on: Boolean): HwEnableDto =

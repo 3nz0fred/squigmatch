@@ -1303,6 +1303,39 @@ class BridgeDeviceTests(unittest.TestCase):
         self.assertEqual((back["slot"], back["verified"]), (7, True))
         self.assertEqual(len(json.loads(self.bridge.hw_read(self.tr, self.info))["eq"]["bands"]), 1)
 
+    def test_slot_name_is_explicit_and_only_applied_after_verification(self):
+        from unittest.mock import patch
+        from squigmatch.hwpeq import service
+        eq = {"preamp": 0, "bands": [{"type": "PK", "fc": 100, "gain": 1, "q": 1}]}
+        rule = json.loads(self.bridge.hw_plan(eq, self.info, "Studio"))["naming"]
+        self.assertTrue(rule["suggestion"])
+        self.assertNotIn("naming", json.loads(self.bridge.hw_plan(eq, self.info)))
+
+        def write(name="", kind=""):
+            return json.loads(self.bridge.hw_write(self.tr, self.info, eq, 7, "Studio", name, kind))
+
+        for name, kind in (("bad  name", rule["kind"]), ("EQ", "unexpected")):
+            with self.assertRaises(ValueError):
+                write(name, kind)
+        self.assertEqual(self.sim.log, [])
+        with patch.object(service, "hardware_slot_name_rule", return_value=(8, "word", "test")), \
+                patch.object(service, "write_slot_name", return_value=("EQ", True)) as rename:
+            self.assertNotIn("name_result", write())
+            rename.assert_not_called()
+            result = write("EQ", "word")
+            self.assertTrue(result["verified"])
+            self.assertIn("on the device", result["name_result"])
+            self.assertEqual(rename.call_args.args[-2:], (7, "EQ"))
+            rename.side_effect = OSError("no answer")
+            result = write("EQ", "word")
+            self.assertTrue(result["verified"])
+            self.assertTrue(Path(result["backup"]).exists())
+            self.assertIn("could not be confirmed", result["name_result"])
+            rename.reset_mock()
+            self.sim.tamper = lambda e: type(e)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in e.bands), e.pregain)
+            self.assertFalse(write("EQ", "word")["verified"])
+            rename.assert_not_called()
+
     def test_write_reports_verify_mismatch(self):
         self.sim.tamper = lambda eq: type(eq)(tuple(b.__class__(b.type, b.fc, b.gain + 1.0, b.q) for b in eq.bands),
                                               eq.pregain)

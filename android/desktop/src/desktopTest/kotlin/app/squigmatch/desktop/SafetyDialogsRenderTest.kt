@@ -73,7 +73,8 @@ class SafetyDialogsRenderTest {
             )
         },
         "write-preview" to {
-            DevicePlanDialog(SharedPlanUi("IEM fit", HwPlanDto(exact = true), 160, "USER1", "usb://ka15", "FiiO KA15"), "KA15", {}, {})
+            DevicePlanDialog(SharedPlanUi("IEM fit", HwPlanDto(exact = true,
+                naming = app.squigmatch.shared.device.SlotNaming(8, "word", "Up to eight characters", "IEM")), 160, "USER1", "usb://ka15", "FiiO KA15"), "KA15", {}, {})
         },
         "unknown-result" to {
             DeviceOutcomeDialog(

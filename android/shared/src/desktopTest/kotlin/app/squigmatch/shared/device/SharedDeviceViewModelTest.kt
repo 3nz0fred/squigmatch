@@ -111,6 +111,35 @@ class SharedDeviceViewModelTest {
     }
 
     @Test
+    fun restoredVisibilityNeverSelectsOrReadsExtraEntries() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val extra = ka15Entry().copy(audio = false)
+            val saved = mutableListOf<Boolean>()
+            val vm = SharedDeviceViewModel(fakeEngine(), fakeClient(listOf(extra)), scope, Dispatchers.Unconfined,
+                initialState = SharedDeviceUi(showAll = true), onShowAllChanged = { saved += it })
+            vm.refresh()
+            assertEquals(listOf(extra), vm.ui.value.visible)
+            assertNull(vm.ui.value.selected)
+            assertNull(vm.ui.value.read)
+            assertTrue(saved.isEmpty())
+            vm.selectDevice(extra.name)
+            assertNotNull(vm.ui.value.read)
+            vm.setShowAll(false)
+            assertTrue(vm.ui.value.visible.isEmpty())
+            assertNull(vm.ui.value.selected)
+            assertNull(vm.ui.value.read)
+            assertNull(vm.ui.value.activeSlot)
+            assertTrue(vm.ui.value.names.isEmpty())
+            vm.setShowAll(true)
+            assertNull(vm.ui.value.selected)
+            assertEquals(listOf(false, true), saved)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun refreshPicksSupportedDeviceAndAutoReads() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -125,6 +154,45 @@ class SharedDeviceViewModelTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun nameRulesAndExplicitPreviewChoice() {
+        val rule = SlotNaming(5, "word", "letters", "BASS")
+        assertTrue(rule.accepts(""))
+        assertTrue(rule.accepts("A_12"))
+        assertFalse(rule.accepts("A 12"))
+        assertFalse(rule.accepts("abcdef"))
+        assertTrue(rule.copy(kind = "ascii").accepts("A 12"))
+        assertFalse(rule.copy(kind = "ascii").accepts("A  12"))
+        assertFalse(rule.copy(kind = "utf8").accepts("ééé"))
+        assertTrue(rule.copy(kind = "utf8").accepts("éé1"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val client = fakeClient(listOf(ka15Entry()))
+            val sent = mutableListOf<String>()
+            val recording = object : DeviceTransportClient by client {
+                override fun writeNamed(device: SharedDeviceEntry, eqJson: String, slot: Int, label: String, name: String, kind: String): HwWriteDto {
+                    sent += "$slot/$kind/$name"
+                    return client.write(device, eqJson, slot, label).copy(nameResult = "Named on the device: $name")
+                }
+            }
+            val engine = Engine(object : EngineBridge {
+                override fun call(fn: String, args: List<Any?>) = if (fn == "hw_plan") {
+                    assertEquals("Bass", args[2])
+                    """{"eq":${args[0]},"naming":{"limit":5,"kind":"word","advice":"letters","suggestion":"BASS"}}"""
+                } else fakeBridge().call(fn, args)
+            })
+            val vm = SharedDeviceViewModel(engine, recording, scope, Dispatchers.Unconfined)
+            vm.refresh()
+            vm.planWrite(EqDocument(), "Bass", 160)
+            vm.confirmWrite("bad name")
+            assertTrue(sent.isEmpty())
+            assertEquals(rule, vm.ui.value.plan!!.plan.naming)
+            vm.confirmWrite("BASS")
+            assertEquals(listOf("160/word/BASS"), sent)
+            assertTrue(vm.ui.value.outcome!!.detail.contains("Named on the device: BASS"))
+        } finally { scope.cancel() }
     }
 
     @Test

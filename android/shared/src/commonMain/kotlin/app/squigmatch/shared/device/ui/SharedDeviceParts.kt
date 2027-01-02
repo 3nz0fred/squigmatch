@@ -669,15 +669,18 @@ fun DeviceSlotActions(
 fun DevicePlanDialog(
     planUi: SharedPlanUi,
     model: String,
-    onConfirm: () -> Unit,
+    onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
     onEdit: (() -> Unit)? = null,
 ) {
     val t = LocalSmTokens.current
     val p = planUi.plan
+    var name by remember(planUi) { mutableStateOf("") }
+    val valid = name.isEmpty() || p.naming?.accepts(name) == true
     Dialog(onDismissRequest = onDismiss) {
         CompositionLocalProvider(LocalSmInDialog provides true) {
-            SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
+            SmPane(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+                contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
                 SmText(planHeading(p.exact, model), size = 16.sp, weight = FontWeight.SemiBold)
                 SmText(
                     "${planUi.label} \u2192 ${planUi.slotName} on ${planUi.deviceTitle.ifBlank { model }}",
@@ -701,11 +704,24 @@ fun DevicePlanDialog(
                         SmText(line, color = t.tx2, size = 12.sp, maxLines = 3)
                     }
                 }
+                p.naming?.let { rule ->
+                    val title = if (rule.kind == "local") "Name in SquigMatch" else "Name on device"
+                    SmLabelled("$title (leave blank to keep the current name)") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmField(name, { name = it }, Modifier.weight(1f), mono = false, align = TextAlign.Start, label = title)
+                            if (rule.suggestion.isNotEmpty() && rule.accepts(rule.suggestion)) {
+                                SmButton("Suggest", { name = rule.suggestion }, kind = SmButtonKind.Tonal)
+                            }
+                        }
+                    }
+                    SmText(if (valid) rule.advice else "Check the name. ${rule.advice}. Use single spaces only.",
+                        color = if (valid) t.tx2 else t.warn, size = 12.sp)
+                }
                 if (onEdit != null) SmButton("Edit in editor", onEdit)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     SmButton("Cancel", onDismiss)
                     Spacer(Modifier.width(8.dp))
-                    SmButton("Write to ${planUi.slotName}", onConfirm, kind = SmButtonKind.Primary, icon = Icons.Rounded.Download)
+                    SmButton("Write to ${planUi.slotName}", { onConfirm(name) }, enabled = valid, kind = SmButtonKind.Primary, icon = Icons.Rounded.Download)
                 }
             }
         }
@@ -828,6 +844,7 @@ fun DeviceRenameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () 
         CompositionLocalProvider(LocalSmInDialog provides true) {
             SmPane(Modifier.widthIn(max = 400.dp).fillMaxWidth(), contentPadding = 18.dp, spacing = 10.dp, opaque = true) {
                 SmText("Rename slot", size = 16.sp, weight = FontWeight.SemiBold)
+                SmText("This name is saved in SquigMatch only. The name on the device stays the same.", size = 13.sp)
                 SmLabelled("Custom name (blank = device default)") {
                     SmField(
                         value = text,

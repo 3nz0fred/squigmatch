@@ -141,6 +141,19 @@ class DeviceSafetyViewModelTest {
 
     // ---------------------------------------------------------------- undo (I1)
 
+    @Test fun samePathWithDifferentIdentityRequiresAnotherPreview() {
+        val fake = Fake(listOf(ka15))
+        val vm = vm(fake)
+        vm.planWrite(eq, "IEM fit", 160)
+        assertNotNull(vm.ui.value.plan)
+        fake.present = listOf(ka15.copy(info = ka15.info.copy(key = "replacement")))
+        vm.refresh(reread = true)
+        vm.confirmWrite()
+        assertEquals(0, fake.writes)
+        assertNull(vm.ui.value.plan)
+        assertTrue(vm.ui.value.errorBanner.orEmpty().contains("preview again"))
+    }
+
     @Test fun eachUndoRestoresItsOwnBackup() {
         val fake = Fake()
         val vm = vm(fake)

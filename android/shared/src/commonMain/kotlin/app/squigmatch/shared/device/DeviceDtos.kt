@@ -6,6 +6,22 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
 
+/** Preview only. A suggestion is never sent until the user chooses it. */
+@Serializable
+data class SlotNaming(val limit: Int, val kind: String, val advice: String, val suggestion: String) {
+    fun accepts(name: String): Boolean {
+        if (name.isEmpty()) return true
+        if (name != name.trim() || name.contains("  ") || name.any { it.isISOControl() || (it.isWhitespace() && it != ' ') }) return false
+        return when (kind) {
+            "word" -> name.length <= limit && name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }
+            "ascii" -> name.length <= limit && name.all { it.code in 32..126 }
+            "utf8" -> name.encodeToByteArray().size <= limit
+            "local" -> name.codePointCount(0, name.length) <= limit
+            else -> false
+        }
+    }
+}
+
 /**
  * `hw_plan`: what the device would store for an EQ and how close that is. The curves are dB at [freqs] (about 256
  * log-spaced points), "Your EQ" ([originalDb]) against "On the device" ([deviceDb]).
@@ -24,6 +40,7 @@ data class HwPlanDto(
     val freqs: List<Double> = emptyList(),
     @SerialName("original_db") val originalDb: List<Double> = emptyList(),
     @SerialName("device_db") val deviceDb: List<Double> = emptyList(),
+    val naming: SlotNaming? = null,
 )
 
 /** One remembered slot from `hw_known`. [saved] is ISO-8601 local time, [source] "read", "written" or "restored". */

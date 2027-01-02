@@ -42,6 +42,7 @@ data class SharedPlanUi(
     val deviceTitle: String = "",
     /** How close a fitted Wavelet curve came to the pasted one (null: the EQ was not one). */
     val note: String? = null,
+    val deviceKey: String = "",
 )
 
 data class SharedDeviceOutcome(
@@ -262,6 +263,7 @@ class SharedDeviceViewModel(
     initialState: SharedDeviceUi = SharedDeviceUi(),
     /** After this long a device call reads as "still working"; it is never given up on. */
     private val overdueMs: Long = 120_000,
+    private val onShowAllChanged: (Boolean) -> Unit = {},
 ) {
     private val _ui = MutableStateFlow(initialState)
     val ui: StateFlow<SharedDeviceUi> = _ui.asStateFlow()
@@ -317,11 +319,13 @@ class SharedDeviceViewModel(
             val same = sameDevices(cur.devices.map { it.sig }, found.map { it.sig })
             val keepPick = userPickStands(cur.userPicked, beforeNames, afterNames)
             val vis = if (cur.showAll) found else found.filter { it.audio }
-            val fallbackSel = vis.firstOrNull { connectedOffer(it) != null }?.name ?: vis.firstOrNull()?.name
+            // A restored list filter must never expand automatic selection or reads.
+            val audio = vis.filter { it.audio }
+            val fallbackSel = audio.firstOrNull { connectedOffer(it) != null }?.name ?: audio.firstOrNull()?.name
             val nextSelRaw = cur.selected?.takeIf { n -> vis.any { it.name == n } } ?: fallbackSel
             val nextSel = moveOffOfflineBluetooth(
                 nextSelRaw,
-                vis.map { SelCandidate(it.name, it.info.supported, it.bluetooth && it.connected == false) },
+                audio.map { SelCandidate(it.name, it.info.supported, it.bluetooth && it.connected == false) },
                 userPicked = keepPick,
             )
             if (same && cur.scanned && !reread) return@launch
@@ -380,10 +384,16 @@ class SharedDeviceViewModel(
     fun setShowAll(on: Boolean) {
         if (_ui.value.busy != null) return
         val cur = _ui.value
-        val vis = if (on) cur.devices else cur.devices.filter { it.audio }
-        val next = cur.selected?.takeIf { s -> vis.any { it.name == s } } ?: vis.firstOrNull()?.name
-        _ui.update { it.copy(showAll = on, selected = next, userPicked = false) }
-        _ui.value.device?.let { loadMetadata(it) }
+        if (on == cur.showAll) return
+        val hidden = !on && cur.device?.audio == false
+        _ui.update {
+            if (!hidden) it.copy(showAll = on)
+            else it.copy(showAll = false, selected = null, userPicked = false, read = null, readAt = null,
+                activeSlot = null, shownSlot = null, compare = emptySet(), known = emptyMap(), names = emptyMap(),
+                missing = emptySet(), freqs = emptyList(), dac = JsonObject(emptyMap()), plan = null,
+                autoWriteKey = null, renameSlot = null, ask = null)
+        }
+        onShowAllChanged(on)
     }
 
     fun selectDevice(name: String) {
@@ -622,11 +632,11 @@ class SharedDeviceViewModel(
             _ui.update { it.copy(planning = "Checking how it fits ${d.title}…", errorBanner = null, autoWriteKey = fromAutoWriteKey) }
             try {
                 val plan = withContext(io) {
-                    engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), eq), d.raw)
+                    engine.hwPlan(Engine.json.encodeToString(EqDocument.serializer(), eq), d.raw, label)
                 }
                 _ui.update { st ->
                     if (st.device?.name != d.name) st.copy(planning = null, autoWriteKey = null)
-                    else st.copy(planning = null, plan = SharedPlanUi(label, plan, slot, slotName, d.name, d.title, eq.warnings.firstOrNull { it.startsWith("Wavelet") }))
+                    else st.copy(planning = null, plan = SharedPlanUi(label, plan, slot, slotName, d.name, d.title, eq.warnings.firstOrNull { it.startsWith("Wavelet") }, d.info.key))
                 }
             } catch (e: CancellationException) {
                 throw e   // replaced by a newer preview, which owns the screen now
@@ -646,28 +656,36 @@ class SharedDeviceViewModel(
         _ui.update { it.copy(plan = null, autoWriteKey = null) }
     }
 
-    fun confirmWrite() {
+    fun confirmWrite(name: String = "") {
         val p = _ui.value.plan ?: return
-        if (p.deviceName.isNotEmpty() && _ui.value.device?.name != p.deviceName) {
+        val rule = p.plan.naming
+        if (name.isNotEmpty() && rule?.accepts(name) != true) return
+        val selected = _ui.value.device
+        if ((p.deviceName.isNotEmpty() && selected?.name != p.deviceName) ||
+            (p.deviceKey.isNotEmpty() && selected?.info?.key != p.deviceKey)) {
             _ui.update { it.copy(plan = null, autoWriteKey = null, errorBanner = "Selected device changed before writing; please preview again.") }
             return
         }
         val prevActive = _ui.value.activeSlot
-        val title = _ui.value.device?.title ?: return
+        val title = selected?.title ?: return
         _ui.update { it.copy(plan = null, autoWriteKey = null) }
         runDeviceOp(
             "Writing to the $title…",
             overdue = "Still writing to the $title. The result is unknown until it answers; keep it connected.",
+            target = selected,
             onFailure = { d, e -> writeFailed(d, p, prevActive, e) },
             changes = true,
             backup = true,
         ) { d ->
             val eqJson = Engine.json.encodeToString(EqDocument.serializer(), p.plan.eq)
-            val res = client.write(d, eqJson, p.slot, p.label)
+            val res = if (name.isEmpty()) client.write(d, eqJson, p.slot, p.label)
+                else client.writeNamed(d, eqJson, p.slot, p.label, name, requireNotNull(rule).kind)
+            val names = if (name.isEmpty()) null else runCatching { engine.hwNames(d.raw) }.getOrNull()
             if (res.verified) partSlots.remove("${d.info.key}/${res.slot ?: p.slot}")
             val known = runCatching { engine.hwKnown(d.raw) }.getOrDefault(HwKnownDto())
             val history = runCatching { engine.eqHistoryList() }.getOrDefault(_ui.value.recentHistory)
             val detail = listOfNotNull(
+                res.nameResult.takeIf { it.isNotBlank() },
                 res.backup.takeIf { it.isNotBlank() }?.let { "Backup saved: $it" },
                 "The ${d.title} couldn't be read again afterwards, so the DAC settings shown are from before."
                     .takeUnless { res.stateAvailable },
@@ -690,6 +708,7 @@ class SharedDeviceViewModel(
                 )
                 if (st.device?.name != d.name) told
                 else told.copy(
+                    names = names ?: st.names,
                     activeSlot = res.slot ?: p.slot,
                     shownSlot = p.slot,
                     read = HwReadDto(res.slot, res.eq, res.pregain, res.freqs, res.curveDb, res.dac, res.slots, res.disabledSlot),

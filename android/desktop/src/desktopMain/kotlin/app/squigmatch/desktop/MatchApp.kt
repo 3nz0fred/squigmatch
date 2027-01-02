@@ -43,6 +43,7 @@ import app.squigmatch.shared.compare.SharedCompareViewModel
 import app.squigmatch.shared.compare.ui.SharedCompareScreen
 import app.squigmatch.shared.device.QuickLoadSource
 import app.squigmatch.shared.device.SharedDeviceOutcome
+import app.squigmatch.shared.device.SharedDeviceUi
 import app.squigmatch.shared.device.SharedDeviceViewModel
 import app.squigmatch.shared.device.SidecarDeviceClient
 import app.squigmatch.shared.device.ui.DeviceOutcomeDialog
@@ -167,7 +168,10 @@ fun MatchApp(
     // a drag still going on is finished first, so that it is saved before the last write
     val close = { eqVm.endEdit(); onClose() }
     val deviceVm = deviceViewModel ?: remember(engine) {
-        SharedDeviceViewModel(engine, SidecarDeviceClient(engine), scope, Dispatchers.IO)
+        SharedDeviceViewModel(engine, SidecarDeviceClient(engine), scope, Dispatchers.IO,
+            initialState = SharedDeviceUi(showAll = savedSettings.showAllUsb),
+            onShowAllChanged = { on -> settingsRepo.update { it.copy(showAllUsb = on) } },
+        )
     }
     val presetsVm = presetsViewModel ?: remember(engine) {
         SharedPresetsViewModel(engine, scope, Dispatchers.IO)
