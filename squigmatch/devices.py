@@ -185,7 +185,7 @@ def device_from_dict(d) -> DeviceProfile | None:
                     return None
             values[f.name] = v
         dev = replace(defaults, **values)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     ok = (dev.name.strip() and "max_bands" in values and 1 <= dev.max_bands <= 1000
           and dev.gain_min <= dev.gain_max and 0 < dev.q_min <= dev.q_max and 0 < dev.fc_min < dev.fc_max

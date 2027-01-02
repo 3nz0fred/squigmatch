@@ -79,6 +79,46 @@ def test_an_empty_folder_gets_everything_and_the_old_one_is_only_read(folders):
     assert json.loads((home / "device-slot-names.json").read_text()) == {"dev": {"7": "Rock", "8": "Night"}}
 
 
+def test_custom_fit_profiles_arrive_once_and_leave_qt_untouched(folders):
+    from squigmatch import devices
+
+    qt, home = folders
+    profile = {"name": "Studio", "max_bands": 7, "gain_step": 0.25, "shelves": False}
+    rows = [profile, {"name": "Disabled", "enabled": False, "max_bands": 2},
+            {"name": "Broken", "max_bands": "1e999"}]
+    (qt / "devices.json").write_text(json.dumps({"devices": rows}))
+    before = snapshot(qt)
+    said = qt_import.run(qt, home)
+    assert "1 custom fitting profile" in said and "1 saved item" in said
+    assert snapshot(qt) == before
+    assert json.loads((home / "devices.json").read_text()) == {"devices": [profile]}
+    assert set(json.loads((home / qt_import.MARK).read_text())["done"]) <= qt_import._KINDS.keys()
+    (home / "devices.json").write_text(json.dumps(devices.EXAMPLE_USER_FILE, indent=2))
+    assert qt_import.run(qt, home) is None
+    assert json.loads((home / "devices.json").read_text()) == devices.EXAMPLE_USER_FILE
+
+
+@pytest.mark.parametrize("existing", ["[]", "{broken", '[{"name":"Mine","max_bands":4}]'])
+def test_existing_fit_list_is_never_replaced(folders, existing):
+    qt, home = folders
+    (qt / "devices.json").write_text('[{"name":"Studio","max_bands":7}]')
+    (home / "devices.json").write_text(existing)
+    qt_import.run(qt, home)
+    assert (home / "devices.json").read_text() == existing
+
+
+def test_older_preview_with_windows_example_can_import_fit_profiles(folders):
+    from squigmatch import devices
+
+    qt, home = folders
+    (home / qt_import.MARK).write_text(json.dumps({"version": 1, "done": list(qt_import._KINDS)}))
+    example = json.dumps(devices.EXAMPLE_USER_FILE, indent=2).replace("\n", "\r\n")
+    (home / "devices.json").write_bytes(example.encode())
+    (qt / "devices.json").write_text('[{"name":"Studio","max_bands":7}]')
+    assert "1 custom fitting profile" in qt_import.run(qt, home)
+    assert json.loads((home / "devices.json").read_text())["devices"][0]["name"] == "Studio"
+
+
 def test_it_happens_once(folders):
     qt, home = folders
     qt_import.run(qt, home)

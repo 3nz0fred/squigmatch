@@ -1,5 +1,5 @@
 """The new Windows app's one-time copy of what the earlier (Qt) app saved: lists, presets, recent EQs, saved
-comparisons, the comparison that was open, band colours and device slot names. (Defaults, profiles, themes and the EQ
+comparisons, the comparison that was open, band colours, custom fitting limits and device slot names. (Defaults, profiles, themes and the EQ
 in the editor: QtImport.kt.)
 
 The earlier app's folder is only read: no lock, no moving aside, no writing. Each kind is marked as done in
@@ -56,10 +56,40 @@ _KINDS = {
 }
 
 
-def _read_mark(path: Path) -> list[str]:
+def _fit_profiles(home: Path, raw: bytes) -> tuple[int, int]:
+    """Seed the fit list before the engine loads it. Never replace a user-edited list."""
+    from . import devices
+
+    data = safe_file.parse_json(raw)
+    rows = data.get("devices") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise ValueError("Invalid fitting profiles")
+    valid, bad = [], 0
+    for row in rows:
+        if isinstance(row, dict) and row.get("enabled") is False:
+            continue
+        if (not isinstance(row, dict) or row.get("enabled", True) is not True
+                or devices.device_from_dict(row) is None):
+            bad += 1
+        else:
+            valid.append(row)
+    if not valid:
+        return 0, bad
+    dest = home / "devices.json"
+    with safe_file.locked(dest):
+        current = safe_file.read_bytes(dest)
+        # A failed first import may have left the engine's unedited example here.
+        example = json.dumps(devices.EXAMPLE_USER_FILE, indent=2).encode("utf-8")
+        if current is not None and current.replace(b"\r\n", b"\n") != example:
+            return 0, 0
+        safe_file.write(dest, json.dumps({"devices": valid}, indent=2, allow_nan=False).encode("utf-8"))
+    return len(valid), bad
+
+
+def _read_mark(path: Path) -> tuple[list[str], bool]:
     raw = safe_file.read_bytes(path)
     if raw is None:
-        return []
+        return [], False
     # Only absence means first use. Guessing at a damaged or newer record can
     # bring back items deliberately deleted since the first import.
     record = safe_file.parse_json(raw)
@@ -68,14 +98,18 @@ def _read_mark(path: Path) -> list[str]:
     done = record.get("done")
     if not isinstance(done, list) or not all(isinstance(k, str) and k in _KINDS for k in done):
         raise ValueError("Invalid import record")
-    return done
+    # Keep the original done list readable by older previews on rollback.
+    profiles = record.get("fit_profiles", False)
+    if type(profiles) is not bool:
+        raise ValueError("Invalid fitting profile marker")
+    return done, profiles
 
 
 def run(qt_home, home) -> str | None:
     """Copy what hasn't been copied yet. What to tell the user, or None. Never raises an OSError."""
     qt_home, home = Path(qt_home), Path(home)
     try:
-        done = _read_mark(home / MARK)
+        done, profiles = _read_mark(home / MARK)
     except ValueError:
         return ("Saved data import paused. SquigMatch can't recognise qt-import.json. "
                 "Check the app version or restore a known good backup in Settings.")
@@ -102,9 +136,25 @@ def run(qt_home, home) -> str | None:
             if added:
                 got.append(words(added))
         done.append(kind)
-    if done != before:
+    was_done = profiles
+    if not profiles:
         try:
-            safe_file.write(home / MARK, json.dumps({"version": 1, "done": done}).encode("utf-8"))
+            raw = safe_file.read_bytes(qt_home / "devices.json")
+            if raw is not None:
+                added, bad = _fit_profiles(home, raw)
+                left_out += bad
+                if added:
+                    got.append(_count(added, "custom fitting profile", "custom fitting profiles"))
+                profiles = True
+        except OSError:
+            failed = True
+        except ValueError:
+            damaged.append("custom fitting profiles")
+            profiles = True
+    if done != before or profiles != was_done:
+        try:
+            record = {"version": 1, "done": done, "fit_profiles": profiles}
+            safe_file.write(home / MARK, json.dumps(record).encode("utf-8"))
         except OSError:
             failed = True
     said = []
