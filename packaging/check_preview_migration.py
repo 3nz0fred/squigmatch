@@ -244,6 +244,10 @@ def check(image, user, with_qt):
     compare.SetStore(qt / "compare-sets.json").save("Saved", curves)
     ui = json.loads((ROOT / "tests/data/qt_ui.json").read_text(encoding="utf-8"))
     ui["compare_last"] = curves.to_dict()
+    custom = {"name": "Studio", "max_bands": 7, "gain_step": 0.25}
+    (qt / "devices.json").write_text(json.dumps([custom]), encoding="utf-8")
+    ui["device_show_all_usb"] = True
+    ui["graph_colours"] = {"target": "#123abc", "source": "#fedcba", "error": "#010203"}
     (qt / "ui.json").write_text(json.dumps(ui), encoding="utf-8")
 
     def snapshot():
@@ -255,6 +259,8 @@ def check(image, user, with_qt):
     folder = home / "data-folder.json"
     def check_editor():
         settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+        colours = settings["squigmatch_ui"]["graph_colours"]
+        assert set(colours.split(";")) == {"tgt=#FF123ABC", "src=#FFFEDCBA", "err=#FF010203"}
         editor = json.loads(settings["eq_editor"]["state"])
         assert editor["eq"]["bands"] == ui["manual_eq"]["bands"]
         assert editor["eq"]["preamp"] == ui["manual_eq"]["preamp"]
@@ -266,6 +272,8 @@ def check(image, user, with_qt):
         check_editor()
         prefs = settings["squigmatch_settings"]
         assert settings["qt_import"]["done"] and prefs["default_bands"] == 13
+        assert prefs["device_show_all_usb"] is True
+        assert json.loads((home / "devices.json").read_text(encoding="utf-8"))["devices"] == [custom]
         assert prefs["theme_id"] == "custom:Dusk" and not prefs["check_updates_on_start"]
         assert [p["name"] for p in json.loads(prefs["profiles"])] == ["Night"]
         assert [i.model for i in library.Library(home / "library.json").get("iem", "favourites")] == ["Test"]

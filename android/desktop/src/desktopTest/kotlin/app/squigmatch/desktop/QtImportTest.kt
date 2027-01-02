@@ -1,5 +1,8 @@
 package app.squigmatch.desktop
 
+import androidx.compose.ui.graphics.Color
+import app.squigmatch.shared.chart.ChartColorStore
+import app.squigmatch.shared.chart.SeriesKey
 import app.squigmatch.shared.CurveRef
 import app.squigmatch.shared.Engine
 import app.squigmatch.shared.EngineBridge
@@ -78,8 +81,59 @@ class QtImportTest {
         assertEquals("Mine", editor().eq.title)
     }
 
-    @Test fun anEqThatDoesNothingOrIsDamagedIsLeftOut() {
-        put("""{"manual_eq":{"preamp":0.0,"bands":[{"type":"PK","fc":100.0,"gain":0.0,"q":1.0,"enabled":true}]}}""")
+    @Test fun flatEditorLayoutsStillHaveFrequenciesTypesAndBypassStates() {
+        val source = """{"manual_eq":{"preamp":0,"bands":[{"type":"LSC","fc":88,"gain":0,"q":0.75,"enabled":false},{"type":"PK","fc":1520,"gain":0,"q":2}]}}"""
+        put(source)
+        assertTrue(start()!!.contains("editor"))
+        assertNull(start())
+        assertEquals(listOf(SharedEqBand("LSC", 88.0, 0.0, 0.75, enabled = false), SharedEqBand("PK", 1520.0, 0.0, 2.0)), editor().eq.bands)
+        assertEquals(source, File(qt, "ui.json").readText())
+    }
+
+    private fun colours() = ChartColorStore(DesktopSettingsFiles(File(home, "settings.json")).open(ChartColorStore.FILE))
+
+    @Test fun usbVisibilityIsImportedOnceAndAnExplicitOffStillWins() {
+        put("""{"device_show_all_usb":true}""")
+        assertTrue(start()!!.contains("USB list visibility"))
+        assertTrue(settings().showAllUsb)
+        mine { it.copy(showAllUsb = false) }
+        assertNull(start())
+        assertFalse(settings().showAllUsb)
+        home.listFiles()!!.forEach { it.deleteRecursively() }
+        mine { it.copy(showAllUsb = true) }
+        mine { it.copy(showAllUsb = false) }
+        assertNull(start())
+        assertFalse(settings().showAllUsb)
+    }
+
+    @Test fun allFiveQtCurveKeysBecomeOpaqueColours() {
+        put("""{"graph_colours":{"source":"#123abc","target":"#ABCDEF","post":"#000000","eq":"#FFFFFF","error":"#c0FFee"}}""")
+        assertTrue(start()!!.contains("curve colours"))
+        assertEquals(mapOf(SeriesKey.SOURCE to Color(0xFF123ABC), SeriesKey.TARGET to Color(0xFFABCDEF),
+            SeriesKey.POST to Color(0xFF000000), SeriesKey.EQ to Color(0xFFFFFFFF), SeriesKey.ERROR to Color(0xFFC0FFEE)), colours().load())
+        colours().save(emptyMap())
+        assertNull(start())
+        assertTrue(colours().load().isEmpty())
+    }
+
+    @Test fun existingColoursAndExplicitResetAreRespected() {
+        for (mine in listOf(mapOf(SeriesKey.EQ to Color.Red), emptyMap())) {
+            home.listFiles()!!.forEach { it.deleteRecursively() }
+            colours().save(mine)
+            put("""{"graph_colours":{"eq":"#345678","post":"#456789"}}""")
+            assertNull(start())
+            assertEquals(mine, colours().load())
+        }
+    }
+
+    @Test fun brokenCurveColoursDoNotSpoilOtherChoices() {
+        put("""{"graph_colours":{"source":"#123abc","target":"#FF","eq":42,"post":"#GGGGGG","unknown":"#456789"}}""")
+        assertTrue(start()!!.contains("left out"))
+        assertEquals(mapOf(SeriesKey.SOURCE to Color(0xFF123ABC)), colours().load())
+    }
+
+    @Test fun anEmptyOrDamagedEqIsLeftOut() {
+        put("""{"manual_eq":{"preamp":0.0,"bands":[]}}""")
         assertNull(start())
         home.listFiles()!!.forEach { it.deleteRecursively() }
         for (bad in listOf("""{"bands":[{"type":"PK","fc":"x","gain":1,"q":1}]}""", """{"preamp":1}""", """{"bands":[{"type":"XX","fc":1,"gain":1,"q":1}]}""")) {

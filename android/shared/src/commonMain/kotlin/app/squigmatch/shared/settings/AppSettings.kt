@@ -69,6 +69,8 @@ data class AppSettings(
     val profiles: List<Profile> = emptyList(),
     /** The Equalizer APO config folder the user chose (PC only); null: the installed one. */
     val apoFolder: String? = null,
+    /** Windows list visibility only. Never grants permission or chooses a device. */
+    val showAllUsb: Boolean = false,
 ) {
     /** These settings with the visual style set to [name]; anything unknown becomes "current". */
     fun withStyle(name: String): AppSettings = copy(style = cleanStyle(name))
@@ -126,6 +128,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
                 layer = prefs.getBoolean(KEY_LAYER),
             ),
             profiles = readProfiles(),
+            showAllUsb = prefs.getBoolean(KEY_SHOW_ALL_USB) ?: false,
             apoFolder = prefs.getString(KEY_APO_FOLDER)?.takeIf { it.isNotBlank() },
         )
     } catch (e: Exception) {
@@ -165,6 +168,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
         save(a.defaults.shelves != b.defaults.shelves) { prefs.putBoolean(KEY_SHELVES, b.defaults.shelves) }
         save(a.defaults.layer != b.defaults.layer) { prefs.putBoolean(KEY_LAYER, b.defaults.layer) }
         save(a.profiles != b.profiles) { prefs.putString(KEY_PROFILES, JSON.encodeToString(ListSerializer(Profile.serializer()), b.profiles)) }
+        save(a.showAllUsb != b.showAllUsb) { prefs.putBoolean(KEY_SHOW_ALL_USB, b.showAllUsb) }
         save(a.apoFolder != b.apoFolder) { prefs.putString(KEY_APO_FOLDER, b.apoFolder) }
         failed?.let { throw it }
     }
@@ -176,6 +180,7 @@ class SettingsRepository(private val prefs: SettingsStore, private val writer: j
         private const val KEY_DYNAMIC = "dynamic_colour"
         private const val KEY_THEME_ID = "theme_id"
         private const val KEY_STYLE = "style"
+        const val KEY_SHOW_ALL_USB = "device_show_all_usb"
         const val KEY_CHANNEL = "update_channel"
         const val KEY_CHECK_START = "check_updates_on_start"
         private const val KEY_TAB = "default_tab"

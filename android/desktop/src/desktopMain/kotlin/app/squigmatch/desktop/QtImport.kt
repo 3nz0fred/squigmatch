@@ -1,5 +1,8 @@
 package app.squigmatch.desktop
 
+import androidx.compose.ui.graphics.Color
+import app.squigmatch.shared.chart.ChartColorStore
+import app.squigmatch.shared.chart.SeriesKey
 import app.squigmatch.shared.CurveRef
 import app.squigmatch.shared.EqBandDto
 import app.squigmatch.shared.EqDocument
@@ -82,7 +85,7 @@ private fun profile(id: Long, name: String, o: JsonObject): Profile {
     )
 }
 
-/** The EQ left in the Qt editor (manual_eq.ManualEq.to_dict); null when it does nothing. [Bad] when any part is damaged. */
+/** The EQ left in the Qt editor (manual_eq.ManualEq.to_dict); even a flat EQ can be a custom layout. [Bad] when any part is damaged. */
 private fun openEq(o: JsonObject): EqDocument? {
     val bands = (o["bands"] as? JsonArray ?: throw Bad()).map { b ->
         val band = b as? JsonObject ?: throw Bad()
@@ -92,14 +95,14 @@ private fun openEq(o: JsonObject): EqDocument? {
         )
     }
     val eq = EqDocument(o.num("preamp") ?: 0.0, bands)
-    return eq.takeIf { it.preamp != 0.0 || bands.any { b -> b.gain != 0.0 } }
+    return eq.takeIf { it.preamp != 0.0 || bands.isNotEmpty() }
 }
 
 /** The settings and themes after the import, and what to say. */
-private class Imported(val settings: AppSettings, val themes: List<ThemeSpec>, val eq: EqDocument?, val message: String?)
+private class Imported(val settings: AppSettings, val themes: List<ThemeSpec>, val eq: EqDocument?, val colours: Map<String, Color>, val message: String?)
 
 /** [qt] (the Qt app's ui.json) brought into [now]: only what was never set here. [set]: whether a settings key was ever saved. */
-private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, hasEq: Boolean, set: (String) -> Boolean, firstId: Long): Imported {
+private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, hasEq: Boolean, hasColours: Boolean, set: (String) -> Boolean, firstId: Long): Imported {
     val got = mutableListOf<String>()
     var skipped = 0
     fun section(key: String): JsonObject? = try { qt.obj(key) } catch (e: Bad) { skipped++; null }
@@ -170,6 +173,11 @@ private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, has
     }
     if (next != before) got += "your look"
 
+    if (!set(SettingsRepository.KEY_SHOW_ALL_USB) && orNull { qt.bool("device_show_all_usb") } == true) {
+        next = next.copy(showAllUsb = true)
+        got += "USB list visibility"
+    }
+
     val updates = next
     if (!set(SettingsRepository.KEY_CHANNEL)) orNull { qt.str("update_channel") }?.takeIf { it == "stable" || it == "beta" }?.let { next = next.copy(updateChannel = it) }
     if (!set(SettingsRepository.KEY_CHECK_START)) orNull { qt.bool("check_updates") }?.let { next = next.copy(checkUpdatesOnStart = it) }
@@ -178,11 +186,25 @@ private fun merge(qt: JsonObject, now: AppSettings, themes: List<ThemeSpec>, has
     val eq = if (hasEq) null else try { qt.obj("manual_eq")?.let(::openEq) } catch (e: Bad) { skipped++; null }
     if (eq != null) got += "the EQ in the editor"
 
+    val colours = mutableMapOf<String, Color>()
+    if (!hasColours) section("graph_colours")?.let { graph ->
+        val keys = mapOf("source" to SeriesKey.SOURCE, "target" to SeriesKey.TARGET, "post" to SeriesKey.POST,
+            "eq" to SeriesKey.EQ, "error" to SeriesKey.ERROR)
+        val rgb = Regex("#[0-9a-fA-F]{6}")
+        for ((key, series) in keys) {
+            if (key !in graph) continue
+            val value = orNull { graph.str(key) }
+            if (value == null || !rgb.matches(value)) skipped++
+            else colours[series] = Color(0xFF000000.toInt() or value.substring(1).toInt(16))
+        }
+        if (colours.isNotEmpty()) got += "curve colours"
+    }
+
     val message = buildList {
         if (got.isNotEmpty()) add("Copied from your earlier SquigMatch app: ${got.joinToString()}.")
         if (skipped > 0) add("$skipped saved ${if (skipped == 1) "item" else "items"} there could not be read and ${if (skipped == 1) "was" else "were"} left out.")
     }.joinToString(" ").ifEmpty { null }
-    return Imported(next, all, eq, message)
+    return Imported(next, all, eq, colours, message)
 }
 
 /**
@@ -218,10 +240,12 @@ fun importQtSettings(qtHome: File, home: File, files: SettingsFiles, now: Long =
     val editor = files.open(EDITOR_STORE)
     fun saved() = SettingsRepository(DesktopSettingsFiles(settingsFile).open(SettingsRepository.PREFS)).settings.value
     if (saved() != repo.settings.value) return null      // the app started without the user's settings: not now
-    val result = merge(root, repo.settings.value, themes, editor.getString("state") != null, store::contains, now)
+    val chart = ChartColorStore(files.open(ChartColorStore.FILE))
+    val result = merge(root, repo.settings.value, themes, editor.contains("state"), chart.hasSavedChoice, store::contains, now)
     val notSaved = "The settings of your earlier SquigMatch app could not be saved here. SquigMatch will try again at the next start."
     if (result.themes != themes && !themeStore.save(result.themes)) return notSaved
     if (result.eq != null && runCatching { putEditorEq(editor, result.eq, "EQ from the earlier app") }.isFailure) return notSaved
+    if (runCatching { chart.importIfUnset(result.colours) }.isFailure) return notSaved
     repo.update { result.settings }
     repo.flush()
     if (saved() != result.settings || runCatching { mark.putBoolean(DONE, true) }.isFailure) return notSaved

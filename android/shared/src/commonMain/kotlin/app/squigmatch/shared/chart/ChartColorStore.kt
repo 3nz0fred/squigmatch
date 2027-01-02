@@ -25,11 +25,21 @@ class ChartColorStore(private val store: SettingsStore, private val writer: java
         }
     }
 
+    /** An explicit reset is a saved choice too. */
+    val hasSavedChoice: Boolean get() = store.contains(KEY)
+
+    private fun encode(colours: Map<String, Color>) = colours.entries
+        .filter { it.key in CURVE_KEYS }
+        .joinToString(";") { (key, colour) -> "$key=#${String.format(Locale.US, "%08X", colour.toArgb())}" }
+
+    /** Startup import runs before the UI opens. Propagate failures so the import can retry. */
+    fun importIfUnset(colours: Map<String, Color>) {
+        if (!hasSavedChoice && colours.isNotEmpty()) store.putString(KEY, encode(colours))
+    }
+
     /** Saves [colours] (keyed by [SeriesKey]) in place of any earlier choice. An empty map clears it. */
     fun save(colours: Map<String, Color>) {
-        val text = colours.entries
-            .filter { it.key in CURVE_KEYS }
-            .joinToString(";") { (key, colour) -> "$key=#${String.format(Locale.US, "%08X", colour.toArgb())}" }
+        val text = encode(colours)
         val write = { try { store.putString(KEY, text) } catch (_: Exception) { /* the colour stays in use; only the saving failed */ } }
         writer?.execute(write) ?: write()
     }
